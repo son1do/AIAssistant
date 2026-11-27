@@ -1,0 +1,20 @@
+import "dotenv/config";
+
+function requireEnv(name: string): string {
+  const value = process.env[name]?.trim();
+  if (!value) {
+    throw new Error(`環境変数 ${name} が設定されていません。.env ファイルを確認してください。`);
+  }
+  return value;
+}
+
+export const config = {
+  discordToken: requireEnv("DISCORD_TOKEN"),
+  geminiApiKey: requireEnv("GEMINI_API_KEY"),
+  geminiModel: process.env.GEMINI_MODEL?.trim() || "gemini-4-hydrogen",
+  systemInstruction:
+    process.env.SYSTEM_INSTRUCTION?.trim() ||
+    "あなたは親切で簡潔に回答するDiscord上のAIアシスタントです。日本語で分かりやすく答えてください。",
+  discordGuildId: process.env.DISCORD_GUILD_ID?.trim() || undefined,
+  maxHistoryMessages: 20,
+} as const;

@@ -1,0 +1,58 @@
+# Discord Gemini Bot
+
+Discord上で Google Gemini に問い合わせできる Bot です（TypeScript / `discord.js` / `@google/genai`）。
+
+## 主な機能
+
+- **メンション / リプライ対応**: `@Bot 質問内容` や Bot の返信へのリプライで会話できます
+- **スラッシュコマンド**:
+  - `/ask prompt:<質問> [image:<画像>]` — Gemini に質問
+  - `/reset` — そのチャンネル / スレッドの会話履歴をリセット
+- **会話履歴の記憶**: チャンネル・スレッドごとに直近の会話文脈を保持
+- **画像読み込み**: 添付画像（PNG / JPEG / WebP / GIF）をそのまま Gemini に送信可能
+- **長文の自動分割**: Discord の 2000 文字制限に合わせて自動分割して返信
+
+## セットアップ手順
+
+### 1. API キーと Bot トークンの準備
+
+1. **Gemini API Key**
+   - [Google AI Studio](https://aistudio.google.com/apikey) で API キーを作成します。
+2. **Discord Bot Token**
+   - [Discord Developer Portal](https://discord.com/developers/applications) で「New Application」を作成します。
+   - 左メニューの **Bot** を開き、「Reset Token」からトークンを取得します。
+   - 同じく **Bot** ページの **Privileged Gateway Intents** で **MESSAGE CONTENT INTENT** を **ON** にして保存します。
+   - 左メニューの **OAuth2 → URL Generator** で以下を選択し、生成された URL からサーバーに招待します。
+     - **SCOPES**: `bot`, `applications.commands`
+     - **BOT PERMISSIONS**: `Send Messages`, `Send Messages in Threads`, `Read Message History`, `View Channels`
+
+### 2. 環境変数の設定
+
+`.env.example` をコピーして `.env` を作成し、トークンと API キーを設定します。
+
+```powershell
+Copy-Item .env.example .env
+```
+
+`.env` を編集:
+
+```env
+DISCORD_TOKEN=取得したDiscord Botトークン
+GEMINI_API_KEY=取得したGemini APIキー
+GEMINI_MODEL=gemini-4-hydrogen
+```
+
+> **ヒント**: 開発中にスラッシュコマンドを即座に反映させたい場合は、`DISCORD_GUILD_ID` にテスト用サーバーの ID を設定してください。
+
+### 3. インストールと起動
+
+```powershell
+npm install
+npm run start
+```
+
+開発時にファイル変更を自動反映したい場合:
+
+```powershell
+npm run dev
+```

@@ -1,0 +1,136 @@
+import { GoogleGenAI, type Content, type Part } from "@google/genai";
+import { config } from "./config.js";
+
+const ai = new GoogleGenAI({ apiKey: config.geminiApiKey });
+
+export interface ImageInput {
+  mimeType: string;
+  base64Data: string;
+}
+
+// チャンネル / スレッドIDごとの会話履歴
+const conversationStore = new Map<string, Content[]>();
+
+export function clearHistory(channelId: string): boolean {
+  return conversationStore.delete(channelId);
+}
+
+const RETRYABLE_STATUS_CODES = new Set([429, 500, 503, 504]);
+const MAX_RETRIES = 2;
+const REQUEST_TIMEOUT_MS = 60_000;
+
+function getErrorStatus(error: unknown): number | undefined {
+  if (typeof error === "object" && error !== null && "status" in error) {
+    const status = (error as { status?: unknown }).status;
+    if (typeof status === "number") return status;
+  }
+  return undefined;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function generateWithRetry(contents: Content[]) {
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+    try {
+      console.log(
+        `[Gemini] 問い合わせ中 (model: ${config.geminiModel}, attempt: ${attempt + 1}/${MAX_RETRIES + 1})...`,
+      );
+      return await ai.models.generateContent({
+        model: config.geminiModel,
+        contents,
+        config: {
+          systemInstruction: config.systemInstruction,
+          abortSignal: controller.signal,
+        },
+      });
+    } catch (error) {
+      lastError = error;
+      const status = getErrorStatus(error);
+      const isAbort =
+        error instanceof Error &&
+        (error.name === "AbortError" || controller.signal.aborted);
+
+      if (
+        attempt < MAX_RETRIES &&
+        (isAbort || (status !== undefined && RETRYABLE_STATUS_CODES.has(status)))
+      ) {
+        const delayMs = 1000 * (attempt + 1);
+        console.warn(
+          `[Gemini] ${isAbort ? "タイムアウト" : `一時エラー (${status})`}。${delayMs}ms 後にリトライします (${attempt + 1}/${MAX_RETRIES})...`,
+        );
+        await sleep(delayMs);
+        continue;
+      }
+      throw error;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+  throw lastError;
+}
+
+export async function askGemini(
+  channelId: string,
+  prompt: string,
+  images: ImageInput[] = [],
+): Promise<string> {
+  const history = conversationStore.get(channelId) ?? [];
+
+  const userParts: Part[] = [];
+  if (prompt.trim()) {
+    userParts.push({ text: prompt.trim() });
+  }
+  for (const image of images) {
+    userParts.push({
+      inlineData: {
+        mimeType: image.mimeType,
+        data: image.base64Data,
+      },
+    });
+  }
+
+  if (userParts.length === 0) {
+    return "質問内容を入力するか、画像を添付してください。";
+  }
+
+  const userContent: Content = {
+    role: "user",
+    parts: userParts,
+  };
+
+  const contents: Content[] = [...history, userContent];
+
+  const response = await generateWithRetry(contents);
+
+  const replyText = response.text?.trim() || "（回答を生成できませんでした）";
+
+  // 履歴にはテキスト部分を中心に保存（画像データによるメモリ肥大化を防止）
+  const historyUserParts: Part[] = [
+    {
+      text:
+        images.length > 0
+          ? `${prompt.trim() || "（画像を送信）"} [添付画像 ${images.length}件]`
+          : prompt.trim(),
+    },
+  ];
+
+  const updatedHistory: Content[] = [
+    ...history,
+    { role: "user", parts: historyUserParts },
+    { role: "model", parts: [{ text: replyText }] },
+  ];
+
+  // 直近のやり取りのみ保持
+  if (updatedHistory.length > config.maxHistoryMessages) {
+    updatedHistory.splice(0, updatedHistory.length - config.maxHistoryMessages);
+  }
+  conversationStore.set(channelId, updatedHistory);
+
+  return replyText;
+}

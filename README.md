@@ -10,6 +10,7 @@ Discord上で Google Gemini に問い合わせできる Bot です（TypeScript 
   - `/summarize [count:<件数>] [focus:<観点>]` — このチャンネルの直近 5〜100 件の会話を要約
   - `/persona [preset:<プリセット>] [custom:<カスタム設定>]` — このチャンネルの Bot のキャラ・役割を切り替え（未指定で現在の設定を表示）
   - `/thinking [level:<low/medium/high>]` — このチャンネルの思考レベルを切り替え（未指定で現在の設定を表示）
+  - `/thread [title:<タイトル>] [prompt:<最初の質問>]` — メンション不要で連続会話できる専用スレッドを作成
   - `/reset` — そのチャンネル / スレッドの会話履歴をリセット
 - **リアクション翻訳**: メッセージに国旗絵文字（🇯🇵 🇺🇸 🇬🇧 🇰🇷 🇨🇳 🇹🇼 🇫🇷 🇩🇪 🇪🇸 🇮🇹 🇵🇹 🇧🇷 🇷🇺）でリアクションすると、その言語に自動翻訳して返信
 - **会話履歴の記憶**: チャンネル・スレッドごとに直近の会話文脈を保持
@@ -29,7 +30,7 @@ Discord上で Google Gemini に問い合わせできる Bot です（TypeScript 
    - 同じく **Bot** ページの **Privileged Gateway Intents** で **MESSAGE CONTENT INTENT** を **ON** にして保存します。
    - 左メニューの **OAuth2 → URL Generator** で以下を選択し、生成された URL からサーバーに招待します。
      - **SCOPES**: `bot`, `applications.commands`
-     - **BOT PERMISSIONS**: `Send Messages`, `Send Messages in Threads`, `Read Message History`, `View Channels`
+     - **BOT PERMISSIONS**: `Send Messages`, `Send Messages in Threads`, `Create Public Threads`, `Read Message History`, `View Channels`
 
 ### 2. 環境変数の設定
 

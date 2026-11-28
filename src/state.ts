@@ -8,6 +8,7 @@ const STATE_FILE_PATH = path.resolve(process.cwd(), "data", "state.json");
 interface PersistedState {
   personas?: Record<string, PersonaConfig>;
   thinkingLevels?: Record<string, ThinkingLevelKey>;
+  models?: Record<string, string>;
   chatThreads?: string[];
 }
 
@@ -161,6 +162,25 @@ export function setChannelThinkingLevel(
   return levelKey;
 }
 
+// --- モデル設定 ---
+const modelStore = new Map<string, string>();
+
+export function getChannelModel(channelId: string): string {
+  return modelStore.get(channelId) ?? config.geminiModel;
+}
+
+export function setChannelModel(channelId: string, model: string): string {
+  const trimmed = model.trim();
+  if (!trimmed || trimmed === "default" || trimmed === config.geminiModel) {
+    modelStore.delete(channelId);
+    persistState();
+    return config.geminiModel;
+  }
+  modelStore.set(channelId, trimmed);
+  persistState();
+  return trimmed;
+}
+
 // --- 専用チャットスレッド ---
 const activeChatThreads = new Set<string>();
 
@@ -182,6 +202,7 @@ function persistState(): void {
     const payload: PersistedState = {
       personas: Object.fromEntries(personaStore),
       thinkingLevels: Object.fromEntries(thinkingLevelStore),
+      models: Object.fromEntries(modelStore),
       chatThreads: [...activeChatThreads],
     };
 
@@ -223,6 +244,14 @@ function loadState(): void {
       }
     }
 
+    if (parsed.models && typeof parsed.models === "object") {
+      for (const [channelId, model] of Object.entries(parsed.models)) {
+        if (typeof model === "string" && model.trim().length > 0) {
+          modelStore.set(channelId, model.trim());
+        }
+      }
+    }
+
     if (Array.isArray(parsed.chatThreads)) {
       for (const threadId of parsed.chatThreads) {
         if (typeof threadId === "string" && threadId.length > 0) {
@@ -232,7 +261,7 @@ function loadState(): void {
     }
 
     console.log(
-      `[State] 保存済み設定を読み込みました (persona: ${personaStore.size}件, thinking: ${thinkingLevelStore.size}件, thread: ${activeChatThreads.size}件)`,
+      `[State] 保存済み設定を読み込みました (persona: ${personaStore.size}件, thinking: ${thinkingLevelStore.size}件, model: ${modelStore.size}件, thread: ${activeChatThreads.size}件)`,
     );
   } catch (error) {
     console.error("[State] 保存済み設定の読み込みに失敗しました:", error);

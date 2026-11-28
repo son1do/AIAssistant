@@ -7,6 +7,7 @@ import {
 import { config } from "./config.js";
 import { getErrorStatus, isLongQuotaLimit } from "./discord/stream.js";
 import {
+  getChannelModel,
   getChannelPersona,
   getChannelThinkingLevel,
   getChannelThinkingLevelKey,
@@ -61,19 +62,30 @@ function shouldFallbackModel(error: unknown, aborted: boolean): boolean {
   return status !== undefined && FALLBACK_STATUS_CODES.has(status);
 }
 
-function getCandidateModels(): string[] {
-  return [config.geminiModel, ...config.geminiFallbackModels];
+function getCandidateModels(primaryModel = config.geminiModel): string[] {
+  return [
+    ...new Set([
+      primaryModel,
+      config.geminiModel,
+      ...config.geminiFallbackModels,
+    ]),
+  ];
 }
 
-function appendFallbackNotice(text: string, usedModel: string): string {
-  if (usedModel === config.geminiModel) {
+function appendFallbackNotice(
+  text: string,
+  primaryModel: string,
+  usedModel: string,
+): string {
+  if (usedModel === primaryModel) {
     return text;
   }
-  return `${text}\n\n_※ \`${config.geminiModel}\` が上限または混雑中のため、\`${usedModel}\` に自動フォールバックして回答しました_`;
+  return `${text}\n\n_※ \`${primaryModel}\` が上限または混雑中のため、\`${usedModel}\` に自動フォールバックして回答しました_`;
 }
 
 interface GenerateOptions {
   label: string;
+  model?: string;
   systemInstruction?: string;
   thinkingLevel?: ThinkingLevel;
   responseMimeType?: string;
@@ -83,7 +95,7 @@ async function generateWithRetry(
   contents: Content[],
   options: GenerateOptions,
 ): Promise<{ text: string; usedModel: string }> {
-  const models = getCandidateModels();
+  const models = getCandidateModels(options.model);
   let lastError: unknown;
 
   for (let mIndex = 0; mIndex < models.length; mIndex++) {
@@ -151,7 +163,7 @@ async function streamWithRetry(
   options: GenerateOptions,
   onText?: (accumulatedText: string) => void,
 ): Promise<{ text: string; usedModel: string }> {
-  const models = getCandidateModels();
+  const models = getCandidateModels(options.model);
   let lastError: unknown;
 
   for (let mIndex = 0; mIndex < models.length; mIndex++) {
@@ -263,8 +275,10 @@ export async function askGemini(
 
   const contents: Content[] = [...history, { role: "user", parts: userParts }];
   const persona = getChannelPersona(channelId);
+  const primaryModel = getChannelModel(channelId);
   const { text, usedModel } = await generateWithRetry(contents, {
     label: `Gemini (${persona.label}, ${getChannelThinkingLevelKey(channelId)})`,
+    model: primaryModel,
     systemInstruction: persona.instruction,
     thinkingLevel: getChannelThinkingLevel(channelId),
   });
@@ -277,7 +291,7 @@ export async function askGemini(
     attachments.map((a) => a.name),
     replyText,
   );
-  return appendFallbackNotice(replyText, usedModel);
+  return appendFallbackNotice(replyText, primaryModel, usedModel);
 }
 
 export async function askGeminiStream(
@@ -295,10 +309,12 @@ export async function askGeminiStream(
 
   const contents: Content[] = [...history, { role: "user", parts: userParts }];
   const persona = getChannelPersona(channelId);
+  const primaryModel = getChannelModel(channelId);
   const { text, usedModel } = await streamWithRetry(
     contents,
     {
       label: `Gemini Stream (${persona.label}, ${getChannelThinkingLevelKey(channelId)})`,
+      model: primaryModel,
       systemInstruction: persona.instruction,
       thinkingLevel: getChannelThinkingLevel(channelId),
     },
@@ -313,7 +329,7 @@ export async function askGeminiStream(
     attachments.map((a) => a.name),
     replyText,
   );
-  return appendFallbackNotice(replyText, usedModel);
+  return appendFallbackNotice(replyText, primaryModel, usedModel);
 }
 
 export async function translateText(
@@ -340,6 +356,7 @@ export async function translateText(
 
   return appendFallbackNotice(
     translated || "（翻訳を生成できませんでした）",
+    config.geminiModel,
     usedModel,
   );
 }
@@ -377,6 +394,7 @@ export async function summarizeConversationStream(
 
   return appendFallbackNotice(
     text || "（要約を生成できませんでした）",
+    config.geminiModel,
     usedModel,
   );
 }

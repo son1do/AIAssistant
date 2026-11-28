@@ -3,9 +3,9 @@ import {
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
 } from "discord.js";
-import { config } from "../config.js";
 import {
   THINKING_LEVEL_LABELS,
+  getChannelModel,
   getChannelPersona,
   getChannelThinkingLevelKey,
 } from "../state.js";
@@ -17,6 +17,7 @@ export const helpCommand: SlashCommand = {
     .setDescription("このBotでできることやコマンド一覧を表示します"),
 
   async execute(interaction: ChatInputCommandInteraction): Promise<void> {
+    const model = getChannelModel(interaction.channelId);
     const persona = getChannelPersona(interaction.channelId);
     const thinkingKey = getChannelThinkingLevelKey(interaction.channelId);
 
@@ -43,6 +44,7 @@ export const helpCommand: SlashCommand = {
             "• **`/quiz topic:<テーマ> [difficulty] [seconds]`**: 複数人参加できるボタン付き 4 択クイズを出題",
             "• **`/persona [preset] [custom]`**: チャンネルごとのキャラ・役割を切り替え",
             "• **`/thinking [level]`**: 思考レベル（Low / Medium / High）を切り替え",
+            "• **`/model [preset] [custom]`**: 使用する Gemini モデルを切り替え",
             "• **`/reset`**: このチャンネル / スレッドの会話履歴をリセット",
             "• **`/help`**: このヘルプを表示",
           ].join("\n"),
@@ -55,7 +57,7 @@ export const helpCommand: SlashCommand = {
         {
           name: "⚙️ このチャンネルの現在設定",
           value: [
-            `• **モデル**: \`${config.geminiModel}\``,
+            `• **モデル**: \`${model}\``,
             `• **キャラ**: ${persona.label}`,
             `• **思考レベル**: ${THINKING_LEVEL_LABELS[thinkingKey]}`,
           ].join("\n"),

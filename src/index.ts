@@ -8,10 +8,34 @@ import {
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
   type Message,
+  type MessageReaction,
+  type PartialMessageReaction,
+  type PartialUser,
+  type User,
 } from "discord.js";
 import { config } from "./config.js";
-import { askGemini, clearHistory } from "./gemini.js";
+import { askGemini, clearHistory, translateText } from "./gemini.js";
 import { extractImages, splitMessage } from "./utils.js";
+
+const FLAG_LANGUAGES: Record<string, string> = {
+  "🇯🇵": "日本語",
+  "🇺🇸": "英語",
+  "🇬🇧": "英語",
+  "🇰🇷": "韓国語",
+  "🇨🇳": "中国語（簡体字）",
+  "🇹🇼": "中国語（繁体字）",
+  "🇫🇷": "フランス語",
+  "🇩🇪": "ドイツ語",
+  "🇪🇸": "スペイン語",
+  "🇮🇹": "イタリア語",
+  "🇵🇹": "ポルトガル語",
+  "🇧🇷": "ポルトガル語",
+  "🇷🇺": "ロシア語",
+};
+
+// 同じメッセージ・同じ言語への重複翻訳を防ぐためのキャッシュ
+const translatedCache = new Set<string>();
+const MAX_TRANSLATED_CACHE = 500;
 
 const commands = [
   new SlashCommandBuilder()
@@ -152,14 +176,85 @@ async function handleMessage(message: Message, botUserId: string): Promise<void>
   }
 }
 
+async function handleReactionTranslate(
+  reaction: MessageReaction | PartialMessageReaction,
+  user: User | PartialUser,
+): Promise<void> {
+  if (user.bot) return;
+
+  const emoji = reaction.emoji.name;
+  if (!emoji) return;
+
+  const targetLanguage = FLAG_LANGUAGES[emoji];
+  if (!targetLanguage) return;
+
+  try {
+    if (reaction.partial) {
+      await reaction.fetch();
+    }
+    if (reaction.message.partial) {
+      await reaction.message.fetch();
+    }
+  } catch (error) {
+    console.error("リアクション対象メッセージの取得エラー:", error);
+    return;
+  }
+
+  const message = reaction.message;
+  const sourceText = message.content?.trim();
+  if (!sourceText) return;
+
+  const cacheKey = `${message.id}:${targetLanguage}`;
+  if (translatedCache.has(cacheKey)) return;
+  translatedCache.add(cacheKey);
+  if (translatedCache.size > MAX_TRANSLATED_CACHE) {
+    const oldest = translatedCache.values().next().value;
+    if (oldest) translatedCache.delete(oldest);
+  }
+
+  console.log(
+    `[翻訳] ${emoji} (${targetLanguage}) by ${user.tag ?? user.id} -> "${sourceText.slice(0, 40)}"`,
+  );
+
+  if ("sendTyping" in message.channel) {
+    await message.channel.sendTyping();
+  }
+
+  try {
+    const translated = await translateText(sourceText, targetLanguage);
+    const header = `${emoji} **${targetLanguage}への翻訳:**\n`;
+    const chunks = splitMessage(header + translated);
+
+    await message.reply({
+      content: chunks[0],
+      allowedMentions: { repliedUser: false },
+    });
+    for (const chunk of chunks.slice(1)) {
+      if ("send" in message.channel) {
+        await message.channel.send(chunk);
+      }
+    }
+    console.log(`[翻訳] 返信完了 (${translated.length}文字)`);
+  } catch (error) {
+    translatedCache.delete(cacheKey);
+    console.error("Gemini API error (translate):", error);
+    await message.reply({
+      content: formatErrorMessage(error),
+      allowedMentions: { repliedUser: false },
+    });
+  }
+}
+
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
     GatewayIntentBits.GuildMessages,
+    GatewayIntentBits.GuildMessageReactions,
     GatewayIntentBits.MessageContent,
     GatewayIntentBits.DirectMessages,
+    GatewayIntentBits.DirectMessageReactions,
   ],
-  partials: [Partials.Channel],
+  partials: [Partials.Channel, Partials.Message, Partials.Reaction],
 });
 
 client.once(Events.ClientReady, async (readyClient) => {
@@ -179,6 +274,10 @@ client.on(Events.InteractionCreate, async (interaction) => {
 client.on(Events.MessageCreate, async (message) => {
   if (!client.user) return;
   await handleMessage(message, client.user.id);
+});
+
+client.on(Events.MessageReactionAdd, async (reaction, user) => {
+  await handleReactionTranslate(reaction, user);
 });
 
 client.login(config.discordToken);

@@ -1,4 +1,9 @@
-import { GoogleGenAI, type Content, type Part } from "@google/genai";
+import {
+  GoogleGenAI,
+  ThinkingLevel,
+  type Content,
+  type Part,
+} from "@google/genai";
 import { config } from "./config.js";
 
 const ai = new GoogleGenAI({ apiKey: config.geminiApiKey });
@@ -31,7 +36,14 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function generateWithRetry(contents: Content[]) {
+async function generateWithRetry(
+  contents: Content[],
+  options?: {
+    systemInstruction?: string;
+    thinkingLevel?: ThinkingLevel;
+  },
+) {
+  const systemInstruction = options?.systemInstruction ?? config.systemInstruction;
   let lastError: unknown;
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
     const controller = new AbortController();
@@ -45,7 +57,10 @@ async function generateWithRetry(contents: Content[]) {
         model: config.geminiModel,
         contents,
         config: {
-          systemInstruction: config.systemInstruction,
+          systemInstruction,
+          ...(options?.thinkingLevel
+            ? { thinkingConfig: { thinkingLevel: options.thinkingLevel } }
+            : {}),
           abortSignal: controller.signal,
         },
       });
@@ -133,4 +148,28 @@ export async function askGemini(
   conversationStore.set(channelId, updatedHistory);
 
   return replyText;
+}
+
+export async function translateText(
+  text: string,
+  targetLanguage: string,
+): Promise<string> {
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: `以下のテキストを自然な「${targetLanguage}」に翻訳してください。翻訳結果のみを出力し、前置きや解説は不要です。元の改行やマークダウン記法は可能な限り維持してください。\n\n${text}`,
+        },
+      ],
+    },
+  ];
+
+  const response = await generateWithRetry(contents, {
+    systemInstruction:
+      "あなたは正確で自然な翻訳を行うプロの翻訳者です。指定された言語への翻訳結果のみを出力してください。",
+    thinkingLevel: ThinkingLevel.MEDIUM,
+  });
+
+  return response.text?.trim() || "（翻訳を生成できませんでした）";
 }

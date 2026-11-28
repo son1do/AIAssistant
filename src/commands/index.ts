@@ -2,10 +2,15 @@ import {
   REST,
   Routes,
   type ChatInputCommandInteraction,
+  type MessageContextMenuCommandInteraction,
   type SlashCommandOptionsOnlyBuilder,
 } from "discord.js";
 import { config } from "../config.js";
 import { askCommand } from "./ask.js";
+import {
+  messageContextCommands,
+  type MessageContextCommand,
+} from "./contextMenus.js";
 import { helpCommand } from "./help.js";
 import { modelCommand } from "./model.js";
 import { personaCommand } from "./persona.js";
@@ -42,11 +47,18 @@ const commandMap = new Map<string, SlashCommand>(
   commandList.map((cmd) => [cmd.data.name, cmd]),
 );
 
+const contextCommandMap = new Map<string, MessageContextCommand>(
+  messageContextCommands.map((cmd) => [cmd.data.name, cmd]),
+);
+
 export async function registerSlashCommands(
   applicationId: string,
 ): Promise<void> {
   const rest = new REST({ version: "10" }).setToken(config.discordToken);
-  const body = commandList.map((cmd) => cmd.data.toJSON());
+  const body = [
+    ...commandList.map((cmd) => cmd.data.toJSON()),
+    ...messageContextCommands.map((cmd) => cmd.data.toJSON()),
+  ];
 
   if (config.discordGuildId) {
     // 以前グローバル登録された古いコマンドが残っていると重複するためクリア
@@ -56,12 +68,12 @@ export async function registerSlashCommands(
       { body },
     );
     console.log(
-      `スラッシュコマンドをギルド (${config.discordGuildId}) に登録しました。`,
+      `スラッシュコマンド＆右クリックメニューをギルド (${config.discordGuildId}) に登録しました。`,
     );
   } else {
     await rest.put(Routes.applicationCommands(applicationId), { body });
     console.log(
-      "スラッシュコマンドをグローバルに登録しました（反映まで数分かかる場合があります）。",
+      "スラッシュコマンド＆右クリックメニューをグローバルに登録しました（反映まで数分かかる場合があります）。",
     );
   }
 }
@@ -70,6 +82,14 @@ export async function dispatchSlashCommand(
   interaction: ChatInputCommandInteraction,
 ): Promise<void> {
   const command = commandMap.get(interaction.commandName);
+  if (!command) return;
+  await command.execute(interaction);
+}
+
+export async function dispatchMessageContextMenu(
+  interaction: MessageContextMenuCommandInteraction,
+): Promise<void> {
+  const command = contextCommandMap.get(interaction.commandName);
   if (!command) return;
   await command.execute(interaction);
 }

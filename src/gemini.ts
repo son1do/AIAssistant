@@ -592,3 +592,51 @@ export async function searchWithGeminiStream(
     sources,
   };
 }
+
+export type MessageContextAction = "summarize" | "explain" | "translate_auto";
+
+const MESSAGE_ACTION_PROMPTS: Record<MessageContextAction, string> = {
+  summarize:
+    "以下のメッセージを日本語で分かりやすく簡潔に要約してください（重要ポイントを箇条書きで3〜5点程度）。",
+  explain:
+    "以下のメッセージの内容・専門用語・背景を、初心者にも分かりやすくかみ砕いて日本語で解説してください。",
+  translate_auto:
+    "以下のメッセージが日本語であれば自然な英語に、日本語以外の言語であれば自然な日本語に翻訳してください。翻訳結果のみを簡潔に出力してください。",
+};
+
+export async function runMessageActionStream(
+  channelId: string,
+  action: MessageContextAction,
+  targetText: string,
+  onText?: (accumulatedText: string) => void,
+): Promise<string> {
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: `${MESSAGE_ACTION_PROMPTS[action]}\n\n--- 対象メッセージ ---\n${targetText}\n--- ここまで ---`,
+        },
+      ],
+    },
+  ];
+
+  const primaryModel = getChannelModel(channelId);
+  const { text, usedModel } = await streamWithRetry(
+    contents,
+    {
+      label: `Gemini Context (${action})`,
+      model: primaryModel,
+      systemInstruction:
+        "あなたはDiscord上のメッセージを読みやすく要約・解説・翻訳する優秀なアシスタントです。",
+      thinkingLevel: ThinkingLevel.MEDIUM,
+    },
+    onText,
+  );
+
+  return appendFallbackNotice(
+    text || "（結果を生成できませんでした）",
+    primaryModel,
+    usedModel,
+  );
+}

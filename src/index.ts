@@ -1,5 +1,6 @@
 import { Client, Events, GatewayIntentBits, Partials } from "discord.js";
 import {
+  dispatchMessageContextMenu,
   dispatchSlashCommand,
   registerSlashCommands,
 } from "./commands/index.js";
@@ -38,8 +39,13 @@ client.once(Events.ClientReady, async (readyClient) => {
 });
 
 client.on(Events.InteractionCreate, async (interaction) => {
-  if (!interaction.isChatInputCommand()) return;
-  await dispatchSlashCommand(interaction);
+  if (interaction.isChatInputCommand()) {
+    await dispatchSlashCommand(interaction);
+    return;
+  }
+  if (interaction.isMessageContextMenuCommand()) {
+    await dispatchMessageContextMenu(interaction);
+  }
 });
 
 client.on(Events.MessageCreate, async (message) => {

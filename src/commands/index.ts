@@ -18,6 +18,7 @@ import { quizCommand } from "./quiz.js";
 import { remindCommand } from "./remind.js";
 import { resetCommand } from "./reset.js";
 import { searchCommand } from "./search.js";
+import { statusCommand } from "./status.js";
 import { summarizeCommand } from "./summarize.js";
 import { thinkingCommand } from "./thinking.js";
 import { threadCommand } from "./thread.js";
@@ -40,6 +41,7 @@ const commandList: SlashCommand[] = [
   quizCommand,
   remindCommand,
   resetCommand,
+  statusCommand,
   helpCommand,
 ];
 

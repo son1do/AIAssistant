@@ -49,6 +49,7 @@ export const helpCommand: SlashCommand = {
             "• **`/thinking [level]`**: 思考レベル（Low / Medium / High）を切り替え",
             "• **`/model [preset] [custom]`**: 使用する Gemini モデルを切り替え",
             "• **`/reset`**: このチャンネル / スレッドの会話履歴をリセット",
+            "• **`/status`**: Bot の稼働時間・Ping・メモリ・登録データ件数を確認",
             "• **`/help`**: このヘルプを表示",
           ].join("\n"),
         },

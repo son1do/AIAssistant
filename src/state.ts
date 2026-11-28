@@ -224,6 +224,17 @@ export function getUserReminders(userId: string): ReminderEntry[] {
   return getAllReminders().filter((r) => r.userId === userId);
 }
 
+export function getStateStats() {
+  return {
+    activeHistories: conversationStore.size,
+    personas: personaStore.size,
+    thinkingLevels: thinkingLevelStore.size,
+    models: modelStore.size,
+    chatThreads: activeChatThreads.size,
+    reminders: reminderStore.size,
+  };
+}
+
 // --- ローカル JSON 永続化 ---
 function persistState(): void {
   try {

@@ -39,6 +39,7 @@ export const helpCommand: SlashCommand = {
         {
           name: "🛠️ スラッシュコマンド",
           value: [
+            "• **`/search query:<調べたいこと>`**: Google 検索で最新情報を出典リンク付きで調査",
             "• **`/summarize [count] [focus]`**: 直近 5〜100 件の会話を要約",
             "• **`/url url:<URL> [prompt] [style]`**: Web 記事・ドキュメントを読み込んで要約＆質問",
             "• **`/thread [title] [prompt]`**: メンション不要で会話できる専用スレッドを作成",

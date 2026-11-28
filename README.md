@@ -7,6 +7,7 @@ Discord上で Google Gemini に問い合わせできる Bot です（TypeScript 
 - **メンション / リプライ対応**: `@Bot 質問内容` や Bot の返信へのリプライで会話できます
 - **スラッシュコマンド**:
   - `/ask prompt:<質問> [file:<ファイル>]` — Gemini に質問（画像 / PDF / テキスト / コード添付対応）
+  - `/search query:<調べたいこと>` — Google 検索で最新情報を調査し、出典リンク付きで回答
   - `/summarize [count:<件数>] [focus:<観点>]` — このチャンネルの直近 5〜100 件の会話を要約
   - `/url url:<URL> [prompt:<質問>] [style:<スタイル>]` — Web ページを読み込んで要約・質問に回答（URL Context 活用）
   - `/persona [preset:<プリセット>] [custom:<カスタム設定>]` — このチャンネルの Bot のキャラ・役割を切り替え（未指定で現在の設定を表示）

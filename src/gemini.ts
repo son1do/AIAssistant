@@ -161,11 +161,16 @@ async function generateWithRetry(
   throw lastError;
 }
 
+export interface SearchSource {
+  title: string;
+  uri: string;
+}
+
 async function streamWithRetry(
   contents: Content[],
   options: GenerateOptions,
   onText?: (accumulatedText: string) => void,
-): Promise<{ text: string; usedModel: string }> {
+): Promise<{ text: string; usedModel: string; sources: SearchSource[] }> {
   const models = getCandidateModels(options.model);
   let lastError: unknown;
 
@@ -177,6 +182,7 @@ async function streamWithRetry(
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
       let accumulated = "";
+      const sourceMap = new Map<string, SearchSource>();
 
       try {
         console.log(
@@ -202,9 +208,27 @@ async function streamWithRetry(
             accumulated += delta;
             onText?.(accumulated);
           }
+
+          const groundingChunks =
+            chunk.candidates?.[0]?.groundingMetadata?.groundingChunks;
+          if (groundingChunks) {
+            for (const gc of groundingChunks) {
+              const uri = gc.web?.uri?.trim();
+              if (uri && !sourceMap.has(uri)) {
+                sourceMap.set(uri, {
+                  title: gc.web?.title?.trim() || uri,
+                  uri,
+                });
+              }
+            }
+          }
         }
 
-        return { text: accumulated.trim(), usedModel: model };
+        return {
+          text: accumulated.trim(),
+          usedModel: model,
+          sources: [...sourceMap.values()],
+        };
       } catch (error) {
         lastError = error;
         const aborted = controller.signal.aborted;
@@ -531,4 +555,40 @@ export async function analyzeUrlStream(
     primaryModel,
     usedModel,
   );
+}
+
+export async function searchWithGeminiStream(
+  channelId: string,
+  query: string,
+  onText?: (accumulatedText: string) => void,
+): Promise<{ answer: string; sources: SearchSource[] }> {
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [{ text: query.trim() }],
+    },
+  ];
+
+  const primaryModel = getChannelModel(channelId);
+  const { text, usedModel, sources } = await streamWithRetry(
+    contents,
+    {
+      label: "Gemini Google Search",
+      model: primaryModel,
+      systemInstruction:
+        "あなたはGoogle検索を活用して最新の正確な情報を調査するアシスタントです。検索結果に基づいて、要点を分かりやすく日本語で簡潔に回答してください。",
+      thinkingLevel: ThinkingLevel.MEDIUM,
+      tools: [{ googleSearch: {} }],
+    },
+    onText,
+  );
+
+  return {
+    answer: appendFallbackNotice(
+      text || "（検索結果から回答を生成できませんでした）",
+      primaryModel,
+      usedModel,
+    ),
+    sources,
+  };
 }

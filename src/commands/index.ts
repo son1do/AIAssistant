@@ -12,6 +12,7 @@ import { personaCommand } from "./persona.js";
 import { quizCommand } from "./quiz.js";
 import { remindCommand } from "./remind.js";
 import { resetCommand } from "./reset.js";
+import { searchCommand } from "./search.js";
 import { summarizeCommand } from "./summarize.js";
 import { thinkingCommand } from "./thinking.js";
 import { threadCommand } from "./thread.js";
@@ -24,6 +25,7 @@ export interface SlashCommand {
 
 const commandList: SlashCommand[] = [
   askCommand,
+  searchCommand,
   summarizeCommand,
   urlCommand,
   personaCommand,

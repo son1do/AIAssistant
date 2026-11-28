@@ -17,6 +17,9 @@ import { config } from "./config.js";
 import {
   askGeminiStream,
   clearHistory,
+  getChannelPersona,
+  setChannelCustomPersona,
+  setChannelPersonaPreset,
   summarizeConversationStream,
   translateText,
 } from "./gemini.js";
@@ -73,6 +76,30 @@ const commands = [
       option
         .setName("focus")
         .setDescription("特に注目したい話題や観点（任意）")
+        .setRequired(false),
+    ),
+  new SlashCommandBuilder()
+    .setName("persona")
+    .setDescription("このチャンネルでのBotのキャラ・役割を切り替えます（未指定で現在の設定を表示）")
+    .addStringOption((option) =>
+      option
+        .setName("preset")
+        .setDescription("プリセットから選ぶ")
+        .addChoices(
+          { name: "標準アシスタント", value: "default" },
+          { name: "コードレビュアー", value: "reviewer" },
+          { name: "英語の先生", value: "english" },
+          { name: "関西弁の友達", value: "kansai" },
+          { name: "やさしい先生", value: "teacher" },
+          { name: "厳しめフィードバック", value: "strict" },
+        )
+        .setRequired(false),
+    )
+    .addStringOption((option) =>
+      option
+        .setName("custom")
+        .setDescription("自由入力でキャラや口調を設定（指定するとpresetより優先）")
+        .setMaxLength(1000)
         .setRequired(false),
     ),
   new SlashCommandBuilder()
@@ -179,6 +206,34 @@ function createStreamUpdater(updateFn: (content: string) => Promise<unknown>) {
 async function handleSlashCommand(
   interaction: ChatInputCommandInteraction,
 ): Promise<void> {
+  if (interaction.commandName === "persona") {
+    const preset = interaction.options.getString("preset");
+    const custom = interaction.options.getString("custom")?.trim();
+
+    if (custom) {
+      const updated = setChannelCustomPersona(interaction.channelId, custom);
+      await interaction.reply(
+        `🎭 このチャンネルのキャラを **${updated.label}** に変更しました。\n> ${updated.instruction}\n\n（※前の会話の口調が残る場合は \`/reset\` で履歴をリセットしてください）`,
+      );
+      return;
+    }
+
+    if (preset) {
+      const updated = setChannelPersonaPreset(interaction.channelId, preset);
+      await interaction.reply(
+        `🎭 このチャンネルのキャラを **${updated.label}** に変更しました。\n（※前の会話の口調が残る場合は \`/reset\` で履歴をリセットしてください）`,
+      );
+      return;
+    }
+
+    const current = getChannelPersona(interaction.channelId);
+    await interaction.reply({
+      content: `🎭 現在のこのチャンネルのキャラ: **${current.label}**\n> ${current.instruction}`,
+      ephemeral: true,
+    });
+    return;
+  }
+
   if (interaction.commandName === "reset") {
     const cleared = clearHistory(interaction.channelId);
     await interaction.reply({

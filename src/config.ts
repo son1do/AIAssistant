@@ -8,10 +8,19 @@ function requireEnv(name: string): string {
   return value;
 }
 
+const geminiModel = process.env.GEMINI_MODEL?.trim() || "gemini-4-hydrogen";
+const rawFallbackModels =
+  process.env.GEMINI_FALLBACK_MODELS ?? "gemini-3.8-flash";
+const geminiFallbackModels = rawFallbackModels
+  .split(",")
+  .map((m) => m.trim())
+  .filter((m) => m.length > 0 && m !== geminiModel);
+
 export const config = {
   discordToken: requireEnv("DISCORD_TOKEN"),
   geminiApiKey: requireEnv("GEMINI_API_KEY"),
-  geminiModel: process.env.GEMINI_MODEL?.trim() || "gemini-4-hydrogen",
+  geminiModel,
+  geminiFallbackModels,
   systemInstruction:
     process.env.SYSTEM_INSTRUCTION?.trim() ||
     "あなたは親切で簡潔に回答するDiscord上のAIアシスタントです。日本語で分かりやすく答えてください。",

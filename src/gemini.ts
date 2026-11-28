@@ -5,6 +5,7 @@ import {
   type Part,
 } from "@google/genai";
 import { config } from "./config.js";
+import { getErrorStatus, isLongQuotaLimit } from "./discord/stream.js";
 import {
   getChannelPersona,
   getChannelThinkingLevel,
@@ -29,27 +30,46 @@ export type AttachmentInput =
     };
 
 const RETRYABLE_STATUS_CODES = new Set([429, 500, 503, 504]);
+const FALLBACK_STATUS_CODES = new Set([404, 429, 500, 503, 504]);
 const MAX_RETRIES = 2;
 const REQUEST_TIMEOUT_MS = 60_000;
-
-function getErrorStatus(error: unknown): number | undefined {
-  if (typeof error === "object" && error !== null && "status" in error) {
-    const status = (error as { status?: unknown }).status;
-    if (typeof status === "number") return status;
-  }
-  return undefined;
-}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function isRetryable(error: unknown, aborted: boolean): boolean {
+function isRetryableSameModel(error: unknown, aborted: boolean): boolean {
   if (aborted || (error instanceof Error && error.name === "AbortError")) {
     return true;
   }
   const status = getErrorStatus(error);
-  return status !== undefined && RETRYABLE_STATUS_CODES.has(status);
+  if (status === undefined || !RETRYABLE_STATUS_CODES.has(status)) {
+    return false;
+  }
+  // 長時間のクォータ制限（1日上限・60秒以上の待機・limit:0）は同じモデルで無駄リトライしない
+  if (status === 429 && isLongQuotaLimit(error)) {
+    return false;
+  }
+  return true;
+}
+
+function shouldFallbackModel(error: unknown, aborted: boolean): boolean {
+  if (aborted || (error instanceof Error && error.name === "AbortError")) {
+    return true;
+  }
+  const status = getErrorStatus(error);
+  return status !== undefined && FALLBACK_STATUS_CODES.has(status);
+}
+
+function getCandidateModels(): string[] {
+  return [config.geminiModel, ...config.geminiFallbackModels];
+}
+
+function appendFallbackNotice(text: string, usedModel: string): string {
+  if (usedModel === config.geminiModel) {
+    return text;
+  }
+  return `${text}\n\n_※ \`${config.geminiModel}\` が上限または混雑中のため、\`${usedModel}\` に自動フォールバックして回答しました_`;
 }
 
 interface GenerateOptions {
@@ -58,43 +78,64 @@ interface GenerateOptions {
   thinkingLevel?: ThinkingLevel;
 }
 
-async function generateWithRetry(contents: Content[], options: GenerateOptions) {
+async function generateWithRetry(
+  contents: Content[],
+  options: GenerateOptions,
+): Promise<{ text: string; usedModel: string }> {
+  const models = getCandidateModels();
   let lastError: unknown;
 
-  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  for (let mIndex = 0; mIndex < models.length; mIndex++) {
+    const model = models[mIndex];
+    const hasNextModel = mIndex < models.length - 1;
 
-    try {
-      console.log(
-        `[${options.label}] 問い合わせ中 (model: ${config.geminiModel}, attempt: ${attempt + 1}/${MAX_RETRIES + 1})...`,
-      );
-      return await ai.models.generateContent({
-        model: config.geminiModel,
-        contents,
-        config: {
-          systemInstruction: options.systemInstruction ?? config.systemInstruction,
-          ...(options.thinkingLevel
-            ? { thinkingConfig: { thinkingLevel: options.thinkingLevel } }
-            : {}),
-          abortSignal: controller.signal,
-        },
-      });
-    } catch (error) {
-      lastError = error;
-      const aborted = controller.signal.aborted;
-      if (attempt < MAX_RETRIES && isRetryable(error, aborted)) {
-        const delayMs = 1000 * (attempt + 1);
-        const reason = aborted ? "タイムアウト" : `一時エラー (${getErrorStatus(error)})`;
-        console.warn(
-          `[${options.label}] ${reason}。${delayMs}ms 後にリトライします (${attempt + 1}/${MAX_RETRIES})...`,
+    for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+      try {
+        console.log(
+          `[${options.label}] 問い合わせ中 (model: ${model}, attempt: ${attempt + 1}/${MAX_RETRIES + 1})...`,
         );
-        await sleep(delayMs);
-        continue;
+        const response = await ai.models.generateContent({
+          model,
+          contents,
+          config: {
+            systemInstruction:
+              options.systemInstruction ?? config.systemInstruction,
+            ...(options.thinkingLevel
+              ? { thinkingConfig: { thinkingLevel: options.thinkingLevel } }
+              : {}),
+            abortSignal: controller.signal,
+          },
+        });
+        return { text: response.text?.trim() || "", usedModel: model };
+      } catch (error) {
+        lastError = error;
+        const aborted = controller.signal.aborted;
+        const status = getErrorStatus(error);
+
+        if (attempt < MAX_RETRIES && isRetryableSameModel(error, aborted)) {
+          const delayMs = 1000 * (attempt + 1);
+          const reason = aborted ? "タイムアウト" : `一時エラー (${status})`;
+          console.warn(
+            `[${options.label}] ${reason}。${delayMs}ms 後にリトライします (${attempt + 1}/${MAX_RETRIES})...`,
+          );
+          await sleep(delayMs);
+          continue;
+        }
+
+        if (hasNextModel && shouldFallbackModel(error, aborted)) {
+          console.warn(
+            `[${options.label}] ${model} でエラー (${aborted ? "timeout" : status})。フォールバックモデル ${models[mIndex + 1]} に切り替えます...`,
+          );
+          break;
+        }
+
+        throw error;
+      } finally {
+        clearTimeout(timeout);
       }
-      throw error;
-    } finally {
-      clearTimeout(timeout);
     }
   }
 
@@ -105,59 +146,74 @@ async function streamWithRetry(
   contents: Content[],
   options: GenerateOptions,
   onText?: (accumulatedText: string) => void,
-): Promise<string> {
+): Promise<{ text: string; usedModel: string }> {
+  const models = getCandidateModels();
   let lastError: unknown;
 
-  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-    let accumulated = "";
+  for (let mIndex = 0; mIndex < models.length; mIndex++) {
+    const model = models[mIndex];
+    const hasNextModel = mIndex < models.length - 1;
 
-    try {
-      console.log(
-        `[${options.label}] 問い合わせ中 (model: ${config.geminiModel}, attempt: ${attempt + 1}/${MAX_RETRIES + 1})...`,
-      );
-      const stream = await ai.models.generateContentStream({
-        model: config.geminiModel,
-        contents,
-        config: {
-          systemInstruction: options.systemInstruction ?? config.systemInstruction,
-          ...(options.thinkingLevel
-            ? { thinkingConfig: { thinkingLevel: options.thinkingLevel } }
-            : {}),
-          abortSignal: controller.signal,
-        },
-      });
+    for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+      let accumulated = "";
 
-      for await (const chunk of stream) {
-        const delta = chunk.text;
-        if (delta) {
-          accumulated += delta;
-          onText?.(accumulated);
-        }
-      }
-
-      return accumulated.trim();
-    } catch (error) {
-      lastError = error;
-      const aborted = controller.signal.aborted;
-      // まだ文字を出力していない段階の一時エラーのみリトライ
-      if (
-        accumulated.length === 0 &&
-        attempt < MAX_RETRIES &&
-        isRetryable(error, aborted)
-      ) {
-        const delayMs = 1000 * (attempt + 1);
-        const reason = aborted ? "タイムアウト" : `一時エラー (${getErrorStatus(error)})`;
-        console.warn(
-          `[${options.label}] ${reason}。${delayMs}ms 後にリトライします (${attempt + 1}/${MAX_RETRIES})...`,
+      try {
+        console.log(
+          `[${options.label}] 問い合わせ中 (model: ${model}, attempt: ${attempt + 1}/${MAX_RETRIES + 1})...`,
         );
-        await sleep(delayMs);
-        continue;
+        const stream = await ai.models.generateContentStream({
+          model,
+          contents,
+          config: {
+            systemInstruction:
+              options.systemInstruction ?? config.systemInstruction,
+            ...(options.thinkingLevel
+              ? { thinkingConfig: { thinkingLevel: options.thinkingLevel } }
+              : {}),
+            abortSignal: controller.signal,
+          },
+        });
+
+        for await (const chunk of stream) {
+          const delta = chunk.text;
+          if (delta) {
+            accumulated += delta;
+            onText?.(accumulated);
+          }
+        }
+
+        return { text: accumulated.trim(), usedModel: model };
+      } catch (error) {
+        lastError = error;
+        const aborted = controller.signal.aborted;
+        const status = getErrorStatus(error);
+
+        // まだ文字を出力していない段階のみリトライ / フォールバック
+        if (accumulated.length === 0) {
+          if (attempt < MAX_RETRIES && isRetryableSameModel(error, aborted)) {
+            const delayMs = 1000 * (attempt + 1);
+            const reason = aborted ? "タイムアウト" : `一時エラー (${status})`;
+            console.warn(
+              `[${options.label}] ${reason}。${delayMs}ms 後にリトライします (${attempt + 1}/${MAX_RETRIES})...`,
+            );
+            await sleep(delayMs);
+            continue;
+          }
+
+          if (hasNextModel && shouldFallbackModel(error, aborted)) {
+            console.warn(
+              `[${options.label}] ${model} でエラー (${aborted ? "timeout" : status})。フォールバックモデル ${models[mIndex + 1]} に切り替えます...`,
+            );
+            break;
+          }
+        }
+
+        throw error;
+      } finally {
+        clearTimeout(timeout);
       }
-      throw error;
-    } finally {
-      clearTimeout(timeout);
     }
   }
 
@@ -203,12 +259,12 @@ export async function askGemini(
 
   const contents: Content[] = [...history, { role: "user", parts: userParts }];
   const persona = getChannelPersona(channelId);
-  const response = await generateWithRetry(contents, {
+  const { text, usedModel } = await generateWithRetry(contents, {
     label: `Gemini (${persona.label}, ${getChannelThinkingLevelKey(channelId)})`,
     systemInstruction: persona.instruction,
     thinkingLevel: getChannelThinkingLevel(channelId),
   });
-  const replyText = response.text?.trim() || "（回答を生成できませんでした）";
+  const replyText = text || "（回答を生成できませんでした）";
 
   saveHistory(
     channelId,
@@ -217,7 +273,7 @@ export async function askGemini(
     attachments.map((a) => a.name),
     replyText,
   );
-  return replyText;
+  return appendFallbackNotice(replyText, usedModel);
 }
 
 export async function askGeminiStream(
@@ -235,7 +291,7 @@ export async function askGeminiStream(
 
   const contents: Content[] = [...history, { role: "user", parts: userParts }];
   const persona = getChannelPersona(channelId);
-  const text = await streamWithRetry(
+  const { text, usedModel } = await streamWithRetry(
     contents,
     {
       label: `Gemini Stream (${persona.label}, ${getChannelThinkingLevelKey(channelId)})`,
@@ -253,7 +309,7 @@ export async function askGeminiStream(
     attachments.map((a) => a.name),
     replyText,
   );
-  return replyText;
+  return appendFallbackNotice(replyText, usedModel);
 }
 
 export async function translateText(
@@ -271,14 +327,17 @@ export async function translateText(
     },
   ];
 
-  const response = await generateWithRetry(contents, {
+  const { text: translated, usedModel } = await generateWithRetry(contents, {
     label: `Gemini Translate (${targetLanguage})`,
     systemInstruction:
       "あなたは正確で自然な翻訳を行うプロの翻訳者です。指定された言語への翻訳結果のみを出力してください。",
     thinkingLevel: ThinkingLevel.MEDIUM,
   });
 
-  return response.text?.trim() || "（翻訳を生成できませんでした）";
+  return appendFallbackNotice(
+    translated || "（翻訳を生成できませんでした）",
+    usedModel,
+  );
 }
 
 export async function summarizeConversationStream(
@@ -301,7 +360,7 @@ export async function summarizeConversationStream(
     },
   ];
 
-  const text = await streamWithRetry(
+  const { text, usedModel } = await streamWithRetry(
     contents,
     {
       label: "Gemini Summarize",
@@ -312,5 +371,8 @@ export async function summarizeConversationStream(
     onText,
   );
 
-  return text || "（要約を生成できませんでした）";
+  return appendFallbackNotice(
+    text || "（要約を生成できませんでした）",
+    usedModel,
+  );
 }

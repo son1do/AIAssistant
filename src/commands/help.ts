@@ -1,0 +1,66 @@
+import {
+  EmbedBuilder,
+  SlashCommandBuilder,
+  type ChatInputCommandInteraction,
+} from "discord.js";
+import { config } from "../config.js";
+import {
+  THINKING_LEVEL_LABELS,
+  getChannelPersona,
+  getChannelThinkingLevelKey,
+} from "../state.js";
+import type { SlashCommand } from "./index.js";
+
+export const helpCommand: SlashCommand = {
+  data: new SlashCommandBuilder()
+    .setName("help")
+    .setDescription("このBotでできることやコマンド一覧を表示します"),
+
+  async execute(interaction: ChatInputCommandInteraction): Promise<void> {
+    const persona = getChannelPersona(interaction.channelId);
+    const thinkingKey = getChannelThinkingLevelKey(interaction.channelId);
+
+    const embed = new EmbedBuilder()
+      .setColor(0x4285f4)
+      .setTitle("🤖 AI Assistant ヘルプ")
+      .setDescription(
+        "Google Gemini を使って会話・要約・翻訳・ファイル読み込みなどができる Bot です。",
+      )
+      .addFields(
+        {
+          name: "💬 会話・質問",
+          value: [
+            "• **`@メンション` / リプライ**: そのまま話しかけて連続会話",
+            "• **`/ask prompt:<質問> [file:<ファイル>]`**: 質問・ファイル解析",
+            "• **対応ファイル**: 画像（PNG/JPG/WebP/GIF）、PDF、テキスト、各種ソースコード",
+          ].join("\n"),
+        },
+        {
+          name: "🛠️ スラッシュコマンド",
+          value: [
+            "• **`/summarize [count] [focus]`**: 直近 5〜100 件の会話を要約",
+            "• **`/thread [title] [prompt]`**: メンション不要で会話できる専用スレッドを作成",
+            "• **`/persona [preset] [custom]`**: チャンネルごとのキャラ・役割を切り替え",
+            "• **`/thinking [level]`**: 思考レベル（Low / Medium / High）を切り替え",
+            "• **`/reset`**: このチャンネル / スレッドの会話履歴をリセット",
+            "• **`/help`**: このヘルプを表示",
+          ].join("\n"),
+        },
+        {
+          name: "🌐 リアクション翻訳",
+          value:
+            "任意のメッセージに国旗絵文字（🇯🇵 🇺🇸 🇬🇧 🇰🇷 🇨🇳 🇹🇼 🇫🇷 🇩🇪 🇪🇸 🇮🇹 🇵🇹 🇧🇷 🇷🇺）でリアクションすると、その言語に自動翻訳して返信します。",
+        },
+        {
+          name: "⚙️ このチャンネルの現在設定",
+          value: [
+            `• **モデル**: \`${config.geminiModel}\``,
+            `• **キャラ**: ${persona.label}`,
+            `• **思考レベル**: ${THINKING_LEVEL_LABELS[thinkingKey]}`,
+          ].join("\n"),
+        },
+      );
+
+    await interaction.reply({ embeds: [embed], ephemeral: true });
+  },
+};

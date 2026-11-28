@@ -6,6 +6,7 @@ import {
 } from "discord.js";
 import { config } from "../config.js";
 import { askCommand } from "./ask.js";
+import { helpCommand } from "./help.js";
 import { personaCommand } from "./persona.js";
 import { resetCommand } from "./reset.js";
 import { summarizeCommand } from "./summarize.js";
@@ -24,6 +25,7 @@ const commandList: SlashCommand[] = [
   thinkingCommand,
   threadCommand,
   resetCommand,
+  helpCommand,
 ];
 
 const commandMap = new Map<string, SlashCommand>(

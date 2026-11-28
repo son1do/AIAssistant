@@ -40,6 +40,7 @@ export const helpCommand: SlashCommand = {
           value: [
             "• **`/summarize [count] [focus]`**: 直近 5〜100 件の会話を要約",
             "• **`/thread [title] [prompt]`**: メンション不要で会話できる専用スレッドを作成",
+            "• **`/quiz topic:<テーマ> [difficulty] [seconds]`**: 複数人参加できるボタン付き 4 択クイズを出題",
             "• **`/persona [preset] [custom]`**: チャンネルごとのキャラ・役割を切り替え",
             "• **`/thinking [level]`**: 思考レベル（Low / Medium / High）を切り替え",
             "• **`/reset`**: このチャンネル / スレッドの会話履歴をリセット",

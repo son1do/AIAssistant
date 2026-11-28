@@ -76,6 +76,7 @@ interface GenerateOptions {
   label: string;
   systemInstruction?: string;
   thinkingLevel?: ThinkingLevel;
+  responseMimeType?: string;
 }
 
 async function generateWithRetry(
@@ -105,6 +106,9 @@ async function generateWithRetry(
               options.systemInstruction ?? config.systemInstruction,
             ...(options.thinkingLevel
               ? { thinkingConfig: { thinkingLevel: options.thinkingLevel } }
+              : {}),
+            ...(options.responseMimeType
+              ? { responseMimeType: options.responseMimeType }
               : {}),
             abortSignal: controller.signal,
           },
@@ -375,4 +379,84 @@ export async function summarizeConversationStream(
     text || "（要約を生成できませんでした）",
     usedModel,
   );
+}
+
+export type QuizDifficulty = "easy" | "normal" | "hard";
+
+export interface QuizQuestion {
+  question: string;
+  choices: [string, string, string, string];
+  correctIndex: number;
+  explanation: string;
+}
+
+const DIFFICULTY_DESCRIPTION: Record<QuizDifficulty, string> = {
+  easy: "かんたん（基本レベル）",
+  normal: "ふつう（一般教養〜やや専門）",
+  hard: "むずかしい（マニアック・高難度）",
+};
+
+export async function generateQuiz(
+  topic: string,
+  difficulty: QuizDifficulty = "normal",
+): Promise<QuizQuestion> {
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            `テーマ「${topic.trim()}」、難易度「${DIFFICULTY_DESCRIPTION[difficulty]}」で日本語の4択クイズを1問作成してください。`,
+            "必ず以下のJSON形式のみを出力してください：",
+            `{`,
+            `  "question": "問題文",`,
+            `  "choices": ["選択肢A", "選択肢B", "選択肢C", "選択肢D"],`,
+            `  "correctIndex": 0,`,
+            `  "explanation": "簡潔で分かりやすい解説（2〜3文）"`,
+            `}`,
+            "注意: correctIndex は 0〜3 の整数（0=A, 1=B, 2=C, 3=D）にし、正解の位置は毎回ランダムにばらけるようにしてください。選択肢テキストの先頭に「A.」などの記号は付けないでください。",
+          ].join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: `Gemini Quiz (${topic.slice(0, 20)})`,
+    systemInstruction:
+      "あなたは面白い4択クイズを作るプロのクイズ作家です。事実に基づいた正確な問題と解説を必ず有効なJSONで出力してください。",
+    thinkingLevel: ThinkingLevel.MEDIUM,
+    responseMimeType: "application/json",
+  });
+
+  const cleaned = text
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+  const parsed = JSON.parse(cleaned) as Partial<QuizQuestion>;
+
+  if (
+    typeof parsed.question !== "string" ||
+    !Array.isArray(parsed.choices) ||
+    parsed.choices.length !== 4 ||
+    parsed.choices.some((c) => typeof c !== "string") ||
+    typeof parsed.correctIndex !== "number" ||
+    parsed.correctIndex < 0 ||
+    parsed.correctIndex > 3 ||
+    typeof parsed.explanation !== "string"
+  ) {
+    throw new Error("クイズデータの形式が不正でした。");
+  }
+
+  return {
+    question: parsed.question.trim(),
+    choices: parsed.choices.map((c) => c.trim()) as [
+      string,
+      string,
+      string,
+      string,
+    ],
+    correctIndex: Math.floor(parsed.correctIndex),
+    explanation: parsed.explanation.trim(),
+  };
 }

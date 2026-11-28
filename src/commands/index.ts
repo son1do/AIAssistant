@@ -8,6 +8,7 @@ import { config } from "../config.js";
 import { askCommand } from "./ask.js";
 import { helpCommand } from "./help.js";
 import { personaCommand } from "./persona.js";
+import { quizCommand } from "./quiz.js";
 import { resetCommand } from "./reset.js";
 import { summarizeCommand } from "./summarize.js";
 import { thinkingCommand } from "./thinking.js";
@@ -24,6 +25,7 @@ const commandList: SlashCommand[] = [
   personaCommand,
   thinkingCommand,
   threadCommand,
+  quizCommand,
   resetCommand,
   helpCommand,
 ];

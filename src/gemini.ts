@@ -271,3 +271,81 @@ export async function translateText(
 
   return response.text?.trim() || "（翻訳を生成できませんでした）";
 }
+
+export async function summarizeConversationStream(
+  transcript: string,
+  focus?: string,
+  onText?: (accumulatedText: string) => void,
+): Promise<string> {
+  const focusLine = focus?.trim()
+    ? `\n特に注目してほしい観点: 「${focus.trim()}」`
+    : "";
+
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: `以下はDiscordチャンネルの直近の会話ログです。キャッチアップしやすいように日本語で分かりやすく要約してください。${focusLine}\n\n出力形式:\n### 📌 主な話題\n- ...\n\n### ✅ 決まったこと\n- ...（該当がなければ省略）\n\n### 📝 TODO・次のアクション\n- ...（該当がなければ省略）\n\n--- 会話ログ ---\n${transcript}\n--- ここまで ---`,
+        },
+      ],
+    },
+  ];
+
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    let accumulated = "";
+
+    try {
+      console.log(
+        `[Gemini Summarize] 要約中 (model: ${config.geminiModel}, attempt: ${attempt + 1}/${MAX_RETRIES + 1})...`,
+      );
+      const stream = await ai.models.generateContentStream({
+        model: config.geminiModel,
+        contents,
+        config: {
+          systemInstruction:
+            "あなたはDiscordの会話を簡潔かつ正確にまとめる優秀な書記アシスタントです。重要なポイント・決定事項・TODOを漏れなく整理して日本語で出力してください。",
+          thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM },
+          abortSignal: controller.signal,
+        },
+      });
+
+      for await (const chunk of stream) {
+        const delta = chunk.text;
+        if (delta) {
+          accumulated += delta;
+          onText?.(accumulated);
+        }
+      }
+
+      return accumulated.trim() || "（要約を生成できませんでした）";
+    } catch (error) {
+      lastError = error;
+      const status = getErrorStatus(error);
+      const isAbort =
+        error instanceof Error &&
+        (error.name === "AbortError" || controller.signal.aborted);
+
+      if (
+        accumulated.length === 0 &&
+        attempt < MAX_RETRIES &&
+        (isAbort || (status !== undefined && RETRYABLE_STATUS_CODES.has(status)))
+      ) {
+        const delayMs = 1000 * (attempt + 1);
+        console.warn(
+          `[Gemini Summarize] ${isAbort ? "タイムアウト" : `一時エラー (${status})`}。${delayMs}ms 後にリトライします (${attempt + 1}/${MAX_RETRIES})...`,
+        );
+        await sleep(delayMs);
+        continue;
+      }
+      throw error;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  throw lastError;
+}

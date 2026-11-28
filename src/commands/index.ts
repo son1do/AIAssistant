@@ -1,0 +1,63 @@
+import {
+  REST,
+  Routes,
+  type ChatInputCommandInteraction,
+  type SlashCommandOptionsOnlyBuilder,
+} from "discord.js";
+import { config } from "../config.js";
+import { askCommand } from "./ask.js";
+import { personaCommand } from "./persona.js";
+import { resetCommand } from "./reset.js";
+import { summarizeCommand } from "./summarize.js";
+import { thinkingCommand } from "./thinking.js";
+import { threadCommand } from "./thread.js";
+
+export interface SlashCommand {
+  data: Pick<SlashCommandOptionsOnlyBuilder, "name" | "toJSON">;
+  execute(interaction: ChatInputCommandInteraction): Promise<void>;
+}
+
+const commandList: SlashCommand[] = [
+  askCommand,
+  summarizeCommand,
+  personaCommand,
+  thinkingCommand,
+  threadCommand,
+  resetCommand,
+];
+
+const commandMap = new Map<string, SlashCommand>(
+  commandList.map((cmd) => [cmd.data.name, cmd]),
+);
+
+export async function registerSlashCommands(
+  applicationId: string,
+): Promise<void> {
+  const rest = new REST({ version: "10" }).setToken(config.discordToken);
+  const body = commandList.map((cmd) => cmd.data.toJSON());
+
+  if (config.discordGuildId) {
+    // 以前グローバル登録された古いコマンドが残っていると重複するためクリア
+    await rest.put(Routes.applicationCommands(applicationId), { body: [] });
+    await rest.put(
+      Routes.applicationGuildCommands(applicationId, config.discordGuildId),
+      { body },
+    );
+    console.log(
+      `スラッシュコマンドをギルド (${config.discordGuildId}) に登録しました。`,
+    );
+  } else {
+    await rest.put(Routes.applicationCommands(applicationId), { body });
+    console.log(
+      "スラッシュコマンドをグローバルに登録しました（反映まで数分かかる場合があります）。",
+    );
+  }
+}
+
+export async function dispatchSlashCommand(
+  interaction: ChatInputCommandInteraction,
+): Promise<void> {
+  const command = commandMap.get(interaction.commandName);
+  if (!command) return;
+  await command.execute(interaction);
+}

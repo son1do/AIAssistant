@@ -5,11 +5,20 @@ import { config } from "./config.js";
 
 const STATE_FILE_PATH = path.resolve(process.cwd(), "data", "state.json");
 
+export interface ReminderEntry {
+  id: string;
+  channelId: string;
+  userId: string;
+  message: string;
+  remindAt: number;
+}
+
 interface PersistedState {
   personas?: Record<string, PersonaConfig>;
   thinkingLevels?: Record<string, ThinkingLevelKey>;
   models?: Record<string, string>;
   chatThreads?: string[];
+  reminders?: ReminderEntry[];
 }
 
 // --- 会話履歴 ---
@@ -193,6 +202,28 @@ export function isRegisteredChatThread(threadId: string): boolean {
   return activeChatThreads.has(threadId);
 }
 
+// --- リマインダー ---
+const reminderStore = new Map<string, ReminderEntry>();
+
+export function addReminder(entry: ReminderEntry): void {
+  reminderStore.set(entry.id, entry);
+  persistState();
+}
+
+export function removeReminder(id: string): boolean {
+  const deleted = reminderStore.delete(id);
+  if (deleted) persistState();
+  return deleted;
+}
+
+export function getAllReminders(): ReminderEntry[] {
+  return [...reminderStore.values()].sort((a, b) => a.remindAt - b.remindAt);
+}
+
+export function getUserReminders(userId: string): ReminderEntry[] {
+  return getAllReminders().filter((r) => r.userId === userId);
+}
+
 // --- ローカル JSON 永続化 ---
 function persistState(): void {
   try {
@@ -204,6 +235,7 @@ function persistState(): void {
       thinkingLevels: Object.fromEntries(thinkingLevelStore),
       models: Object.fromEntries(modelStore),
       chatThreads: [...activeChatThreads],
+      reminders: [...reminderStore.values()],
     };
 
     const tmpPath = `${STATE_FILE_PATH}.tmp`;
@@ -260,8 +292,23 @@ function loadState(): void {
       }
     }
 
+    if (Array.isArray(parsed.reminders)) {
+      for (const r of parsed.reminders) {
+        if (
+          r &&
+          typeof r.id === "string" &&
+          typeof r.channelId === "string" &&
+          typeof r.userId === "string" &&
+          typeof r.message === "string" &&
+          typeof r.remindAt === "number"
+        ) {
+          reminderStore.set(r.id, r);
+        }
+      }
+    }
+
     console.log(
-      `[State] 保存済み設定を読み込みました (persona: ${personaStore.size}件, thinking: ${thinkingLevelStore.size}件, model: ${modelStore.size}件, thread: ${activeChatThreads.size}件)`,
+      `[State] 保存済み設定を読み込みました (persona: ${personaStore.size}件, thinking: ${thinkingLevelStore.size}件, model: ${modelStore.size}件, thread: ${activeChatThreads.size}件, reminder: ${reminderStore.size}件)`,
     );
   } catch (error) {
     console.error("[State] 保存済み設定の読み込みに失敗しました:", error);

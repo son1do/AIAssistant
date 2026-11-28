@@ -8,10 +8,18 @@ import { config } from "./config.js";
 
 const ai = new GoogleGenAI({ apiKey: config.geminiApiKey });
 
-export interface ImageInput {
-  mimeType: string;
-  base64Data: string;
-}
+export type AttachmentInput =
+  | {
+      kind: "inline";
+      name: string;
+      mimeType: string;
+      base64Data: string;
+    }
+  | {
+      kind: "text";
+      name: string;
+      content: string;
+    };
 
 // チャンネル / スレッドIDごとの会話履歴
 const conversationStore = new Map<string, Content[]>();
@@ -90,20 +98,46 @@ async function generateWithRetry(
   throw lastError;
 }
 
+function buildUserParts(
+  prompt: string,
+  attachments: AttachmentInput[],
+): Part[] {
+  const userParts: Part[] = [];
+  if (prompt.trim()) {
+    userParts.push({ text: prompt.trim() });
+  }
+  for (const attachment of attachments) {
+    if (attachment.kind === "inline") {
+      userParts.push({
+        inlineData: {
+          mimeType: attachment.mimeType,
+          data: attachment.base64Data,
+        },
+      });
+    } else {
+      userParts.push({
+        text: `--- 添付ファイル: ${attachment.name} ---\n${attachment.content}\n--- ここまで ---`,
+      });
+    }
+  }
+  return userParts;
+}
+
 function saveHistory(
   channelId: string,
   history: Content[],
   prompt: string,
-  imageCount: number,
+  attachments: AttachmentInput[],
   replyText: string,
 ): void {
-  // 履歴にはテキスト部分を中心に保存（画像データによるメモリ肥大化を防止）
+  // 履歴にはテキスト部分を中心に保存（ファイルデータによるメモリ肥大化を防止）
+  const attachmentSummary =
+    attachments.length > 0
+      ? ` [添付ファイル: ${attachments.map((a) => a.name).join(", ")}]`
+      : "";
   const historyUserParts: Part[] = [
     {
-      text:
-        imageCount > 0
-          ? `${prompt.trim() || "（画像を送信）"} [添付画像 ${imageCount}件]`
-          : prompt.trim(),
+      text: `${prompt.trim() || "（ファイルを送信）"}${attachmentSummary}`,
     },
   ];
 
@@ -123,58 +157,34 @@ function saveHistory(
 export async function askGemini(
   channelId: string,
   prompt: string,
-  images: ImageInput[] = [],
+  attachments: AttachmentInput[] = [],
 ): Promise<string> {
   const history = conversationStore.get(channelId) ?? [];
-
-  const userParts: Part[] = [];
-  if (prompt.trim()) {
-    userParts.push({ text: prompt.trim() });
-  }
-  for (const image of images) {
-    userParts.push({
-      inlineData: {
-        mimeType: image.mimeType,
-        data: image.base64Data,
-      },
-    });
-  }
+  const userParts = buildUserParts(prompt, attachments);
 
   if (userParts.length === 0) {
-    return "質問内容を入力するか、画像を添付してください。";
+    return "質問内容を入力するか、ファイル（画像 / PDF / テキスト / コード）を添付してください。";
   }
 
   const contents: Content[] = [...history, { role: "user", parts: userParts }];
   const response = await generateWithRetry(contents);
   const replyText = response.text?.trim() || "（回答を生成できませんでした）";
 
-  saveHistory(channelId, history, prompt, images.length, replyText);
+  saveHistory(channelId, history, prompt, attachments, replyText);
   return replyText;
 }
 
 export async function askGeminiStream(
   channelId: string,
   prompt: string,
-  images: ImageInput[] = [],
+  attachments: AttachmentInput[] = [],
   onText?: (accumulatedText: string) => void,
 ): Promise<string> {
   const history = conversationStore.get(channelId) ?? [];
-
-  const userParts: Part[] = [];
-  if (prompt.trim()) {
-    userParts.push({ text: prompt.trim() });
-  }
-  for (const image of images) {
-    userParts.push({
-      inlineData: {
-        mimeType: image.mimeType,
-        data: image.base64Data,
-      },
-    });
-  }
+  const userParts = buildUserParts(prompt, attachments);
 
   if (userParts.length === 0) {
-    return "質問内容を入力するか、画像を添付してください。";
+    return "質問内容を入力するか、ファイル（画像 / PDF / テキスト / コード）を添付してください。";
   }
 
   const contents: Content[] = [...history, { role: "user", parts: userParts }];
@@ -207,7 +217,7 @@ export async function askGeminiStream(
       }
 
       const replyText = accumulated.trim() || "（回答を生成できませんでした）";
-      saveHistory(channelId, history, prompt, images.length, replyText);
+      saveHistory(channelId, history, prompt, attachments, replyText);
       return replyText;
     } catch (error) {
       lastError = error;

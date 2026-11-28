@@ -15,7 +15,7 @@ import {
 } from "discord.js";
 import { config } from "./config.js";
 import { askGeminiStream, clearHistory, translateText } from "./gemini.js";
-import { extractImages, splitMessage } from "./utils.js";
+import { extractAttachments, splitMessage } from "./utils.js";
 
 const FLAG_LANGUAGES: Record<string, string> = {
   "🇯🇵": "日本語",
@@ -49,8 +49,8 @@ const commands = [
     )
     .addAttachmentOption((option) =>
       option
-        .setName("image")
-        .setDescription("一緒に送る画像（任意）")
+        .setName("file")
+        .setDescription("一緒に送るファイル（画像 / PDF / テキスト / コード、任意）")
         .setRequired(false),
     ),
   new SlashCommandBuilder()
@@ -62,6 +62,8 @@ async function registerSlashCommands(applicationId: string): Promise<void> {
   const rest = new REST({ version: "10" }).setToken(config.discordToken);
 
   if (config.discordGuildId) {
+    // 以前グローバル登録された古いコマンドが残っていると重複するためクリア
+    await rest.put(Routes.applicationCommands(applicationId), { body: [] });
     await rest.put(
       Routes.applicationGuildCommands(applicationId, config.discordGuildId),
       { body: commands },
@@ -168,7 +170,9 @@ async function handleSlashCommand(
 
   if (interaction.commandName === "ask") {
     const prompt = interaction.options.getString("prompt", true);
-    const imageAttachment = interaction.options.getAttachment("image");
+    const fileAttachment =
+      interaction.options.getAttachment("file") ??
+      interaction.options.getAttachment("image");
 
     console.log(`[/ask] 受信: ${interaction.user.tag} -> "${prompt.slice(0, 50)}"`);
     await interaction.deferReply();
@@ -178,13 +182,13 @@ async function handleSlashCommand(
     );
 
     try {
-      const images = imageAttachment
-        ? await extractImages([imageAttachment])
+      const attachments = fileAttachment
+        ? await extractAttachments([fileAttachment])
         : [];
       const answer = await askGeminiStream(
         interaction.channelId,
         prompt,
-        images,
+        attachments,
         (text) => updater.push(text),
       );
       await updater.stop();
@@ -229,11 +233,11 @@ async function handleMessage(message: Message, botUserId: string): Promise<void>
   const updater = createStreamUpdater((content) => replyMessage.edit(content));
 
   try {
-    const images = await extractImages(message.attachments.values());
+    const attachments = await extractAttachments(message.attachments.values());
     const answer = await askGeminiStream(
       message.channelId,
       cleanedPrompt,
-      images,
+      attachments,
       (text) => updater.push(text),
     );
     await updater.stop();

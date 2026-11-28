@@ -3,6 +3,7 @@ import {
   ThinkingLevel,
   type Content,
   type Part,
+  type Tool,
 } from "@google/genai";
 import { config } from "./config.js";
 import { getErrorStatus, isLongQuotaLimit } from "./discord/stream.js";
@@ -89,6 +90,7 @@ interface GenerateOptions {
   systemInstruction?: string;
   thinkingLevel?: ThinkingLevel;
   responseMimeType?: string;
+  tools?: Tool[];
 }
 
 async function generateWithRetry(
@@ -122,6 +124,7 @@ async function generateWithRetry(
             ...(options.responseMimeType
               ? { responseMimeType: options.responseMimeType }
               : {}),
+            ...(options.tools ? { tools: options.tools } : {}),
             abortSignal: controller.signal,
           },
         });
@@ -188,6 +191,7 @@ async function streamWithRetry(
             ...(options.thinkingLevel
               ? { thinkingConfig: { thinkingLevel: options.thinkingLevel } }
               : {}),
+            ...(options.tools ? { tools: options.tools } : {}),
             abortSignal: controller.signal,
           },
         });
@@ -477,4 +481,54 @@ export async function generateQuiz(
     correctIndex: Math.floor(parsed.correctIndex),
     explanation: parsed.explanation.trim(),
   };
+}
+
+export type UrlSummaryStyle = "summary" | "three_lines" | "beginner";
+
+const URL_STYLE_PROMPTS: Record<UrlSummaryStyle, string> = {
+  summary:
+    "このページの内容を読み取り、日本語で分かりやすくまとめてください（概要・重要ポイントの箇条書き・結論）。",
+  three_lines:
+    "このページの内容を読み取り、日本語でちょうど3行の箇条書きに超簡潔に要約してください。",
+  beginner:
+    "このページの内容を読み取り、専門用語をかみ砕きながら初心者にも分かりやすく日本語で解説してください。",
+};
+
+export async function analyzeUrlStream(
+  channelId: string,
+  url: string,
+  style: UrlSummaryStyle = "summary",
+  prompt?: string,
+  onText?: (accumulatedText: string) => void,
+): Promise<string> {
+  const instruction = prompt?.trim()
+    ? `以下のURLのページ内容を読み取り、次の質問・指示に日本語で分かりやすく答えてください。\n指示: ${prompt.trim()}`
+    : URL_STYLE_PROMPTS[style];
+
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [{ text: `${instruction}\n\n対象URL: ${url}` }],
+    },
+  ];
+
+  const primaryModel = getChannelModel(channelId);
+  const { text, usedModel } = await streamWithRetry(
+    contents,
+    {
+      label: "Gemini URL Context",
+      model: primaryModel,
+      systemInstruction:
+        "あなたはWebページや技術ドキュメントを正確に読み取って要約・解説するアシスタントです。ページから取得できた内容に基づいて簡潔かつ分かりやすく日本語で回答してください。アクセスできなかった場合はその旨を正直に伝えてください。",
+      thinkingLevel: ThinkingLevel.MEDIUM,
+      tools: [{ urlContext: {} }],
+    },
+    onText,
+  );
+
+  return appendFallbackNotice(
+    text || "（ページの内容を読み取れませんでした）",
+    primaryModel,
+    usedModel,
+  );
 }

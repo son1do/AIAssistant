@@ -15,6 +15,7 @@ import { resetCommand } from "./reset.js";
 import { summarizeCommand } from "./summarize.js";
 import { thinkingCommand } from "./thinking.js";
 import { threadCommand } from "./thread.js";
+import { urlCommand } from "./url.js";
 
 export interface SlashCommand {
   data: Pick<SlashCommandOptionsOnlyBuilder, "name" | "toJSON">;
@@ -24,6 +25,7 @@ export interface SlashCommand {
 const commandList: SlashCommand[] = [
   askCommand,
   summarizeCommand,
+  urlCommand,
   personaCommand,
   thinkingCommand,
   modelCommand,

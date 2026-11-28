@@ -40,6 +40,7 @@ export const helpCommand: SlashCommand = {
           name: "🛠️ スラッシュコマンド",
           value: [
             "• **`/summarize [count] [focus]`**: 直近 5〜100 件の会話を要約",
+            "• **`/url url:<URL> [prompt] [style]`**: Web 記事・ドキュメントを読み込んで要約＆質問",
             "• **`/thread [title] [prompt]`**: メンション不要で会話できる専用スレッドを作成",
             "• **`/quiz topic:<テーマ> [difficulty] [seconds]`**: 複数人参加できるボタン付き 4 択クイズを出題",
             "• **`/remind add|list|cancel`**: 指定時間（`30m`, `21:00` 等）にメンション通知",

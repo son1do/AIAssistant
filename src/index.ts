@@ -14,7 +14,7 @@ import {
   type User,
 } from "discord.js";
 import { config } from "./config.js";
-import { askGemini, clearHistory, translateText } from "./gemini.js";
+import { askGeminiStream, clearHistory, translateText } from "./gemini.js";
 import { extractImages, splitMessage } from "./utils.js";
 
 const FLAG_LANGUAGES: Record<string, string> = {
@@ -93,6 +93,65 @@ function formatErrorMessage(error: unknown): string {
   return "エラーが発生しました。しばらくしてからもう一度お試しください。";
 }
 
+const STREAM_UPDATE_INTERVAL_MS = 1000;
+const STREAM_PREVIEW_LIMIT = 1980;
+
+function formatStreamPreview(text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) return "考え中… ▍";
+  if (trimmed.length <= STREAM_PREVIEW_LIMIT) {
+    return `${trimmed} ▍`;
+  }
+  return `${trimmed.slice(0, STREAM_PREVIEW_LIMIT)}\n…（生成中 ▍）`;
+}
+
+function createStreamUpdater(updateFn: (content: string) => Promise<unknown>) {
+  let latestText = "";
+  let lastSentPreview = "";
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let inFlight: Promise<void> = Promise.resolve();
+
+  const flush = () => {
+    timer = null;
+    if (stopped) return;
+    const preview = formatStreamPreview(latestText);
+    if (preview === lastSentPreview) return;
+    lastSentPreview = preview;
+    inFlight = inFlight.then(async () => {
+      if (stopped) return;
+      try {
+        await updateFn(preview);
+      } catch (error) {
+        console.warn("[Stream] メッセージ更新スキップ:", error);
+      }
+    });
+  };
+
+  return {
+    push(text: string) {
+      if (stopped) return;
+      latestText = text;
+      if (!lastSentPreview) {
+        // 最初のチャンクはすぐ表示
+        flush();
+        return;
+      }
+      if (!timer) {
+        timer = setTimeout(flush, STREAM_UPDATE_INTERVAL_MS);
+      }
+    },
+    async stop() {
+      stopped = true;
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      await inFlight;
+    },
+  };
+}
+
 async function handleSlashCommand(
   interaction: ChatInputCommandInteraction,
 ): Promise<void> {
@@ -114,19 +173,30 @@ async function handleSlashCommand(
     console.log(`[/ask] 受信: ${interaction.user.tag} -> "${prompt.slice(0, 50)}"`);
     await interaction.deferReply();
 
+    const updater = createStreamUpdater((content) =>
+      interaction.editReply(content),
+    );
+
     try {
       const images = imageAttachment
         ? await extractImages([imageAttachment])
         : [];
-      const answer = await askGemini(interaction.channelId, prompt, images);
-      const chunks = splitMessage(answer);
+      const answer = await askGeminiStream(
+        interaction.channelId,
+        prompt,
+        images,
+        (text) => updater.push(text),
+      );
+      await updater.stop();
 
+      const chunks = splitMessage(answer);
       await interaction.editReply(chunks[0]);
       for (const chunk of chunks.slice(1)) {
         await interaction.followUp(chunk);
       }
       console.log(`[/ask] 返信完了 (${answer.length}文字)`);
     } catch (error) {
+      await updater.stop();
       console.error("Gemini API error (/ask):", error);
       await interaction.editReply(formatErrorMessage(error));
     }
@@ -155,24 +225,30 @@ async function handleMessage(message: Message, botUserId: string): Promise<void>
     .replace(new RegExp(`<@!?${botUserId}>`, "g"), "")
     .trim();
 
-  if ("sendTyping" in message.channel) {
-    await message.channel.sendTyping();
-  }
+  const replyMessage = await message.reply("考え中… ▍");
+  const updater = createStreamUpdater((content) => replyMessage.edit(content));
 
   try {
     const images = await extractImages(message.attachments.values());
-    const answer = await askGemini(message.channelId, cleanedPrompt, images);
-    const chunks = splitMessage(answer);
+    const answer = await askGeminiStream(
+      message.channelId,
+      cleanedPrompt,
+      images,
+      (text) => updater.push(text),
+    );
+    await updater.stop();
 
-    await message.reply(chunks[0]);
+    const chunks = splitMessage(answer);
+    await replyMessage.edit(chunks[0]);
     for (const chunk of chunks.slice(1)) {
       if ("send" in message.channel) {
         await message.channel.send(chunk);
       }
     }
   } catch (error) {
+    await updater.stop();
     console.error("Gemini API error (message):", error);
-    await message.reply(formatErrorMessage(error));
+    await replyMessage.edit(formatErrorMessage(error));
   }
 }
 

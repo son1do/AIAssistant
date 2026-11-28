@@ -90,6 +90,36 @@ async function generateWithRetry(
   throw lastError;
 }
 
+function saveHistory(
+  channelId: string,
+  history: Content[],
+  prompt: string,
+  imageCount: number,
+  replyText: string,
+): void {
+  // 履歴にはテキスト部分を中心に保存（画像データによるメモリ肥大化を防止）
+  const historyUserParts: Part[] = [
+    {
+      text:
+        imageCount > 0
+          ? `${prompt.trim() || "（画像を送信）"} [添付画像 ${imageCount}件]`
+          : prompt.trim(),
+    },
+  ];
+
+  const updatedHistory: Content[] = [
+    ...history,
+    { role: "user", parts: historyUserParts },
+    { role: "model", parts: [{ text: replyText }] },
+  ];
+
+  // 直近のやり取りのみ保持
+  if (updatedHistory.length > config.maxHistoryMessages) {
+    updatedHistory.splice(0, updatedHistory.length - config.maxHistoryMessages);
+  }
+  conversationStore.set(channelId, updatedHistory);
+}
+
 export async function askGemini(
   channelId: string,
   prompt: string,
@@ -114,40 +144,98 @@ export async function askGemini(
     return "質問内容を入力するか、画像を添付してください。";
   }
 
-  const userContent: Content = {
-    role: "user",
-    parts: userParts,
-  };
-
-  const contents: Content[] = [...history, userContent];
-
+  const contents: Content[] = [...history, { role: "user", parts: userParts }];
   const response = await generateWithRetry(contents);
-
   const replyText = response.text?.trim() || "（回答を生成できませんでした）";
 
-  // 履歴にはテキスト部分を中心に保存（画像データによるメモリ肥大化を防止）
-  const historyUserParts: Part[] = [
-    {
-      text:
-        images.length > 0
-          ? `${prompt.trim() || "（画像を送信）"} [添付画像 ${images.length}件]`
-          : prompt.trim(),
-    },
-  ];
-
-  const updatedHistory: Content[] = [
-    ...history,
-    { role: "user", parts: historyUserParts },
-    { role: "model", parts: [{ text: replyText }] },
-  ];
-
-  // 直近のやり取りのみ保持
-  if (updatedHistory.length > config.maxHistoryMessages) {
-    updatedHistory.splice(0, updatedHistory.length - config.maxHistoryMessages);
-  }
-  conversationStore.set(channelId, updatedHistory);
-
+  saveHistory(channelId, history, prompt, images.length, replyText);
   return replyText;
+}
+
+export async function askGeminiStream(
+  channelId: string,
+  prompt: string,
+  images: ImageInput[] = [],
+  onText?: (accumulatedText: string) => void,
+): Promise<string> {
+  const history = conversationStore.get(channelId) ?? [];
+
+  const userParts: Part[] = [];
+  if (prompt.trim()) {
+    userParts.push({ text: prompt.trim() });
+  }
+  for (const image of images) {
+    userParts.push({
+      inlineData: {
+        mimeType: image.mimeType,
+        data: image.base64Data,
+      },
+    });
+  }
+
+  if (userParts.length === 0) {
+    return "質問内容を入力するか、画像を添付してください。";
+  }
+
+  const contents: Content[] = [...history, { role: "user", parts: userParts }];
+
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    let accumulated = "";
+
+    try {
+      console.log(
+        `[Gemini Stream] 問い合わせ中 (model: ${config.geminiModel}, attempt: ${attempt + 1}/${MAX_RETRIES + 1})...`,
+      );
+      const stream = await ai.models.generateContentStream({
+        model: config.geminiModel,
+        contents,
+        config: {
+          systemInstruction: config.systemInstruction,
+          abortSignal: controller.signal,
+        },
+      });
+
+      for await (const chunk of stream) {
+        const delta = chunk.text;
+        if (delta) {
+          accumulated += delta;
+          onText?.(accumulated);
+        }
+      }
+
+      const replyText = accumulated.trim() || "（回答を生成できませんでした）";
+      saveHistory(channelId, history, prompt, images.length, replyText);
+      return replyText;
+    } catch (error) {
+      lastError = error;
+      const status = getErrorStatus(error);
+      const isAbort =
+        error instanceof Error &&
+        (error.name === "AbortError" || controller.signal.aborted);
+
+      // まだ文字を出力していない段階の一時エラーのみリトライ
+      if (
+        accumulated.length === 0 &&
+        attempt < MAX_RETRIES &&
+        (isAbort || (status !== undefined && RETRYABLE_STATUS_CODES.has(status)))
+      ) {
+        const delayMs = 1000 * (attempt + 1);
+        console.warn(
+          `[Gemini Stream] ${isAbort ? "タイムアウト" : `一時エラー (${status})`}。${delayMs}ms 後にリトライします (${attempt + 1}/${MAX_RETRIES})...`,
+        );
+        await sleep(delayMs);
+        continue;
+      }
+      throw error;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  throw lastError;
 }
 
 export async function translateText(

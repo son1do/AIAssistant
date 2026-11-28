@@ -92,6 +92,38 @@ export function setChannelCustomPersona(
   return custom;
 }
 
+export type ThinkingLevelKey = "low" | "medium" | "high";
+
+const THINKING_LEVEL_MAP: Record<ThinkingLevelKey, ThinkingLevel> = {
+  low: ThinkingLevel.LOW,
+  medium: ThinkingLevel.MEDIUM,
+  high: ThinkingLevel.HIGH,
+};
+
+export const THINKING_LEVEL_LABELS: Record<ThinkingLevelKey, string> = {
+  low: "Low（速さ重視・サクサク回答）",
+  medium: "Medium（バランス重視）",
+  high: "High（精度重視・じっくり思考）",
+};
+
+const thinkingLevelStore = new Map<string, ThinkingLevelKey>();
+
+export function getChannelThinkingLevelKey(channelId: string): ThinkingLevelKey {
+  return thinkingLevelStore.get(channelId) ?? "high";
+}
+
+export function setChannelThinkingLevel(
+  channelId: string,
+  levelKey: ThinkingLevelKey,
+): ThinkingLevelKey {
+  if (levelKey === "high") {
+    thinkingLevelStore.delete(channelId);
+  } else {
+    thinkingLevelStore.set(channelId, levelKey);
+  }
+  return levelKey;
+}
+
 export function clearHistory(channelId: string): boolean {
   return conversationStore.delete(channelId);
 }
@@ -236,8 +268,10 @@ export async function askGemini(
 
   const contents: Content[] = [...history, { role: "user", parts: userParts }];
   const persona = getChannelPersona(channelId);
+  const thinkingKey = getChannelThinkingLevelKey(channelId);
   const response = await generateWithRetry(contents, {
     systemInstruction: persona.instruction,
+    thinkingLevel: THINKING_LEVEL_MAP[thinkingKey],
   });
   const replyText = response.text?.trim() || "（回答を生成できませんでした）";
 
@@ -260,6 +294,7 @@ export async function askGeminiStream(
 
   const contents: Content[] = [...history, { role: "user", parts: userParts }];
   const persona = getChannelPersona(channelId);
+  const thinkingKey = getChannelThinkingLevelKey(channelId);
 
   let lastError: unknown;
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
@@ -269,13 +304,14 @@ export async function askGeminiStream(
 
     try {
       console.log(
-        `[Gemini Stream] 問い合わせ中 (model: ${config.geminiModel}, persona: ${persona.label}, attempt: ${attempt + 1}/${MAX_RETRIES + 1})...`,
+        `[Gemini Stream] 問い合わせ中 (model: ${config.geminiModel}, persona: ${persona.label}, thinking: ${thinkingKey}, attempt: ${attempt + 1}/${MAX_RETRIES + 1})...`,
       );
       const stream = await ai.models.generateContentStream({
         model: config.geminiModel,
         contents,
         config: {
           systemInstruction: persona.instruction,
+          thinkingConfig: { thinkingLevel: THINKING_LEVEL_MAP[thinkingKey] },
           abortSignal: controller.signal,
         },
       });

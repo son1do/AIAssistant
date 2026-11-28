@@ -15,13 +15,17 @@ import {
 } from "discord.js";
 import { config } from "./config.js";
 import {
+  THINKING_LEVEL_LABELS,
   askGeminiStream,
   clearHistory,
   getChannelPersona,
+  getChannelThinkingLevelKey,
   setChannelCustomPersona,
   setChannelPersonaPreset,
+  setChannelThinkingLevel,
   summarizeConversationStream,
   translateText,
+  type ThinkingLevelKey,
 } from "./gemini.js";
 import { extractAttachments, splitMessage } from "./utils.js";
 
@@ -100,6 +104,20 @@ const commands = [
         .setName("custom")
         .setDescription("自由入力でキャラや口調を設定（指定するとpresetより優先）")
         .setMaxLength(1000)
+        .setRequired(false),
+    ),
+  new SlashCommandBuilder()
+    .setName("thinking")
+    .setDescription("このチャンネルでの思考レベルを切り替えます（未指定で現在の設定を表示）")
+    .addStringOption((option) =>
+      option
+        .setName("level")
+        .setDescription("思考レベルを選択")
+        .addChoices(
+          { name: "Low（速さ重視・サクサク回答）", value: "low" },
+          { name: "Medium（バランス重視）", value: "medium" },
+          { name: "High（精度重視・じっくり思考）", value: "high" },
+        )
         .setRequired(false),
     ),
   new SlashCommandBuilder()
@@ -229,6 +247,25 @@ async function handleSlashCommand(
     const current = getChannelPersona(interaction.channelId);
     await interaction.reply({
       content: `🎭 現在のこのチャンネルのキャラ: **${current.label}**\n> ${current.instruction}`,
+      ephemeral: true,
+    });
+    return;
+  }
+
+  if (interaction.commandName === "thinking") {
+    const level = interaction.options.getString("level") as ThinkingLevelKey | null;
+
+    if (level) {
+      const updated = setChannelThinkingLevel(interaction.channelId, level);
+      await interaction.reply(
+        `🧠 このチャンネルの思考レベルを **${THINKING_LEVEL_LABELS[updated]}** に変更しました。`,
+      );
+      return;
+    }
+
+    const current = getChannelThinkingLevelKey(interaction.channelId);
+    await interaction.reply({
+      content: `🧠 現在のこのチャンネルの思考レベル: **${THINKING_LEVEL_LABELS[current]}**`,
       ephemeral: true,
     });
     return;

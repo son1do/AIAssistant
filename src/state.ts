@@ -1,5 +1,15 @@
+import fs from "node:fs";
+import path from "node:path";
 import { ThinkingLevel, type Content, type Part } from "@google/genai";
 import { config } from "./config.js";
+
+const STATE_FILE_PATH = path.resolve(process.cwd(), "data", "state.json");
+
+interface PersistedState {
+  personas?: Record<string, PersonaConfig>;
+  thinkingLevels?: Record<string, ThinkingLevelKey>;
+  chatThreads?: string[];
+}
 
 // --- 会話履歴 ---
 const conversationStore = new Map<string, Content[]>();
@@ -91,10 +101,12 @@ export function setChannelPersonaPreset(
 ): PersonaConfig {
   if (presetKey === "default" || !(presetKey in PERSONA_PRESETS)) {
     personaStore.delete(channelId);
+    persistState();
     return PERSONA_PRESETS.default;
   }
   const preset = PERSONA_PRESETS[presetKey];
   personaStore.set(channelId, preset);
+  persistState();
   return preset;
 }
 
@@ -107,6 +119,7 @@ export function setChannelCustomPersona(
     instruction: instruction.trim(),
   };
   personaStore.set(channelId, custom);
+  persistState();
   return custom;
 }
 
@@ -144,6 +157,7 @@ export function setChannelThinkingLevel(
   } else {
     thinkingLevelStore.set(channelId, levelKey);
   }
+  persistState();
   return levelKey;
 }
 
@@ -152,8 +166,77 @@ const activeChatThreads = new Set<string>();
 
 export function registerChatThread(threadId: string): void {
   activeChatThreads.add(threadId);
+  persistState();
 }
 
 export function isRegisteredChatThread(threadId: string): boolean {
   return activeChatThreads.has(threadId);
 }
+
+// --- ローカル JSON 永続化 ---
+function persistState(): void {
+  try {
+    const dir = path.dirname(STATE_FILE_PATH);
+    fs.mkdirSync(dir, { recursive: true });
+
+    const payload: PersistedState = {
+      personas: Object.fromEntries(personaStore),
+      thinkingLevels: Object.fromEntries(thinkingLevelStore),
+      chatThreads: [...activeChatThreads],
+    };
+
+    const tmpPath = `${STATE_FILE_PATH}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(payload, null, 2), "utf-8");
+    fs.renameSync(tmpPath, STATE_FILE_PATH);
+  } catch (error) {
+    console.error("[State] 設定の保存に失敗しました:", error);
+  }
+}
+
+function loadState(): void {
+  if (!fs.existsSync(STATE_FILE_PATH)) return;
+
+  try {
+    const raw = fs.readFileSync(STATE_FILE_PATH, "utf-8");
+    const parsed = JSON.parse(raw) as PersistedState;
+
+    if (parsed.personas && typeof parsed.personas === "object") {
+      for (const [channelId, persona] of Object.entries(parsed.personas)) {
+        if (
+          persona &&
+          typeof persona.label === "string" &&
+          typeof persona.instruction === "string"
+        ) {
+          personaStore.set(channelId, {
+            label: persona.label,
+            instruction: persona.instruction,
+          });
+        }
+      }
+    }
+
+    if (parsed.thinkingLevels && typeof parsed.thinkingLevels === "object") {
+      for (const [channelId, level] of Object.entries(parsed.thinkingLevels)) {
+        if (level === "low" || level === "medium" || level === "high") {
+          thinkingLevelStore.set(channelId, level);
+        }
+      }
+    }
+
+    if (Array.isArray(parsed.chatThreads)) {
+      for (const threadId of parsed.chatThreads) {
+        if (typeof threadId === "string" && threadId.length > 0) {
+          activeChatThreads.add(threadId);
+        }
+      }
+    }
+
+    console.log(
+      `[State] 保存済み設定を読み込みました (persona: ${personaStore.size}件, thinking: ${thinkingLevelStore.size}件, thread: ${activeChatThreads.size}件)`,
+    );
+  } catch (error) {
+    console.error("[State] 保存済み設定の読み込みに失敗しました:", error);
+  }
+}
+
+loadState();

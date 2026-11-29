@@ -10,7 +10,7 @@ function requireEnv(name: string): string {
 
 const geminiModel = process.env.GEMINI_MODEL?.trim() || "gemini-4-hydrogen";
 const rawFallbackModels =
-  process.env.GEMINI_FALLBACK_MODELS ?? "gemini-3.8-flash";
+  process.env.GEMINI_FALLBACK_MODELS ?? "gemini-4-argon,gemini-3.8-flash";
 const geminiFallbackModels = rawFallbackModels
   .split(",")
   .map((m) => m.trim())

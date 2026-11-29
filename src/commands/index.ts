@@ -61,6 +61,7 @@ const contextCommandMap = new Map<string, MessageContextCommand>(
 
 export async function registerSlashCommands(
   applicationId: string,
+  joinedGuildIds: string[] = [],
 ): Promise<void> {
   const rest = new REST({ version: "10" }).setToken(config.discordToken);
   const body = [
@@ -68,20 +69,29 @@ export async function registerSlashCommands(
     ...messageContextCommands.map((cmd) => cmd.data.toJSON()),
   ];
 
-  if (config.discordGuildId) {
+  if (config.discordGuildIds.length > 0) {
     // 以前グローバル登録された古いコマンドが残っていると重複するためクリア
     await rest.put(Routes.applicationCommands(applicationId), { body: [] });
-    await rest.put(
-      Routes.applicationGuildCommands(applicationId, config.discordGuildId),
-      { body },
-    );
+    for (const guildId of config.discordGuildIds) {
+      await rest.put(Routes.applicationGuildCommands(applicationId, guildId), {
+        body,
+      });
+    }
     console.log(
-      `スラッシュコマンド＆右クリックメニューをギルド (${config.discordGuildId}) に登録しました。`,
+      `スラッシュコマンド＆右クリックメニューをギルド (${config.discordGuildIds.join(", ")}) に登録しました。`,
     );
   } else {
+    // グローバル登録時は、過去に残ったギルド専用コマンドの重複を防ぐため掃除
+    for (const guildId of joinedGuildIds) {
+      await rest
+        .put(Routes.applicationGuildCommands(applicationId, guildId), {
+          body: [],
+        })
+        .catch(() => {});
+    }
     await rest.put(Routes.applicationCommands(applicationId), { body });
     console.log(
-      "スラッシュコマンド＆右クリックメニューをグローバルに登録しました（反映まで数分かかる場合があります）。",
+      "スラッシュコマンド＆右クリックメニューを全サーバー共通（グローバル）で登録しました（反映まで数分かかる場合があります）。",
     );
   }
 }

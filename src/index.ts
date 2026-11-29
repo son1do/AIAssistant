@@ -34,7 +34,8 @@ client.once(Events.ClientReady, async (readyClient) => {
   startReminderScheduler(readyClient);
   startDigestScheduler(readyClient);
   try {
-    await registerSlashCommands(readyClient.user.id);
+    const joinedGuildIds = [...readyClient.guilds.cache.keys()];
+    await registerSlashCommands(readyClient.user.id, joinedGuildIds);
   } catch (error) {
     console.error("スラッシュコマンド登録エラー:", error);
   }

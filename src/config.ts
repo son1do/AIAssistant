@@ -16,6 +16,11 @@ const geminiFallbackModels = rawFallbackModels
   .map((m) => m.trim())
   .filter((m) => m.length > 0 && m !== geminiModel);
 
+const discordGuildIds = (process.env.DISCORD_GUILD_ID ?? "")
+  .split(",")
+  .map((id) => id.trim())
+  .filter((id) => id.length > 0);
+
 export const config = {
   discordToken: requireEnv("DISCORD_TOKEN"),
   geminiApiKey: requireEnv("GEMINI_API_KEY"),
@@ -24,6 +29,6 @@ export const config = {
   systemInstruction:
     process.env.SYSTEM_INSTRUCTION?.trim() ||
     "あなたは親切で簡潔に回答するDiscord上のAIアシスタントです。日本語で分かりやすく答えてください。",
-  discordGuildId: process.env.DISCORD_GUILD_ID?.trim() || undefined,
+  discordGuildIds,
   maxHistoryMessages: 20,
 } as const;

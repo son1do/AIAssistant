@@ -663,3 +663,123 @@ export async function runMessageActionStream(
     usedModel,
   );
 }
+
+export interface AkinatorSecret {
+  answer: string;
+  hints: [string, string, string];
+}
+
+export interface AkinatorJudgement {
+  solved: boolean;
+  verdict: string;
+  comment: string;
+}
+
+export async function generateAkinatorSecret(
+  category: string,
+): Promise<AkinatorSecret> {
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            `20の質問ゲーム（アキネーター風）の出題をします。ジャンルは「${category}」です。`,
+            "日本人がよく知っている有名なもの・人物・キャラクター・食べ物などをランダムに1つ選んでください（毎回定番1つに偏らず、バラエティ豊かに選んでください）。",
+            "以下のJSON形式のみを出力してください：",
+            `{`,
+            `  "answer": "正解の名称",`,
+            `  "hints": ["ヒント1（かなり抽象的）", "ヒント2（中くらいのヒント）", "ヒント3（かなり核心に近いヒント）"]`,
+            `}`,
+            "注意: hints の中に正解の名前そのものを入れないでください。",
+          ].join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: `Gemini Akinator Secret (${category})`,
+    systemInstruction:
+      "あなたは20の質問ゲームのゲームマスターです。必ず有効なJSONのみを出力してください。",
+    thinkingLevel: ThinkingLevel.MEDIUM,
+    responseMimeType: "application/json",
+  });
+
+  const cleaned = text
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+  const parsed = JSON.parse(cleaned) as Partial<AkinatorSecret>;
+
+  if (
+    typeof parsed.answer !== "string" ||
+    !Array.isArray(parsed.hints) ||
+    parsed.hints.length !== 3 ||
+    parsed.hints.some((h) => typeof h !== "string")
+  ) {
+    throw new Error("ゲームのお題生成に失敗しました。");
+  }
+
+  return {
+    answer: parsed.answer.trim(),
+    hints: parsed.hints.map((h) => h.trim()) as [string, string, string],
+  };
+}
+
+export async function judgeAkinatorQuestion(
+  secretAnswer: string,
+  category: string,
+  userQuestion: string,
+): Promise<AkinatorJudgement> {
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            `正解: 「${secretAnswer}」（ジャンル: ${category}）`,
+            `プレイヤーの発言: 「${userQuestion}」`,
+            "",
+            "プレイヤーの発言が正解を当てているか、あるいは質問に対する答えを判定して、以下のJSON形式のみを出力してください：",
+            `{`,
+            `  "solved": false,`,
+            `  "verdict": "はい" | "いいえ" | "部分的にそう" | "どちらとも言えない" | "正解！",`,
+            `  "comment": "短い一言リアクション（正解の名前は solved: true の時以外絶対に言わないこと）"`,
+            `}`,
+            "判定ルール:",
+            "- プレイヤーが正解そのもの（表記揺れ・通称含む）を言い当てた場合のみ solved: true, verdict: \"正解！\" にしてください。",
+            "- それ以外の質問には、事実に照らして正確に判定し、ネタバレしないでください。",
+          ].join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: "Gemini Akinator Judge",
+    systemInstruction:
+      "あなたは20の質問ゲームの公正な審判です。絶対にネタバレせず、必ず有効なJSONのみを出力してください。",
+    thinkingLevel: ThinkingLevel.LOW,
+    responseMimeType: "application/json",
+  });
+
+  const cleaned = text
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+  const parsed = JSON.parse(cleaned) as Partial<AkinatorJudgement>;
+
+  if (
+    typeof parsed.solved !== "boolean" ||
+    typeof parsed.verdict !== "string"
+  ) {
+    throw new Error("判定結果の解析に失敗しました。");
+  }
+
+  return {
+    solved: parsed.solved,
+    verdict: parsed.verdict.trim(),
+    comment: typeof parsed.comment === "string" ? parsed.comment.trim() : "",
+  };
+}

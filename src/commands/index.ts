@@ -6,6 +6,7 @@ import {
   type SlashCommandOptionsOnlyBuilder,
 } from "discord.js";
 import { config } from "../config.js";
+import { akinatorCommand } from "./akinator.js";
 import { askCommand } from "./ask.js";
 import {
   messageContextCommands,
@@ -42,6 +43,7 @@ const commandList: SlashCommand[] = [
   memoryCommand,
   threadCommand,
   quizCommand,
+  akinatorCommand,
   remindCommand,
   digestCommand,
   resetCommand,

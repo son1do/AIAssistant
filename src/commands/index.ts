@@ -13,6 +13,7 @@ import {
 } from "./contextMenus.js";
 import { digestCommand } from "./digest.js";
 import { helpCommand } from "./help.js";
+import { memoryCommand } from "./memory.js";
 import { modelCommand } from "./model.js";
 import { personaCommand } from "./persona.js";
 import { quizCommand } from "./quiz.js";
@@ -38,6 +39,7 @@ const commandList: SlashCommand[] = [
   personaCommand,
   thinkingCommand,
   modelCommand,
+  memoryCommand,
   threadCommand,
   quizCommand,
   remindCommand,

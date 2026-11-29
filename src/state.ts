@@ -20,6 +20,13 @@ export interface DigestConfig {
   lastSentDate?: string; // "YYYY-MM-DD"
 }
 
+export interface MemoryEntry {
+  id: string;
+  text: string;
+  addedBy: string;
+  createdAt: number;
+}
+
 interface PersistedState {
   personas?: Record<string, PersonaConfig>;
   thinkingLevels?: Record<string, ThinkingLevelKey>;
@@ -27,6 +34,7 @@ interface PersistedState {
   chatThreads?: string[];
   reminders?: ReminderEntry[];
   digests?: Record<string, DigestConfig>;
+  memories?: Record<string, MemoryEntry[]>;
 }
 
 // --- 会話履歴 ---
@@ -261,7 +269,51 @@ export function markDigestSent(channelId: string, dateKey: string): void {
   persistState();
 }
 
+// --- チャンネル共通メモ（前提知識） ---
+const memoryStore = new Map<string, MemoryEntry[]>();
+
+export function getChannelMemories(channelId: string): MemoryEntry[] {
+  return memoryStore.get(channelId) ?? [];
+}
+
+export function addChannelMemory(channelId: string, entry: MemoryEntry): void {
+  const list = memoryStore.get(channelId) ?? [];
+  list.push(entry);
+  memoryStore.set(channelId, list);
+  persistState();
+}
+
+export function removeChannelMemory(
+  channelId: string,
+  id: string,
+): MemoryEntry | null {
+  const list = memoryStore.get(channelId);
+  if (!list) return null;
+  const idx = list.findIndex((m) => m.id === id);
+  if (idx === -1) return null;
+  const [removed] = list.splice(idx, 1);
+  if (list.length === 0) {
+    memoryStore.delete(channelId);
+  }
+  persistState();
+  return removed;
+}
+
+export function clearChannelMemories(channelId: string): number {
+  const list = memoryStore.get(channelId);
+  if (!list || list.length === 0) return 0;
+  const count = list.length;
+  memoryStore.delete(channelId);
+  persistState();
+  return count;
+}
+
 export function getStateStats() {
+  let totalMemories = 0;
+  for (const list of memoryStore.values()) {
+    totalMemories += list.length;
+  }
+
   return {
     activeHistories: conversationStore.size,
     personas: personaStore.size,
@@ -270,6 +322,7 @@ export function getStateStats() {
     chatThreads: activeChatThreads.size,
     reminders: reminderStore.size,
     digests: digestStore.size,
+    memories: totalMemories,
   };
 }
 
@@ -286,6 +339,7 @@ function persistState(): void {
       chatThreads: [...activeChatThreads],
       reminders: [...reminderStore.values()],
       digests: Object.fromEntries(digestStore),
+      memories: Object.fromEntries(memoryStore),
     };
 
     const tmpPath = `${STATE_FILE_PATH}.tmp`;
@@ -375,8 +429,28 @@ function loadState(): void {
       }
     }
 
+    if (parsed.memories && typeof parsed.memories === "object") {
+      for (const [channelId, list] of Object.entries(parsed.memories)) {
+        if (!Array.isArray(list)) continue;
+        const valid = list.filter(
+          (m): m is MemoryEntry =>
+            Boolean(m) &&
+            typeof m.id === "string" &&
+            typeof m.text === "string" &&
+            typeof m.addedBy === "string" &&
+            typeof m.createdAt === "number",
+        );
+        if (valid.length > 0) {
+          memoryStore.set(channelId, valid);
+        }
+      }
+    }
+
+    let totalMemories = 0;
+    for (const list of memoryStore.values()) totalMemories += list.length;
+
     console.log(
-      `[State] 保存済み設定を読み込みました (persona: ${personaStore.size}件, thinking: ${thinkingLevelStore.size}件, model: ${modelStore.size}件, thread: ${activeChatThreads.size}件, reminder: ${reminderStore.size}件, digest: ${digestStore.size}件)`,
+      `[State] 保存済み設定を読み込みました (persona: ${personaStore.size}件, thinking: ${thinkingLevelStore.size}件, model: ${modelStore.size}件, thread: ${activeChatThreads.size}件, reminder: ${reminderStore.size}件, digest: ${digestStore.size}件, memory: ${totalMemories}件)`,
     );
   } catch (error) {
     console.error("[State] 保存済み設定の読み込みに失敗しました:", error);

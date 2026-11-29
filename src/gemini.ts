@@ -8,6 +8,7 @@ import {
 import { config } from "./config.js";
 import { getErrorStatus, isLongQuotaLimit } from "./discord/stream.js";
 import {
+  getChannelMemories,
   getChannelModel,
   getChannelPersona,
   getChannelThinkingLevel,
@@ -289,6 +290,26 @@ function buildUserParts(
   return userParts;
 }
 
+function buildChannelSystemInstruction(channelId: string): {
+  personaLabel: string;
+  systemInstruction: string;
+} {
+  const persona = getChannelPersona(channelId);
+  const memories = getChannelMemories(channelId);
+  if (memories.length === 0) {
+    return {
+      personaLabel: persona.label,
+      systemInstruction: persona.instruction,
+    };
+  }
+
+  const memoryLines = memories.map((m) => `- ${m.text}`).join("\n");
+  return {
+    personaLabel: persona.label,
+    systemInstruction: `${persona.instruction}\n\n以下はこのチャンネルで登録されている前提知識・共有メモです。会話や回答の際に必要に応じて前提として踏まえてください:\n${memoryLines}`,
+  };
+}
+
 export async function askGemini(
   channelId: string,
   prompt: string,
@@ -302,12 +323,13 @@ export async function askGemini(
   }
 
   const contents: Content[] = [...history, { role: "user", parts: userParts }];
-  const persona = getChannelPersona(channelId);
+  const { personaLabel, systemInstruction } =
+    buildChannelSystemInstruction(channelId);
   const primaryModel = getChannelModel(channelId);
   const { text, usedModel } = await generateWithRetry(contents, {
-    label: `Gemini (${persona.label}, ${getChannelThinkingLevelKey(channelId)})`,
+    label: `Gemini (${personaLabel}, ${getChannelThinkingLevelKey(channelId)})`,
     model: primaryModel,
-    systemInstruction: persona.instruction,
+    systemInstruction,
     thinkingLevel: getChannelThinkingLevel(channelId),
   });
   const replyText = text || "（回答を生成できませんでした）";
@@ -336,14 +358,15 @@ export async function askGeminiStream(
   }
 
   const contents: Content[] = [...history, { role: "user", parts: userParts }];
-  const persona = getChannelPersona(channelId);
+  const { personaLabel, systemInstruction } =
+    buildChannelSystemInstruction(channelId);
   const primaryModel = getChannelModel(channelId);
   const { text, usedModel } = await streamWithRetry(
     contents,
     {
-      label: `Gemini Stream (${persona.label}, ${getChannelThinkingLevelKey(channelId)})`,
+      label: `Gemini Stream (${personaLabel}, ${getChannelThinkingLevelKey(channelId)})`,
       model: primaryModel,
-      systemInstruction: persona.instruction,
+      systemInstruction,
       thinkingLevel: getChannelThinkingLevel(channelId),
     },
     onText,

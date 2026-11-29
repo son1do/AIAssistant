@@ -11,6 +11,7 @@ import {
   messageContextCommands,
   type MessageContextCommand,
 } from "./contextMenus.js";
+import { digestCommand } from "./digest.js";
 import { helpCommand } from "./help.js";
 import { modelCommand } from "./model.js";
 import { personaCommand } from "./persona.js";
@@ -40,6 +41,7 @@ const commandList: SlashCommand[] = [
   threadCommand,
   quizCommand,
   remindCommand,
+  digestCommand,
   resetCommand,
   statusCommand,
   helpCommand,

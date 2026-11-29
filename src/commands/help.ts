@@ -45,6 +45,7 @@ export const helpCommand: SlashCommand = {
             "• **`/thread [title] [prompt]`**: メンション不要で会話できる専用スレッドを作成",
             "• **`/quiz topic:<テーマ> [difficulty] [seconds]`**: 複数人参加できるボタン付き 4 択クイズを出題",
             "• **`/remind add|list|cancel`**: 指定時間（`30m`, `21:00` 等）にメンション通知",
+            "• **`/digest set|status|now|off`**: 毎日指定時刻に最新ニュース・天気を自動投稿",
             "• **`/persona [preset] [custom]`**: チャンネルごとのキャラ・役割を切り替え",
             "• **`/thinking [level]`**: 思考レベル（Low / Medium / High）を切り替え",
             "• **`/model [preset] [custom]`**: 使用する Gemini モデルを切り替え",

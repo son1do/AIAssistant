@@ -81,6 +81,7 @@ export const statusCommand: SlashCommand = {
           value: [
             `• 会話履歴保持中: **${stats.activeHistories}** チャンネル`,
             `• 登録リマインダー: **${stats.reminders}** 件`,
+            `• デイリーダイジェスト: **${stats.digests}** チャンネル`,
             `• 専用チャットスレッド: **${stats.chatThreads}** 件`,
             `• カスタム設定数: キャラ **${stats.personas}** / 思考 **${stats.thinkingLevels}** / モデル **${stats.models}**`,
           ].join("\n"),

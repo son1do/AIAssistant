@@ -5,6 +5,7 @@ import {
   registerSlashCommands,
 } from "./commands/index.js";
 import { config } from "./config.js";
+import { startDigestScheduler } from "./discord/digests.js";
 import { startReminderScheduler } from "./discord/reminders.js";
 import { handleMessage } from "./handlers/message.js";
 import { handleReactionTranslate } from "./handlers/reaction.js";
@@ -31,6 +32,7 @@ client.once(Events.ClientReady, async (readyClient) => {
     `ログイン完了: ${readyClient.user.tag} (Model: ${config.geminiModel})`,
   );
   startReminderScheduler(readyClient);
+  startDigestScheduler(readyClient);
   try {
     await registerSlashCommands(readyClient.user.id);
   } catch (error) {

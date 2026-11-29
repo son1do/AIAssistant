@@ -13,12 +13,20 @@ export interface ReminderEntry {
   remindAt: number;
 }
 
+export interface DigestConfig {
+  channelId: string;
+  time: string; // "HH:MM"
+  topic: string;
+  lastSentDate?: string; // "YYYY-MM-DD"
+}
+
 interface PersistedState {
   personas?: Record<string, PersonaConfig>;
   thinkingLevels?: Record<string, ThinkingLevelKey>;
   models?: Record<string, string>;
   chatThreads?: string[];
   reminders?: ReminderEntry[];
+  digests?: Record<string, DigestConfig>;
 }
 
 // --- 会話履歴 ---
@@ -224,6 +232,35 @@ export function getUserReminders(userId: string): ReminderEntry[] {
   return getAllReminders().filter((r) => r.userId === userId);
 }
 
+// --- デイリーダイジェスト ---
+const digestStore = new Map<string, DigestConfig>();
+
+export function setChannelDigest(entry: DigestConfig): void {
+  digestStore.set(entry.channelId, entry);
+  persistState();
+}
+
+export function removeChannelDigest(channelId: string): boolean {
+  const deleted = digestStore.delete(channelId);
+  if (deleted) persistState();
+  return deleted;
+}
+
+export function getChannelDigest(channelId: string): DigestConfig | undefined {
+  return digestStore.get(channelId);
+}
+
+export function getAllDigests(): DigestConfig[] {
+  return [...digestStore.values()];
+}
+
+export function markDigestSent(channelId: string, dateKey: string): void {
+  const entry = digestStore.get(channelId);
+  if (!entry) return;
+  entry.lastSentDate = dateKey;
+  persistState();
+}
+
 export function getStateStats() {
   return {
     activeHistories: conversationStore.size,
@@ -232,6 +269,7 @@ export function getStateStats() {
     models: modelStore.size,
     chatThreads: activeChatThreads.size,
     reminders: reminderStore.size,
+    digests: digestStore.size,
   };
 }
 
@@ -247,6 +285,7 @@ function persistState(): void {
       models: Object.fromEntries(modelStore),
       chatThreads: [...activeChatThreads],
       reminders: [...reminderStore.values()],
+      digests: Object.fromEntries(digestStore),
     };
 
     const tmpPath = `${STATE_FILE_PATH}.tmp`;
@@ -318,8 +357,26 @@ function loadState(): void {
       }
     }
 
+    if (parsed.digests && typeof parsed.digests === "object") {
+      for (const [channelId, d] of Object.entries(parsed.digests)) {
+        if (
+          d &&
+          typeof d.time === "string" &&
+          typeof d.topic === "string"
+        ) {
+          digestStore.set(channelId, {
+            channelId,
+            time: d.time,
+            topic: d.topic,
+            lastSentDate:
+              typeof d.lastSentDate === "string" ? d.lastSentDate : undefined,
+          });
+        }
+      }
+    }
+
     console.log(
-      `[State] 保存済み設定を読み込みました (persona: ${personaStore.size}件, thinking: ${thinkingLevelStore.size}件, model: ${modelStore.size}件, thread: ${activeChatThreads.size}件, reminder: ${reminderStore.size}件)`,
+      `[State] 保存済み設定を読み込みました (persona: ${personaStore.size}件, thinking: ${thinkingLevelStore.size}件, model: ${modelStore.size}件, thread: ${activeChatThreads.size}件, reminder: ${reminderStore.size}件, digest: ${digestStore.size}件)`,
     );
   } catch (error) {
     console.error("[State] 保存済み設定の読み込みに失敗しました:", error);

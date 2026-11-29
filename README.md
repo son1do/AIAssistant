@@ -17,6 +17,7 @@ Discord上で Google Gemini に問い合わせできる Bot です（TypeScript 
   - `/thread [title:<タイトル>] [prompt:<最初の質問>]` — メンション不要で連続会話できる専用スレッドを作成
   - `/quiz topic:<テーマ> [difficulty:<難易度>] [seconds:<秒数>]` — 複数人参加できるボタン付き 4 択クイズを出題（結果発表・解説付き）
   - `/akinator start|hint|giveup` — AI が思い浮かべたお題を 20 の質問で当て合う推理ゲーム
+  - `/rpg start|status|end` — AI ゲームマスターと遊ぶミニ TRPG（専用スレッド・1d20 ダイス・HP＆所持品管理・行動ボタン＆自由入力）
   - `/remind add|list|cancel` — 指定時間（`30m`, `21:00`, `12/01 09:00` 等）にメンションでリマインダー通知
   - `/digest set|status|now|off` — 毎日指定時刻（例: `08:00`）に Google 検索で最新ニュース・天気を自動投稿
   - `/reset` — そのチャンネル / スレッドの会話履歴をリセット

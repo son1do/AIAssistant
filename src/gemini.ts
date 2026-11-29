@@ -783,3 +783,183 @@ export async function judgeAkinatorQuestion(
     comment: typeof parsed.comment === "string" ? parsed.comment.trim() : "",
   };
 }
+
+export interface RpgTurnResult {
+  narration: string;
+  hpDelta: number;
+  itemGained?: string;
+  choices: [string, string, string];
+  status: "ongoing" | "clear" | "gameover";
+}
+
+export interface RpgStartResult {
+  title: string;
+  goal: string;
+  turn: RpgTurnResult;
+}
+
+function normalizeRpgChoices(raw: unknown): [string, string, string] {
+  if (Array.isArray(raw) && raw.length >= 3) {
+    return [
+      String(raw[0]).trim().slice(0, 80) || "周囲を調べる",
+      String(raw[1]).trim().slice(0, 80) || "先へ進む",
+      String(raw[2]).trim().slice(0, 80) || "慎重に様子を見る",
+    ];
+  }
+  return ["周囲を調べる", "先へ進む", "慎重に様子を見る"];
+}
+
+export async function startRpgAdventure(
+  world: string,
+  playerName: string,
+): Promise<RpgStartResult> {
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            `世界観「${world}」で、6〜8ターン程度で完結する短編TRPGの導入を作ってください（最初の冒険者: ${playerName}）。`,
+            "以下のJSON形式のみを出力してください：",
+            `{`,
+            `  "title": "ワクワクする短い冒険タイトル（20文字以内）",`,
+            `  "goal": "クリア目標（1文）",`,
+            `  "narration": "臨場感のあるオープニング描写（3〜5文、日本語）",`,
+            `  "choices": ["行動案1（25文字以内）", "行動案2（25文字以内）", "行動案3（25文字以内）"]`,
+            `}`,
+          ].join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: `Gemini RPG Start (${world.slice(0, 20)})`,
+    systemInstruction:
+      "あなたはTRPGの優秀なゲームマスターです。テンポよく臨場感のある日本語の物語を作り、必ず有効なJSONのみを出力してください。",
+    thinkingLevel: ThinkingLevel.MEDIUM,
+    responseMimeType: "application/json",
+  });
+
+  const cleaned = text
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+  const parsed = JSON.parse(cleaned) as {
+    title?: string;
+    goal?: string;
+    narration?: string;
+    choices?: unknown;
+  };
+
+  if (typeof parsed.narration !== "string" || !parsed.narration.trim()) {
+    throw new Error("RPGの導入生成に失敗しました。");
+  }
+
+  return {
+    title: parsed.title?.trim() || `${world}の冒険`,
+    goal: parsed.goal?.trim() || "謎を解き明かし、無事に生還する",
+    turn: {
+      narration: parsed.narration.trim(),
+      hpDelta: 0,
+      choices: normalizeRpgChoices(parsed.choices),
+      status: "ongoing",
+    },
+  };
+}
+
+export interface RpgAdvanceParams {
+  world: string;
+  title: string;
+  goal: string;
+  hp: number;
+  maxHp: number;
+  inventory: string[];
+  turnCount: number;
+  maxTurns: number;
+  recentLog: string[];
+  actorName: string;
+  action: string;
+  diceRoll: number;
+  diceVerdict: string;
+}
+
+export async function advanceRpgTurn(
+  params: RpgAdvanceParams,
+): Promise<RpgTurnResult> {
+  const isFinalTurn = params.turnCount >= params.maxTurns;
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            `【冒険情報】タイトル: ${params.title} / 世界観: ${params.world} / 目標: ${params.goal}`,
+            `【現在ステータス】HP: ${params.hp}/${params.maxHp} / 所持品: ${params.inventory.length > 0 ? params.inventory.join(", ") : "なし"} / ターン: ${params.turnCount}/${params.maxTurns}`,
+            `【これまでの展開】\n${params.recentLog.slice(-6).join("\n")}`,
+            `【今回の行動】${params.actorName}の行動: 「${params.action}」`,
+            `【1d20ダイス判定】出目: ${params.diceRoll}（${params.diceVerdict}）`,
+            "",
+            isFinalTurn
+              ? "※これが最終ターンです！ダイス結果に応じて必ず物語をクライマックスで完結させ、status を \"clear\" または \"gameover\" にしてください。"
+              : "ダイス結果を必ず物語に反映し、目標に向かってテンポよく話を進めてください（目標を達成したら status を \"clear\" にしてください）。",
+            "以下のJSON形式のみを出力してください：",
+            `{`,
+            `  "narration": "行動とダイス結果を反映した臨場感のある描写（3〜5文、日本語）",`,
+            `  "hpDelta": 0,`,
+            `  "itemGained": "",`,
+            `  "choices": ["次の行動案1（25文字以内）", "次の行動案2（25文字以内）", "次の行動案3（25文字以内）"],`,
+            `  "status": "ongoing" | "clear" | "gameover"`,
+            `}`,
+            "注意: hpDelta は -8〜+6 の整数（失敗時はダメージ、成功や回復時は0またはプラス）。アイテムを得なければ itemGained は空文字にしてください。",
+          ].join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: `Gemini RPG Turn ${params.turnCount}`,
+    systemInstruction:
+      "あなたはTRPGの優秀なゲームマスターです。ダイスの出目（大成功・成功・失敗・大失敗）をドラマチックに描写し、必ず有効なJSONのみを出力してください。",
+    thinkingLevel: ThinkingLevel.LOW,
+    responseMimeType: "application/json",
+  });
+
+  const cleaned = text
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+  const parsed = JSON.parse(cleaned) as Partial<RpgTurnResult>;
+
+  if (typeof parsed.narration !== "string" || !parsed.narration.trim()) {
+    throw new Error("RPGのターン生成に失敗しました。");
+  }
+
+  const rawDelta =
+    typeof parsed.hpDelta === "number" && Number.isFinite(parsed.hpDelta)
+      ? Math.max(-10, Math.min(10, Math.round(parsed.hpDelta)))
+      : 0;
+
+  const status =
+    parsed.status === "clear" || parsed.status === "gameover"
+      ? parsed.status
+      : isFinalTurn
+        ? params.diceRoll >= 8
+          ? "clear"
+          : "gameover"
+        : "ongoing";
+
+  const itemGained =
+    typeof parsed.itemGained === "string" && parsed.itemGained.trim()
+      ? parsed.itemGained.trim().slice(0, 40)
+      : undefined;
+
+  return {
+    narration: parsed.narration.trim(),
+    hpDelta: rawDelta,
+    itemGained,
+    choices: normalizeRpgChoices(parsed.choices),
+    status,
+  };
+}

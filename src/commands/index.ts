@@ -20,6 +20,7 @@ import { personaCommand } from "./persona.js";
 import { quizCommand } from "./quiz.js";
 import { remindCommand } from "./remind.js";
 import { resetCommand } from "./reset.js";
+import { rpgCommand } from "./rpg.js";
 import { searchCommand } from "./search.js";
 import { statusCommand } from "./status.js";
 import { summarizeCommand } from "./summarize.js";
@@ -44,6 +45,7 @@ const commandList: SlashCommand[] = [
   threadCommand,
   quizCommand,
   akinatorCommand,
+  rpgCommand,
   remindCommand,
   digestCommand,
   resetCommand,

@@ -7,6 +7,7 @@ import {
 import { config } from "./config.js";
 import { startDigestScheduler } from "./discord/digests.js";
 import { startReminderScheduler } from "./discord/reminders.js";
+import { handleRpgButton } from "./discord/rpgGame.js";
 import { handleMessage } from "./handlers/message.js";
 import { handleReactionTranslate } from "./handlers/reaction.js";
 
@@ -48,6 +49,10 @@ client.on(Events.InteractionCreate, async (interaction) => {
   }
   if (interaction.isMessageContextMenuCommand()) {
     await dispatchMessageContextMenu(interaction);
+    return;
+  }
+  if (interaction.isButton()) {
+    await handleRpgButton(interaction);
   }
 });
 

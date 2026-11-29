@@ -1,5 +1,6 @@
 import type { Message } from "discord.js";
 import { handleAkinatorMessage } from "../discord/akinatorGame.js";
+import { handleRpgMessage } from "../discord/rpgGame.js";
 import { createStreamUpdater, formatErrorMessage } from "../discord/stream.js";
 import { askGeminiStream } from "../gemini.js";
 import { isRegisteredChatThread } from "../state.js";
@@ -11,8 +12,9 @@ export async function handleMessage(
 ): Promise<void> {
   if (message.author.bot) return;
 
-  // 20の質問ゲームが進行中のチャンネルならゲーム判定を優先
+  // ゲームが進行中のチャンネル/スレッドならゲーム処理を優先
   if (await handleAkinatorMessage(message)) return;
+  if (await handleRpgMessage(message)) return;
 
   const isBotChatThread =
     message.channel.isThread() && isRegisteredChatThread(message.channelId);

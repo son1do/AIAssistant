@@ -8,6 +8,7 @@ import { config } from "./config.js";
 import { startDigestScheduler } from "./discord/digests.js";
 import { startReminderScheduler } from "./discord/reminders.js";
 import { handleRpgButton } from "./discord/rpgGame.js";
+import { handleWordWolfButton } from "./discord/wordwolfGame.js";
 import { handleMessage } from "./handlers/message.js";
 import { handleReactionTranslate } from "./handlers/reaction.js";
 
@@ -52,7 +53,8 @@ client.on(Events.InteractionCreate, async (interaction) => {
     return;
   }
   if (interaction.isButton()) {
-    await handleRpgButton(interaction);
+    if (await handleRpgButton(interaction)) return;
+    await handleWordWolfButton(interaction);
   }
 });
 

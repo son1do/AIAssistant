@@ -963,3 +963,63 @@ export async function advanceRpgTurn(
     status,
   };
 }
+
+export interface WordWolfTopics {
+  majorityWord: string;
+  wolfWord: string;
+}
+
+export async function generateWordWolfTopics(
+  theme: string,
+): Promise<WordWolfTopics> {
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            `パーティーゲーム「ワードウルフ」用のお題ペアを1組作成してください。テーマ: 「${theme}」`,
+            "ルール:",
+            "- 市民側（多数派）のお題と、ウルフ側（少数派）のお題は、共通点が多くて会話が成立しつつ、微妙に違いがある絶妙な2語にしてください（例: りんご vs なし、うどん vs そば、Line vs Discord）。",
+            "- 同じ言葉や、あまりにも違いすぎる言葉は避けてください。",
+            "- 毎回同じ定番に偏らず、バラエティ豊かに選んでください。",
+            "以下のJSON形式のみを出力してください：",
+            `{`,
+            `  "majorityWord": "市民のお題",`,
+            `  "wolfWord": "ウルフのお題"`,
+            `}`,
+          ].join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: `Gemini WordWolf (${theme.slice(0, 20)})`,
+    systemInstruction:
+      "あなたはワードウルフの名作お題を作るゲームクリエイターです。必ず有効なJSONのみを出力してください。",
+    thinkingLevel: ThinkingLevel.MEDIUM,
+    responseMimeType: "application/json",
+  });
+
+  const cleaned = text
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+  const parsed = JSON.parse(cleaned) as Partial<WordWolfTopics>;
+
+  if (
+    typeof parsed.majorityWord !== "string" ||
+    typeof parsed.wolfWord !== "string" ||
+    !parsed.majorityWord.trim() ||
+    !parsed.wolfWord.trim() ||
+    parsed.majorityWord.trim() === parsed.wolfWord.trim()
+  ) {
+    throw new Error("ワードウルフのお題生成に失敗しました。");
+  }
+
+  return {
+    majorityWord: parsed.majorityWord.trim(),
+    wolfWord: parsed.wolfWord.trim(),
+  };
+}

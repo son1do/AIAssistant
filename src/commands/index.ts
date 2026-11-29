@@ -27,6 +27,7 @@ import { summarizeCommand } from "./summarize.js";
 import { thinkingCommand } from "./thinking.js";
 import { threadCommand } from "./thread.js";
 import { urlCommand } from "./url.js";
+import { wordwolfCommand } from "./wordwolf.js";
 
 export interface SlashCommand {
   data: Pick<SlashCommandOptionsOnlyBuilder, "name" | "toJSON">;
@@ -46,6 +47,7 @@ const commandList: SlashCommand[] = [
   quizCommand,
   akinatorCommand,
   rpgCommand,
+  wordwolfCommand,
   remindCommand,
   digestCommand,
   resetCommand,

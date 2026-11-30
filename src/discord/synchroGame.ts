@@ -132,6 +132,11 @@ export function buildSynchroCollectButtons(
       .setStyle(ButtonStyle.Primary)
       .setDisabled(disabled),
     new ButtonBuilder()
+      .setCustomId("synchro_reroll")
+      .setLabel("🎲 お題を変える（主催者）")
+      .setStyle(ButtonStyle.Secondary)
+      .setDisabled(disabled),
+    new ButtonBuilder()
       .setCustomId("synchro_reveal")
       .setLabel("📢 せーので一斉オープン！（主催者）")
       .setStyle(ButtonStyle.Success)
@@ -256,6 +261,11 @@ function buildSynchroResultButtons(
       .setStyle(ButtonStyle.Primary)
       .setDisabled(disabled),
     new ButtonBuilder()
+      .setCustomId("synchro_custom_next")
+      .setLabel("📝 次のお題を入力")
+      .setStyle(ButtonStyle.Secondary)
+      .setDisabled(disabled),
+    new ButtonBuilder()
       .setCustomId("synchro_toggle_mode")
       .setLabel(
         session.mode === "unique"
@@ -343,6 +353,50 @@ export async function handleSynchroButton(
       new ActionRowBuilder<TextInputBuilder>().addComponents(reasonInput),
     );
     await interaction.showModal(modal);
+    return true;
+  }
+
+  // 1.5 お題リロール（主催者のみ）
+  if (interaction.customId === "synchro_reroll") {
+    if (userId !== session.hostId) {
+      await interaction.reply({
+        content: "お題を変更できるのは主催者のみです。",
+        ephemeral: true,
+      });
+      return true;
+    }
+    if (session.phase !== "collecting" || session.busy) {
+      await interaction.deferUpdate();
+      return true;
+    }
+
+    session.busy = true;
+    await interaction.deferUpdate();
+
+    try {
+      const nextTopic = await generateSynchroTopic(
+        session.theme,
+        session.previousTopics,
+        session.mode,
+        session.difficulty,
+      );
+      session.topic = nextTopic;
+      session.previousTopics.push(nextTopic);
+      session.entries.clear();
+
+      await interaction.editReply({
+        embeds: [buildSynchroCollectEmbed(session)],
+        components: [buildSynchroCollectButtons(0, false)],
+      });
+    } catch (error) {
+      console.error("Gemini API error (/synchro reroll):", error);
+      await interaction.followUp({
+        content: formatErrorMessage(error),
+        ephemeral: true,
+      });
+    } finally {
+      session.busy = false;
+    }
     return true;
   }
 
@@ -552,6 +606,35 @@ export async function handleSynchroButton(
     return true;
   }
 
+  // 2.6 次のお題を自分で入力するモーダルを開く
+  if (interaction.customId === "synchro_custom_next") {
+    if (session.phase !== "revealed" || session.busy) {
+      await interaction.reply({
+        content: "現在は次のお題を入力できるタイミングではありません。",
+        ephemeral: true,
+      });
+      return true;
+    }
+
+    const modal = new ModalBuilder()
+      .setCustomId("synchro_custom_topic_modal")
+      .setTitle("📝 次のお題を入力");
+
+    const topicInput = new TextInputBuilder()
+      .setCustomId("synchro_custom_topic_input")
+      .setLabel("次ラウンドのお題（例: 〇〇といえば？）")
+      .setPlaceholder("例: このサーバーで一番朝に弱そうな人といえば？")
+      .setStyle(TextInputStyle.Short)
+      .setMaxLength(100)
+      .setRequired(true);
+
+    modal.addComponents(
+      new ActionRowBuilder<TextInputBuilder>().addComponents(topicInput),
+    );
+    await interaction.showModal(modal);
+    return true;
+  }
+
   // 3. 次のお題へ！
   if (interaction.customId === "synchro_next") {
     if (session.phase !== "revealed" || session.busy) {
@@ -644,10 +727,66 @@ export async function handleSynchroButton(
 export async function handleSynchroModal(
   interaction: ModalSubmitInteraction,
 ): Promise<boolean> {
-  if (interaction.customId !== "synchro_modal") return false;
+  if (
+    interaction.customId !== "synchro_modal" &&
+    interaction.customId !== "synchro_custom_topic_modal"
+  ) {
+    return false;
+  }
   if (!interaction.channelId) return true;
 
   const session = sessions.get(interaction.channelId);
+
+  if (interaction.customId === "synchro_custom_topic_modal") {
+    if (!session || session.phase !== "revealed" || session.busy) {
+      await interaction.reply({
+        content: "現在は次のお題を設定できるタイミングではありません。",
+        ephemeral: true,
+      });
+      return true;
+    }
+
+    const customTopic = interaction.fields
+      .getTextInputValue("synchro_custom_topic_input")
+      .trim();
+    if (!customTopic) {
+      await interaction.reply({
+        content: "お題を入力してください。",
+        ephemeral: true,
+      });
+      return true;
+    }
+
+    session.busy = true;
+    try {
+      if (session.boardMessage) {
+        await session.boardMessage.edit({ components: [] }).catch(() => {});
+      }
+
+      session.round += 1;
+      session.topic = customTopic;
+      session.previousTopics.push(customTopic);
+      session.entries.clear();
+      session.phase = "collecting";
+
+      if (session.boardMessage && "send" in session.boardMessage.channel) {
+        const nextMsg = await session.boardMessage.channel.send({
+          embeds: [buildSynchroCollectEmbed(session)],
+          components: [buildSynchroCollectButtons(0, false)],
+        });
+        session.boardMessage = nextMsg;
+      }
+
+      await interaction.reply({
+        content: `📝 お題 **「${customTopic}」** で Round ${session.round} を開始しました！`,
+        ephemeral: true,
+      });
+    } finally {
+      session.busy = false;
+    }
+    return true;
+  }
+
   if (!session || session.phase !== "collecting") {
     await interaction.reply({
       content: "このお題の回答受付は終了しています！",

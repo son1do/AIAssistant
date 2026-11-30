@@ -2919,3 +2919,125 @@ export async function generateCodenamesClue(
     intendedWords: intended.length > 0 ? intended : remainingAllies.slice(0, count),
   };
 }
+
+export type AnisonEra = "all" | "1990s" | "2000s" | "2010s" | "2020s";
+
+export const ANISON_ERA_LABELS: Record<AnisonEra, string> = {
+  all: "全年代ミックス（名作定番）",
+  "1990s": "1990年代（懐かし名作）",
+  "2000s": "2000年代",
+  "2010s": "2010年代",
+  "2020s": "2020年代（近年のヒット）",
+};
+
+export interface AnisonCandidate {
+  animeTitle: string;
+  songTitle: string;
+  artist: string;
+  role: string;
+  year: string;
+  distractors: [string, string, string];
+  trivia: string;
+}
+
+export async function generateAnisonCandidates(
+  era: AnisonEra = "all",
+  theme?: string,
+  previousSongs: string[] = [],
+): Promise<AnisonCandidate[]> {
+  const eraLine =
+    era === "all"
+      ? "年代: 1990年代〜2020年代の有名・人気アニメソングから幅広くランダム"
+      : `年代: ${ANISON_ERA_LABELS[era]}に放送・公開された有名アニメの主題歌`;
+  const themeLine = theme?.trim()
+    ? `テーマ・縛り: 「${theme.trim()}」`
+    : "";
+  const avoidLine =
+    previousSongs.length > 0
+      ? `すでに出題した曲・アニメ（重複禁止）: ${previousSongs.slice(-15).join(" / ")}`
+      : "";
+
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            "アニソンを聴いてアニメ作品名を当てる4択クイズの問題候補を3曲分作成してください。",
+            eraLine,
+            themeLine,
+            avoidLine,
+            "条件:",
+            "- 実在する有名な日本のアニメ主題歌（OP / ED / 映画主題歌）で、Apple Music / iTunes Store（日本）に公式配信されている知名度が高い曲を選ぶこと。",
+            "- songTitle と artist は公式の正確な表記にすること（検索に使うため）。",
+            "- distractors は正解と年代・雰囲気が近く、思わず迷う実在のアニメ作品名をちょうど3つ選ぶこと（正解と同じ作品は入れない）。",
+            "以下のJSON形式のみを出力してください：",
+            `{`,
+            `  "candidates": [`,
+            `    {`,
+            `      "animeTitle": "正解のアニメ作品名",`,
+            `      "songTitle": "正確な曲名",`,
+            `      "artist": "正確なアーティスト名",`,
+            `      "role": "OP / ED / 主題歌",`,
+            `      "year": "2019年",`,
+            `      "distractors": ["ひっかけアニメ1", "ひっかけアニメ2", "ひっかけアニメ3"],`,
+            `      "trivia": "この曲やアニメにまつわる豆知識・見どころ（1〜2文）"`,
+            `    }`,
+            `  ]`,
+            `}`,
+          ]
+            .filter(Boolean)
+            .join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: `Gemini Anison (${era})`,
+    systemInstruction:
+      "あなたはアニメソングに精通したクイズ作家です。実在する正確な曲名・アーティスト名・アニメ名のみを、必ず有効なJSONのみで出力してください。",
+    thinkingLevel: ThinkingLevel.LOW,
+    responseMimeType: "application/json",
+  });
+
+  const cleaned = text
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+  const parsed = JSON.parse(cleaned) as {
+    candidates?: Partial<AnisonCandidate>[];
+  };
+  const rawList = Array.isArray(parsed.candidates) ? parsed.candidates : [];
+
+  const valid: AnisonCandidate[] = [];
+  for (const item of rawList) {
+    if (
+      typeof item?.animeTitle === "string" &&
+      typeof item?.songTitle === "string" &&
+      typeof item?.artist === "string" &&
+      Array.isArray(item.distractors) &&
+      item.distractors.length >= 3
+    ) {
+      const animeTitle = item.animeTitle.trim();
+      const distractors = item.distractors
+        .map((d) => String(d).trim())
+        .filter((d) => d.length > 0 && d !== animeTitle);
+      if (animeTitle && item.songTitle.trim() && distractors.length >= 3) {
+        valid.push({
+          animeTitle,
+          songTitle: item.songTitle.trim(),
+          artist: item.artist.trim(),
+          role: item.role?.trim() || "主題歌",
+          year: item.year?.trim() || "",
+          distractors: [distractors[0], distractors[1], distractors[2]],
+          trivia:
+            item.trivia?.trim() ||
+            `『${animeTitle}』を象徴する名曲です！`,
+        });
+      }
+    }
+  }
+
+  return valid;
+}

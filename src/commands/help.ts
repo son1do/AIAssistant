@@ -64,6 +64,7 @@ export const helpCommand: SlashCommand = {
             "• **`/justone start|cancel`**: ジャストワン風・かぶり禁止ヒント協力ゲーム",
             "• **`/bluff start|cancel`**: たほいや（嘘の辞書当て＆騙し合い）",
             "• **`/quiz topic [difficulty] [seconds]`**: 複数人参加の 4 択クイズ",
+            "• **`/anison start|cancel`**: 30秒試聴音源で当てるアニソン 4 択クイズ",
             "• **`/nazo start|cancel`**: ひらめき謎解き・なぞなぞ早押し",
           ].join("\n"),
         },

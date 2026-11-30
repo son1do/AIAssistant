@@ -5,6 +5,7 @@ import {
   registerSlashCommands,
 } from "./commands/index.js";
 import { config } from "./config.js";
+import { handleAnisonButton } from "./discord/anisonGame.js";
 import { handleBluffButton, handleBluffModal } from "./discord/bluffGame.js";
 import { handleCodenamesButton } from "./discord/codenamesGame.js";
 import { startDigestScheduler } from "./discord/digests.js";
@@ -92,7 +93,8 @@ client.on(Events.InteractionCreate, async (interaction) => {
       if (await handleSynchroButton(interaction)) return;
       if (await handleBluffButton(interaction)) return;
       if (await handleInsiderButton(interaction)) return;
-      await handleCodenamesButton(interaction);
+      if (await handleCodenamesButton(interaction)) return;
+      await handleAnisonButton(interaction);
       return;
     }
     if (interaction.isModalSubmit()) {

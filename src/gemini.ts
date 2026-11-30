@@ -3041,3 +3041,271 @@ export async function generateAnisonCandidates(
 
   return valid;
 }
+
+export type IntroGenre =
+  | "jpop"
+  | "vocaloid"
+  | "jrock"
+  | "western"
+  | "classic_jp"
+  | "game";
+
+export const INTRO_GENRE_LABELS: Record<IntroGenre, string> = {
+  jpop: "J-POP（王道ヒット曲）",
+  vocaloid: "ボカロ（ボーカロイド名曲）",
+  jrock: "邦ロック（バンド名曲）",
+  western: "洋楽（世界的大ヒット）",
+  classic_jp: "懐メロ（平成・昭和の名曲）",
+  game: "ゲーム音楽・サントラ",
+};
+
+export interface IntroChoiceItem {
+  songTitle: string;
+  artist: string;
+}
+
+export interface IntroCandidate {
+  songTitle: string;
+  artist: string;
+  year: string;
+  distractors: [IntroChoiceItem, IntroChoiceItem, IntroChoiceItem];
+  trivia: string;
+}
+
+export async function generateIntroCandidates(
+  genre: IntroGenre = "jpop",
+  artistFilter?: string,
+  era: AnisonEra = "all",
+  previousSongs: string[] = [],
+): Promise<IntroCandidate[]> {
+  const artistLine = artistFilter?.trim()
+    ? `アーティスト縛り: 「${artistFilter.trim()}」の楽曲のみを出題し、distractors（ひっかけ3曲）も必ず同じアーティスト（${artistFilter.trim()}）の別の実在曲にしてください。`
+    : `ジャンル: ${INTRO_GENRE_LABELS[genre]}`;
+  const eraLine =
+    era === "all" || artistFilter?.trim()
+      ? ""
+      : `年代: ${ANISON_ERA_LABELS[era]}のヒット曲`;
+  const avoidLine =
+    previousSongs.length > 0
+      ? `すでに出題した曲（重複禁止）: ${previousSongs.slice(-15).join(" / ")}`
+      : "";
+
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            "30秒試聴音源を聴いて曲名を当てるイントロクイズの問題候補を3曲分作成してください。",
+            artistLine,
+            eraLine,
+            avoidLine,
+            "条件:",
+            "- 実在する有名曲で、Apple Music / iTunes Store（日本）に公式配信されている曲を選ぶこと。",
+            "- songTitle と artist は公式の正確な表記にすること（検索に使うため）。",
+            "- distractors は正解と雰囲気・年代が近く、思わず迷う実在曲（songTitle と artist）をちょうど3曲選ぶこと（正解と同じ曲は入れない）。",
+            "以下のJSON形式のみを出力してください：",
+            `{`,
+            `  "candidates": [`,
+            `    {`,
+            `      "songTitle": "正確な曲名",`,
+            `      "artist": "正確なアーティスト名",`,
+            `      "year": "2020年",`,
+            `      "distractors": [`,
+            `        { "songTitle": "ひっかけ曲1", "artist": "アーティスト1" },`,
+            `        { "songTitle": "ひっかけ曲2", "artist": "アーティスト2" },`,
+            `        { "songTitle": "ひっかけ曲3", "artist": "アーティスト3" }`,
+            `      ],`,
+            `      "trivia": "この曲にまつわる豆知識・聴きどころ（1〜2文）"`,
+            `    }`,
+            `  ]`,
+            `}`,
+          ]
+            .filter(Boolean)
+            .join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: `Gemini Intro (${artistFilter || genre})`,
+    systemInstruction:
+      "あなたは音楽に精通したイントロクイズ作家です。実在する正確な曲名・アーティスト名のみを、必ず有効なJSONのみで出力してください。",
+    thinkingLevel: ThinkingLevel.LOW,
+    responseMimeType: "application/json",
+  });
+
+  const cleaned = text
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+  const parsed = JSON.parse(cleaned) as {
+    candidates?: Partial<IntroCandidate>[];
+  };
+  const rawList = Array.isArray(parsed.candidates) ? parsed.candidates : [];
+
+  const valid: IntroCandidate[] = [];
+  for (const item of rawList) {
+    if (
+      typeof item?.songTitle === "string" &&
+      typeof item?.artist === "string" &&
+      Array.isArray(item.distractors) &&
+      item.distractors.length >= 3
+    ) {
+      const songTitle = item.songTitle.trim();
+      const artist = item.artist.trim();
+      const distractors: IntroChoiceItem[] = [];
+      for (const d of item.distractors) {
+        const dTitle =
+          typeof d?.songTitle === "string" ? d.songTitle.trim() : "";
+        const dArtist =
+          typeof d?.artist === "string" ? d.artist.trim() : artist;
+        if (dTitle && dTitle !== songTitle) {
+          distractors.push({ songTitle: dTitle, artist: dArtist || artist });
+        }
+      }
+      if (songTitle && artist && distractors.length >= 3) {
+        valid.push({
+          songTitle,
+          artist,
+          year: item.year?.trim() || "",
+          distractors: [distractors[0], distractors[1], distractors[2]],
+          trivia:
+            item.trivia?.trim() ||
+            `${artist} の代表的な人気曲『${songTitle}』です！`,
+        });
+      }
+    }
+  }
+
+  return valid;
+}
+
+export type ProfileStyle = "balanced" | "praise" | "roast";
+
+export const PROFILE_STYLE_LABELS: Record<ProfileStyle, string> = {
+  balanced: "標準（愛あるツッコミ＆RPG風）",
+  praise: "ベタ褒め（全力で持ち上げる）",
+  roast: "ちょっと辛口（ユーモラスにいじる）",
+};
+
+const PROFILE_STYLE_GUIDES: Record<ProfileStyle, string> = {
+  balanced:
+    "ユーモアと愛情を込めて、発言のクセや魅力をRPGキャラ図鑑風に楽しく紹介してください。",
+  praise:
+    "発言の小さな良いところも全力で褒めちぎり、伝説の英雄のように持ち上げて紹介してください。",
+  roast:
+    "傷つけない範囲の愛あるいじり・鋭いツッコミ多めで、思わず本人が笑ってしまう辛口キャラ紹介にしてください。",
+};
+
+export interface MemberProfileResult {
+  epithet: string;
+  rpgJob: string;
+  catchphrases: string[];
+  stats: {
+    chaos: number;
+    kindness: number;
+    wit: number;
+    passion: number;
+  };
+  summary: string;
+  signatureQuote: string;
+  advice: string;
+}
+
+export async function generateMemberProfile(
+  displayName: string,
+  messageSamples: string[],
+  style: ProfileStyle = "balanced",
+): Promise<MemberProfileResult> {
+  const clampStat = (val: unknown, fallback: number): number => {
+    if (typeof val !== "number" || !Number.isFinite(val)) return fallback;
+    return Math.max(1, Math.min(100, Math.round(val)));
+  };
+
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            `Discordサーバーのメンバー「${displayName}」さんの実際の発言ログを分析して、面白い「キャラ紹介カード」を作成してください。`,
+            `トーン: ${PROFILE_STYLE_LABELS[style]}`,
+            `方針: ${PROFILE_STYLE_GUIDES[style]}`,
+            "",
+            "--- サーバー内での直近の発言ログ ---",
+            ...messageSamples,
+            "--- ここまで ---",
+            "",
+            "条件:",
+            "- 必ず実際の発言ログの内容・口調・よく話題にしていることに基づいて分析すること。",
+            "- 個人情報や攻撃的すぎる表現は避け、みんなが笑顔になる内輪ネタに仕上げること。",
+            "- signatureQuote には、実際の発言ログの中から一番この人らしい印象的な一言を短く抜粋すること。",
+            "以下のJSON形式のみを出力してください：",
+            `{`,
+            `  "epithet": "カッコいいor面白い二つ名（例: 深夜の飯テロ大魔導士）",`,
+            `  "rpgJob": "RPG風ジョブとレベル（例: Lv.54 気まぐれ賢者）",`,
+            `  "catchphrases": ["口癖や頻出ワード1", "特徴2", "特徴3"],`,
+            `  "stats": {`,
+            `    "chaos": 72,`,
+            `    "kindness": 85,`,
+            `    "wit": 90,`,
+            `    "passion": 78`,
+            `  },`,
+            `  "summary": "キャラ紹介文（3〜4文、日本語）",`,
+            `  "signatureQuote": "発言ログから選んだ象徴的な一言（カギカッコ不要）",`,
+            `  "advice": "AIからの愛あるひとこと（1〜2文）"`,
+            `}`,
+          ].join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: `Gemini Profile (${style})`,
+    systemInstruction:
+      "あなたはDiscordサーバーの観察眼が鋭い図鑑ライターです。実際の発言ログから個性あふれるキャラ紹介カードを、必ず有効なJSONのみで出力してください。",
+    thinkingLevel: ThinkingLevel.MEDIUM,
+    responseMimeType: "application/json",
+  });
+
+  const cleaned = text
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+  const parsed = JSON.parse(cleaned) as Partial<MemberProfileResult>;
+
+  const catchphrases = Array.isArray(parsed.catchphrases)
+    ? parsed.catchphrases
+        .map((c) => String(c).trim())
+        .filter((c) => c.length > 0)
+        .slice(0, 4)
+    : ["独自のペースで会話を楽しむスタイル"];
+
+  return {
+    epithet:
+      parsed.epithet?.replace(/^[「『"']|[」』"']$/g, "").trim() ||
+      "サーバーの謎めいた住人",
+    rpgJob: parsed.rpgJob?.trim() || "Lv.50 自由な冒険者",
+    catchphrases:
+      catchphrases.length > 0 ? catchphrases : ["マイペースなトーク力"],
+    stats: {
+      chaos: clampStat(parsed.stats?.chaos, 65),
+      kindness: clampStat(parsed.stats?.kindness, 75),
+      wit: clampStat(parsed.stats?.wit, 80),
+      passion: clampStat(parsed.stats?.passion, 70),
+    },
+    summary:
+      parsed.summary?.trim() ||
+      `${displayName}さんは、サーバーの空気を彩る個性派メンバーです！`,
+    signatureQuote:
+      parsed.signatureQuote?.replace(/^[「『"']|[」』"']$/g, "").trim() ||
+      messageSamples[0]?.slice(0, 60) ||
+      "今日もマイペースにやっていこう",
+    advice:
+      parsed.advice?.trim() ||
+      "その唯一無二のキャラクター、これからも大切にしてください！",
+  };
+}

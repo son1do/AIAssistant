@@ -65,6 +65,7 @@ export const helpCommand: SlashCommand = {
             "• **`/bluff start|cancel`**: たほいや（嘘の辞書当て＆騙し合い）",
             "• **`/quiz topic [difficulty] [seconds]`**: 複数人参加の 4 択クイズ",
             "• **`/anison start|cancel`**: 30秒試聴音源で当てるアニソン 4 択クイズ",
+            "• **`/intro start|cancel`**: ジャンル自由＆アーティスト縛りの 30 秒試聴イントロドン",
             "• **`/nazo start|cancel`**: ひらめき謎解き・なぞなぞ早押し",
           ].join("\n"),
         },
@@ -80,6 +81,7 @@ export const helpCommand: SlashCommand = {
             "• **`/survival [theme]`**: 極限シチュエーション＋持ち物 3 つ審査",
             "• **`/battle fighter1 fighter2 [stage] [style]`**: 架空バトル実況",
             "• **`/lovestory person1 person2 [genre] [setting]`**: 2人の創作ラブストーリーを執筆",
+            "• **`/profile [user] [style]`**: サーバー内の発言からキャラ紹介カードを自動生成",
           ].join("\n"),
         },
         {

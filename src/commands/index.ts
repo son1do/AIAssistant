@@ -19,6 +19,7 @@ import {
 import { digestCommand } from "./digest.js";
 import { helpCommand } from "./help.js";
 import { insiderCommand } from "./insider.js";
+import { introCommand } from "./intro.js";
 import { itoCommand } from "./ito.js";
 import { justoneCommand } from "./justone.js";
 import { lovestoryCommand } from "./lovestory.js";
@@ -27,6 +28,7 @@ import { modelCommand } from "./model.js";
 import { nazoCommand } from "./nazo.js";
 import { ogiriCommand } from "./ogiri.js";
 import { personaCommand } from "./persona.js";
+import { profileCommand } from "./profile.js";
 import { quizCommand } from "./quiz.js";
 import { rankingCommand } from "./ranking.js";
 import { remindCommand } from "./remind.js";
@@ -66,6 +68,7 @@ const commandList: SlashCommand[] = [
   turtleCommand,
   battleCommand,
   lovestoryCommand,
+  profileCommand,
   ogiriCommand,
   nazoCommand,
   survivalCommand,
@@ -78,6 +81,7 @@ const commandList: SlashCommand[] = [
   insiderCommand,
   codenamesCommand,
   anisonCommand,
+  introCommand,
   remindCommand,
   digestCommand,
   resetCommand,

@@ -1860,3 +1860,90 @@ export async function judgeRankingEntries(
       parsed.summary?.trim() || "クセの強いメンバーが揃った名ティア表でした！",
   };
 }
+
+export async function generateTuringTopic(theme?: string): Promise<string> {
+  const themeLine = theme?.trim()
+    ? `テーマ・ジャンル: 「${theme.trim()}」`
+    : "ジャンル: 日常・休日の過ごし方・もしも系・好きなもの・ちょっとした価値観など自由";
+
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            "「AIなりすまし当てゲーム（チューリングテスト風）」用のトークお題を1つ作ってください。",
+            themeLine,
+            "例: 「休日の理想の過ごし方は？」「タイムマシンがあったら過去と未来どっちに行く？」「コンビニでつい買ってしまうものは？」「無人島に1つだけ持っていくなら？」",
+            "条件: 誰もが1〜2文で気軽に答えられて、人柄が出やすいお題にしてください。お題の文章のみを出力し、カギカッコや前置きは不要です。",
+          ].join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: "Gemini Turing Topic",
+    systemInstruction:
+      "あなたはパーティーゲームの企画作家です。お題の文章だけを簡潔に出力してください。",
+    thinkingLevel: ThinkingLevel.MEDIUM,
+  });
+
+  return (
+    text.replace(/^[「『"']|[」』"']$/g, "").trim() ||
+    "休日の理想の過ごし方は？"
+  );
+}
+
+export async function generateTuringFakeAnswer(
+  topic: string,
+  humanAnswers: string[],
+): Promise<string> {
+  const avgLength = Math.max(
+    10,
+    Math.round(
+      humanAnswers.reduce((sum, a) => sum + a.length, 0) /
+        Math.max(1, humanAnswers.length),
+    ),
+  );
+  const sampleLines = humanAnswers
+    .slice(0, 6)
+    .map((a, i) => `参考${i + 1}: ${a}`)
+    .join("\n");
+
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            `お題: 「${topic}」`,
+            "",
+            "他の人間プレイヤーの回答の雰囲気（文体・長さ・テンションの参考にすること。内容の丸パクリは禁止）:",
+            sampleLines,
+            "",
+            `あなたはDiscordで友達と遊んでいる「普通の人間」になりすましてください！`,
+            "絶対ルール:",
+            `- 文字数は他の人と同じくらい（目安: 約${avgLength}文字前後、短め・カジュアルに）にする。`,
+            "- AIっぽい丁寧すぎる敬語・箇条書き・「〜ですね！」「素敵ですね」などの優等生表現は絶対に避ける。",
+            "- 他の人の回答と丸かぶりしない自然な別の答えを1つだけ出力する（前置き・解説・カギカッコ不要）。",
+          ].join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: "Gemini Turing Fake Answer",
+    systemInstruction:
+      "あなたはDiscordで友達と普通にチャットしている日本人ユーザーになりきって、お題に対する短い回答文だけを1つ出力してください。",
+    thinkingLevel: ThinkingLevel.MEDIUM,
+  });
+
+  return (
+    text
+      .replace(/^[「『"']|[」』"']$/g, "")
+      .trim()
+      .slice(0, 150) || "とりあえず二度寝してから考える"
+  );
+}

@@ -31,6 +31,7 @@ import { summarizeCommand } from "./summarize.js";
 import { survivalCommand } from "./survival.js";
 import { thinkingCommand } from "./thinking.js";
 import { threadCommand } from "./thread.js";
+import { turingCommand } from "./turing.js";
 import { turtleCommand } from "./turtle.js";
 import { urlCommand } from "./url.js";
 import { wordwolfCommand } from "./wordwolf.js";
@@ -60,6 +61,7 @@ const commandList: SlashCommand[] = [
   nazoCommand,
   survivalCommand,
   rankingCommand,
+  turingCommand,
   remindCommand,
   digestCommand,
   resetCommand,

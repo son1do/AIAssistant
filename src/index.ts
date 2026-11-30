@@ -18,6 +18,10 @@ import {
   handleSurvivalButton,
   handleSurvivalModal,
 } from "./discord/survivalGame.js";
+import {
+  handleTuringButton,
+  handleTuringModal,
+} from "./discord/turingGame.js";
 import { handleWordWolfButton } from "./discord/wordwolfGame.js";
 import { handleMessage } from "./handlers/message.js";
 import { handleReactionTranslate } from "./handlers/reaction.js";
@@ -69,13 +73,15 @@ client.on(Events.InteractionCreate, async (interaction) => {
       if (await handleOgiriButton(interaction)) return;
       if (await handleNazoButton(interaction)) return;
       if (await handleSurvivalButton(interaction)) return;
-      await handleRankingButton(interaction);
+      if (await handleRankingButton(interaction)) return;
+      await handleTuringButton(interaction);
       return;
     }
     if (interaction.isModalSubmit()) {
       if (await handleOgiriModal(interaction)) return;
       if (await handleSurvivalModal(interaction)) return;
-      await handleRankingModal(interaction);
+      if (await handleRankingModal(interaction)) return;
+      await handleTuringModal(interaction);
     }
   } catch (error) {
     console.error("[InteractionCreate] 未処理エラー:", error);

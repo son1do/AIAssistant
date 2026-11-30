@@ -25,6 +25,7 @@ Discord上で Google Gemini に問い合わせできる Bot です（TypeScript 
   - `/nazo start|cancel` — AI 出題のひらめき謎解き・なぞなぞ早押し（爆速ローカル正誤判定・ヒントボタン付き）
   - `/survival [theme]` — 極限シチュエーションを先に出題し、ボタンから持ち物 3 つを入力して生存日数＆ランク S〜F を審査
   - `/ranking start|cancel` — 参加者を募り、各自がこっそり 1位〜最下位 を並び替えて提出 → 全員出揃ったら総合表＆みんなの回答を一斉開示
+  - `/turing start|cancel` — 匿名回答の中に AI が人間っぽく紛れ込ませたダミー回答を投票で見抜く心理戦ゲーム
   - `/remind add|list|cancel` — 指定時間（`30m`, `21:00`, `12/01 09:00` 等）にメンションでリマインダー通知
   - `/digest set|status|now|off` — 毎日指定時刻（例: `08:00`）に Google 検索で最新ニュース・天気を自動投稿
   - `/reset` — そのチャンネル / スレッドの会話履歴をリセット

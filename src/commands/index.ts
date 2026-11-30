@@ -26,6 +26,7 @@ import { statusCommand } from "./status.js";
 import { summarizeCommand } from "./summarize.js";
 import { thinkingCommand } from "./thinking.js";
 import { threadCommand } from "./thread.js";
+import { turtleCommand } from "./turtle.js";
 import { urlCommand } from "./url.js";
 import { wordwolfCommand } from "./wordwolf.js";
 
@@ -48,6 +49,7 @@ const commandList: SlashCommand[] = [
   akinatorCommand,
   rpgCommand,
   wordwolfCommand,
+  turtleCommand,
   remindCommand,
   digestCommand,
   resetCommand,

@@ -1023,3 +1023,134 @@ export async function generateWordWolfTopics(
     wolfWord: parsed.wolfWord.trim(),
   };
 }
+
+export interface TurtlePuzzle {
+  title: string;
+  question: string;
+  truth: string;
+  hints: [string, string, string];
+}
+
+export interface TurtleJudgement {
+  solved: boolean;
+  verdict: string;
+  comment: string;
+}
+
+export async function generateTurtlePuzzle(
+  genre: string,
+): Promise<TurtlePuzzle> {
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            `水平思考クイズ「ウミガメのスープ」のオリジナル問題を1問作成してください。ジャンル: 「${genre}」`,
+            "条件:",
+            "- 問題文は2〜4文で、一見不思議だが真相を聞くと「なるほど！」と納得できる論理的な仕掛けにしてください。",
+            "- 毎回定番の古典問題（本家のウミガメのスープ等）の使い回しは避け、新鮮な問題にしてください。",
+            "- ヒント3つは核心を直接バラさず、徐々に真相へ近づく段階的なヒントにしてください。",
+            "以下のJSON形式のみを出力してください：",
+            `{`,
+            `  "title": "短いタイトル（20文字以内）",`,
+            `  "question": "問題文",`,
+            `  "truth": "納得感のある真相の説明（3〜5文）",`,
+            `  "hints": ["ヒント1（抽象的）", "ヒント2（中くらい）", "ヒント3（かなり核心に近い）"]`,
+            `}`,
+          ].join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: `Gemini Turtle Puzzle (${genre.slice(0, 20)})`,
+    systemInstruction:
+      "あなたはウミガメのスープ（水平思考クイズ）の名作を作るミステリー作家です。必ず有効なJSONのみを出力してください。",
+    thinkingLevel: ThinkingLevel.MEDIUM,
+    responseMimeType: "application/json",
+  });
+
+  const cleaned = text
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+  const parsed = JSON.parse(cleaned) as Partial<TurtlePuzzle>;
+
+  if (
+    typeof parsed.question !== "string" ||
+    typeof parsed.truth !== "string" ||
+    !Array.isArray(parsed.hints) ||
+    parsed.hints.length !== 3 ||
+    parsed.hints.some((h) => typeof h !== "string")
+  ) {
+    throw new Error("ウミガメのスープの問題生成に失敗しました。");
+  }
+
+  return {
+    title: parsed.title?.trim() || `${genre}の謎`,
+    question: parsed.question.trim(),
+    truth: parsed.truth.trim(),
+    hints: parsed.hints.map((h) => h.trim()) as [string, string, string],
+  };
+}
+
+export async function judgeTurtleQuestion(
+  question: string,
+  truth: string,
+  userInput: string,
+): Promise<TurtleJudgement> {
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            `【問題文】\n${question}`,
+            `【真相（プレイヤーには秘密）】\n${truth}`,
+            `【プレイヤーの発言（質問または推理）】\n${userInput}`,
+            "",
+            "プレイヤーの発言を判定し、以下のJSON形式のみを出力してください：",
+            `{`,
+            `  "solved": false,`,
+            `  "verdict": "はい" | "いいえ" | "関係ありません" | "部分的にそう" | "いい質問！" | "正解！",`,
+            `  "comment": "短い一言（solved: true の時以外は真相を絶対にネタバレしないこと）"`,
+            `}`,
+            "判定ルール:",
+            "- プレイヤーが真相の核心となる理由・仕掛けを十分に言い当てた場合のみ solved: true, verdict: \"正解！\" にしてください。",
+            "- 核心に迫る良い質問で答えが「はい」のときは verdict: \"いい質問！\" にして褒めてもOKです。",
+            "- 質問が真相と無関係な要素を聞いている場合は \"関係ありません\" にしてください。",
+          ].join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: "Gemini Turtle Judge",
+    systemInstruction:
+      "あなたはウミガメのスープの出題者です。絶対にネタバレせず、厳密かつフェアに判定し、必ず有効なJSONのみを出力してください。",
+    thinkingLevel: ThinkingLevel.LOW,
+    responseMimeType: "application/json",
+  });
+
+  const cleaned = text
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+  const parsed = JSON.parse(cleaned) as Partial<TurtleJudgement>;
+
+  if (
+    typeof parsed.solved !== "boolean" ||
+    typeof parsed.verdict !== "string"
+  ) {
+    throw new Error("ウミガメのスープの判定に失敗しました。");
+  }
+
+  return {
+    solved: parsed.solved,
+    verdict: parsed.verdict.trim(),
+    comment: typeof parsed.comment === "string" ? parsed.comment.trim() : "",
+  };
+}

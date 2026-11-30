@@ -2,6 +2,7 @@ import type { Message } from "discord.js";
 import { handleAkinatorMessage } from "../discord/akinatorGame.js";
 import { handleRpgMessage } from "../discord/rpgGame.js";
 import { createStreamUpdater, formatErrorMessage } from "../discord/stream.js";
+import { handleTurtleMessage } from "../discord/turtleGame.js";
 import { askGeminiStream } from "../gemini.js";
 import { isRegisteredChatThread } from "../state.js";
 import { extractAttachments, splitMessage } from "../utils.js";
@@ -15,6 +16,7 @@ export async function handleMessage(
   // ゲームが進行中のチャンネル/スレッドならゲーム処理を優先
   if (await handleAkinatorMessage(message)) return;
   if (await handleRpgMessage(message)) return;
+  if (await handleTurtleMessage(message)) return;
 
   const isBotChatThread =
     message.channel.isThread() && isRegisteredChatThread(message.channelId);

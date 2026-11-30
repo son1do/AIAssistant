@@ -37,6 +37,16 @@ export const synchroCommand: SlashCommand = {
             .setDescription("1問目のお題を直接指定したい場合に入力（任意）")
             .setMaxLength(100)
             .setRequired(false),
+        )
+        .addIntegerOption((option) =>
+          option
+            .setName("goal")
+            .setDescription(
+              "目標の全員一致回数（1〜10・指定すると「N回一致するまで終われまテン！」モード）",
+            )
+            .setMinValue(1)
+            .setMaxValue(10)
+            .setRequired(false),
         ),
     )
     .addSubcommand((sub) =>
@@ -68,6 +78,7 @@ export const synchroCommand: SlashCommand = {
       const theme = interaction.options.getString("theme")?.trim() || undefined;
       const customTopic =
         interaction.options.getString("topic")?.trim() || undefined;
+      const goalCount = interaction.options.getInteger("goal") ?? undefined;
 
       await interaction.deferReply();
 
@@ -79,6 +90,7 @@ export const synchroCommand: SlashCommand = {
           guildId: interaction.guildId ?? undefined,
           hostId: interaction.user.id,
           theme,
+          goalCount,
           round: 1,
           successCount: 0,
           currentStreak: 0,

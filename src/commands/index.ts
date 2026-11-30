@@ -8,6 +8,7 @@ import {
 import { config } from "../config.js";
 import { akinatorCommand } from "./akinator.js";
 import { askCommand } from "./ask.js";
+import { battleCommand } from "./battle.js";
 import {
   messageContextCommands,
   type MessageContextCommand,
@@ -50,6 +51,7 @@ const commandList: SlashCommand[] = [
   rpgCommand,
   wordwolfCommand,
   turtleCommand,
+  battleCommand,
   remindCommand,
   digestCommand,
   resetCommand,

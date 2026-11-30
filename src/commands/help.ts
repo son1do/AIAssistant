@@ -48,6 +48,7 @@ export const helpCommand: SlashCommand = {
             "• **`/rpg start|status|end`**: AI ゲームマスターのミニ TRPG（1d20 ダイス＆HP管理）",
             "• **`/wordwolf start|cancel`**: AI お題生成のボタン式ワードウルフ（3〜10人）",
             "• **`/turtle start|hint|giveup`**: ウミガメのスープ（水平思考クイズ・専用スレッド）",
+            "• **`/battle fighter1 fighter2 [stage] [style]`**: 好きな 2 体の架空バトル実況＆勝敗判定",
             "• **`/remind add|list|cancel`**: 指定時間（`30m`, `21:00` 等）にメンション通知",
             "• **`/digest set|status|now|off`**: 毎日指定時刻に最新ニュース・天気を自動投稿",
             "• **`/persona [preset] [custom]`**: チャンネルごとのキャラ・役割を切り替え",

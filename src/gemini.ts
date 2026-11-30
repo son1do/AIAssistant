@@ -1154,3 +1154,128 @@ export async function judgeTurtleQuestion(
     comment: typeof parsed.comment === "string" ? parsed.comment.trim() : "",
   };
 }
+
+export type BattleStyle = "serious" | "comedy" | "prowrestling";
+
+export interface BattleFighterStats {
+  name: string;
+  power: number;
+  speed: number;
+  wit: number;
+  specialMove: string;
+}
+
+export interface BattleResult {
+  stage: string;
+  fighterA: BattleFighterStats;
+  fighterB: BattleFighterStats;
+  playByPlay: [string, string, string];
+  winner: "A" | "B" | "DRAW";
+  winnerComment: string;
+}
+
+const BATTLE_STYLE_GUIDE: Record<BattleStyle, string> = {
+  serious: "熱血アニメ・eスポーツ実況のように熱くドラマチックに描写する",
+  comedy: "ツッコミを入れながらシュールで笑えるお笑い実況風に描写する",
+  prowrestling: "プロレス・格闘技のアナウンサー風にテンションMAXで実況する",
+};
+
+function clampStat(value: unknown): number {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return Math.max(1, Math.min(100, Math.round(value)));
+  }
+  return 50;
+}
+
+export async function generateBattle(
+  fighterAName: string,
+  fighterBName: string,
+  stage?: string,
+  style: BattleStyle = "serious",
+): Promise<BattleResult> {
+  const stageInstruction = stage?.trim()
+    ? `戦場の舞台: 「${stage.trim()}」`
+    : "戦場の舞台: 2体の特徴に合った面白い舞台を自動で1つ決める";
+
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            `架空バトル実況を作成してください！`,
+            `ファイターA: 「${fighterAName.trim()}」`,
+            `ファイターB: 「${fighterBName.trim()}」`,
+            stageInstruction,
+            `実況スタイル: ${BATTLE_STYLE_GUIDE[style]}`,
+            "",
+            "以下のJSON形式のみを出力してください：",
+            `{`,
+            `  "stage": "舞台の名前",`,
+            `  "fighterA": { "name": "ファイターA名", "power": 80, "speed": 70, "wit": 60, "specialMove": "それっぽい必殺技名" },`,
+            `  "fighterB": { "name": "ファイターB名", "power": 75, "speed": 65, "wit": 85, "specialMove": "それっぽい必殺技名" },`,
+            `  "playByPlay": ["開幕の攻防（2〜3文）", "中盤の逆転・必殺技の応酬（2〜3文）", "決着の瞬間（2〜3文）"],`,
+            `  "winner": "A" | "B" | "DRAW",`,
+            `  "winnerComment": "勝因・総評（1〜2文）"`,
+            `}`,
+            "注意: power / speed / wit は 1〜100 の整数。強さだけでなく相性・舞台・知略・運も踏まえて納得感のある面白い勝敗にしてください。",
+          ].join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: "Gemini Battle",
+    systemInstruction:
+      "あなたは架空バトルの名実況アナウンサーです。必ず有効なJSONのみを出力してください。",
+    thinkingLevel: ThinkingLevel.MEDIUM,
+    responseMimeType: "application/json",
+  });
+
+  const cleaned = text
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+  const parsed = JSON.parse(cleaned) as Partial<BattleResult>;
+
+  if (
+    !parsed.fighterA ||
+    !parsed.fighterB ||
+    !Array.isArray(parsed.playByPlay) ||
+    parsed.playByPlay.length < 3
+  ) {
+    throw new Error("バトル実況の生成に失敗しました。");
+  }
+
+  const winner: "A" | "B" | "DRAW" =
+    parsed.winner === "A" || parsed.winner === "B" || parsed.winner === "DRAW"
+      ? parsed.winner
+      : "A";
+
+  return {
+    stage: parsed.stage?.trim() || stage?.trim() || "特設コロシアム",
+    fighterA: {
+      name: parsed.fighterA.name?.trim() || fighterAName.trim(),
+      power: clampStat(parsed.fighterA.power),
+      speed: clampStat(parsed.fighterA.speed),
+      wit: clampStat(parsed.fighterA.wit),
+      specialMove: parsed.fighterA.specialMove?.trim() || "全力の一撃",
+    },
+    fighterB: {
+      name: parsed.fighterB.name?.trim() || fighterBName.trim(),
+      power: clampStat(parsed.fighterB.power),
+      speed: clampStat(parsed.fighterB.speed),
+      wit: clampStat(parsed.fighterB.wit),
+      specialMove: parsed.fighterB.specialMove?.trim() || "渾身の奥義",
+    },
+    playByPlay: [
+      String(parsed.playByPlay[0]).trim(),
+      String(parsed.playByPlay[1]).trim(),
+      String(parsed.playByPlay[2]).trim(),
+    ],
+    winner,
+    winnerComment:
+      parsed.winnerComment?.trim() || "紙一重の激戦の末に決着がついた！",
+  };
+}

@@ -24,12 +24,14 @@ import {
   downloadImageBuffer,
   fetchRandomPakutasoPhoto,
 } from "./pakutasoOgiri.js";
+import { recordOgiriGameWin, recordOgiriRoundStats } from "../state.js";
 import { formatErrorMessage } from "./stream.js";
 
 export type OgiriMode = "text" | "photo";
 
 export interface OgiriSession {
   channelId: string;
+  guildId?: string;
   hostId: string;
   mode: OgiriMode;
   theme?: string;
@@ -283,8 +285,17 @@ export async function finishAndJudgeOgiri(
     );
     const medals = ["🥇", "🥈", "🥉"];
 
-    // 累計スコアへ加算
-    for (const r of judged.results) {
+    // 累計スコアへ加算＆サーバー通算戦績・殿堂入り記録
+    const roundStatEntries: Array<{
+      userId: string;
+      author: string;
+      answer: string;
+      score: number;
+      tsukkomi: string;
+      isMvp: boolean;
+    }> = [];
+    for (let i = 0; i < judged.results.length; i++) {
+      const r = judged.results[i];
       const matched = list.find((e) => e.author === r.author);
       const key = matched?.userId ?? r.author;
       const prev = session.totalScores.get(key);
@@ -292,7 +303,24 @@ export async function finishAndJudgeOgiri(
         name: r.author,
         total: (prev?.total ?? 0) + r.score,
       });
+      roundStatEntries.push({
+        userId: key,
+        author: r.author,
+        answer: r.answer,
+        score: r.score,
+        tsukkomi: r.tsukkomi,
+        isMvp: i === 0 || r.author === judged.mvpAuthor,
+      });
     }
+    recordOgiriRoundStats(
+      session.guildId ?? session.channelId,
+      roundStatEntries,
+      {
+        topic: session.topic,
+        judgeLabel: OGIRI_JUDGE_LABELS[session.judgeStyle],
+        photoUrl: session.photoUrl,
+      },
+    );
 
     const resultEmbed = new EmbedBuilder()
       .setColor(0x57f287)
@@ -632,14 +660,26 @@ export async function handleOgiriButton(
     cancelOgiriSession(session.channelId);
     await interaction.update({ components: [] });
 
-    const sorted = [...session.totalScores.values()].sort(
-      (a, b) => b.total - a.total,
+    const sortedEntries = [...session.totalScores.entries()].sort(
+      ([, a], [, b]) => b.total - a.total,
     );
     const medals = ["👑", "🥈", "🥉"];
-    const lines = sorted.map(
-      (s, idx) =>
+    const lines = sortedEntries.map(
+      ([, s], idx) =>
         `${medals[idx] ?? `${idx + 1}位`} **${s.name}**: **${s.total}点**`,
     );
+
+    if (sortedEntries.length > 0) {
+      const topScore = sortedEntries[0][1].total;
+      recordOgiriGameWin(
+        interaction.guildId ?? session.guildId ?? session.channelId,
+        sortedEntries.map(([uid, s]) => ({
+          userId: uid,
+          name: s.name,
+          isWinner: topScore > 0 && s.total === topScore,
+        })),
+      );
+    }
 
     const finalEmbed = new EmbedBuilder()
       .setColor(0xf1c40f)
@@ -647,7 +687,12 @@ export async function handleOgiriButton(
       .setDescription(
         lines.length > 0 ? lines.join("\n") : "スコア記録はありませんでした。",
       )
-      .setFooter({ text: "お疲れさまでした！また遊ぶには /ogiri start" });
+      .setFooter({
+        text:
+          sortedEntries.length > 0
+            ? "戦績を保存しました！ /ogiri stats で歴代王者・殿堂入り神ボケを確認できます"
+            : "お疲れさまでした！また遊ぶには /ogiri start",
+      });
 
     await interaction.followUp({ embeds: [finalEmbed] });
     return true;

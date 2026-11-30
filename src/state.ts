@@ -56,6 +56,29 @@ export interface RankingGamePlayerOutcome {
   gotSniper: boolean;
 }
 
+export interface OgiriUserCareerStats {
+  userId: string;
+  name: string;
+  gamesPlayed: number;
+  wins: number;
+  mvpCount: number;
+  roundsPlayed: number;
+  totalScore: number;
+  bestScore: number;
+}
+
+export interface OgiriHallOfFameEntry {
+  author: string;
+  userId: string;
+  topic: string;
+  answer: string;
+  score: number;
+  tsukkomi: string;
+  judgeLabel: string;
+  photoUrl?: string;
+  createdAt: number;
+}
+
 interface PersistedState {
   personas?: Record<string, PersonaConfig>;
   thinkingLevels?: Record<string, ThinkingLevelKey>;
@@ -65,6 +88,8 @@ interface PersistedState {
   digests?: Record<string, DigestConfig>;
   memories?: Record<string, MemoryEntry[]>;
   rankingStats?: Record<string, Record<string, RankingUserCareerStats>>;
+  ogiriStats?: Record<string, Record<string, OgiriUserCareerStats>>;
+  ogiriHallOfFame?: Record<string, OgiriHallOfFameEntry[]>;
 }
 
 // --- 会話履歴 ---
@@ -388,6 +413,119 @@ export function getRankingCareerStats(
   });
 }
 
+// --- /ogiri サーバー通算戦績＆殿堂入り神ボケ集 ---
+const ogiriStatsStore = new Map<
+  string,
+  Record<string, OgiriUserCareerStats>
+>();
+const ogiriHallOfFameStore = new Map<string, OgiriHallOfFameEntry[]>();
+const MAX_OGIRI_HALL_OF_FAME = 10;
+
+export function recordOgiriRoundStats(
+  scopeId: string,
+  results: Array<{
+    userId: string;
+    author: string;
+    answer: string;
+    score: number;
+    tsukkomi: string;
+    isMvp: boolean;
+  }>,
+  meta: {
+    topic: string;
+    judgeLabel: string;
+    photoUrl?: string;
+  },
+): void {
+  if (results.length === 0) return;
+
+  const guildMap = ogiriStatsStore.get(scopeId) ?? {};
+  const hof = [...(ogiriHallOfFameStore.get(scopeId) ?? [])];
+  const now = Date.now();
+
+  for (const r of results) {
+    const prev = guildMap[r.userId];
+    guildMap[r.userId] = {
+      userId: r.userId,
+      name: r.author,
+      gamesPlayed: prev?.gamesPlayed ?? 0,
+      wins: prev?.wins ?? 0,
+      mvpCount: (prev?.mvpCount ?? 0) + (r.isMvp ? 1 : 0),
+      roundsPlayed: (prev?.roundsPlayed ?? 0) + 1,
+      totalScore: (prev?.totalScore ?? 0) + r.score,
+      bestScore: Math.max(prev?.bestScore ?? 0, r.score),
+    };
+
+    if (r.isMvp || r.score >= 80) {
+      const duplicate = hof.some(
+        (e) =>
+          e.userId === r.userId &&
+          e.topic === meta.topic &&
+          e.answer === r.answer,
+      );
+      if (!duplicate) {
+        hof.push({
+          author: r.author,
+          userId: r.userId,
+          topic: meta.topic,
+          answer: r.answer,
+          score: r.score,
+          tsukkomi: r.tsukkomi,
+          judgeLabel: meta.judgeLabel,
+          photoUrl: meta.photoUrl,
+          createdAt: now,
+        });
+      }
+    }
+  }
+
+  hof.sort((a, b) => b.score - a.score || b.createdAt - a.createdAt);
+  ogiriStatsStore.set(scopeId, guildMap);
+  ogiriHallOfFameStore.set(scopeId, hof.slice(0, MAX_OGIRI_HALL_OF_FAME));
+  persistState();
+}
+
+export function recordOgiriGameWin(
+  scopeId: string,
+  participants: Array<{ userId: string; name: string; isWinner: boolean }>,
+): void {
+  if (participants.length === 0) return;
+  const guildMap = ogiriStatsStore.get(scopeId) ?? {};
+
+  for (const p of participants) {
+    const prev = guildMap[p.userId];
+    guildMap[p.userId] = {
+      userId: p.userId,
+      name: p.name,
+      gamesPlayed: (prev?.gamesPlayed ?? 0) + 1,
+      wins: (prev?.wins ?? 0) + (p.isWinner ? 1 : 0),
+      mvpCount: prev?.mvpCount ?? 0,
+      roundsPlayed: prev?.roundsPlayed ?? 0,
+      totalScore: prev?.totalScore ?? 0,
+      bestScore: prev?.bestScore ?? 0,
+    };
+  }
+
+  ogiriStatsStore.set(scopeId, guildMap);
+  persistState();
+}
+
+export function getOgiriCareerStats(scopeId: string): OgiriUserCareerStats[] {
+  const guildMap = ogiriStatsStore.get(scopeId);
+  if (!guildMap) return [];
+  return Object.values(guildMap).sort((a, b) => {
+    if (b.totalScore !== a.totalScore) return b.totalScore - a.totalScore;
+    if (b.wins !== a.wins) return b.wins - a.wins;
+    const avgA = a.roundsPlayed > 0 ? a.totalScore / a.roundsPlayed : 0;
+    const avgB = b.roundsPlayed > 0 ? b.totalScore / b.roundsPlayed : 0;
+    return avgB - avgA;
+  });
+}
+
+export function getOgiriHallOfFame(scopeId: string): OgiriHallOfFameEntry[] {
+  return ogiriHallOfFameStore.get(scopeId) ?? [];
+}
+
 export function getStateStats() {
   let totalMemories = 0;
   for (const list of memoryStore.values()) {
@@ -421,6 +559,8 @@ function persistState(): void {
       digests: Object.fromEntries(digestStore),
       memories: Object.fromEntries(memoryStore),
       rankingStats: Object.fromEntries(rankingStatsStore),
+      ogiriStats: Object.fromEntries(ogiriStatsStore),
+      ogiriHallOfFame: Object.fromEntries(ogiriHallOfFameStore),
     };
 
     const tmpPath = `${STATE_FILE_PATH}.tmp`;
@@ -569,6 +709,55 @@ function loadState(): void {
         }
         if (Object.keys(cleanUsers).length > 0) {
           rankingStatsStore.set(scopeId, cleanUsers);
+        }
+      }
+    }
+
+    if (parsed.ogiriStats && typeof parsed.ogiriStats === "object") {
+      for (const [scopeId, usersObj] of Object.entries(parsed.ogiriStats)) {
+        if (!usersObj || typeof usersObj !== "object") continue;
+        const cleanUsers: Record<string, OgiriUserCareerStats> = {};
+        for (const [uid, entry] of Object.entries(usersObj)) {
+          if (
+            entry &&
+            typeof entry.name === "string" &&
+            typeof entry.totalScore === "number"
+          ) {
+            cleanUsers[uid] = {
+              userId: typeof entry.userId === "string" ? entry.userId : uid,
+              name: entry.name,
+              gamesPlayed:
+                typeof entry.gamesPlayed === "number" ? entry.gamesPlayed : 0,
+              wins: typeof entry.wins === "number" ? entry.wins : 0,
+              mvpCount: typeof entry.mvpCount === "number" ? entry.mvpCount : 0,
+              roundsPlayed:
+                typeof entry.roundsPlayed === "number" ? entry.roundsPlayed : 0,
+              totalScore: entry.totalScore,
+              bestScore:
+                typeof entry.bestScore === "number" ? entry.bestScore : 0,
+            };
+          }
+        }
+        if (Object.keys(cleanUsers).length > 0) {
+          ogiriStatsStore.set(scopeId, cleanUsers);
+        }
+      }
+    }
+
+    if (parsed.ogiriHallOfFame && typeof parsed.ogiriHallOfFame === "object") {
+      for (const [scopeId, list] of Object.entries(parsed.ogiriHallOfFame)) {
+        if (!Array.isArray(list)) continue;
+        const valid = list.filter(
+          (e): e is OgiriHallOfFameEntry =>
+            Boolean(e) &&
+            typeof e.author === "string" &&
+            typeof e.topic === "string" &&
+            typeof e.answer === "string" &&
+            typeof e.score === "number" &&
+            typeof e.tsukkomi === "string",
+        );
+        if (valid.length > 0) {
+          ogiriHallOfFameStore.set(scopeId, valid.slice(0, MAX_OGIRI_HALL_OF_FAME));
         }
       }
     }

@@ -1,4 +1,5 @@
 import {
+  EmbedBuilder,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
 } from "discord.js";
@@ -18,6 +19,7 @@ import { fetchRandomPakutasoPhoto } from "../discord/pakutasoOgiri.js";
 import { formatErrorMessage } from "../discord/stream.js";
 import { parseRemindTime } from "../discord/time.js";
 import { generateOgiriTopic, type OgiriJudgeStyle } from "../gemini.js";
+import { getOgiriCareerStats, getOgiriHallOfFame } from "../state.js";
 import type { SlashCommand } from "./index.js";
 
 const DEFAULT_TIME_INPUT = "1h";
@@ -81,6 +83,19 @@ export const ogiriCommand: SlashCommand = {
               { name: "甘々（何でも爆笑＆ベタ褒め）", value: "sweet" },
               { name: "関西弁のお笑い師匠", value: "kansai" },
             )
+            .setRequired(false),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("stats")
+        .setDescription(
+          "このサーバーの /ogiri 歴代ランキング・殿堂入り神ボケ集を表示します",
+        )
+        .addUserOption((option) =>
+          option
+            .setName("user")
+            .setDescription("特定のメンバーの詳細戦績を見る場合に指定（任意）")
             .setRequired(false),
         ),
     )
@@ -176,6 +191,7 @@ export const ogiriCommand: SlashCommand = {
 
         const session: OgiriSession = {
           channelId: interaction.channelId,
+          guildId: interaction.guildId ?? undefined,
           hostId: interaction.user.id,
           mode,
           theme,
@@ -214,6 +230,106 @@ export const ogiriCommand: SlashCommand = {
         console.error("Gemini API error (/ogiri start):", error);
         await interaction.editReply(formatErrorMessage(error));
       }
+      return;
+    }
+
+    if (sub === "stats") {
+      const scopeId = interaction.guildId ?? interaction.channelId;
+      const allStats = getOgiriCareerStats(scopeId);
+      const hallOfFame = getOgiriHallOfFame(scopeId);
+      const targetUser = interaction.options.getUser("user");
+
+      if (allStats.length === 0) {
+        await interaction.reply({
+          content:
+            "まだ大喜利の戦績データがありません！`/ogiri start` で遊ぶと自動で記録されます。",
+          ephemeral: true,
+        });
+        return;
+      }
+
+      if (targetUser) {
+        const idx = allStats.findIndex((s) => s.userId === targetUser.id);
+        if (idx === -1) {
+          await interaction.reply({
+            content: `**${targetUser.displayName || targetUser.username}** さんの大喜利戦績はまだありません。`,
+            ephemeral: true,
+          });
+          return;
+        }
+        const s = allStats[idx];
+        const avg =
+          s.roundsPlayed > 0
+            ? (s.totalScore / s.roundsPlayed).toFixed(1)
+            : "-";
+        const embed = new EmbedBuilder()
+          .setColor(0xff9f43)
+          .setTitle(`🎤 ${s.name} さんの /ogiri 通算戦績`)
+          .setDescription(
+            [
+              `📊 **サーバー順位**: **${idx + 1}位** / ${allStats.length}人`,
+              `✨ **累計得点**: **${s.totalScore}点**`,
+              `📈 **平均得点**: **${avg}点**（全 ${s.roundsPlayed} ボケ）`,
+              `🔥 **自己最高点**: **${s.bestScore}点**`,
+              `👑 **通算優勝回数**: **${s.wins}回**（参加 ${s.gamesPlayed}大会）`,
+              `🥇 **ラウンド MVP**: **${s.mvpCount}回**`,
+            ].join("\n"),
+          );
+
+        const userHof = hallOfFame
+          .filter((e) => e.userId === targetUser.id)
+          .slice(0, 3);
+        if (userHof.length > 0) {
+          const hofLines = userHof.map(
+            (e, i) =>
+              `**${i + 1}. [${e.score}点]** _${e.topic.slice(0, 30)}_\n> 「${e.answer.slice(0, 80)}」\n💬 ${e.tsukkomi.slice(0, 80)}`,
+          );
+          embed.addFields({
+            name: "🌟 殿堂入りボケ（代表作）",
+            value: hofLines.join("\n\n").slice(0, 1020),
+          });
+        }
+
+        await interaction.reply({ embeds: [embed] });
+        return;
+      }
+
+      const medals = ["👑", "🥈", "🥉"];
+      const top = allStats.slice(0, 10);
+      const lines = top.map((s, idx) => {
+        const badge = medals[idx] ?? `${idx + 1}位`;
+        const avg =
+          s.roundsPlayed > 0
+            ? (s.totalScore / s.roundsPlayed).toFixed(1)
+            : "-";
+        return `${badge} **${s.name}** — **${s.totalScore}点**｜優勝 ${s.wins}回｜MVP ${s.mvpCount}回｜平均 ${avg}点（${s.roundsPlayed}本）`;
+      });
+
+      const embed = new EmbedBuilder()
+        .setColor(0xff9f43)
+        .setTitle("🏆 /ogiri サーバー歴代ランキング（Top 10）")
+        .setDescription(lines.join("\n"))
+        .setFooter({
+          text: `集計プレイヤー数: ${allStats.length}人｜個人詳細は /ogiri stats user:@名前`,
+        });
+
+      if (hallOfFame.length > 0) {
+        const hofLines: string[] = [];
+        for (let i = 0; i < Math.min(hallOfFame.length, 5); i++) {
+          const e = hallOfFame[i];
+          const entryText = `**${i + 1}. [${e.score}点] ${e.author}**（${e.topic.slice(0, 28)}）\n> 「${e.answer.slice(0, 70)}」\n💬 ${e.tsukkomi.slice(0, 70)}`;
+          if (hofLines.join("\n\n").length + entryText.length + 2 > 1020) break;
+          hofLines.push(entryText);
+        }
+        if (hofLines.length > 0) {
+          embed.addFields({
+            name: "🌟 殿堂入り「神ボケ集」",
+            value: hofLines.join("\n\n"),
+          });
+        }
+      }
+
+      await interaction.reply({ embeds: [embed] });
       return;
     }
 

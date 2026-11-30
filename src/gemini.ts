@@ -1947,3 +1947,91 @@ export async function generateTuringFakeAnswer(
       .slice(0, 150) || "とりあえず二度寝してから考える"
   );
 }
+
+export interface ItoTopic {
+  topic: string;
+  lowLabel: string;
+  highLabel: string;
+}
+
+export async function generateItoTopic(theme?: string): Promise<ItoTopic> {
+  const themeLine = theme?.trim()
+    ? `テーマ・ジャンル: 「${theme.trim()}」`
+    : "ジャンル: 日常・食べ物・生き物・エンタメ・学校・仕事などからランダム";
+
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            "協力ボードゲーム「ito（イト）」用のお題を1つ作ってください。",
+            themeLine,
+            "例: 「コンビニ商品の人気度（1: 誰も買わない / 100: 圧倒的人気No.1）」「生き物の強さ（1: すぐ倒せそう / 100: 絶対勝てない）」「デートで行きたい場所（1: 絶対イヤ / 100: 最高にロマンチック）」",
+            "以下のJSON形式のみを出力してください：",
+            `{`,
+            `  "topic": "お題のタイトル",`,
+            `  "lowLabel": "1に近いイメージ（15文字以内）",`,
+            `  "highLabel": "100に近いイメージ（15文字以内）"`,
+            `}`,
+          ].join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: "Gemini ito Topic",
+    systemInstruction:
+      "あなたはボードゲーム「ito」の名作お題を作る作家です。必ず有効なJSONのみを出力してください。",
+    thinkingLevel: ThinkingLevel.MEDIUM,
+    responseMimeType: "application/json",
+  });
+
+  const cleaned = text
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+  const parsed = JSON.parse(cleaned) as Partial<ItoTopic>;
+
+  return {
+    topic: parsed.topic?.trim() || "コンビニ商品の人気度",
+    lowLabel: parsed.lowLabel?.trim() || "ぜんぜん人気がない",
+    highLabel: parsed.highLabel?.trim() || "圧倒的人気No.1",
+  };
+}
+
+export async function commentOnItoResult(
+  topic: ItoTopic,
+  cleared: boolean,
+  playedSummary: string,
+): Promise<string> {
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            `協力ゲーム「ito」の結果が出ました！`,
+            `お題: 「${topic.topic}」（1: ${topic.lowLabel} ↔ 100: ${topic.highLabel}）`,
+            `結果: ${cleared ? "完全クリア！（小さい順に並べ成功）" : "失敗（途中で数字が逆転）"}`,
+            "",
+            "場に出された順番と各自の例え＆数字:",
+            playedSummary,
+            "",
+            "みんなの「例え」と「実際の数字」のセンスやズレに対して、愛あるツッコミや称賛コメントを日本語で2〜3文で書いてください。",
+          ].join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: "Gemini ito Comment",
+    systemInstruction:
+      "あなたはボードゲーム会の盛り上げ司会者です。みんなの感覚のズレやナイスな例えに楽しくツッコミを入れてください。",
+    thinkingLevel: ThinkingLevel.LOW,
+  });
+
+  return text.trim() || "みんなの感覚の違いが出て最高に盛り上がりました！";
+}

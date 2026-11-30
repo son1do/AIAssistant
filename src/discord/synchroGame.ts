@@ -326,8 +326,21 @@ export async function handleSynchroButton(
       input.setValue(existing.answer);
     }
 
+    const reasonInput = new TextInputBuilder()
+      .setCustomId("synchro_reason")
+      .setLabel("ひとこと理由・言い訳（任意）")
+      .setPlaceholder("例: いや、普通これでしょ！")
+      .setStyle(TextInputStyle.Short)
+      .setMaxLength(80)
+      .setRequired(false);
+
+    if (existing?.reason) {
+      reasonInput.setValue(existing.reason);
+    }
+
     modal.addComponents(
       new ActionRowBuilder<TextInputBuilder>().addComponents(input),
+      new ActionRowBuilder<TextInputBuilder>().addComponents(reasonInput),
     );
     await interaction.showModal(modal);
     return true;
@@ -444,7 +457,8 @@ export async function handleSynchroButton(
         : "";
 
       const answerLines = list.map(
-        (e) => `• **${e.author}**: 「${e.answer}」`,
+        (e) =>
+          `• **${e.author}**: 「${e.answer}」${e.reason ? `（💬 ${e.reason}）` : ""}`,
       );
       const groupLines = judged.groups.map(
         (g) => `• **「${g.canonical}」**（${g.members.length}人）: ${g.members.join("、")}`,
@@ -643,6 +657,8 @@ export async function handleSynchroModal(
   }
 
   const answer = interaction.fields.getTextInputValue("synchro_input").trim();
+  const reason =
+    interaction.fields.getTextInputValue("synchro_reason").trim() || undefined;
   if (!answer) {
     await interaction.reply({
       content: "回答を入力してください。",
@@ -657,12 +673,14 @@ export async function handleSynchroModal(
     userId: interaction.user.id,
     author,
     answer,
+    reason,
   });
 
+  const reasonSuffix = reason ? `\n💬 理由: 「${reason}」` : "";
   await interaction.reply({
     content: isUpdate
-      ? `✏️ 回答を **「${answer}」** に変更しました！`
-      : `✏️ **「${answer}」** で回答を受け付けました！（オープンまで他の人には見えません）`,
+      ? `✏️ 回答を **「${answer}」** に変更しました！${reasonSuffix}`
+      : `✏️ **「${answer}」** で回答を受け付けました！（オープンまで他の人には見えません）${reasonSuffix}`,
     ephemeral: true,
   });
 

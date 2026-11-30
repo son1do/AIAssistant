@@ -2375,6 +2375,7 @@ export interface SynchroSubmission {
   userId: string;
   author: string;
   answer: string;
+  reason?: string;
 }
 
 export interface SynchroGroup {
@@ -2454,7 +2455,10 @@ export async function judgeSynchroAnswers(
   mode: SynchroMode = "match",
 ): Promise<SynchroJudgeResult> {
   const formatted = entries
-    .map((e, i) => `${i + 1}. ${e.author}: 「${e.answer}」`)
+    .map(
+      (e, i) =>
+        `${i + 1}. ${e.author}: 「${e.answer}」${e.reason ? `（理由・言い訳: 「${e.reason}」）` : ""}`,
+    )
     .join("\n");
 
   const modeRuleLine =

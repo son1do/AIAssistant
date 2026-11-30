@@ -2349,6 +2349,27 @@ export async function generateJustOneWord(
 }
 
 export type SynchroMode = "match" | "unique";
+export type SynchroDifficulty = "easy" | "normal" | "hard";
+
+export const SYNCHRO_DIFFICULTY_LABELS: Record<SynchroDifficulty, string> = {
+  easy: "かんたん（定番・クリアしやすい）",
+  normal: "ふつう（絶妙バランス）",
+  hard: "激ムズ（クリアできたら奇跡！）",
+};
+
+const SYNCHRO_MATCH_DIFFICULTY_GUIDE: Record<SynchroDifficulty, string> = {
+  easy: "難易度【かんたん】: 王道・超定番の答えが1〜2個に自然と絞られやすく、全員一致を狙いやすいお題にしてください（例:「日本で一番高い山といえば？」「赤い果物といえば？」「お正月に食べるものといえば？」）。",
+  normal:
+    "難易度【ふつう】: 答えが割れそうでギリギリ全員一致も狙える絶妙なお題にしてください（例:「赤い食べ物といえば？」「夏休みの定番といえば？」「コンビニのおにぎりの具といえば？」）。",
+  hard: "難易度【激ムズ】: 選択肢が非常に広くて人によって発想がバラけやすく、全員一致できたら奇跡レベルの難問お題にしてください（例:「無人島に1つだけ持っていくなら？」「一番テンションが上がる瞬間といえば？」「最強の必殺技っぽい言葉といえば？」）。",
+};
+
+const SYNCHRO_UNIQUE_DIFFICULTY_GUIDE: Record<SynchroDifficulty, string> = {
+  easy: "難易度【かんたん】: 定番候補が15〜30個以上あり、少し考えれば他の人と被りにくい優しめのお題にしてください（例:「日本の都道府県といえば？」「動物園にいる動物といえば？」「部活動といえば？」）。",
+  normal:
+    "難易度【ふつう】: 定番候補が6〜12個ほどあり、うっかり誰かと被りそうでスリルがある絶妙なお題にしてください（例:「コンビニのおにぎりの具といえば？」「定番の回転寿司ネタといえば？」「小学校の教科といえば？」）。",
+  hard: "難易度【激ムズ】: 定番候補が4〜6個程度しかなく、油断するとすぐ被ってしまう超スリリングな激ムズお題にしてください（例:「定番のラーメンの味といえば？」「季節のイベントといえば？」「定番の焼肉の部位といえば？」「トランプのマークといえば？」）。",
+};
 
 export interface SynchroSubmission {
   userId: string;
@@ -2372,6 +2393,7 @@ export async function generateSynchroTopic(
   theme?: string,
   previousTopics: string[] = [],
   mode: SynchroMode = "match",
+  difficulty: SynchroDifficulty = "normal",
 ): Promise<string> {
   const themeLine = theme?.trim()
     ? `テーマ・ジャンル: 「${theme.trim()}」`
@@ -2385,17 +2407,17 @@ export async function generateSynchroTopic(
     mode === "unique"
       ? [
           "「全員バラバラゲーム（誰とも答えが被らなければクリア！1組でも被ったらドボン）」の面白いお題を1つ作ってください。",
+          SYNCHRO_UNIQUE_DIFFICULTY_GUIDE[difficulty],
           themeLine,
           avoidLine,
-          "例: 「コンビニのおにぎりの具といえば？」「定番の回転寿司ネタといえば？」「虹の色といえば？」「小学校の教科といえば？」",
-          "条件: 「〇〇といえば？」の形で、定番候補が5〜12個ほどあり、うっかり誰かと被りそうでスリルがある絶妙なお題にしてください。お題の文章のみを出力し、カギカッコや前置きは不要です。",
+          "条件: 「〇〇といえば？」の形で、お題の文章のみを出力し、カギカッコや前置きは不要です。",
         ]
       : [
           "「全員一致ゲーム（以心伝心ゲーム）」の面白いお題を1つ作ってください。",
+          SYNCHRO_MATCH_DIFFICULTY_GUIDE[difficulty],
           themeLine,
           avoidLine,
-          "例: 「赤い食べ物といえば？」「夏休みの定番といえば？」「コンビニのおにぎりの具といえば？」「RPGの最初の仲間といえば？」",
-          "条件: 「〇〇といえば？」の形で、答えが割れそうでギリギリ全員一致も狙える絶妙なお題にしてください。お題の文章のみを出力し、カギカッコや前置きは不要です。",
+          "条件: 「〇〇といえば？」の形で、お題の文章のみを出力し、カギカッコや前置きは不要です。",
         ];
 
   const contents: Content[] = [

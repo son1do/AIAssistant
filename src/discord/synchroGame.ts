@@ -11,8 +11,10 @@ import {
   type ModalSubmitInteraction,
 } from "discord.js";
 import {
+  SYNCHRO_DIFFICULTY_LABELS,
   generateSynchroTopic,
   judgeSynchroAnswers,
+  type SynchroDifficulty,
   type SynchroMode,
   type SynchroSubmission,
 } from "../gemini.js";
@@ -28,6 +30,7 @@ export interface SynchroSession {
   guildId?: string;
   hostId: string;
   mode: SynchroMode;
+  difficulty: SynchroDifficulty;
   theme?: string;
   goalCount?: number;
   round: number;
@@ -73,7 +76,9 @@ export function buildSynchroCollectEmbed(
       : "まだ誰も回答していません";
 
   const isUnique = session.mode === "unique";
-  const statusLines: string[] = [];
+  const statusLines: string[] = [
+    `🎚️ **難易度**: ${SYNCHRO_DIFFICULTY_LABELS[session.difficulty]}`,
+  ];
   if (session.goalCount) {
     const filled = Math.min(session.successCount, session.goalCount);
     const remaining = Math.max(0, session.goalCount - session.successCount);
@@ -555,6 +560,7 @@ export async function handleSynchroButton(
         session.theme,
         session.previousTopics,
         session.mode,
+        session.difficulty,
       );
       session.round += 1;
       session.topic = nextTopic;

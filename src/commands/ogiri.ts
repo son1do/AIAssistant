@@ -3,14 +3,18 @@ import {
   type ChatInputCommandInteraction,
 } from "discord.js";
 import {
+  attachSessionPhoto,
   buildOgiriBoardEmbed,
   buildOgiriButtons,
+  buildOgiriPhotoFiles,
   cancelOgiriSession,
   finishAndJudgeOgiri,
   getOgiriSession,
   startOgiriSession,
+  type OgiriMode,
   type OgiriSession,
 } from "../discord/ogiriGame.js";
+import { fetchRandomPakutasoPhoto } from "../discord/pakutasoOgiri.js";
 import { formatErrorMessage } from "../discord/stream.js";
 import { parseRemindTime } from "../discord/time.js";
 import { generateOgiriTopic, type OgiriJudgeStyle } from "../gemini.js";
@@ -53,6 +57,22 @@ export const ogiriCommand: SlashCommand = {
         )
         .addStringOption((option) =>
           option
+            .setName("mode")
+            .setDescription("お題の形式（省略時はテキストお題）")
+            .addChoices(
+              { name: "テキストお題（標準・AI生成）", value: "text" },
+              { name: "写真で一言（ぱくたそ大喜利から自動取得）", value: "photo" },
+            )
+            .setRequired(false),
+        )
+        .addAttachmentOption((option) =>
+          option
+            .setName("image")
+            .setDescription("自分で用意した写真で一言をやる場合に添付（任意）")
+            .setRequired(false),
+        )
+        .addStringOption((option) =>
+          option
             .setName("judge")
             .setDescription("AI審査員のタイプ（省略時は標準）")
             .addChoices(
@@ -88,9 +108,25 @@ export const ogiriCommand: SlashCommand = {
         interaction.options.getString("topic")?.trim() || undefined;
       const timeInput =
         interaction.options.getString("time")?.trim() || DEFAULT_TIME_INPUT;
+      const modeOpt = interaction.options.getString("mode");
+      const imageAttachment = interaction.options.getAttachment("image");
       const judgeStyle =
         (interaction.options.getString("judge") as OgiriJudgeStyle | null) ??
         "standard";
+
+      if (
+        imageAttachment &&
+        !imageAttachment.contentType?.startsWith("image/")
+      ) {
+        await interaction.reply({
+          content: "添付ファイルは画像（PNG / JPEG / WebP / GIF）を指定してください。",
+          ephemeral: true,
+        });
+        return;
+      }
+
+      const mode: OgiriMode =
+        imageAttachment || modeOpt === "photo" ? "photo" : "text";
 
       const now = Date.now();
       const endAt = parseRemindTime(timeInput, new Date(now));
@@ -115,29 +151,59 @@ export const ogiriCommand: SlashCommand = {
       await interaction.deferReply();
 
       try {
-        const topic = customTopic ?? (await generateOgiriTopic(theme));
+        let topic: string;
+        let photoUrl: string | undefined;
+        let photoAlt: string | undefined;
+        let photoPageUrl: string | undefined;
+
+        if (mode === "photo") {
+          if (imageAttachment) {
+            photoUrl = imageAttachment.url;
+            photoAlt = imageAttachment.name;
+            topic = customTopic ?? "この写真で一言！";
+          } else {
+            const photo = await fetchRandomPakutasoPhoto();
+            photoUrl = photo.imageUrl;
+            photoAlt = photo.alt;
+            photoPageUrl = photo.pageUrl;
+            topic = customTopic ?? "この写真で一言！";
+          }
+        } else {
+          topic = customTopic ?? (await generateOgiriTopic(theme));
+        }
+
         const endUnix = Math.floor(endAt / 1000);
 
         const session: OgiriSession = {
           channelId: interaction.channelId,
           hostId: interaction.user.id,
+          mode,
           theme,
           judgeStyle,
           durationMs,
           round: 1,
           previousTopics: [topic],
+          previousPhotoUrls: photoUrl ? [photoUrl] : [],
           totalScores: new Map(),
           topic,
+          photoUrl,
+          photoAlt,
+          photoPageUrl,
           phase: "collecting",
           endUnix,
           entries: new Map(),
           judging: false,
         };
 
+        if (mode === "photo" && photoUrl) {
+          await attachSessionPhoto(session, photoUrl);
+        }
+
         startOgiriSession(session);
         const msg = await interaction.editReply({
           embeds: [buildOgiriBoardEmbed(session)],
           components: [buildOgiriButtons(false)],
+          files: buildOgiriPhotoFiles(session),
         });
         session.boardMessage = msg;
 

@@ -1359,39 +1359,58 @@ const OGIRI_JUDGE_GUIDES: Record<OgiriJudgeStyle, string> = {
     "あなたはコテコテの関西弁を話すベテランお笑い師匠です。「なんでやねん！」「それおもろいやんけ！」などテンポの良い関西弁で愛あるツッコミ（1〜2文）と0〜100点の採点を付けてください。",
 };
 
+export interface OgiriPhotoContext {
+  inlineData?: { mimeType: string; data: string };
+  caption?: string;
+}
+
 export async function judgeOgiriEntries(
   topic: string,
   entries: OgiriSubmission[],
   judgeStyle: OgiriJudgeStyle = "standard",
+  photoContext?: OgiriPhotoContext,
 ): Promise<OgiriJudgeResult> {
   const formattedEntries = entries
     .map((e, i) => `${i + 1}. 投稿者: ${e.author} / ボケ: 「${e.answer}」`)
     .join("\n");
 
+  const photoLines = photoContext
+    ? [
+        "形式: 写真で一言（添付されたお題写真を見てボケる大喜利）",
+        photoContext.caption ? `写真の補足: ${photoContext.caption}` : "",
+        "写真に写っている人物の表情・ポーズ・シチュエーションを踏まえて、写真とボケのハマり具合を評価してください。",
+      ].filter(Boolean)
+    : [];
+
+  const parts: Part[] = [];
+  if (photoContext?.inlineData) {
+    parts.push({ inlineData: photoContext.inlineData });
+  }
+  parts.push({
+    text: [
+      `大喜利のお題: 「${topic}」`,
+      ...photoLines,
+      "",
+      "参加者のボケ一覧:",
+      formattedEntries,
+      "",
+      OGIRI_JUDGE_GUIDES[judgeStyle],
+      "以下のJSON形式のみを出力してください：",
+      `{`,
+      `  "results": [`,
+      `    { "author": "投稿者名", "answer": "ボケ本文", "score": 88, "tsukkomi": "ツッコミコメント" }`,
+      `  ],`,
+      `  "mvpAuthor": "最高得点の投稿者名",`,
+      `  "overallComment": "大会全体の総評（1〜2文、審査員キャラの口調で）"`,
+      `}`,
+      "注意: 参加者全員分を必ず results に含めてください。",
+    ].join("\n"),
+  });
+
   const contents: Content[] = [
     {
       role: "user",
-      parts: [
-        {
-          text: [
-            `大喜利のお題: 「${topic}」`,
-            "",
-            "参加者のボケ一覧:",
-            formattedEntries,
-            "",
-            OGIRI_JUDGE_GUIDES[judgeStyle],
-            "以下のJSON形式のみを出力してください：",
-            `{`,
-            `  "results": [`,
-            `    { "author": "投稿者名", "answer": "ボケ本文", "score": 88, "tsukkomi": "ツッコミコメント" }`,
-            `  ],`,
-            `  "mvpAuthor": "最高得点の投稿者名",`,
-            `  "overallComment": "大会全体の総評（1〜2文、審査員キャラの口調で）"`,
-            `}`,
-            "注意: 参加者全員分を必ず results に含めてください。",
-          ].join("\n"),
-        },
-      ],
+      parts,
     },
   ];
 

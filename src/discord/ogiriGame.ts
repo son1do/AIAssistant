@@ -1,5 +1,6 @@
 import {
   ActionRowBuilder,
+  AttachmentBuilder,
   ButtonBuilder,
   ButtonStyle,
   EmbedBuilder,
@@ -15,26 +16,71 @@ import {
   generateOgiriTopic,
   judgeOgiriEntries,
   type OgiriJudgeStyle,
+  type OgiriPhotoContext,
   type OgiriSubmission,
 } from "../gemini.js";
+import {
+  downloadImageAsInlineData,
+  downloadImageBuffer,
+  fetchRandomPakutasoPhoto,
+} from "./pakutasoOgiri.js";
 import { formatErrorMessage } from "./stream.js";
+
+export type OgiriMode = "text" | "photo";
 
 export interface OgiriSession {
   channelId: string;
   hostId: string;
+  mode: OgiriMode;
   theme?: string;
   judgeStyle: OgiriJudgeStyle;
   durationMs: number;
   round: number;
   previousTopics: string[];
+  previousPhotoUrls: string[];
   totalScores: Map<string, { name: string; total: number }>;
   topic: string;
+  photoUrl?: string;
+  photoAlt?: string;
+  photoPageUrl?: string;
+  photoBuffer?: Buffer;
+  photoMimeType?: string;
+  photoFileName?: string;
   phase: "collecting" | "revealed";
   endUnix: number;
   entries: Map<string, OgiriSubmission>;
   timer?: ReturnType<typeof setTimeout>;
   boardMessage?: Message;
   judging: boolean;
+}
+
+export async function attachSessionPhoto(
+  session: OgiriSession,
+  imageUrl: string,
+): Promise<void> {
+  const downloaded = await downloadImageBuffer(imageUrl);
+  if (downloaded) {
+    session.photoBuffer = downloaded.buffer;
+    session.photoMimeType = downloaded.mimeType;
+    session.photoFileName = `ogiri_photo_${Date.now()}.${downloaded.ext}`;
+  } else {
+    session.photoBuffer = undefined;
+    session.photoMimeType = undefined;
+    session.photoFileName = undefined;
+  }
+}
+
+export function buildOgiriPhotoFiles(
+  session: OgiriSession,
+): AttachmentBuilder[] {
+  if (session.mode === "photo" && session.photoBuffer && session.photoFileName) {
+    return [
+      new AttachmentBuilder(session.photoBuffer, {
+        name: session.photoFileName,
+      }),
+    ];
+  }
+  return [];
 }
 
 const sessions = new Map<string, OgiriSession>();
@@ -59,9 +105,17 @@ export function cancelOgiriSession(
 }
 
 export function buildOgiriBoardEmbed(session: OgiriSession): EmbedBuilder {
-  return new EmbedBuilder()
+  const creditLine = session.photoPageUrl
+    ? `📸 写真提供: [ぱくたそ大喜利](${session.photoPageUrl})`
+    : undefined;
+
+  const embed = new EmbedBuilder()
     .setColor(0xff9f43)
-    .setTitle(`🎤 AI 審査員の大喜利バトル！（Round ${session.round}）`)
+    .setTitle(
+      session.mode === "photo"
+        ? `🖼️ 写真で一言バトル！（Round ${session.round}）`
+        : `🎤 AI 審査員の大喜利バトル！（Round ${session.round}）`,
+    )
     .setDescription(
       [
         `### 【お題】\n**${session.topic}**`,
@@ -69,11 +123,22 @@ export function buildOgiriBoardEmbed(session: OgiriSession): EmbedBuilder {
         `🎭 審査員: **${OGIRI_JUDGE_LABELS[session.judgeStyle]}**`,
         `⏳ 締切: <t:${session.endUnix}:F>（<t:${session.endUnix}:R>）`,
         `👥 現在 **${session.entries.size} 人** が投稿済み`,
+        ...(creditLine ? [creditLine] : []),
       ].join("\n"),
     )
     .setFooter({
       text: "下の「ボケを投稿する」ボタンから回答できます（再投稿で上書きOK）。AIが採点と講評します。",
     });
+
+  if (session.mode === "photo") {
+    if (session.photoFileName) {
+      embed.setImage(`attachment://${session.photoFileName}`);
+    } else if (session.photoUrl) {
+      embed.setImage(session.photoUrl);
+    }
+  }
+
+  return embed;
 }
 
 export function buildOgiriButtons(
@@ -184,10 +249,26 @@ export async function finishAndJudgeOgiri(
   }
 
   try {
+    let photoContext: OgiriPhotoContext | undefined;
+    if (session.mode === "photo" && session.photoUrl) {
+      const inlineData =
+        session.photoBuffer && session.photoMimeType
+          ? {
+              mimeType: session.photoMimeType,
+              data: session.photoBuffer.toString("base64"),
+            }
+          : await downloadImageAsInlineData(session.photoUrl);
+      photoContext = {
+        inlineData: inlineData ?? undefined,
+        caption: session.photoAlt,
+      };
+    }
+
     const judged = await judgeOgiriEntries(
       session.topic,
       list,
       session.judgeStyle,
+      photoContext,
     );
     const medals = ["🥇", "🥈", "🥉"];
 
@@ -208,6 +289,15 @@ export async function finishAndJudgeOgiri(
         `🏆 大喜利 Round ${session.round} 結果発表！（MVP: ${judged.mvpAuthor}）`,
       )
       .setDescription(`**【お題】** ${session.topic}`);
+
+    const resultFiles = buildOgiriPhotoFiles(session);
+    if (session.mode === "photo") {
+      if (session.photoFileName && resultFiles.length > 0) {
+        resultEmbed.setThumbnail(`attachment://${session.photoFileName}`);
+      } else if (session.photoUrl) {
+        resultEmbed.setThumbnail(session.photoUrl);
+      }
+    }
 
     for (let i = 0; i < Math.min(judged.results.length, 18); i++) {
       const r = judged.results[i];
@@ -253,6 +343,7 @@ export async function finishAndJudgeOgiri(
           .send({
             embeds: [resultEmbed],
             components: buildOgiriResultButtons(session, false),
+            files: resultFiles,
           })
           .catch(() => undefined);
         if (resultMsg) {
@@ -263,6 +354,8 @@ export async function finishAndJudgeOgiri(
           .edit({
             embeds: [resultEmbed],
             components: buildOgiriResultButtons(session, false),
+            files: resultFiles,
+            attachments: [],
           })
           .catch(() => {});
       }
@@ -349,18 +442,30 @@ export async function handleOgiriButton(
         session.timer = undefined;
       }
 
-      const nextTopic = await generateOgiriTopic(
-        session.theme,
-        session.previousTopics,
-      );
-      session.topic = nextTopic;
-      session.previousTopics.push(nextTopic);
+      if (session.mode === "photo") {
+        const photo = await fetchRandomPakutasoPhoto(session.previousPhotoUrls);
+        session.photoUrl = photo.imageUrl;
+        session.photoAlt = photo.alt;
+        session.photoPageUrl = photo.pageUrl;
+        session.previousPhotoUrls.push(photo.imageUrl);
+        session.topic = "この写真で一言！";
+        await attachSessionPhoto(session, photo.imageUrl);
+      } else {
+        const nextTopic = await generateOgiriTopic(
+          session.theme,
+          session.previousTopics,
+        );
+        session.topic = nextTopic;
+        session.previousTopics.push(nextTopic);
+      }
       session.entries.clear();
       session.endUnix = Math.floor((Date.now() + session.durationMs) / 1000);
 
       await interaction.editReply({
         embeds: [buildOgiriBoardEmbed(session)],
         components: [buildOgiriButtons(false)],
+        files: buildOgiriPhotoFiles(session),
+        attachments: [],
       });
 
       session.timer = setTimeout(() => {
@@ -432,13 +537,24 @@ export async function handleOgiriButton(
         await session.boardMessage.edit({ components: [] }).catch(() => {});
       }
 
-      const nextTopic = await generateOgiriTopic(
-        session.theme,
-        session.previousTopics,
-      );
-      session.round += 1;
-      session.topic = nextTopic;
-      session.previousTopics.push(nextTopic);
+      if (session.mode === "photo") {
+        const photo = await fetchRandomPakutasoPhoto(session.previousPhotoUrls);
+        session.round += 1;
+        session.photoUrl = photo.imageUrl;
+        session.photoAlt = photo.alt;
+        session.photoPageUrl = photo.pageUrl;
+        session.previousPhotoUrls.push(photo.imageUrl);
+        session.topic = "この写真で一言！";
+        await attachSessionPhoto(session, photo.imageUrl);
+      } else {
+        const nextTopic = await generateOgiriTopic(
+          session.theme,
+          session.previousTopics,
+        );
+        session.round += 1;
+        session.topic = nextTopic;
+        session.previousTopics.push(nextTopic);
+      }
       session.entries.clear();
       session.phase = "collecting";
       session.endUnix = Math.floor((Date.now() + session.durationMs) / 1000);
@@ -447,6 +563,7 @@ export async function handleOgiriButton(
         const nextMsg = await session.boardMessage.channel.send({
           embeds: [buildOgiriBoardEmbed(session)],
           components: [buildOgiriButtons(false)],
+          files: buildOgiriPhotoFiles(session),
         });
         session.boardMessage = nextMsg;
       }

@@ -9,6 +9,7 @@ import { config } from "../config.js";
 import { akinatorCommand } from "./akinator.js";
 import { askCommand } from "./ask.js";
 import { battleCommand } from "./battle.js";
+import { bluffCommand } from "./bluff.js";
 import {
   messageContextCommands,
   type MessageContextCommand,
@@ -68,6 +69,7 @@ const commandList: SlashCommand[] = [
   itoCommand,
   justoneCommand,
   synchroCommand,
+  bluffCommand,
   remindCommand,
   digestCommand,
   resetCommand,

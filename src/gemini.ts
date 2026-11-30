@@ -2253,3 +2253,82 @@ export async function judgeSynchroAnswers(
         : "惜しい！それぞれの個性が出ましたね！"),
   };
 }
+
+export interface BluffWord {
+  word: string;
+  reading: string;
+  realMeaning: string;
+  trivia: string;
+}
+
+export async function generateBluffWord(
+  genre?: string,
+  previousWords: string[] = [],
+): Promise<BluffWord> {
+  const genreLine = genre?.trim()
+    ? `ジャンル・テーマ: 「${genre.trim()}」`
+    : "ジャンル: 珍しい日本語・古語・方言・世界の不思議な外来語・マイナーな専門用語などからランダム";
+  const avoidLine =
+    previousWords.length > 0
+      ? `すでに出題済みの単語（かぶらないようにすること）: ${previousWords.slice(-15).join(" / ")}`
+      : "";
+
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            "パーティーゲーム「たほいや（嘘の辞書当てゲーム）」用に、実在するけれど多くの人が意味を知らない面白いマイナー単語を1つ選んでください。",
+            genreLine,
+            avoidLine,
+            "条件:",
+            "- 必ず実在する正確な単語と本当の意味にすること（架空の造語は禁止）。",
+            "- realMeaning は、本物の意味を正確に表しつつも、辞書っぽくバレないように「普通の人がチャットでさらっと書いたような素人っぽい・カジュアルな日本語の短文（15〜35文字程度）」にすること。",
+            "- 「〜の意。」「〜を指す語。」「〜の総称。」のような堅苦しい辞書文体や丁寧すぎる説明は避け、普段使いの柔らかい言い回し（例: 「雨上がりに地面からするあの匂い」「昔の人のかつらのこと」など）にすること。",
+            "- 毎回同じ有名語（たほいや、ペトリコール等）に偏らず、バラエティ豊かに選ぶこと。",
+            "以下のJSON形式のみを出力してください：",
+            `{`,
+            `  "word": "単語の表記（例: 髢 / シビレエイ など）",`,
+            `  "reading": "読み方（ひらがな / カタカナ）",`,
+            `  "realMeaning": "素人っぽいカジュアルな表現で書いた本物の意味（15〜35文字）",`,
+            `  "trivia": "答え合わせ後に読むと面白い豆知識（1〜2文）"`,
+            `}`,
+          ]
+            .filter(Boolean)
+            .join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: "Gemini Bluff Word",
+    systemInstruction:
+      "あなたは博識な辞書編纂者です。実在する正確なマイナー単語と意味を、必ず有効なJSONのみで出力してください。",
+    thinkingLevel: ThinkingLevel.MEDIUM,
+    responseMimeType: "application/json",
+  });
+
+  const cleaned = text
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+  const parsed = JSON.parse(cleaned) as Partial<BluffWord>;
+
+  if (
+    typeof parsed.word !== "string" ||
+    typeof parsed.realMeaning !== "string" ||
+    !parsed.word.trim() ||
+    !parsed.realMeaning.trim()
+  ) {
+    throw new Error("お題単語の生成に失敗しました。");
+  }
+
+  return {
+    word: parsed.word.trim(),
+    reading: parsed.reading?.trim() || parsed.word.trim(),
+    realMeaning: parsed.realMeaning.trim(),
+    trivia: parsed.trivia?.trim() || "辞書に実際に載っている言葉です！",
+  };
+}

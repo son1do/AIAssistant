@@ -5,6 +5,7 @@ import {
   registerSlashCommands,
 } from "./commands/index.js";
 import { config } from "./config.js";
+import { handleBluffButton, handleBluffModal } from "./discord/bluffGame.js";
 import { startDigestScheduler } from "./discord/digests.js";
 import { handleItoButton, handleItoModal } from "./discord/itoGame.js";
 import {
@@ -86,7 +87,8 @@ client.on(Events.InteractionCreate, async (interaction) => {
       if (await handleTuringButton(interaction)) return;
       if (await handleItoButton(interaction)) return;
       if (await handleJustOneButton(interaction)) return;
-      await handleSynchroButton(interaction);
+      if (await handleSynchroButton(interaction)) return;
+      await handleBluffButton(interaction);
       return;
     }
     if (interaction.isModalSubmit()) {
@@ -96,7 +98,8 @@ client.on(Events.InteractionCreate, async (interaction) => {
       if (await handleTuringModal(interaction)) return;
       if (await handleItoModal(interaction)) return;
       if (await handleJustOneModal(interaction)) return;
-      await handleSynchroModal(interaction);
+      if (await handleSynchroModal(interaction)) return;
+      await handleBluffModal(interaction);
     }
   } catch (error) {
     console.error("[InteractionCreate] 未処理エラー:", error);

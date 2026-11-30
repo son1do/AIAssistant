@@ -10,13 +10,23 @@ import {
   type Message,
   type ModalSubmitInteraction,
 } from "discord.js";
-import { judgeOgiriEntries, type OgiriSubmission } from "../gemini.js";
+import {
+  generateOgiriTopic,
+  judgeOgiriEntries,
+  type OgiriSubmission,
+} from "../gemini.js";
 import { formatErrorMessage } from "./stream.js";
 
 export interface OgiriSession {
   channelId: string;
   hostId: string;
+  theme?: string;
+  durationMs: number;
+  round: number;
+  previousTopics: string[];
+  totalScores: Map<string, { name: string; total: number }>;
   topic: string;
+  phase: "collecting" | "revealed";
   endUnix: number;
   entries: Map<string, OgiriSubmission>;
   timer?: ReturnType<typeof setTimeout>;
@@ -48,7 +58,7 @@ export function cancelOgiriSession(
 export function buildOgiriBoardEmbed(session: OgiriSession): EmbedBuilder {
   return new EmbedBuilder()
     .setColor(0xff9f43)
-    .setTitle("🎤 AI 審査員の大喜利バトル！")
+    .setTitle(`🎤 AI 審査員の大喜利バトル！（Round ${session.round}）`)
     .setDescription(
       [
         `### 【お題】\n**${session.topic}**`,
@@ -58,7 +68,6 @@ export function buildOgiriBoardEmbed(session: OgiriSession): EmbedBuilder {
       ].join("\n"),
     )
     .setFooter({
-      text: "下のボタンからボケを投稿してください（締切まで他の人には見えません・再投稿で上書きOK）、AIがボケを採点して講評します。",
     });
 }
 
@@ -72,6 +81,11 @@ export function buildOgiriButtons(
       .setStyle(ButtonStyle.Primary)
       .setDisabled(disabled),
     new ButtonBuilder()
+      .setCustomId("ogiri_reroll")
+      .setLabel("🎲 お題を変える（主催者）")
+      .setStyle(ButtonStyle.Secondary)
+      .setDisabled(disabled),
+    new ButtonBuilder()
       .setCustomId("ogiri_finish")
       .setLabel("📢 締切って審査する（主催者）")
       .setStyle(ButtonStyle.Success)
@@ -79,27 +93,50 @@ export function buildOgiriButtons(
   );
 }
 
+function buildOgiriResultButtons(
+  disabled = false,
+): ActionRowBuilder<ButtonBuilder> {
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId("ogiri_next")
+      .setLabel("➡️ 次のお題へ！（累計得点引き継ぎ）")
+      .setStyle(ButtonStyle.Primary)
+      .setDisabled(disabled),
+    new ButtonBuilder()
+      .setCustomId("ogiri_end")
+      .setLabel("🏁 終了（最終優勝発表）")
+      .setStyle(ButtonStyle.Secondary)
+      .setDisabled(disabled),
+  );
+}
+
 export async function finishAndJudgeOgiri(
   session: OgiriSession,
 ): Promise<void> {
-  if (session.judging) return;
+  if (session.judging || session.phase !== "collecting") return;
   session.judging = true;
 
   if (session.timer) {
     clearTimeout(session.timer);
     session.timer = undefined;
   }
-  sessions.delete(session.channelId);
 
   const list = [...session.entries.values()];
   if (list.length === 0) {
+    session.phase = "revealed";
+    session.judging = false;
     if (session.boardMessage) {
       const emptyEmbed = new EmbedBuilder()
         .setColor(0x99aab5)
-        .setTitle("🎤 大喜利バトル終了（投稿なし）")
-        .setDescription(`**【お題】** ${session.topic}\n\n今回は投稿がありませんでした！`);
+        .setTitle(`🎤 大喜利バトル Round ${session.round} 終了（投稿なし）`)
+        .setDescription(
+          `**【お題】** ${session.topic}\n\n今回は投稿がありませんでした！`,
+        );
       await session.boardMessage
-        .edit({ embeds: [emptyEmbed], components: [] })
+        .edit({
+          embeds: [emptyEmbed],
+          components: [buildOgiriResultButtons(false)],
+        })
         .catch(() => {});
     }
     return;
@@ -121,12 +158,25 @@ export async function finishAndJudgeOgiri(
     const judged = await judgeOgiriEntries(session.topic, list);
     const medals = ["🥇", "🥈", "🥉"];
 
+    // 累計スコアへ加算
+    for (const r of judged.results) {
+      const matched = list.find((e) => e.author === r.author);
+      const key = matched?.userId ?? r.author;
+      const prev = session.totalScores.get(key);
+      session.totalScores.set(key, {
+        name: r.author,
+        total: (prev?.total ?? 0) + r.score,
+      });
+    }
+
     const resultEmbed = new EmbedBuilder()
       .setColor(0x57f287)
-      .setTitle(`🏆 大喜利 結果発表！（MVP: ${judged.mvpAuthor}）`)
+      .setTitle(
+        `🏆 大喜利 Round ${session.round} 結果発表！（MVP: ${judged.mvpAuthor}）`,
+      )
       .setDescription(`**【お題】** ${session.topic}`);
 
-    for (let i = 0; i < Math.min(judged.results.length, 20); i++) {
+    for (let i = 0; i < Math.min(judged.results.length, 18); i++) {
       const r = judged.results[i];
       const prefix = medals[i] ?? `${i + 1}位`;
       resultEmbed.addFields({
@@ -135,11 +185,29 @@ export async function finishAndJudgeOgiri(
       });
     }
 
-    resultEmbed.addFields({
-      name: "🎙️ 審査員の総評",
-      value: judged.overallComment,
+    const sortedTotals = [...session.totalScores.values()].sort(
+      (a, b) => b.total - a.total,
+    );
+    const totalLines = sortedTotals.map(
+      (s, idx) => `${medals[idx] ?? `${idx + 1}位`} **${s.name}**: **${s.total}点**`,
+    );
+
+    resultEmbed.addFields(
+      {
+        name: `📈 累計スコア（Round ${session.round} 終了）`,
+        value: totalLines.join("\n").slice(0, 1020) || "なし",
+      },
+      {
+        name: "🎙️ 審査員の総評",
+        value: judged.overallComment,
+      },
+    );
+    resultEmbed.setFooter({
+      text: "「➡️ 次のお題へ！」で累計得点を引き継いで連続バトルできます",
     });
-    resultEmbed.setFooter({ text: "また遊ぶには /ogiri start" });
+
+    session.phase = "revealed";
+    session.judging = false;
 
     if (session.boardMessage) {
       await session.boardMessage
@@ -148,22 +216,30 @@ export async function finishAndJudgeOgiri(
 
       const channel = session.boardMessage.channel;
       if ("send" in channel) {
-        await channel.send({ embeds: [resultEmbed] }).catch(() => {});
+        const resultMsg = await channel
+          .send({
+            embeds: [resultEmbed],
+            components: [buildOgiriResultButtons(false)],
+          })
+          .catch(() => undefined);
+        if (resultMsg) {
+          session.boardMessage = resultMsg;
+        }
       } else {
         await session.boardMessage
-          .edit({ embeds: [resultEmbed], components: [] })
+          .edit({
+            embeds: [resultEmbed],
+            components: [buildOgiriResultButtons(false)],
+          })
           .catch(() => {});
       }
     }
   } catch (error) {
+    session.judging = false;
     console.error("Gemini API error (/ogiri judge):", error);
-    if (session.boardMessage) {
-      await session.boardMessage
-        .edit({
-          content: formatErrorMessage(error),
-          embeds: [],
-          components: [],
-        })
+    if (session.boardMessage && "send" in session.boardMessage.channel) {
+      await session.boardMessage.channel
+        .send(formatErrorMessage(error))
         .catch(() => {});
     }
   }
@@ -184,8 +260,18 @@ export async function handleOgiriButton(
     return true;
   }
 
+  const userId = interaction.user.id;
+
   if (interaction.customId === "ogiri_submit") {
-    const existing = session.entries.get(interaction.user.id);
+    if (session.phase !== "collecting") {
+      await interaction.reply({
+        content: "すでに締切が終了しています！",
+        ephemeral: true,
+      });
+      return true;
+    }
+
+    const existing = session.entries.get(userId);
     const modal = new ModalBuilder()
       .setCustomId("ogiri_modal")
       .setTitle("🎤 大喜利のボケを投稿");
@@ -208,8 +294,59 @@ export async function handleOgiriButton(
     return true;
   }
 
+  if (interaction.customId === "ogiri_reroll") {
+    if (userId !== session.hostId) {
+      await interaction.reply({
+        content: "お題を変更できるのは主催者のみです。",
+        ephemeral: true,
+      });
+      return true;
+    }
+    if (session.phase !== "collecting" || session.judging) {
+      await interaction.deferUpdate();
+      return true;
+    }
+
+    session.judging = true;
+    await interaction.deferUpdate();
+
+    try {
+      if (session.timer) {
+        clearTimeout(session.timer);
+        session.timer = undefined;
+      }
+
+      const nextTopic = await generateOgiriTopic(
+        session.theme,
+        session.previousTopics,
+      );
+      session.topic = nextTopic;
+      session.previousTopics.push(nextTopic);
+      session.entries.clear();
+      session.endUnix = Math.floor((Date.now() + session.durationMs) / 1000);
+
+      await interaction.editReply({
+        embeds: [buildOgiriBoardEmbed(session)],
+        components: [buildOgiriButtons(false)],
+      });
+
+      session.timer = setTimeout(() => {
+        void finishAndJudgeOgiri(session);
+      }, session.durationMs);
+    } catch (error) {
+      console.error("Gemini API error (/ogiri reroll):", error);
+      await interaction.followUp({
+        content: formatErrorMessage(error),
+        ephemeral: true,
+      });
+    } finally {
+      session.judging = false;
+    }
+    return true;
+  }
+
   if (interaction.customId === "ogiri_finish") {
-    if (interaction.user.id !== session.hostId) {
+    if (userId !== session.hostId) {
       await interaction.reply({
         content: "締切ボタンは主催者のみ押せます。",
         ephemeral: true,
@@ -218,6 +355,87 @@ export async function handleOgiriButton(
     }
     await interaction.deferUpdate();
     await finishAndJudgeOgiri(session);
+    return true;
+  }
+
+  if (interaction.customId === "ogiri_next") {
+    if (session.phase !== "revealed" || session.judging) {
+      await interaction.deferUpdate();
+      return true;
+    }
+
+    session.judging = true;
+    await interaction.deferUpdate();
+
+    try {
+      if (session.boardMessage) {
+        await session.boardMessage.edit({ components: [] }).catch(() => {});
+      }
+
+      const nextTopic = await generateOgiriTopic(
+        session.theme,
+        session.previousTopics,
+      );
+      session.round += 1;
+      session.topic = nextTopic;
+      session.previousTopics.push(nextTopic);
+      session.entries.clear();
+      session.phase = "collecting";
+      session.endUnix = Math.floor((Date.now() + session.durationMs) / 1000);
+
+      if (session.boardMessage && "send" in session.boardMessage.channel) {
+        const nextMsg = await session.boardMessage.channel.send({
+          embeds: [buildOgiriBoardEmbed(session)],
+          components: [buildOgiriButtons(false)],
+        });
+        session.boardMessage = nextMsg;
+      }
+
+      session.timer = setTimeout(() => {
+        void finishAndJudgeOgiri(session);
+      }, session.durationMs);
+    } catch (error) {
+      console.error("Gemini API error (/ogiri next):", error);
+      await interaction.followUp({
+        content: formatErrorMessage(error),
+        ephemeral: true,
+      });
+    } finally {
+      session.judging = false;
+    }
+    return true;
+  }
+
+  if (interaction.customId === "ogiri_end") {
+    if (userId !== session.hostId) {
+      await interaction.reply({
+        content: "終了できるのは主催者のみです。",
+        ephemeral: true,
+      });
+      return true;
+    }
+
+    cancelOgiriSession(session.channelId);
+    await interaction.update({ components: [] });
+
+    const sorted = [...session.totalScores.values()].sort(
+      (a, b) => b.total - a.total,
+    );
+    const medals = ["👑", "🥈", "🥉"];
+    const lines = sorted.map(
+      (s, idx) =>
+        `${medals[idx] ?? `${idx + 1}位`} **${s.name}**: **${s.total}点**`,
+    );
+
+    const finalEmbed = new EmbedBuilder()
+      .setColor(0xf1c40f)
+      .setTitle(`🏆 大喜利バトル 最終結果発表！（全 ${session.round} ラウンド）`)
+      .setDescription(
+        lines.length > 0 ? lines.join("\n") : "スコア記録はありませんでした。",
+      )
+      .setFooter({ text: "お疲れさまでした！また遊ぶには /ogiri start" });
+
+    await interaction.followUp({ embeds: [finalEmbed] });
     return true;
   }
 
@@ -231,7 +449,7 @@ export async function handleOgiriModal(
   if (!interaction.channelId) return true;
 
   const session = sessions.get(interaction.channelId);
-  if (!session || session.judging) {
+  if (!session || session.phase !== "collecting" || session.judging) {
     await interaction.reply({
       content: "すでに締切が終了しています！",
       ephemeral: true,

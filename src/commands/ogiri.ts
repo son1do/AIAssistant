@@ -106,7 +106,13 @@ export const ogiriCommand: SlashCommand = {
         const session: OgiriSession = {
           channelId: interaction.channelId,
           hostId: interaction.user.id,
+          theme,
+          durationMs,
+          round: 1,
+          previousTopics: [topic],
+          totalScores: new Map(),
           topic,
+          phase: "collecting",
           endUnix,
           entries: new Map(),
           judging: false,

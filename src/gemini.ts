@@ -1299,10 +1299,17 @@ export interface OgiriJudgeResult {
   overallComment: string;
 }
 
-export async function generateOgiriTopic(theme?: string): Promise<string> {
+export async function generateOgiriTopic(
+  theme?: string,
+  previousTopics: string[] = [],
+): Promise<string> {
   const themeLine = theme?.trim()
     ? `ジャンル・テーマ: 「${theme.trim()}」`
     : "ジャンル: 誰でもボケやすい日常・学校・仕事・ファンタジーなど自由";
+  const avoidLine =
+    previousTopics.length > 0
+      ? `すでに出したお題（かぶらないようにすること）: ${previousTopics.slice(-10).join(" / ")}`
+      : "";
 
   const contents: Content[] = [
     {
@@ -1312,8 +1319,11 @@ export async function generateOgiriTopic(theme?: string): Promise<string> {
           text: [
             "Discordのみんなで遊ぶ大喜利の面白いお題を1つだけ作ってください。",
             themeLine,
+            avoidLine,
             "条件: 短くて一目で分かりやすく、色んなパターンのボケが思いつく名お題にしてください。お題の文章のみを出力し、前置きやカギカッコは不要です。",
-          ].join("\n"),
+          ]
+            .filter(Boolean)
+            .join("\n"),
         },
       ],
     },

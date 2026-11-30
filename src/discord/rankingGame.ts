@@ -94,6 +94,10 @@ export function buildRankingLobbyButtons(
       .setLabel("🙋 参加 / キャンセル")
       .setStyle(ButtonStyle.Primary),
     new ButtonBuilder()
+      .setCustomId("ranking_reroll")
+      .setLabel("🎲 お題を変える（主催者）")
+      .setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
       .setCustomId("ranking_begin")
       .setLabel(`▶️ 順位付けスタート！（${MIN_PARTICIPANTS}人〜）`)
       .setStyle(ButtonStyle.Success)
@@ -135,6 +139,11 @@ function buildVotingBoardButtons(
       .setCustomId("ranking_open_editor")
       .setLabel("✏️ 順位を入力する（自分だけ表示）")
       .setStyle(ButtonStyle.Primary)
+      .setDisabled(disabled),
+    new ButtonBuilder()
+      .setCustomId("ranking_reroll")
+      .setLabel("🎲 お題を変える（主催者）")
+      .setStyle(ButtonStyle.Secondary)
       .setDisabled(disabled),
     new ButtonBuilder()
       .setCustomId("ranking_finalize")
@@ -305,6 +314,7 @@ function formatRankingsTable(
 }
 
 function buildResultButtons(
+  memberCount: number,
   disabled = false,
 ): ActionRowBuilder<ButtonBuilder> {
   return new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -312,6 +322,11 @@ function buildResultButtons(
       .setCustomId("ranking_next")
       .setLabel("➡️ 次のラウンドへ！（得点引き継ぎ）")
       .setStyle(ButtonStyle.Primary)
+      .setDisabled(disabled || memberCount < MIN_PARTICIPANTS),
+    new ButtonBuilder()
+      .setCustomId("ranking_late_join")
+      .setLabel(`🙋 次ラウンド参加/離脱（${memberCount}人）`)
+      .setStyle(ButtonStyle.Secondary)
       .setDisabled(disabled),
     new ButtonBuilder()
       .setCustomId("ranking_end")
@@ -501,7 +516,7 @@ async function revealAllRankings(session: RankingSession): Promise<void> {
     resultMessage = await session.boardMessage.channel
       .send({
         embeds: [resultEmbed],
-        components: [buildResultButtons(false)],
+        components: [buildResultButtons(session.members.size, false)],
       })
       .catch(() => undefined);
     if (resultMessage) {
@@ -526,7 +541,7 @@ async function revealAllRankings(session: RankingSession): Promise<void> {
     await resultMessage
       ?.edit({
         embeds: [resultEmbed],
-        components: [buildResultButtons(false)],
+        components: [buildResultButtons(session.members.size, false)],
       })
       .catch(() => {});
   } catch (error) {
@@ -537,7 +552,7 @@ async function revealAllRankings(session: RankingSession): Promise<void> {
     await resultMessage
       ?.edit({
         embeds: [resultEmbed],
-        components: [buildResultButtons(false)],
+        components: [buildResultButtons(session.members.size, false)],
       })
       .catch(() => {});
   }
@@ -795,7 +810,98 @@ export async function handleRankingButton(
     return true;
   }
 
-  // 10. 次のラウンドへ！（得点＆メンバー引き継ぎ）
+  // 10. お題リロール（募集画面・回答受付画面の両方で主催者が実行可能）
+  if (interaction.customId === "ranking_reroll") {
+    if (userId !== session.hostId) {
+      await interaction.reply({
+        content: "お題を変更できるのは主催者のみです。",
+        ephemeral: true,
+      });
+      return true;
+    }
+    if (
+      (session.phase !== "lobby" && session.phase !== "voting") ||
+      session.finalizing
+    ) {
+      await interaction.deferUpdate();
+      return true;
+    }
+
+    session.finalizing = true;
+    await interaction.deferUpdate();
+
+    try {
+      const nextTopic = await generateRankingTopic(
+        session.theme,
+        session.previousTopics,
+      );
+      session.topic = nextTopic;
+      session.previousTopics.push(nextTopic);
+
+      if (session.phase === "lobby") {
+        await interaction.editReply({
+          embeds: [buildRankingLobbyEmbed(session)],
+          components: [buildRankingLobbyButtons(session.members.size)],
+        });
+      } else {
+        session.drafts.clear();
+        session.draftComments.clear();
+        session.submissions.clear();
+        await interaction.editReply({
+          embeds: [buildVotingBoardEmbed(session)],
+          components: [buildVotingBoardButtons(false)],
+        });
+      }
+    } catch (error) {
+      console.error("Gemini API error (/ranking reroll):", error);
+      await interaction.followUp({
+        content: formatErrorMessage(error),
+        ephemeral: true,
+      });
+    } finally {
+      session.finalizing = false;
+    }
+    return true;
+  }
+
+  // 10.5 次ラウンドからの途中参加 / 離脱（結果画面で受付）
+  if (interaction.customId === "ranking_late_join") {
+    if (session.phase !== "revealed") {
+      await interaction.reply({
+        content: "途中参加・離脱はラウンド間の結果画面でのみ変更できます。",
+        ephemeral: true,
+      });
+      return true;
+    }
+
+    let replyText: string;
+    if (session.members.has(userId)) {
+      session.members.delete(userId);
+      replyText = `👋 **${displayName}** さんを次ラウンドのメンバーから外しました（現在の次ラウンド予定: **${session.members.size}人**）。`;
+    } else {
+      if (session.members.size >= MAX_PARTICIPANTS) {
+        await interaction.reply({
+          content: `定員（${MAX_PARTICIPANTS}人）に達しているため参加できません。`,
+          ephemeral: true,
+        });
+        return true;
+      }
+      session.members.set(userId, { userId, name: displayName });
+      replyText = `🙋 **${displayName}** さんが次ラウンドから途中参加します！（現在の次ラウンド予定: **${session.members.size}人**）`;
+    }
+
+    await interaction.reply({ content: replyText, ephemeral: true });
+    if (session.boardMessage) {
+      await session.boardMessage
+        .edit({
+          components: [buildResultButtons(session.members.size, false)],
+        })
+        .catch(() => {});
+    }
+    return true;
+  }
+
+  // 11. 次のラウンドへ！（得点＆メンバー引き継ぎ）
   if (interaction.customId === "ranking_next") {
     if (session.phase !== "revealed" || session.finalizing) {
       await interaction.deferUpdate();

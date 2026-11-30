@@ -14,9 +14,16 @@ import type { SlashCommand } from "./index.js";
 export const helpCommand: SlashCommand = {
   data: new SlashCommandBuilder()
     .setName("help")
-    .setDescription("このBotでできることやコマンド一覧を表示します"),
+    .setDescription("このBotでできることやコマンド一覧を表示します")
+    .addBooleanOption((option) =>
+      option
+        .setName("public")
+        .setDescription("チャンネル全員に見えるように表示する（省略時は自分のみ表示）")
+        .setRequired(false),
+    ),
 
   async execute(interaction: ChatInputCommandInteraction): Promise<void> {
+    const isPublic = interaction.options.getBoolean("public") ?? false;
     const model = getChannelModel(interaction.channelId);
     const persona = getChannelPersona(interaction.channelId);
     const thinkingKey = getChannelThinkingLevelKey(interaction.channelId);
@@ -55,14 +62,14 @@ export const helpCommand: SlashCommand = {
             "• **`/wordwolf start|cancel`**: ボタン式ワードウルフ（3〜10人）",
             "• **`/turtle start|hint|giveup`**: ウミガメのスープ（水平思考クイズ）",
             "• **`/battle fighter1 fighter2 [stage] [style]`**: 架空バトル実況",
-            "• **`/ogiri start|cancel`**: AI 審査員の大喜利バトル（長時間受付対応）",
+            "• **`/ogiri start|stats|cancel`**: AI 審査員の大喜利バトル（テキスト・写真で一言）",
             "• **`/nazo start|cancel`**: ひらめき謎解き・なぞなぞ早押し",
             "• **`/survival [theme]`**: 極限シチュエーション＋持ち物 3 つ審査",
-            "• **`/ranking start|cancel`**: みんなでランキング（各自こっそり順位付け → 一斉開示）",
+            "• **`/ranking start|stats|cancel`**: みんなでランキング（メンバー／項目／親当て）",
             "• **`/turing start|cancel`**: AI なりすまし当てゲーム（匿名回答に混ざった AI を見抜け）",
             "• **`/ito start|cancel`**: ito 風・価値観合わせ協力ゲーム（1〜100を例えだけで小さい順に並べる）",
             "• **`/justone start|cancel`**: ジャストワン風・かぶり禁止ヒント協力ゲーム（3〜10人）",
-            "• **`/synchro start|cancel`**: 以心伝心・全員一致チャレンジ（連続プレイ対応）",
+            "• **`/synchro start|stats|cancel`**: 以心伝心・全員一致／全員バラバラチャレンジ",
             "• **`/bluff start|cancel`**: たほいや（嘘の辞書当て＆騙し合いスコア戦）",
             "• **`/insider start|cancel`**: インサイダーゲーム（お題推理＋黒幕当て）",
           ].join("\n"),
@@ -90,6 +97,6 @@ export const helpCommand: SlashCommand = {
         },
       );
 
-    await interaction.reply({ embeds: [embed], ephemeral: true });
+    await interaction.reply({ embeds: [embed], ephemeral: !isPublic });
   },
 };

@@ -1763,25 +1763,168 @@ export async function generateRankingTopic(
   );
 }
 
-const TIER_ORDER: Record<TierGrade, number> = { S: 0, A: 1, B: 2, C: 3, D: 4 };
+export interface RankingItemsPack {
+  topic: string;
+  items: string[];
+}
 
-export async function commentOnTierList(
-  topic: string,
-  rankingSummary: string,
-): Promise<string> {
+export async function generateRankingItemsPack(
+  theme?: string,
+  customTopic?: string,
+  previousTopics: string[] = [],
+): Promise<RankingItemsPack> {
+  const themeLine = theme?.trim()
+    ? `テーマ・ジャンル: 「${theme.trim()}」`
+    : "ジャンル: 食べ物・日常・旅行先・スーパーパワー・休日の過ごし方・定番アイテムなどからランダム";
+  const topicLine = customTopic?.trim()
+    ? `お題（このまま使うこと）: 「${customTopic.trim()}」`
+    : "お題: みんなの好みが割れて盛り上がるランキングのお題を1つ作成してください。";
+  const avoidLine =
+    previousTopics.length > 0
+      ? `すでに出したお題（かぶらないようにすること）: ${previousTopics.slice(-10).join(" / ")}`
+      : "";
+
   const contents: Content[] = [
     {
       role: "user",
       parts: [
         {
           text: [
-            `Discordのみんながそれぞれ参加者を順位付けして、結果を一斉開示しました！`,
+            "Discordのみんなで盛り上がる「項目ランキング（5択を1位〜5位に順位付け）」のお題と、順位付けする5つの項目を作成してください。",
+            themeLine,
+            topicLine,
+            avoidLine,
+            "条件:",
+            "- 項目はちょうど5個、重複なし、それぞれ15文字以内の簡潔な名前にする。",
+            "- どれが1位になってもおかしくない絶妙な5択にして、人によって意見が割れるようにする。",
+            "以下のJSON形式のみを出力してください：",
+            `{`,
+            `  "topic": "お題の文章（例: 人生最後に1回だけ食べるならどれ？）",`,
+            `  "items": ["項目1", "項目2", "項目3", "項目4", "項目5"]`,
+            `}`,
+          ]
+            .filter(Boolean)
+            .join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: "Gemini Ranking Items Pack",
+    systemInstruction:
+      "あなたはパーティーゲームの企画作家です。必ず有効なJSONのみで出力してください。",
+    thinkingLevel: ThinkingLevel.MEDIUM,
+    responseMimeType: "application/json",
+  });
+
+  const cleaned = text
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+  const parsed = JSON.parse(cleaned) as Partial<RankingItemsPack>;
+
+  const rawItems = Array.isArray(parsed.items)
+    ? parsed.items
+        .map((v) => String(v).trim())
+        .filter((v) => v.length > 0)
+    : [];
+  const uniqueItems = [...new Set(rawItems)].slice(0, 10);
+
+  if (uniqueItems.length < 2) {
+    return {
+      topic:
+        customTopic?.trim() ||
+        parsed.topic?.trim() ||
+        "人生最後に1回だけ食べるならどれ？",
+      items: ["ラーメン", "寿司", "焼肉", "カレー", "ピザ"],
+    };
+  }
+
+  return {
+    topic:
+      customTopic?.trim() ||
+      parsed.topic?.replace(/^[「『"']|[」』"']$/g, "").trim() ||
+      "みんなで決めるベストランキング！",
+    items: uniqueItems,
+  };
+}
+
+export async function generateItemRankingTopic(
+  items: string[],
+  theme?: string,
+  previousTopics: string[] = [],
+): Promise<string> {
+  const themeLine = theme?.trim() ? `テーマ・方向性: 「${theme.trim()}」` : "";
+  const avoidLine =
+    previousTopics.length > 0
+      ? `すでに出したお題（かぶらないようにすること）: ${previousTopics.slice(-10).join(" / ")}`
+      : "";
+
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            "以下の項目をみんなで1位〜最下位に順位付けするための、盛り上がる「ランキングのお題（評価基準）」を1つ作ってください。",
+            `対象項目: ${items.join(" / ")}`,
+            themeLine,
+            avoidLine,
+            "条件: お題の文章だけを簡潔に出力し、前置きやカギカッコは不要です。",
+          ]
+            .filter(Boolean)
+            .join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: "Gemini Item Ranking Topic",
+    systemInstruction:
+      "あなたはパーティーゲームの企画作家です。お題の文章だけを簡潔に出力してください。",
+    thinkingLevel: ThinkingLevel.LOW,
+  });
+
+  return (
+    text.replace(/^[「『"']|[」』"']$/g, "").trim() ||
+    "この中で一番推せる順ランキング！"
+  );
+}
+
+const TIER_ORDER: Record<TierGrade, number> = { S: 0, A: 1, B: 2, C: 3, D: 4 };
+
+export async function commentOnTierList(
+  topic: string,
+  rankingSummary: string,
+  isItemMode = false,
+  parentName?: string,
+): Promise<string> {
+  const introLine = parentName
+    ? `Discordのみんなが「親（${parentName}さん）が${isItemMode ? "項目" : "参加者"}をどう順位付けしたか」を予想して一斉開示しました！`
+    : isItemMode
+      ? "Discordのみんながそれぞれ項目を順位付けして、結果を一斉開示しました！"
+      : "Discordのみんながそれぞれ参加者を順位付けして、結果を一斉開示しました！";
+  const focusLine = parentName
+    ? `この結果を見て、親（${parentName}さん）の意外な1位・最下位や「誰が一番親の心を理解していたか」「盛大に読み外した人」などに愛あるツッコミや盛り上げコメントを日本語で3〜4文ほど書いてください。`
+    : isItemMode
+      ? "この結果を見て、1位・最下位や「意見が割れたポイント」「個人のこだわりの強さ」などに愛あるツッコミや盛り上げコメントを日本語で3〜4文ほど書いてください。"
+      : "この結果を見て、1位・最下位や「意見が割れたポイント」「自己評価とのギャップ」などに愛あるツッコミや盛り上げコメントを日本語で3〜4文ほど書いてください。";
+
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            introLine,
             `お題: 「${topic}」`,
             "",
             "集計結果とみんなの回答:",
             rankingSummary,
             "",
-            "この結果を見て、1位・最下位や「意見が割れたポイント」「自己評価とのギャップ」などに愛あるツッコミや盛り上げコメントを日本語で3〜4文ほど書いてください。",
+            focusLine,
           ].join("\n"),
         },
       ],

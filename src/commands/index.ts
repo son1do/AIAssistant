@@ -16,6 +16,7 @@ import {
 import { digestCommand } from "./digest.js";
 import { helpCommand } from "./help.js";
 import { itoCommand } from "./ito.js";
+import { justoneCommand } from "./justone.js";
 import { memoryCommand } from "./memory.js";
 import { modelCommand } from "./model.js";
 import { nazoCommand } from "./nazo.js";
@@ -64,6 +65,7 @@ const commandList: SlashCommand[] = [
   rankingCommand,
   turingCommand,
   itoCommand,
+  justoneCommand,
   remindCommand,
   digestCommand,
   resetCommand,

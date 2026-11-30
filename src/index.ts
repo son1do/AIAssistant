@@ -7,6 +7,10 @@ import {
 import { config } from "./config.js";
 import { startDigestScheduler } from "./discord/digests.js";
 import { handleItoButton, handleItoModal } from "./discord/itoGame.js";
+import {
+  handleJustOneButton,
+  handleJustOneModal,
+} from "./discord/justoneGame.js";
 import { handleNazoButton } from "./discord/nazoGame.js";
 import { handleOgiriButton, handleOgiriModal } from "./discord/ogiriGame.js";
 import {
@@ -76,7 +80,8 @@ client.on(Events.InteractionCreate, async (interaction) => {
       if (await handleSurvivalButton(interaction)) return;
       if (await handleRankingButton(interaction)) return;
       if (await handleTuringButton(interaction)) return;
-      await handleItoButton(interaction);
+      if (await handleItoButton(interaction)) return;
+      await handleJustOneButton(interaction);
       return;
     }
     if (interaction.isModalSubmit()) {
@@ -84,7 +89,8 @@ client.on(Events.InteractionCreate, async (interaction) => {
       if (await handleSurvivalModal(interaction)) return;
       if (await handleRankingModal(interaction)) return;
       if (await handleTuringModal(interaction)) return;
-      await handleItoModal(interaction);
+      if (await handleItoModal(interaction)) return;
+      await handleJustOneModal(interaction);
     }
   } catch (error) {
     console.error("[InteractionCreate] 未処理エラー:", error);

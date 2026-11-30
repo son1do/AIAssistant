@@ -61,6 +61,7 @@ export const helpCommand: SlashCommand = {
             "• **`/ranking start|cancel`**: みんなでランキング（各自こっそり順位付け → 一斉開示）",
             "• **`/turing start|cancel`**: AI なりすまし当てゲーム（匿名回答に混ざった AI を見抜け）",
             "• **`/ito start|cancel`**: ito 風・価値観合わせ協力ゲーム（1〜100を例えだけで小さい順に並べる）",
+            "• **`/justone start|cancel`**: ジャストワン風・かぶり禁止ヒント協力ゲーム（3〜10人）",
           ].join("\n"),
         },
         {

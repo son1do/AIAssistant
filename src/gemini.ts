@@ -2035,3 +2035,67 @@ export async function commentOnItoResult(
 
   return text.trim() || "みんなの感覚の違いが出て最高に盛り上がりました！";
 }
+
+export interface JustOneWord {
+  word: string;
+  acceptedAnswers: string[];
+}
+
+export async function generateJustOneWord(
+  theme?: string,
+): Promise<JustOneWord> {
+  const themeLine = theme?.trim()
+    ? `テーマ・ジャンル: 「${theme.trim()}」`
+    : "ジャンル: 身近な名詞・食べ物・動物・場所・有名作品・歴史・スポーツなどからランダム";
+
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            "協力ボードゲーム「ジャストワン（Just One）」用のお題ワードを1つ作ってください。",
+            themeLine,
+            "条件:",
+            "- 誰もが知っていて、いろんな連想ワードが思いつく具体的な1語（例: 富士山、忍者、ラーメン、ピカチュウ、宇宙飛行士、ハロウィン）にしてください。",
+            "- 表記揺れ（ひらがな・カタカナ・漢字・英字など）を acceptedAnswers にすべて入れてください。",
+            "以下のJSON形式のみを出力してください：",
+            `{`,
+            `  "word": "代表のお題ワード",`,
+            `  "acceptedAnswers": ["代表表記", "ひらがな表記", "カタカナ表記など"]`,
+            `}`,
+          ].join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: "Gemini JustOne Word",
+    systemInstruction:
+      "あなたはボードゲーム「ジャストワン」のお題作成担当です。必ず有効なJSONのみを出力してください。",
+    thinkingLevel: ThinkingLevel.MEDIUM,
+    responseMimeType: "application/json",
+  });
+
+  const cleaned = text
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+  const parsed = JSON.parse(cleaned) as Partial<JustOneWord>;
+
+  const word = parsed.word?.trim() || "富士山";
+  const accepted = new Set<string>([word]);
+  if (Array.isArray(parsed.acceptedAnswers)) {
+    for (const item of parsed.acceptedAnswers) {
+      if (typeof item === "string" && item.trim()) {
+        accepted.add(item.trim());
+      }
+    }
+  }
+
+  return {
+    word,
+    acceptedAnswers: [...accepted],
+  };
+}

@@ -184,6 +184,17 @@ function buildOgiriResultButtons(
       .setStyle(ButtonStyle.Primary)
       .setDisabled(disabled),
     new ButtonBuilder()
+      .setCustomId("ogiri_toggle_mode")
+      .setLabel(
+        session.mode === "photo"
+          ? "🖼️ 次: 写真で一言"
+          : "📝 次: テキストお題",
+      )
+      .setStyle(
+        session.mode === "photo" ? ButtonStyle.Success : ButtonStyle.Secondary,
+      )
+      .setDisabled(disabled),
+    new ButtonBuilder()
       .setCustomId("ogiri_end")
       .setLabel("🏁 終了（最終優勝発表）")
       .setStyle(ButtonStyle.Secondary)
@@ -523,6 +534,26 @@ export async function handleOgiriButton(
     return true;
   }
 
+  if (interaction.customId === "ogiri_toggle_mode") {
+    if (userId !== session.hostId) {
+      await interaction.reply({
+        content: "モードを変更できるのは主催者のみです。",
+        ephemeral: true,
+      });
+      return true;
+    }
+    if (session.phase !== "revealed" || session.judging) {
+      await interaction.deferUpdate();
+      return true;
+    }
+
+    session.mode = session.mode === "photo" ? "text" : "photo";
+    await interaction.update({
+      components: buildOgiriResultButtons(session, false),
+    });
+    return true;
+  }
+
   if (interaction.customId === "ogiri_next") {
     if (session.phase !== "revealed" || session.judging) {
       await interaction.deferUpdate();
@@ -554,6 +585,12 @@ export async function handleOgiriButton(
         session.round += 1;
         session.topic = nextTopic;
         session.previousTopics.push(nextTopic);
+        session.photoUrl = undefined;
+        session.photoAlt = undefined;
+        session.photoPageUrl = undefined;
+        session.photoBuffer = undefined;
+        session.photoMimeType = undefined;
+        session.photoFileName = undefined;
       }
       session.entries.clear();
       session.phase = "collecting";

@@ -16,6 +16,7 @@ import {
   generateRankingItemsPack,
   generateRankingTopic,
 } from "../gemini.js";
+import { recordRankingGameResult } from "../state.js";
 import { formatErrorMessage } from "./stream.js";
 
 const MIN_PARTICIPANTS = 2;
@@ -1495,6 +1496,9 @@ export async function handleRankingButton(
 
     const eligible = sorted.filter((s) => s.totalSlots > 0);
     const titleLines: string[] = [];
+    let masterId: string | undefined;
+    let contrarianId: string | undefined;
+    const sniperIds = new Set<string>();
 
     if (eligible.length > 0) {
       // 👑 世論マスター（総合一致率トップ）
@@ -1508,6 +1512,7 @@ export async function handleRankingButton(
         return a.totalRankDiff / a.totalSlots - b.totalRankDiff / b.totalSlots;
       });
       const master = byMatchRate[0];
+      masterId = master.userId;
       const masterPct = Math.round(
         (master.exactMatches / master.totalSlots) * 100,
       );
@@ -1524,6 +1529,7 @@ export async function handleRankingButton(
       });
       const contrarian = byContrarian[0];
       if (contrarian.totalRankDiff > 0) {
+        contrarianId = contrarian.userId;
         const contrarianAvg = (
           contrarian.totalRankDiff / contrarian.totalSlots
         ).toFixed(2);
@@ -1538,10 +1544,13 @@ export async function handleRankingButton(
       // 🎯 完全一致スナイパー（パーフェクト回数最多）
       const maxPerfect = Math.max(...eligible.map((s) => s.perfectCount));
       if (maxPerfect > 0) {
-        const snipers = eligible
-          .filter((s) => s.perfectCount === maxPerfect)
-          .map((s) => `**${s.name}**`)
-          .join("・");
+        const sniperList = eligible.filter(
+          (s) => s.perfectCount === maxPerfect,
+        );
+        for (const s of sniperList) {
+          sniperIds.add(s.userId);
+        }
+        const snipers = sniperList.map((s) => `**${s.name}**`).join("・");
         titleLines.push(
           `🎯 **完全一致スナイパー**: ${snipers}（完全一致 ${maxPerfect}回！）`,
         );
@@ -1552,6 +1561,26 @@ export async function handleRankingButton(
       }
     }
 
+    if (sorted.length > 0) {
+      const topScore = sorted[0].total;
+      const scopeId = interaction.guildId ?? session.channelId;
+      recordRankingGameResult(
+        scopeId,
+        sorted.map((s) => ({
+          userId: s.userId,
+          name: s.name,
+          totalPoints: s.total,
+          exactMatches: s.exactMatches,
+          totalSlots: s.totalSlots,
+          perfectCount: s.perfectCount,
+          isWinner: topScore > 0 && s.total === topScore,
+          gotMaster: s.userId === masterId,
+          gotContrarian: s.userId === contrarianId,
+          gotSniper: sniperIds.has(s.userId),
+        })),
+      );
+    }
+
     const finalEmbed = new EmbedBuilder()
       .setColor(0xf1c40f)
       .setTitle(
@@ -1560,7 +1589,12 @@ export async function handleRankingButton(
       .setDescription(
         lines.length > 0 ? lines.join("\n") : "スコア記録はありませんでした。",
       )
-      .setFooter({ text: "お疲れさまでした！また遊ぶには /ranking start" });
+      .setFooter({
+        text:
+          sorted.length > 0
+            ? "戦績を保存しました！ /ranking stats でサーバー歴代ランキングを確認できます"
+            : "お疲れさまでした！また遊ぶには /ranking start",
+      });
 
     if (titleLines.length > 0) {
       finalEmbed.addFields({

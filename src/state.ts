@@ -27,6 +27,35 @@ export interface MemoryEntry {
   createdAt: number;
 }
 
+export interface RankingUserCareerStats {
+  userId: string;
+  name: string;
+  gamesPlayed: number;
+  wins: number;
+  totalPoints: number;
+  exactMatches: number;
+  totalSlots: number;
+  perfectCount: number;
+  titles: {
+    master: number;
+    contrarian: number;
+    sniper: number;
+  };
+}
+
+export interface RankingGamePlayerOutcome {
+  userId: string;
+  name: string;
+  totalPoints: number;
+  exactMatches: number;
+  totalSlots: number;
+  perfectCount: number;
+  isWinner: boolean;
+  gotMaster: boolean;
+  gotContrarian: boolean;
+  gotSniper: boolean;
+}
+
 interface PersistedState {
   personas?: Record<string, PersonaConfig>;
   thinkingLevels?: Record<string, ThinkingLevelKey>;
@@ -35,6 +64,7 @@ interface PersistedState {
   reminders?: ReminderEntry[];
   digests?: Record<string, DigestConfig>;
   memories?: Record<string, MemoryEntry[]>;
+  rankingStats?: Record<string, Record<string, RankingUserCareerStats>>;
 }
 
 // --- 会話履歴 ---
@@ -308,6 +338,56 @@ export function clearChannelMemories(channelId: string): number {
   return count;
 }
 
+// --- /ranking サーバー通算戦績 ---
+const rankingStatsStore = new Map<
+  string,
+  Record<string, RankingUserCareerStats>
+>();
+
+export function recordRankingGameResult(
+  scopeId: string,
+  outcomes: RankingGamePlayerOutcome[],
+): void {
+  if (outcomes.length === 0) return;
+  const guildMap = rankingStatsStore.get(scopeId) ?? {};
+
+  for (const o of outcomes) {
+    const prev = guildMap[o.userId];
+    guildMap[o.userId] = {
+      userId: o.userId,
+      name: o.name,
+      gamesPlayed: (prev?.gamesPlayed ?? 0) + 1,
+      wins: (prev?.wins ?? 0) + (o.isWinner ? 1 : 0),
+      totalPoints: (prev?.totalPoints ?? 0) + o.totalPoints,
+      exactMatches: (prev?.exactMatches ?? 0) + o.exactMatches,
+      totalSlots: (prev?.totalSlots ?? 0) + o.totalSlots,
+      perfectCount: (prev?.perfectCount ?? 0) + o.perfectCount,
+      titles: {
+        master: (prev?.titles.master ?? 0) + (o.gotMaster ? 1 : 0),
+        contrarian: (prev?.titles.contrarian ?? 0) + (o.gotContrarian ? 1 : 0),
+        sniper: (prev?.titles.sniper ?? 0) + (o.gotSniper ? 1 : 0),
+      },
+    };
+  }
+
+  rankingStatsStore.set(scopeId, guildMap);
+  persistState();
+}
+
+export function getRankingCareerStats(
+  scopeId: string,
+): RankingUserCareerStats[] {
+  const guildMap = rankingStatsStore.get(scopeId);
+  if (!guildMap) return [];
+  return Object.values(guildMap).sort((a, b) => {
+    if (b.totalPoints !== a.totalPoints) return b.totalPoints - a.totalPoints;
+    if (b.wins !== a.wins) return b.wins - a.wins;
+    const rateA = a.totalSlots > 0 ? a.exactMatches / a.totalSlots : 0;
+    const rateB = b.totalSlots > 0 ? b.exactMatches / b.totalSlots : 0;
+    return rateB - rateA;
+  });
+}
+
 export function getStateStats() {
   let totalMemories = 0;
   for (const list of memoryStore.values()) {
@@ -340,6 +420,7 @@ function persistState(): void {
       reminders: [...reminderStore.values()],
       digests: Object.fromEntries(digestStore),
       memories: Object.fromEntries(memoryStore),
+      rankingStats: Object.fromEntries(rankingStatsStore),
     };
 
     const tmpPath = `${STATE_FILE_PATH}.tmp`;
@@ -442,6 +523,52 @@ function loadState(): void {
         );
         if (valid.length > 0) {
           memoryStore.set(channelId, valid);
+        }
+      }
+    }
+
+    if (parsed.rankingStats && typeof parsed.rankingStats === "object") {
+      for (const [scopeId, usersObj] of Object.entries(parsed.rankingStats)) {
+        if (!usersObj || typeof usersObj !== "object") continue;
+        const cleanUsers: Record<string, RankingUserCareerStats> = {};
+        for (const [uid, entry] of Object.entries(usersObj)) {
+          if (
+            entry &&
+            typeof entry.name === "string" &&
+            typeof entry.totalPoints === "number"
+          ) {
+            cleanUsers[uid] = {
+              userId: typeof entry.userId === "string" ? entry.userId : uid,
+              name: entry.name,
+              gamesPlayed:
+                typeof entry.gamesPlayed === "number" ? entry.gamesPlayed : 0,
+              wins: typeof entry.wins === "number" ? entry.wins : 0,
+              totalPoints: entry.totalPoints,
+              exactMatches:
+                typeof entry.exactMatches === "number" ? entry.exactMatches : 0,
+              totalSlots:
+                typeof entry.totalSlots === "number" ? entry.totalSlots : 0,
+              perfectCount:
+                typeof entry.perfectCount === "number" ? entry.perfectCount : 0,
+              titles: {
+                master:
+                  typeof entry.titles?.master === "number"
+                    ? entry.titles.master
+                    : 0,
+                contrarian:
+                  typeof entry.titles?.contrarian === "number"
+                    ? entry.titles.contrarian
+                    : 0,
+                sniper:
+                  typeof entry.titles?.sniper === "number"
+                    ? entry.titles.sniper
+                    : 0,
+              },
+            };
+          }
+        }
+        if (Object.keys(cleanUsers).length > 0) {
+          rankingStatsStore.set(scopeId, cleanUsers);
         }
       }
     }

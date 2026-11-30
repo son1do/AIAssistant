@@ -58,7 +58,7 @@ export function buildOgiriBoardEmbed(session: OgiriSession): EmbedBuilder {
       ].join("\n"),
     )
     .setFooter({
-      text: "下のボタンからボケを投稿してください（締切まで他の人には見えません・再投稿で上書きOK）",
+      text: "下のボタンからボケを投稿してください（締切まで他の人には見えません・再投稿で上書きOK）、AIがボケを採点して講評します。",
     });
 }
 

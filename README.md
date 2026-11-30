@@ -23,6 +23,7 @@ Discord上で Google Gemini に問い合わせできる Bot です（TypeScript 
   - `/battle fighter1:<A> fighter2:<B> [stage] [style]` — 好きな 2 体の能力評価・必殺技・3ラウンド実況・勝敗判定
   - `/ogiri start|cancel` — ボタン＆モーダルで秘密投稿し、AI 審査員が採点＆ツッコミ＆MVP を発表する大喜利バトル
   - `/nazo start|cancel` — AI 出題のひらめき謎解き・なぞなぞ早押し（爆速ローカル正誤判定・ヒントボタン付き）
+  - `/survival [theme]` — 極限シチュエーションを先に出題し、ボタンから持ち物 3 つを入力して生存日数＆ランク S〜F を審査
   - `/remind add|list|cancel` — 指定時間（`30m`, `21:00`, `12/01 09:00` 等）にメンションでリマインダー通知
   - `/digest set|status|now|off` — 毎日指定時刻（例: `08:00`）に Google 検索で最新ニュース・天気を自動投稿
   - `/reset` — そのチャンネル / スレッドの会話履歴をリセット

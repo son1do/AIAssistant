@@ -27,6 +27,7 @@ import { rpgCommand } from "./rpg.js";
 import { searchCommand } from "./search.js";
 import { statusCommand } from "./status.js";
 import { summarizeCommand } from "./summarize.js";
+import { survivalCommand } from "./survival.js";
 import { thinkingCommand } from "./thinking.js";
 import { threadCommand } from "./thread.js";
 import { turtleCommand } from "./turtle.js";
@@ -56,6 +57,7 @@ const commandList: SlashCommand[] = [
   battleCommand,
   ogiriCommand,
   nazoCommand,
+  survivalCommand,
   remindCommand,
   digestCommand,
   resetCommand,

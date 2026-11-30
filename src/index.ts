@@ -10,6 +10,10 @@ import { handleNazoButton } from "./discord/nazoGame.js";
 import { handleOgiriButton, handleOgiriModal } from "./discord/ogiriGame.js";
 import { startReminderScheduler } from "./discord/reminders.js";
 import { handleRpgButton } from "./discord/rpgGame.js";
+import {
+  handleSurvivalButton,
+  handleSurvivalModal,
+} from "./discord/survivalGame.js";
 import { handleWordWolfButton } from "./discord/wordwolfGame.js";
 import { handleMessage } from "./handlers/message.js";
 import { handleReactionTranslate } from "./handlers/reaction.js";
@@ -58,11 +62,13 @@ client.on(Events.InteractionCreate, async (interaction) => {
     if (await handleRpgButton(interaction)) return;
     if (await handleWordWolfButton(interaction)) return;
     if (await handleOgiriButton(interaction)) return;
-    await handleNazoButton(interaction);
+    if (await handleNazoButton(interaction)) return;
+    await handleSurvivalButton(interaction);
     return;
   }
   if (interaction.isModalSubmit()) {
-    await handleOgiriModal(interaction);
+    if (await handleOgiriModal(interaction)) return;
+    await handleSurvivalModal(interaction);
   }
 });
 

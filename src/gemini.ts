@@ -1506,3 +1506,162 @@ export async function generateNazoPuzzle(
     explanation: parsed.explanation?.trim() || `正解は「${answer}」でした！`,
   };
 }
+
+export type SurvivalRank = "S" | "A" | "B" | "C" | "D" | "F";
+
+export interface SurvivalSituation {
+  title: string;
+  description: string;
+  dangerLevel: string;
+}
+
+export async function generateSurvivalSituation(
+  theme?: string,
+): Promise<SurvivalSituation> {
+  const themeLine = theme?.trim()
+    ? `テーマ・ジャンル: 「${theme.trim()}」`
+    : "ジャンル: 無人島・ゾンビ・雪山・宇宙船・異世界・日常のピンチなどからランダム";
+
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            "「持ち物3つで生き延びろ！」サバイバルゲームの面白い極限シチュエーションを1つ作成してください。",
+            themeLine,
+            "以下のJSON形式のみを出力してください：",
+            `{`,
+            `  "title": "シチュエーション名（25文字以内）",`,
+            `  "description": "どんな危機的状況か・環境や制約の臨場感ある説明（2〜4文）",`,
+            `  "dangerLevel": "危険度（例: ★★★★☆ / 絶望級）"`,
+            `}`,
+          ].join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: "Gemini Survival Situation",
+    systemInstruction:
+      "あなたはユニークで盛り上がるサバイバルお題を作るゲームマスターです。必ず有効なJSONのみを出力してください。",
+    thinkingLevel: ThinkingLevel.MEDIUM,
+    responseMimeType: "application/json",
+  });
+
+  const cleaned = text
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+  const parsed = JSON.parse(cleaned) as Partial<SurvivalSituation>;
+
+  return {
+    title: parsed.title?.trim() || "真冬の無人島に漂着！",
+    description:
+      parsed.description?.trim() ||
+      "気がつくと辺りは一面真っ白な雪に覆われた孤島だった。救助が来る気配はまだない。手元には今から選ぶ3つの持ち物だけだ！",
+    dangerLevel: parsed.dangerLevel?.trim() || "★★★★☆",
+  };
+}
+
+export interface SurvivalResult {
+  situation: string;
+  daysSurvived: number;
+  survived: boolean;
+  rank: SurvivalRank;
+  itemRatings: [string, string, string];
+  story: [string, string, string];
+  verdict: string;
+}
+
+export async function simulateSurvival(
+  items: [string, string, string],
+  situation?: string,
+  playerName?: string,
+): Promise<SurvivalResult> {
+  const situationLine = situation?.trim()
+    ? `極限状況: 「${situation.trim()}」`
+    : "極限状況: 真冬の無人島・ゾンビだらけのショッピングモール・遭難した宇宙船・恐竜時代・巨大迷宮などから、毎回ユニークで面白い状況を1つランダムに設定する";
+
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            `サバイバル審査ゲームの結果を作成してください（挑戦者: ${playerName || "挑戦者"}）。`,
+            situationLine,
+            `持ち物3つ: 1.「${items[0]}」 / 2.「${items[1]}」 / 3.「${items[2]}」`,
+            "",
+            "ルール:",
+            "- 現実的なサバイバル知識とユーモアを交えて、3つの持ち物の組み合わせで何日間生き延びられるか・無事生還できるかを面白くシミュレートしてください。",
+            "- ネタアイテムでも意外な使い道や笑えるオチを付けて盛り上げてください。",
+            "以下のJSON形式のみを出力してください：",
+            `{`,
+            `  "situation": "極限状況のタイトル",`,
+            `  "daysSurvived": 14,`,
+            `  "survived": true,`,
+            `  "rank": "S" | "A" | "B" | "C" | "D" | "F",`,
+            `  "itemRatings": ["持ち物1の活躍一言評価", "持ち物2の活躍一言評価", "持ち物3の活躍一言評価"],`,
+            `  "story": ["1日目〜序盤の展開（2文）", "中盤のピンチと持ち物の活躍（2〜3文）", "結末・生還または脱落の瞬間（2文）"],`,
+            `  "verdict": "審査員の総評（1〜2文）"`,
+            `}`,
+          ].join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: "Gemini Survival",
+    systemInstruction:
+      "あなたはサバイバル解説とユーモアのセンスに溢れた審査員です。必ず有効なJSONのみを出力してください。",
+    thinkingLevel: ThinkingLevel.MEDIUM,
+    responseMimeType: "application/json",
+  });
+
+  const cleaned = text
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+  const parsed = JSON.parse(cleaned) as Partial<SurvivalResult>;
+
+  if (!Array.isArray(parsed.story) || parsed.story.length < 3) {
+    throw new Error("サバイバル審査の生成に失敗しました。");
+  }
+
+  const validRanks = new Set<SurvivalRank>(["S", "A", "B", "C", "D", "F"]);
+  const rank: SurvivalRank =
+    typeof parsed.rank === "string" && validRanks.has(parsed.rank as SurvivalRank)
+      ? (parsed.rank as SurvivalRank)
+      : "B";
+
+  const daysSurvived =
+    typeof parsed.daysSurvived === "number" && Number.isFinite(parsed.daysSurvived)
+      ? Math.max(0, Math.min(999, Math.round(parsed.daysSurvived)))
+      : 3;
+
+  const itemRatings: [string, string, string] =
+    Array.isArray(parsed.itemRatings) && parsed.itemRatings.length >= 3
+      ? [
+          String(parsed.itemRatings[0]).trim(),
+          String(parsed.itemRatings[1]).trim(),
+          String(parsed.itemRatings[2]).trim(),
+        ]
+      : ["そこそこ活躍した", "意外な場面で役立った", "最後まで手放さなかった"];
+
+  return {
+    situation: parsed.situation?.trim() || situation?.trim() || "謎の無人島",
+    daysSurvived,
+    survived: Boolean(parsed.survived),
+    rank,
+    itemRatings,
+    story: [
+      String(parsed.story[0]).trim(),
+      String(parsed.story[1]).trim(),
+      String(parsed.story[2]).trim(),
+    ],
+    verdict: parsed.verdict?.trim() || "なかなか味わい深いサバイバルだった！",
+  };
+}

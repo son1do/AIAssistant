@@ -1339,9 +1339,30 @@ export async function generateOgiriTopic(
   return text.replace(/^[「『"']|[」』"']$/g, "").trim() || "こんなAIアシスタントは嫌だ。どんなの？";
 }
 
+export type OgiriJudgeStyle = "standard" | "strict" | "sweet" | "kansai";
+
+export const OGIRI_JUDGE_LABELS: Record<OgiriJudgeStyle, string> = {
+  standard: "標準（愛あるツッコミ）",
+  strict: "超辛口（賞レース審査員風）",
+  sweet: "甘々（何でも爆笑＆ベタ褒め）",
+  kansai: "関西弁のお笑い師匠",
+};
+
+const OGIRI_JUDGE_GUIDES: Record<OgiriJudgeStyle, string> = {
+  standard:
+    "あなたはお笑い愛あふれる名審査員です。メリハリのある0〜100点の採点と、キレのある愛あるツッコミ（1〜2文）を付けてください。",
+  strict:
+    "あなたは賞レース（M-1等）の超辛口審査員です。甘い点数は一切付けず（厳しめに30〜92点程度）、ワードセンス・構成・意外性を鋭く批評する辛口ツッコミ（1〜2文）を付けてください。ただしユーモアは忘れないこと。",
+  sweet:
+    "あなたはどんなボケでも大爆笑して全力で褒めちぎる甘々審査員です。点数は全員高得点（85〜100点）にして、テンション高めにベタ褒めするコメント（1〜2文）を付けてください。",
+  kansai:
+    "あなたはコテコテの関西弁を話すベテランお笑い師匠です。「なんでやねん！」「それおもろいやんけ！」などテンポの良い関西弁で愛あるツッコミ（1〜2文）と0〜100点の採点を付けてください。",
+};
+
 export async function judgeOgiriEntries(
   topic: string,
   entries: OgiriSubmission[],
+  judgeStyle: OgiriJudgeStyle = "standard",
 ): Promise<OgiriJudgeResult> {
   const formattedEntries = entries
     .map((e, i) => `${i + 1}. 投稿者: ${e.author} / ボケ: 「${e.answer}」`)
@@ -1358,15 +1379,16 @@ export async function judgeOgiriEntries(
             "参加者のボケ一覧:",
             formattedEntries,
             "",
-            "あなたはお笑い愛あふれる名審査員です。全員のボケに対して0〜100点で採点し、キレのある愛あるツッコミ（1〜2文）を付けて、以下のJSON形式のみを出力してください：",
+            OGIRI_JUDGE_GUIDES[judgeStyle],
+            "以下のJSON形式のみを出力してください：",
             `{`,
             `  "results": [`,
             `    { "author": "投稿者名", "answer": "ボケ本文", "score": 88, "tsukkomi": "ツッコミコメント" }`,
             `  ],`,
             `  "mvpAuthor": "最高得点の投稿者名",`,
-            `  "overallComment": "大会全体の総評（1〜2文）"`,
+            `  "overallComment": "大会全体の総評（1〜2文、審査員キャラの口調で）"`,
             `}`,
-            "注意: 参加者全員分を必ず results に含め、点数はメリハリをつけてください。",
+            "注意: 参加者全員分を必ず results に含めてください。",
           ].join("\n"),
         },
       ],

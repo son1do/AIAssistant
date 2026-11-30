@@ -13,7 +13,7 @@ import {
 } from "../discord/ogiriGame.js";
 import { formatErrorMessage } from "../discord/stream.js";
 import { parseRemindTime } from "../discord/time.js";
-import { generateOgiriTopic } from "../gemini.js";
+import { generateOgiriTopic, type OgiriJudgeStyle } from "../gemini.js";
 import type { SlashCommand } from "./index.js";
 
 const DEFAULT_TIME_INPUT = "1h";
@@ -50,6 +50,18 @@ export const ogiriCommand: SlashCommand = {
             )
             .setMaxLength(40)
             .setRequired(false),
+        )
+        .addStringOption((option) =>
+          option
+            .setName("judge")
+            .setDescription("AI審査員のタイプ（省略時は標準）")
+            .addChoices(
+              { name: "標準（愛あるツッコミ）", value: "standard" },
+              { name: "超辛口（賞レース審査員風）", value: "strict" },
+              { name: "甘々（何でも爆笑＆ベタ褒め）", value: "sweet" },
+              { name: "関西弁のお笑い師匠", value: "kansai" },
+            )
+            .setRequired(false),
         ),
     )
     .addSubcommand((sub) =>
@@ -76,6 +88,9 @@ export const ogiriCommand: SlashCommand = {
         interaction.options.getString("topic")?.trim() || undefined;
       const timeInput =
         interaction.options.getString("time")?.trim() || DEFAULT_TIME_INPUT;
+      const judgeStyle =
+        (interaction.options.getString("judge") as OgiriJudgeStyle | null) ??
+        "standard";
 
       const now = Date.now();
       const endAt = parseRemindTime(timeInput, new Date(now));
@@ -107,6 +122,7 @@ export const ogiriCommand: SlashCommand = {
           channelId: interaction.channelId,
           hostId: interaction.user.id,
           theme,
+          judgeStyle,
           durationMs,
           round: 1,
           previousTopics: [topic],

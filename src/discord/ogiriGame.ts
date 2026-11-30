@@ -11,8 +11,10 @@ import {
   type ModalSubmitInteraction,
 } from "discord.js";
 import {
+  OGIRI_JUDGE_LABELS,
   generateOgiriTopic,
   judgeOgiriEntries,
+  type OgiriJudgeStyle,
   type OgiriSubmission,
 } from "../gemini.js";
 import { formatErrorMessage } from "./stream.js";
@@ -21,6 +23,7 @@ export interface OgiriSession {
   channelId: string;
   hostId: string;
   theme?: string;
+  judgeStyle: OgiriJudgeStyle;
   durationMs: number;
   round: number;
   previousTopics: string[];
@@ -63,11 +66,13 @@ export function buildOgiriBoardEmbed(session: OgiriSession): EmbedBuilder {
       [
         `### 【お題】\n**${session.topic}**`,
         "",
+        `🎭 審査員: **${OGIRI_JUDGE_LABELS[session.judgeStyle]}**`,
         `⏳ 締切: <t:${session.endUnix}:F>（<t:${session.endUnix}:R>）`,
         `👥 現在 **${session.entries.size} 人** が投稿済み`,
       ].join("\n"),
     )
     .setFooter({
+      text: "下の「ボケを投稿する」ボタンから回答できます（再投稿で上書きOK）",
     });
 }
 
@@ -155,7 +160,11 @@ export async function finishAndJudgeOgiri(
   }
 
   try {
-    const judged = await judgeOgiriEntries(session.topic, list);
+    const judged = await judgeOgiriEntries(
+      session.topic,
+      list,
+      session.judgeStyle,
+    );
     const medals = ["🥇", "🥈", "🥉"];
 
     // 累計スコアへ加算
@@ -198,7 +207,7 @@ export async function finishAndJudgeOgiri(
         value: totalLines.join("\n").slice(0, 1020) || "なし",
       },
       {
-        name: "🎙️ 審査員の総評",
+        name: `🎙️ 審査員の総評（${OGIRI_JUDGE_LABELS[session.judgeStyle]}）`,
         value: judged.overallComment,
       },
     );

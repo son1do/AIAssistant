@@ -50,25 +50,37 @@ client.once(Events.ClientReady, async (readyClient) => {
 });
 
 client.on(Events.InteractionCreate, async (interaction) => {
-  if (interaction.isChatInputCommand()) {
-    await dispatchSlashCommand(interaction);
-    return;
-  }
-  if (interaction.isMessageContextMenuCommand()) {
-    await dispatchMessageContextMenu(interaction);
-    return;
-  }
-  if (interaction.isButton()) {
-    if (await handleRpgButton(interaction)) return;
-    if (await handleWordWolfButton(interaction)) return;
-    if (await handleOgiriButton(interaction)) return;
-    if (await handleNazoButton(interaction)) return;
-    await handleSurvivalButton(interaction);
-    return;
-  }
-  if (interaction.isModalSubmit()) {
-    if (await handleOgiriModal(interaction)) return;
-    await handleSurvivalModal(interaction);
+  try {
+    if (interaction.isChatInputCommand()) {
+      await dispatchSlashCommand(interaction);
+      return;
+    }
+    if (interaction.isMessageContextMenuCommand()) {
+      await dispatchMessageContextMenu(interaction);
+      return;
+    }
+    if (interaction.isButton()) {
+      if (await handleRpgButton(interaction)) return;
+      if (await handleWordWolfButton(interaction)) return;
+      if (await handleOgiriButton(interaction)) return;
+      if (await handleNazoButton(interaction)) return;
+      await handleSurvivalButton(interaction);
+      return;
+    }
+    if (interaction.isModalSubmit()) {
+      if (await handleOgiriModal(interaction)) return;
+      await handleSurvivalModal(interaction);
+    }
+  } catch (error) {
+    console.error("[InteractionCreate] 未処理エラー:", error);
+    if (interaction.isRepliable()) {
+      const msg = "コマンドの実行中にエラーが発生しました。";
+      if (interaction.deferred || interaction.replied) {
+        await interaction.editReply(msg).catch(() => {});
+      } else {
+        await interaction.reply({ content: msg, ephemeral: true }).catch(() => {});
+      }
+    }
   }
 });
 

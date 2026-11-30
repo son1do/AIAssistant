@@ -18,6 +18,7 @@ import {
 import { formatErrorMessage } from "../discord/stream.js";
 import {
   generateItemRankingTopic,
+  generatePotluckRankingTopic,
   generateRankingItemsPack,
   generateRankingTopic,
 } from "../gemini.js";
@@ -58,6 +59,7 @@ export const rankingCommand: SlashCommand = {
             .addChoices(
               { name: "参加メンバーを順位付け（標準）", value: "members" },
               { name: "項目リストをAIが自動生成（5択）", value: "items_ai" },
+              { name: "みんなで持ち寄り（各自が項目を追加）", value: "items_potluck" },
             )
             .setRequired(false),
         )
@@ -138,11 +140,14 @@ export const rankingCommand: SlashCommand = {
         parsedItems = unique;
       }
 
-      const targetMode: RankingTargetMode = parsedItems
-        ? "custom_items"
-        : modeOpt === "items_ai"
-          ? "ai_items"
-          : "members";
+      const targetMode: RankingTargetMode =
+        modeOpt === "items_potluck"
+          ? "potluck_items"
+          : parsedItems
+            ? "custom_items"
+            : modeOpt === "items_ai"
+              ? "ai_items"
+              : "members";
 
       await interaction.deferReply();
 
@@ -150,7 +155,11 @@ export const rankingCommand: SlashCommand = {
         let topic: string;
         let targets: RankingTarget[] | undefined;
 
-        if (targetMode === "custom_items" && parsedItems) {
+        if (targetMode === "potluck_items") {
+          targets = parsedItems ? createRankingTargets(parsedItems) : [];
+          topic =
+            customTopic ?? (await generatePotluckRankingTopic(theme));
+        } else if (targetMode === "custom_items" && parsedItems) {
           targets = createRankingTargets(parsedItems);
           topic =
             customTopic ?? (await generateItemRankingTopic(parsedItems, theme));
@@ -190,7 +199,7 @@ export const rankingCommand: SlashCommand = {
         startRankingSession(session);
         const msg = await interaction.editReply({
           embeds: [buildRankingLobbyEmbed(session)],
-          components: [buildRankingLobbyButtons(session.members.size)],
+          components: buildRankingLobbyButtons(session),
         });
         session.boardMessage = msg;
       } catch (error) {

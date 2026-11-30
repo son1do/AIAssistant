@@ -13,6 +13,7 @@ import {
 import {
   commentOnTierList,
   generateItemRankingTopic,
+  generatePotluckRankingTopic,
   generateRankingItemsPack,
   generateRankingTopic,
 } from "../gemini.js";
@@ -22,7 +23,11 @@ import { formatErrorMessage } from "./stream.js";
 const MIN_PARTICIPANTS = 2;
 const MAX_PARTICIPANTS = 10;
 
-export type RankingTargetMode = "members" | "custom_items" | "ai_items";
+export type RankingTargetMode =
+  | "members"
+  | "custom_items"
+  | "ai_items"
+  | "potluck_items";
 export type RankingRuleMode = "consensus" | "parent";
 
 export interface RankingMember {
@@ -33,6 +38,7 @@ export interface RankingMember {
 export interface RankingTarget {
   id: string;
   name: string;
+  addedBy?: string;
 }
 
 export interface RankingSubmissionData {
@@ -144,29 +150,51 @@ export function buildRankingLobbyEmbed(session: RankingSession): EmbedBuilder {
       ? [...session.members.values()].map((m) => `• **${m.name}**`).join("\n")
       : "まだ参加者はいません";
 
-  const targetSection =
-    session.targetMode !== "members" && session.targets && session.targets.length > 0
-      ? [
-          "",
-          `🏷️ 順位付けする項目（**${session.targets.length} 個** / ${session.targetMode === "ai_items" ? "AI自動生成" : "カスタム"}）`,
-          session.targets.map((t, i) => `${i + 1}. **${t.name}**`).join("　"),
-        ]
-      : [];
+  let targetSection: string[] = [];
+  if (session.targetMode === "potluck_items") {
+    const items = session.targets ?? [];
+    targetSection = [
+      "",
+      `🧺 持ち寄り項目（**${items.length} / ${MAX_PARTICIPANTS} 個**・最低${MIN_PARTICIPANTS}個）`,
+      items.length > 0
+        ? items
+            .map(
+              (t, i) =>
+                `${i + 1}. **${t.name}**${t.addedBy ? `（${t.addedBy}）` : ""}`,
+            )
+            .join("\n")
+        : "_まだ項目がありません。「➕ 項目を追加する」から持ち寄ろう！_",
+    ];
+  } else if (
+    session.targetMode !== "members" &&
+    session.targets &&
+    session.targets.length > 0
+  ) {
+    targetSection = [
+      "",
+      `🏷️ 順位付けする項目（**${session.targets.length} 個** / ${session.targetMode === "ai_items" ? "AI自動生成" : "カスタム"}）`,
+      session.targets.map((t, i) => `${i + 1}. **${t.name}**`).join("　"),
+    ];
+  }
 
   const ruleSection =
     session.ruleMode === "parent"
       ? ["", "🎯 ルール: **親のランキング当て**（毎ラウンド1人の親の順位をみんなで予想！）"]
       : [];
 
+  const roundLabel = session.round > 1 ? `（Round ${session.round}）` : "";
+  const title =
+    session.targetMode === "potluck_items"
+      ? `🧺 みんなでランキング（持ち寄りモード${roundLabel}）項目＆参加者募集中`
+      : session.ruleMode === "parent"
+        ? `🎯 みんなでランキング（親当てモード${roundLabel}）参加者募集中`
+        : session.targetMode === "members"
+          ? `🏆 みんなでランキング！${roundLabel}参加者募集中`
+          : `🏆 みんなでランキング（項目モード${roundLabel}）参加者募集中`;
+
   return new EmbedBuilder()
     .setColor(0xe84393)
-    .setTitle(
-      session.ruleMode === "parent"
-        ? "🎯 みんなでランキング（親当てモード）参加者募集中"
-        : session.targetMode === "members"
-          ? "🏆 みんなでランキング！参加者募集中"
-          : "🏆 みんなでランキング（項目モード）参加者募集中",
-    )
+    .setTitle(title)
     .setDescription(
       [
         `### 【お題】\n**${session.topic}**`,
@@ -178,36 +206,85 @@ export function buildRankingLobbyEmbed(session: RankingSession): EmbedBuilder {
       ].join("\n"),
     )
     .setFooter({
-      text: "参加者が集まったら、主催者が「順位付けスタート！」を押してください",
+      text:
+        session.targetMode === "potluck_items"
+          ? "参加者と持ち寄り項目がそれぞれ2つ以上集まったら、主催者が「順位付けスタート！」を押してください"
+          : "参加者が集まったら、主催者が「順位付けスタート！」を押してください",
     });
 }
 
 export function buildRankingLobbyButtons(
-  memberCount: number,
-): ActionRowBuilder<ButtonBuilder> {
-  return new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder()
-      .setCustomId("ranking_join")
-      .setLabel("🙋 参加 / キャンセル")
-      .setStyle(ButtonStyle.Primary),
-    new ButtonBuilder()
-      .setCustomId("ranking_reroll")
-      .setLabel("🎲 お題を変える（主催者）")
-      .setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder()
-      .setCustomId("ranking_toggle_mode")
-      .setLabel("🔄 モード切替（主催者）")
-      .setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder()
-      .setCustomId("ranking_begin")
-      .setLabel(`▶️ 順位付けスタート！（${MIN_PARTICIPANTS}人〜）`)
-      .setStyle(ButtonStyle.Success)
-      .setDisabled(memberCount < MIN_PARTICIPANTS),
-    new ButtonBuilder()
-      .setCustomId("ranking_cancel")
-      .setLabel("❌ 中止")
-      .setStyle(ButtonStyle.Danger),
-  );
+  session: RankingSession,
+): ActionRowBuilder<ButtonBuilder>[] {
+  const memberCount = session.members.size;
+
+  if (session.targetMode === "potluck_items") {
+    const itemCount = session.targets?.length ?? 0;
+    const row1 = new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder()
+        .setCustomId("ranking_join")
+        .setLabel("🙋 参加 / キャンセル")
+        .setStyle(ButtonStyle.Primary),
+      new ButtonBuilder()
+        .setCustomId("ranking_add_item")
+        .setLabel(`➕ 項目を追加する（${itemCount}/${MAX_PARTICIPANTS}）`)
+        .setStyle(ButtonStyle.Primary)
+        .setDisabled(itemCount >= MAX_PARTICIPANTS),
+      new ButtonBuilder()
+        .setCustomId("ranking_begin")
+        .setLabel(`▶️ 順位付けスタート！`)
+        .setStyle(ButtonStyle.Success)
+        .setDisabled(
+          memberCount < MIN_PARTICIPANTS || itemCount < MIN_PARTICIPANTS,
+        ),
+      new ButtonBuilder()
+        .setCustomId("ranking_cancel")
+        .setLabel("❌ 中止")
+        .setStyle(ButtonStyle.Danger),
+    );
+    const row2 = new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder()
+        .setCustomId("ranking_reroll")
+        .setLabel("🎲 お題を変える（主催者）")
+        .setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder()
+        .setCustomId("ranking_clear_items")
+        .setLabel("🗑️ 項目クリア（主催者）")
+        .setStyle(ButtonStyle.Secondary)
+        .setDisabled(itemCount === 0),
+      new ButtonBuilder()
+        .setCustomId("ranking_toggle_mode")
+        .setLabel("🔄 モード切替（主催者）")
+        .setStyle(ButtonStyle.Secondary),
+    );
+    return [row1, row2];
+  }
+
+  return [
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder()
+        .setCustomId("ranking_join")
+        .setLabel("🙋 参加 / キャンセル")
+        .setStyle(ButtonStyle.Primary),
+      new ButtonBuilder()
+        .setCustomId("ranking_reroll")
+        .setLabel("🎲 お題を変える（主催者）")
+        .setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder()
+        .setCustomId("ranking_toggle_mode")
+        .setLabel("🔄 モード切替（主催者）")
+        .setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder()
+        .setCustomId("ranking_begin")
+        .setLabel(`▶️ 順位付けスタート！（${MIN_PARTICIPANTS}人〜）`)
+        .setStyle(ButtonStyle.Success)
+        .setDisabled(memberCount < MIN_PARTICIPANTS),
+      new ButtonBuilder()
+        .setCustomId("ranking_cancel")
+        .setLabel("❌ 中止")
+        .setStyle(ButtonStyle.Danger),
+    ),
+  ];
 }
 
 function buildVotingBoardEmbed(session: RankingSession): EmbedBuilder {
@@ -526,11 +603,24 @@ function buildResultButtons(
       .setCustomId("ranking_mode_custom_items")
       .setLabel(
         session.targetMode === "custom_items"
-          ? "✓ 🏷️ 次: カスタム項目…"
-          : "🏷️ 次: カスタム項目…",
+          ? "✓ 🏷️ カスタム…"
+          : "🏷️ カスタム…",
       )
       .setStyle(
         session.targetMode === "custom_items"
+          ? ButtonStyle.Success
+          : ButtonStyle.Secondary,
+      )
+      .setDisabled(disabled),
+    new ButtonBuilder()
+      .setCustomId("ranking_mode_potluck_items")
+      .setLabel(
+        session.targetMode === "potluck_items"
+          ? "✓ 🧺 持ち寄り"
+          : "🧺 持ち寄り",
+      )
+      .setStyle(
+        session.targetMode === "potluck_items"
           ? ButtonStyle.Success
           : ButtonStyle.Secondary,
       )
@@ -905,7 +995,67 @@ export async function handleRankingButton(
 
     await interaction.update({
       embeds: [buildRankingLobbyEmbed(session)],
-      components: [buildRankingLobbyButtons(session.members.size)],
+      components: buildRankingLobbyButtons(session),
+    });
+    return true;
+  }
+
+  // 1.5 持ち寄りモード：項目追加モーダルを開く
+  if (interaction.customId === "ranking_add_item") {
+    if (session.phase !== "lobby" || session.targetMode !== "potluck_items") {
+      await interaction.reply({
+        content: "現在は持ち寄り項目の受付中ではありません。",
+        ephemeral: true,
+      });
+      return true;
+    }
+
+    const currentCount = session.targets?.length ?? 0;
+    if (currentCount >= MAX_PARTICIPANTS) {
+      await interaction.reply({
+        content: `持ち寄り項目は上限（${MAX_PARTICIPANTS}個）に達しています！`,
+        ephemeral: true,
+      });
+      return true;
+    }
+
+    const modal = new ModalBuilder()
+      .setCustomId("ranking_add_item_modal")
+      .setTitle("🧺 持ち寄り項目を追加する");
+
+    const input = new TextInputBuilder()
+      .setCustomId("ranking_add_item_input")
+      .setLabel("持ち寄る項目（1〜2個・カンマ区切りOK）")
+      .setPlaceholder("例: 家系ラーメン, 二郎系")
+      .setStyle(TextInputStyle.Short)
+      .setMaxLength(80)
+      .setRequired(true);
+
+    modal.addComponents(
+      new ActionRowBuilder<TextInputBuilder>().addComponents(input),
+    );
+    await interaction.showModal(modal);
+    return true;
+  }
+
+  // 1.6 持ち寄りモード：項目クリア（主催者のみ）
+  if (interaction.customId === "ranking_clear_items") {
+    if (userId !== session.hostId) {
+      await interaction.reply({
+        content: "項目をクリアできるのは主催者のみです。",
+        ephemeral: true,
+      });
+      return true;
+    }
+    if (session.phase !== "lobby" || session.targetMode !== "potluck_items") {
+      await interaction.deferUpdate();
+      return true;
+    }
+
+    session.targets = [];
+    await interaction.update({
+      embeds: [buildRankingLobbyEmbed(session)],
+      components: buildRankingLobbyButtons(session),
     });
     return true;
   }
@@ -940,6 +1090,16 @@ export async function handleRankingButton(
     if (session.members.size < MIN_PARTICIPANTS) {
       await interaction.reply({
         content: `開始するには最低 ${MIN_PARTICIPANTS} 人の参加者が必要です。`,
+        ephemeral: true,
+      });
+      return true;
+    }
+    if (
+      session.targetMode === "potluck_items" &&
+      (session.targets?.length ?? 0) < MIN_PARTICIPANTS
+    ) {
+      await interaction.reply({
+        content: `開始するには持ち寄り項目が最低 ${MIN_PARTICIPANTS} 個必要です！「➕ 項目を追加する」から追加してください。`,
         ephemeral: true,
       });
       return true;
@@ -1154,6 +1314,11 @@ export async function handleRankingButton(
         );
         nextTopic = pack.topic;
         session.targets = createRankingTargets(pack.items);
+      } else if (session.targetMode === "potluck_items") {
+        nextTopic = await generatePotluckRankingTopic(
+          session.theme,
+          session.previousTopics,
+        );
       } else if (session.targetMode === "custom_items" && session.targets) {
         nextTopic = await generateItemRankingTopic(
           session.targets.map((t) => t.name),
@@ -1172,7 +1337,7 @@ export async function handleRankingButton(
       if (session.phase === "lobby") {
         await interaction.editReply({
           embeds: [buildRankingLobbyEmbed(session)],
-          components: [buildRankingLobbyButtons(session.members.size)],
+          components: buildRankingLobbyButtons(session),
         });
       } else {
         session.drafts.clear();
@@ -1246,7 +1411,7 @@ export async function handleRankingButton(
       if (session.phase === "lobby") {
         await interaction.editReply({
           embeds: [buildRankingLobbyEmbed(session)],
-          components: [buildRankingLobbyButtons(session.members.size)],
+          components: buildRankingLobbyButtons(session),
         });
       } else {
         session.drafts.clear();
@@ -1269,11 +1434,12 @@ export async function handleRankingButton(
     return true;
   }
 
-  // 10.3 ラウンド間のモード選択（結果画面：メンバー / AI 5択 / カスタム項目）
+  // 10.3 ラウンド間のモード選択（結果画面：メンバー / AI 5択 / カスタム項目 / 持ち寄り）
   if (
     interaction.customId === "ranking_mode_members" ||
     interaction.customId === "ranking_mode_ai_items" ||
-    interaction.customId === "ranking_mode_custom_items"
+    interaction.customId === "ranking_mode_custom_items" ||
+    interaction.customId === "ranking_mode_potluck_items"
   ) {
     if (userId !== session.hostId) {
       await interaction.reply({
@@ -1328,7 +1494,11 @@ export async function handleRankingButton(
     }
 
     const nextMode: RankingTargetMode =
-      interaction.customId === "ranking_mode_members" ? "members" : "ai_items";
+      interaction.customId === "ranking_mode_members"
+        ? "members"
+        : interaction.customId === "ranking_mode_potluck_items"
+          ? "potluck_items"
+          : "ai_items";
     session.targetMode = nextMode;
     session.pendingCustomTopic = undefined;
 
@@ -1416,6 +1586,30 @@ export async function handleRankingButton(
       }
 
       let nextTopic: string;
+      if (session.targetMode === "potluck_items") {
+        nextTopic = await generatePotluckRankingTopic(
+          session.theme,
+          session.previousTopics,
+        );
+        session.targets = [];
+        session.round += 1;
+        session.topic = nextTopic;
+        session.previousTopics.push(nextTopic);
+        session.drafts.clear();
+        session.draftComments.clear();
+        session.submissions.clear();
+        session.phase = "lobby";
+
+        if (session.boardMessage && "send" in session.boardMessage.channel) {
+          const nextMsg = await session.boardMessage.channel.send({
+            embeds: [buildRankingLobbyEmbed(session)],
+            components: buildRankingLobbyButtons(session),
+          });
+          session.boardMessage = nextMsg;
+        }
+        return true;
+      }
+
       if (session.targetMode === "ai_items") {
         const pack = await generateRankingItemsPack(
           session.theme,
@@ -1615,13 +1809,105 @@ export async function handleRankingModal(
 ): Promise<boolean> {
   if (
     interaction.customId !== "ranking_comment_modal" &&
-    interaction.customId !== "ranking_custom_items_modal"
+    interaction.customId !== "ranking_custom_items_modal" &&
+    interaction.customId !== "ranking_add_item_modal"
   ) {
     return false;
   }
   if (!interaction.channelId) return true;
 
   const session = sessions.get(interaction.channelId);
+
+  if (interaction.customId === "ranking_add_item_modal") {
+    if (!session || session.phase !== "lobby" || session.targetMode !== "potluck_items") {
+      await interaction.reply({
+        content: "現在は持ち寄り項目の受付中ではありません。",
+        ephemeral: true,
+      });
+      return true;
+    }
+
+    const raw = interaction.fields
+      .getTextInputValue("ranking_add_item_input")
+      .trim();
+    const candidates = [
+      ...new Set(
+        raw
+          .split(/[,、，\n]+/)
+          .map((s) => s.trim())
+          .filter((s) => s.length > 0),
+      ),
+    ];
+
+    if (candidates.length === 0) {
+      await interaction.reply({
+        content: "項目を1つ以上入力してください。",
+        ephemeral: true,
+      });
+      return true;
+    }
+
+    const targets = session.targets ?? [];
+    const existingNames = new Set(targets.map((t) => t.name.toLowerCase()));
+    const remainingSlots = MAX_PARTICIPANTS - targets.length;
+    if (remainingSlots <= 0) {
+      await interaction.reply({
+        content: `持ち寄り項目はすでに上限（${MAX_PARTICIPANTS}個）に達しています！`,
+        ephemeral: true,
+      });
+      return true;
+    }
+
+    const displayName =
+      interaction.user.displayName || interaction.user.username;
+    const added: string[] = [];
+    for (const name of candidates) {
+      if (added.length >= remainingSlots) break;
+      if (existingNames.has(name.toLowerCase())) continue;
+      existingNames.add(name.toLowerCase());
+      targets.push({
+        id: `item_${Date.now()}_${targets.length}`,
+        name,
+        addedBy: displayName,
+      });
+      added.push(name);
+    }
+
+    if (added.length === 0) {
+      await interaction.reply({
+        content: "入力された項目はすでに登録されています！別の項目を追加してみてください。",
+        ephemeral: true,
+      });
+      return true;
+    }
+
+    session.targets = targets;
+    // 項目を追加した人がまだ未参加で定員内なら自動参加
+    if (
+      !session.members.has(interaction.user.id) &&
+      session.members.size < MAX_PARTICIPANTS
+    ) {
+      session.members.set(interaction.user.id, {
+        userId: interaction.user.id,
+        name: displayName,
+      });
+    }
+
+    if (session.boardMessage) {
+      await session.boardMessage
+        .edit({
+          embeds: [buildRankingLobbyEmbed(session)],
+          components: buildRankingLobbyButtons(session),
+        })
+        .catch(() => {});
+    }
+
+    await interaction.reply({
+      content: `🧺 持ち寄り項目を追加しました: **${added.join("**, **")}**（現在 ${targets.length}/${MAX_PARTICIPANTS}個）`,
+      ephemeral: true,
+    });
+    return true;
+  }
 
   if (interaction.customId === "ranking_custom_items_modal") {
     if (!session || session.phase !== "revealed") {

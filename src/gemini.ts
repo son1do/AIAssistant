@@ -1893,6 +1893,50 @@ export async function generateItemRankingTopic(
   );
 }
 
+export async function generatePotluckRankingTopic(
+  theme?: string,
+  previousTopics: string[] = [],
+): Promise<string> {
+  const themeLine = theme?.trim()
+    ? `テーマ・ジャンル: 「${theme.trim()}」`
+    : "ジャンル: グルメ・旅行・アニメ/ゲーム・休日の過ごし方・日用品・推しネタなどからランダム";
+  const avoidLine =
+    previousTopics.length > 0
+      ? `すでに出したお題（かぶらないようにすること）: ${previousTopics.slice(-10).join(" / ")}`
+      : "";
+
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            "Discordのみんながそれぞれ好きな項目を持ち寄って1位〜最下位に順位付けする「持ち寄りランキング」のお題を1つ作ってください。",
+            themeLine,
+            avoidLine,
+            "例: 「人生最後に1回だけ食べたいグルメ」「一度は行ってみたい旅行先」「最強だと思うコンビニスイーツ」「休日にやりたい最高の過ごし方」",
+            "条件: 参加者が自分の推しや好きなものを思いつきやすいお題にし、お題の文章だけを簡潔に出力してください（前置きやカギカッコは不要）。",
+          ]
+            .filter(Boolean)
+            .join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: "Gemini Potluck Ranking Topic",
+    systemInstruction:
+      "あなたはパーティーゲームの企画作家です。お題の文章だけを簡潔に出力してください。",
+    thinkingLevel: ThinkingLevel.LOW,
+  });
+
+  return (
+    text.replace(/^[「『"']|[」』"']$/g, "").trim() ||
+    "人生最後に1回だけ食べたいグルメ"
+  );
+}
+
 const TIER_ORDER: Record<TierGrade, number> = { S: 0, A: 1, B: 2, C: 3, D: 4 };
 
 export async function commentOnTierList(

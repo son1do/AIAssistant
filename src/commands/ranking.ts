@@ -72,6 +72,10 @@ export const rankingCommand: SlashCommand = {
         const session: RankingSession = {
           channelId: interaction.channelId,
           hostId: interaction.user.id,
+          theme,
+          round: 1,
+          previousTopics: [topic],
+          totalScores: new Map(),
           topic,
           phase: "lobby",
           members: new Map([

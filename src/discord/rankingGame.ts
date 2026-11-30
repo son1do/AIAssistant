@@ -10,7 +10,8 @@ import {
   type Message,
   type ModalSubmitInteraction,
 } from "discord.js";
-import { commentOnTierList } from "../gemini.js";
+import { commentOnTierList, generateRankingTopic } from "../gemini.js";
+import { formatErrorMessage } from "./stream.js";
 
 const MIN_PARTICIPANTS = 2;
 const MAX_PARTICIPANTS = 10;
@@ -28,8 +29,12 @@ export interface RankingSubmissionData {
 export interface RankingSession {
   channelId: string;
   hostId: string;
+  theme?: string;
+  round: number;
+  previousTopics: string[];
+  totalScores: Map<string, { name: string; total: number }>;
   topic: string;
-  phase: "lobby" | "voting";
+  phase: "lobby" | "voting" | "revealed";
   members: Map<string, RankingMember>;
   drafts: Map<string, string[]>; // voterId -> ordered memberIds (作成中)
   draftComments: Map<string, string>; // voterId -> 一言コメント (作成中)
@@ -108,7 +113,7 @@ function buildVotingBoardEmbed(session: RankingSession): EmbedBuilder {
 
   return new EmbedBuilder()
     .setColor(0xf1c40f)
-    .setTitle("🏆 みんなでランキング！回答受付中")
+    .setTitle(`🏆 みんなでランキング（Round ${session.round}）回答受付中`)
     .setDescription(
       [
         `### 【お題】\n**${session.topic}**`,
@@ -118,7 +123,7 @@ function buildVotingBoardEmbed(session: RankingSession): EmbedBuilder {
       ].join("\n"),
     )
     .setFooter({
-      text: "「順位を入力する」から各自こっそり 1位〜最下位 を決めて提出！全員揃うと一斉開示されます",
+      text: "「順位を入力する」から各自こっそり 1位〜最下位 を決めて提出！総合順位と一致するほど高得点！",
     });
 }
 
@@ -299,10 +304,26 @@ function formatRankingsTable(
   return `\`\`\`text\n${tableLines.join("\n")}\n\`\`\``;
 }
 
+function buildResultButtons(
+  disabled = false,
+): ActionRowBuilder<ButtonBuilder> {
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId("ranking_next")
+      .setLabel("➡️ 次のラウンドへ！（得点引き継ぎ）")
+      .setStyle(ButtonStyle.Primary)
+      .setDisabled(disabled),
+    new ButtonBuilder()
+      .setCustomId("ranking_end")
+      .setLabel("🏁 ゲーム終了（最終結果）")
+      .setStyle(ButtonStyle.Secondary)
+      .setDisabled(disabled),
+  );
+}
+
 async function revealAllRankings(session: RankingSession): Promise<void> {
   if (session.finalizing) return;
   session.finalizing = true;
-  sessions.delete(session.channelId);
 
   if (session.boardMessage) {
     await session.boardMessage
@@ -314,6 +335,7 @@ async function revealAllRankings(session: RankingSession): Promise<void> {
   const submittedEntries = [...session.submissions.entries()];
 
   if (submittedEntries.length === 0) {
+    sessions.delete(session.channelId);
     const emptyEmbed = new EmbedBuilder()
       .setColor(0x99aab5)
       .setTitle("🏆 みんなでランキング 終了（提出なし）")
@@ -321,13 +343,23 @@ async function revealAllRankings(session: RankingSession): Promise<void> {
     if (session.boardMessage && "send" in session.boardMessage.channel) {
       await session.boardMessage.channel.send({ embeds: [emptyEmbed] }).catch(() => {});
     }
+    session.finalizing = false;
     return;
   }
 
   // 総合スコア集計（1位 = N点, 2位 = N-1点, ..., 最下位 = 1点）
-  const stats = new Map<string, { name: string; totalRank: number; points: number; count: number }>();
+  const stats = new Map<
+    string,
+    { userId: string; name: string; totalRank: number; points: number; count: number }
+  >();
   for (const m of session.members.values()) {
-    stats.set(m.userId, { name: m.name, totalRank: 0, points: 0, count: 0 });
+    stats.set(m.userId, {
+      userId: m.userId,
+      name: m.name,
+      totalRank: 0,
+      points: 0,
+      count: 0,
+    });
   }
 
   for (const [, data] of submittedEntries) {
@@ -343,8 +375,61 @@ async function revealAllRankings(session: RankingSession): Promise<void> {
   const overall = [...stats.values()].sort(
     (a, b) => b.points - a.points || a.totalRank - b.totalRank,
   );
+  const overallOrderIds = overall.map((s) => s.userId);
 
+  // 総合ランキングとの一致スコア計算（1位〜最下位の各一致 +1pt / 完全一致ボーナス +2pt）
+  const roundScores: Array<{
+    userId: string;
+    name: string;
+    exactMatches: number;
+    perfectBonus: boolean;
+    earned: number;
+  }> = [];
+
+  for (const [voterId, data] of submittedEntries) {
+    const voterName = session.members.get(voterId)?.name ?? voterId;
+    let exactMatches = 0;
+    for (let i = 0; i < overallOrderIds.length; i++) {
+      if (data.order[i] === overallOrderIds[i]) {
+        exactMatches += 1;
+      }
+    }
+    const perfectBonus = exactMatches === overallOrderIds.length;
+    const earned = exactMatches + (perfectBonus ? 2 : 0);
+
+    roundScores.push({
+      userId: voterId,
+      name: voterName,
+      exactMatches,
+      perfectBonus,
+      earned,
+    });
+
+    const prev = session.totalScores.get(voterId);
+    session.totalScores.set(voterId, {
+      name: voterName,
+      total: (prev?.total ?? 0) + earned,
+    });
+  }
+
+  roundScores.sort((a, b) => b.earned - a.earned);
   const medals = ["👑", "🥈", "🥉"];
+
+  const roundScoreLines = roundScores.map((s, idx) => {
+    const badge = medals[idx] ?? "•";
+    const note = s.perfectBonus
+      ? `全${s.exactMatches}一致＋完全ボーナス!`
+      : `${s.exactMatches}/${overallOrderIds.length}一致`;
+    return `${badge} **${s.name}**: +**${s.earned}pt**（${note}）`;
+  });
+
+  const sortedTotals = [...session.totalScores.values()].sort(
+    (a, b) => b.total - a.total,
+  );
+  const totalScoreLines = sortedTotals.map(
+    (s, idx) => `${medals[idx] ?? `${idx + 1}位`} **${s.name}**: **${s.total}pt**`,
+  );
+
   const overallTableLines = overall.map((s, idx) => {
     const badge = medals[idx] ?? `${idx + 1}位`;
     const avg = s.count > 0 ? (s.totalRank / s.count).toFixed(1) : "-";
@@ -374,7 +459,7 @@ async function revealAllRankings(session: RankingSession): Promise<void> {
 
   const resultEmbed = new EmbedBuilder()
     .setColor(0x57f287)
-    .setTitle("🏆 みんなでランキング 一斉結果開示！")
+    .setTitle(`🏆 みんなでランキング（Round ${session.round}）一斉結果開示！`)
     .setDescription(
       [
         `### 【お題】\n**${session.topic}**`,
@@ -383,10 +468,22 @@ async function revealAllRankings(session: RankingSession): Promise<void> {
         ...overallTableLines,
       ].join("\n"),
     )
-    .addFields({
-      name: `📋 みんなの回答一覧（${submittedEntries.length}人提出）`,
-      value: individualFieldValue,
-    })
+    .addFields(
+      {
+        name: `📋 みんなの回答一覧（${submittedEntries.length}人提出）`,
+        value: individualFieldValue,
+      },
+      {
+        name: "🎯 今回の一致得点（+1pt / 完全一致+2pt）",
+        value: roundScoreLines.join("\n").slice(0, 1020),
+        inline: true,
+      },
+      {
+        name: `🏆 累計スコア（Round ${session.round} 終了）`,
+        value: totalScoreLines.join("\n").slice(0, 1020),
+        inline: true,
+      },
+    )
     .setFooter({ text: "AI が総評ツッコミを作成中…" });
 
   if (commentLines.length > 0) {
@@ -396,11 +493,20 @@ async function revealAllRankings(session: RankingSession): Promise<void> {
     });
   }
 
+  session.phase = "revealed";
+  session.finalizing = false;
+
   let resultMessage: Message | undefined;
   if (session.boardMessage && "send" in session.boardMessage.channel) {
     resultMessage = await session.boardMessage.channel
-      .send({ embeds: [resultEmbed] })
+      .send({
+        embeds: [resultEmbed],
+        components: [buildResultButtons(false)],
+      })
       .catch(() => undefined);
+    if (resultMessage) {
+      session.boardMessage = resultMessage;
+    }
   }
 
   try {
@@ -414,12 +520,26 @@ async function revealAllRankings(session: RankingSession): Promise<void> {
     const comment = await commentOnTierList(session.topic, summaryText);
     resultEmbed
       .addFields({ name: "🎙️ AI の総評ツッコミ", value: comment })
-      .setFooter({ text: "また遊ぶには /ranking start" });
-    await resultMessage?.edit({ embeds: [resultEmbed] }).catch(() => {});
+      .setFooter({
+        text: "「➡️ 次のラウンドへ！」で得点とメンバーを引き継いで続けられます",
+      });
+    await resultMessage
+      ?.edit({
+        embeds: [resultEmbed],
+        components: [buildResultButtons(false)],
+      })
+      .catch(() => {});
   } catch (error) {
     console.error("Gemini API error (/ranking comment):", error);
-    resultEmbed.setFooter({ text: "また遊ぶには /ranking start" });
-    await resultMessage?.edit({ embeds: [resultEmbed] }).catch(() => {});
+    resultEmbed.setFooter({
+      text: "「➡️ 次のラウンドへ！」で得点とメンバーを引き継いで続けられます",
+    });
+    await resultMessage
+      ?.edit({
+        embeds: [resultEmbed],
+        components: [buildResultButtons(false)],
+      })
+      .catch(() => {});
   }
 }
 
@@ -672,6 +792,88 @@ export async function handleRankingButton(
     }
     await interaction.deferUpdate();
     await revealAllRankings(session);
+    return true;
+  }
+
+  // 10. 次のラウンドへ！（得点＆メンバー引き継ぎ）
+  if (interaction.customId === "ranking_next") {
+    if (session.phase !== "revealed" || session.finalizing) {
+      await interaction.deferUpdate();
+      return true;
+    }
+
+    session.finalizing = true;
+    await interaction.deferUpdate();
+
+    try {
+      if (session.boardMessage) {
+        await session.boardMessage.edit({ components: [] }).catch(() => {});
+      }
+
+      const nextTopic = await generateRankingTopic(
+        session.theme,
+        session.previousTopics,
+      );
+      session.round += 1;
+      session.topic = nextTopic;
+      session.previousTopics.push(nextTopic);
+      session.drafts.clear();
+      session.draftComments.clear();
+      session.submissions.clear();
+      session.phase = "voting";
+
+      if (session.boardMessage && "send" in session.boardMessage.channel) {
+        const nextMsg = await session.boardMessage.channel.send({
+          embeds: [buildVotingBoardEmbed(session)],
+          components: [buildVotingBoardButtons(false)],
+        });
+        session.boardMessage = nextMsg;
+      }
+    } catch (error) {
+      console.error("Gemini API error (/ranking next):", error);
+      await interaction.followUp({
+        content: formatErrorMessage(error),
+        ephemeral: true,
+      });
+    } finally {
+      session.finalizing = false;
+    }
+    return true;
+  }
+
+  // 11. ゲーム終了（最終結果発表）
+  if (interaction.customId === "ranking_end") {
+    if (userId !== session.hostId) {
+      await interaction.reply({
+        content: "終了できるのは主催者のみです。",
+        ephemeral: true,
+      });
+      return true;
+    }
+
+    cancelRankingSession(session.channelId);
+    await interaction.update({ components: [] });
+
+    const sorted = [...session.totalScores.values()].sort(
+      (a, b) => b.total - a.total,
+    );
+    const medals = ["👑", "🥈", "🥉"];
+    const lines = sorted.map(
+      (s, idx) =>
+        `${medals[idx] ?? `${idx + 1}位`} **${s.name}**: **${s.total}pt**`,
+    );
+
+    const finalEmbed = new EmbedBuilder()
+      .setColor(0xf1c40f)
+      .setTitle(
+        `🏆 みんなでランキング 最終結果発表！（全 ${session.round} ラウンド）`,
+      )
+      .setDescription(
+        lines.length > 0 ? lines.join("\n") : "スコア記録はありませんでした。",
+      )
+      .setFooter({ text: "お疲れさまでした！また遊ぶには /ranking start" });
+
+    await interaction.followUp({ embeds: [finalEmbed] });
     return true;
   }
 

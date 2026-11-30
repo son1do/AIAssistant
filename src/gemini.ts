@@ -1687,10 +1687,17 @@ export interface RankingJudgeResult {
   summary: string;
 }
 
-export async function generateRankingTopic(theme?: string): Promise<string> {
+export async function generateRankingTopic(
+  theme?: string,
+  previousTopics: string[] = [],
+): Promise<string> {
   const themeLine = theme?.trim()
     ? `テーマ・ジャンル: 「${theme.trim()}」`
     : "ジャンル: 日常・ファンタジー・もしも系・性格ネタなどからランダム";
+  const avoidLine =
+    previousTopics.length > 0
+      ? `すでに出したお題（かぶらないようにすること）: ${previousTopics.slice(-10).join(" / ")}`
+      : "";
 
   const contents: Content[] = [
     {
@@ -1698,11 +1705,14 @@ export async function generateRankingTopic(theme?: string): Promise<string> {
       parts: [
         {
           text: [
-            "Discordのみんなで盛り上がる「みんなでティア表！（S〜Dランク付け）」のお題を1つ作ってください。",
+            "Discordのみんなで盛り上がる「みんなでランキング（参加者を順位付け）」のお題を1つ作ってください。",
             themeLine,
+            avoidLine,
             "例: 「実は裏社会のボスっぽい人」「無人島で一番頼りになりそうな人」「異世界転生したら最強になりそうな人」「宝くじ10億円を一番早く使い切りそうな人」",
             "条件: お題の文章だけを簡潔に出力し、前置きやカギカッコは不要です。",
-          ].join("\n"),
+          ]
+            .filter(Boolean)
+            .join("\n"),
         },
       ],
     },

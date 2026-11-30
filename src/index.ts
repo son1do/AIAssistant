@@ -6,6 +6,7 @@ import {
 } from "./commands/index.js";
 import { config } from "./config.js";
 import { startDigestScheduler } from "./discord/digests.js";
+import { handleNazoButton } from "./discord/nazoGame.js";
 import { handleOgiriButton, handleOgiriModal } from "./discord/ogiriGame.js";
 import { startReminderScheduler } from "./discord/reminders.js";
 import { handleRpgButton } from "./discord/rpgGame.js";
@@ -56,7 +57,8 @@ client.on(Events.InteractionCreate, async (interaction) => {
   if (interaction.isButton()) {
     if (await handleRpgButton(interaction)) return;
     if (await handleWordWolfButton(interaction)) return;
-    await handleOgiriButton(interaction);
+    if (await handleOgiriButton(interaction)) return;
+    await handleNazoButton(interaction);
     return;
   }
   if (interaction.isModalSubmit()) {

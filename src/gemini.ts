@@ -1406,3 +1406,103 @@ export async function judgeOgiriEntries(
       parsed.overallComment?.trim() || "ハイレベルな大喜利バトルでした！",
   };
 }
+
+export type NazoDifficulty = "easy" | "normal" | "hard";
+
+export interface NazoPuzzle {
+  category: string;
+  question: string;
+  answer: string;
+  acceptedAnswers: string[];
+  hints: [string, string];
+  explanation: string;
+}
+
+const NAZO_DIFFICULTY_GUIDE: Record<NazoDifficulty, string> = {
+  easy: "かんたん（小学生でもひらめける軽快ななぞなぞ・言葉遊び）",
+  normal: "ふつう（大人が少し考えて「なるほど！」と思えるひらめき謎解き・言葉遊び）",
+  hard: "むずかしい（文字変換・法則発見・暗号系など歯ごたえのある謎解き）",
+};
+
+export async function generateNazoPuzzle(
+  difficulty: NazoDifficulty = "normal",
+  genre?: string,
+): Promise<NazoPuzzle> {
+  const genreLine = genre?.trim()
+    ? `テーマ・ジャンル: 「${genre.trim()}」`
+    : "ジャンル: 言葉遊び・法則謎・暗号・なぞなぞからランダム";
+
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            "Discordの早押しで遊べる日本語のひらめき謎解き・なぞなぞを1問作成してください。",
+            `難易度: ${NAZO_DIFFICULTY_GUIDE[difficulty]}`,
+            genreLine,
+            "条件:",
+            "- 答えは短い1語（名詞など）にして、表記揺れ（ひらがな・カタカナ・漢字・英字など）を acceptedAnswers にすべて列挙してください。",
+            "- 理不尽なダジャレや曖昧すぎる問題は避け、解説を読むとスッキリ納得できる良問にしてください。",
+            "以下のJSON形式のみを出力してください：",
+            `{`,
+            `  "category": "謎のタイプ（例: 言葉遊び / 法則謎 / 暗号）",`,
+            `  "question": "問題文",`,
+            `  "answer": "代表の正解表記",`,
+            `  "acceptedAnswers": ["代表表記", "ひらがな表記", "カタカナ表記など"],`,
+            `  "hints": ["ヒント1（軽め）", "ヒント2（かなり核心）"],`,
+            `  "explanation": "スッキリ分かる解説（1〜3文）"`,
+            `}`,
+          ].join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: `Gemini Nazo (${difficulty})`,
+    systemInstruction:
+      "あなたは人気の謎解きクリエイターです。論理的でひらめきが気持ちいい良問を、必ず有効なJSONのみで出力してください。",
+    thinkingLevel: ThinkingLevel.MEDIUM,
+    responseMimeType: "application/json",
+  });
+
+  const cleaned = text
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+  const parsed = JSON.parse(cleaned) as Partial<NazoPuzzle>;
+
+  if (
+    typeof parsed.question !== "string" ||
+    typeof parsed.answer !== "string" ||
+    !parsed.question.trim() ||
+    !parsed.answer.trim()
+  ) {
+    throw new Error("謎解き問題の生成に失敗しました。");
+  }
+
+  const answer = parsed.answer.trim();
+  const accepted = new Set<string>([answer]);
+  if (Array.isArray(parsed.acceptedAnswers)) {
+    for (const item of parsed.acceptedAnswers) {
+      if (typeof item === "string" && item.trim()) {
+        accepted.add(item.trim());
+      }
+    }
+  }
+
+  const hints: [string, string] =
+    Array.isArray(parsed.hints) && parsed.hints.length >= 2
+      ? [String(parsed.hints[0]).trim(), String(parsed.hints[1]).trim()]
+      : ["問題文の言葉をひらがなや別の見方で読んでみよう！", `答えは ${answer.length} 文字です！`];
+
+  return {
+    category: parsed.category?.trim() || "ひらめき謎解き",
+    question: parsed.question.trim(),
+    answer,
+    acceptedAnswers: [...accepted],
+    hints,
+    explanation: parsed.explanation?.trim() || `正解は「${answer}」でした！`,
+  };
+}

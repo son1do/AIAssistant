@@ -1,5 +1,6 @@
 import type { Message } from "discord.js";
 import { handleAkinatorMessage } from "../discord/akinatorGame.js";
+import { handleNazoMessage } from "../discord/nazoGame.js";
 import { handleRpgMessage } from "../discord/rpgGame.js";
 import { createStreamUpdater, formatErrorMessage } from "../discord/stream.js";
 import { handleTurtleMessage } from "../discord/turtleGame.js";
@@ -17,6 +18,7 @@ export async function handleMessage(
   if (await handleAkinatorMessage(message)) return;
   if (await handleRpgMessage(message)) return;
   if (await handleTurtleMessage(message)) return;
+  if (await handleNazoMessage(message)) return;
 
   const isBotChatThread =
     message.channel.isThread() && isRegisteredChatThread(message.channelId);

@@ -16,6 +16,7 @@ import {
 } from "./contextMenus.js";
 import { digestCommand } from "./digest.js";
 import { helpCommand } from "./help.js";
+import { insiderCommand } from "./insider.js";
 import { itoCommand } from "./ito.js";
 import { justoneCommand } from "./justone.js";
 import { memoryCommand } from "./memory.js";
@@ -70,6 +71,7 @@ const commandList: SlashCommand[] = [
   justoneCommand,
   synchroCommand,
   bluffCommand,
+  insiderCommand,
   remindCommand,
   digestCommand,
   resetCommand,

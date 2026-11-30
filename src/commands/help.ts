@@ -64,6 +64,7 @@ export const helpCommand: SlashCommand = {
             "• **`/justone start|cancel`**: ジャストワン風・かぶり禁止ヒント協力ゲーム（3〜10人）",
             "• **`/synchro start|cancel`**: 以心伝心・全員一致チャレンジ（連続プレイ対応）",
             "• **`/bluff start|cancel`**: たほいや（嘘の辞書当て＆騙し合いスコア戦）",
+            "• **`/insider start|cancel`**: インサイダーゲーム（お題推理＋黒幕当て）",
           ].join("\n"),
         },
         {

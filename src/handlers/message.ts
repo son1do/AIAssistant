@@ -1,5 +1,6 @@
 import type { Message } from "discord.js";
 import { handleAkinatorMessage } from "../discord/akinatorGame.js";
+import { handleInsiderMessage } from "../discord/insiderGame.js";
 import { handleNazoMessage } from "../discord/nazoGame.js";
 import { handleRpgMessage } from "../discord/rpgGame.js";
 import { createStreamUpdater, formatErrorMessage } from "../discord/stream.js";
@@ -16,6 +17,7 @@ export async function handleMessage(
 
   // ゲームが進行中のチャンネル/スレッドならゲーム処理を優先
   if (await handleAkinatorMessage(message)) return;
+  if (await handleInsiderMessage(message)) return;
   if (await handleRpgMessage(message)) return;
   if (await handleTurtleMessage(message)) return;
   if (await handleNazoMessage(message)) return;

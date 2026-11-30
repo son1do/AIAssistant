@@ -7,6 +7,7 @@ import {
 import { config } from "./config.js";
 import { handleBluffButton, handleBluffModal } from "./discord/bluffGame.js";
 import { startDigestScheduler } from "./discord/digests.js";
+import { handleInsiderButton } from "./discord/insiderGame.js";
 import { handleItoButton, handleItoModal } from "./discord/itoGame.js";
 import {
   handleJustOneButton,
@@ -88,7 +89,8 @@ client.on(Events.InteractionCreate, async (interaction) => {
       if (await handleItoButton(interaction)) return;
       if (await handleJustOneButton(interaction)) return;
       if (await handleSynchroButton(interaction)) return;
-      await handleBluffButton(interaction);
+      if (await handleBluffButton(interaction)) return;
+      await handleInsiderButton(interaction);
       return;
     }
     if (interaction.isModalSubmit()) {

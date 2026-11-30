@@ -30,6 +30,7 @@ Discord上で Google Gemini に問い合わせできる Bot です（TypeScript 
   - `/justone start|cancel` — かぶり禁止の 1 語ヒントを秘密投稿し、生き残ったヒントだけで回答者がお題を当てる協力ゲーム（3〜10人）
   - `/synchro start|cancel` — ブラウザの全員一致ゲーム風に、秘密回答 → せーので一斉オープン＆AI 表記揺れ統一判定で連続プレイ
   - `/bluff start|cancel` — たほいや（嘘の辞書当てゲーム）：マイナー単語に嘘の意味を投稿し、本物と混ぜて当て＆騙し合いスコア勝負
+  - `/insider start|cancel` — インサイダーゲーム（専用スレッド・AI がマスター役で全員が庶民/インサイダーとして参加）
   - `/remind add|list|cancel` — 指定時間（`30m`, `21:00`, `12/01 09:00` 等）にメンションでリマインダー通知
   - `/digest set|status|now|off` — 毎日指定時刻（例: `08:00`）に Google 検索で最新ニュース・天気を自動投稿
   - `/reset` — そのチャンネル / スレッドの会話履歴をリセット

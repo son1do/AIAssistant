@@ -24,6 +24,10 @@ import {
   handleSurvivalModal,
 } from "./discord/survivalGame.js";
 import {
+  handleSynchroButton,
+  handleSynchroModal,
+} from "./discord/synchroGame.js";
+import {
   handleTuringButton,
   handleTuringModal,
 } from "./discord/turingGame.js";
@@ -81,7 +85,8 @@ client.on(Events.InteractionCreate, async (interaction) => {
       if (await handleRankingButton(interaction)) return;
       if (await handleTuringButton(interaction)) return;
       if (await handleItoButton(interaction)) return;
-      await handleJustOneButton(interaction);
+      if (await handleJustOneButton(interaction)) return;
+      await handleSynchroButton(interaction);
       return;
     }
     if (interaction.isModalSubmit()) {
@@ -90,7 +95,8 @@ client.on(Events.InteractionCreate, async (interaction) => {
       if (await handleRankingModal(interaction)) return;
       if (await handleTuringModal(interaction)) return;
       if (await handleItoModal(interaction)) return;
-      await handleJustOneModal(interaction);
+      if (await handleJustOneModal(interaction)) return;
+      await handleSynchroModal(interaction);
     }
   } catch (error) {
     console.error("[InteractionCreate] 未処理エラー:", error);

@@ -31,6 +31,7 @@ import { searchCommand } from "./search.js";
 import { statusCommand } from "./status.js";
 import { summarizeCommand } from "./summarize.js";
 import { survivalCommand } from "./survival.js";
+import { synchroCommand } from "./synchro.js";
 import { thinkingCommand } from "./thinking.js";
 import { threadCommand } from "./thread.js";
 import { turingCommand } from "./turing.js";
@@ -66,6 +67,7 @@ const commandList: SlashCommand[] = [
   turingCommand,
   itoCommand,
   justoneCommand,
+  synchroCommand,
   remindCommand,
   digestCommand,
   resetCommand,

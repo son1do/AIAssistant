@@ -2099,3 +2099,157 @@ export async function generateJustOneWord(
     acceptedAnswers: [...accepted],
   };
 }
+
+export interface SynchroSubmission {
+  userId: string;
+  author: string;
+  answer: string;
+}
+
+export interface SynchroGroup {
+  canonical: string;
+  members: string[];
+}
+
+export interface SynchroJudgeResult {
+  allMatched: boolean;
+  groups: SynchroGroup[];
+  comment: string;
+}
+
+export async function generateSynchroTopic(
+  theme?: string,
+  previousTopics: string[] = [],
+): Promise<string> {
+  const themeLine = theme?.trim()
+    ? `テーマ・ジャンル: 「${theme.trim()}」`
+    : "ジャンル: 食べ物・学校・旅行・アニメ・ゲーム・日常の定番などからランダム";
+  const avoidLine =
+    previousTopics.length > 0
+      ? `すでに出したお題（かぶらないようにすること）: ${previousTopics.slice(-10).join(" / ")}`
+      : "";
+
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            "「全員一致ゲーム（以心伝心ゲーム）」の面白いお題を1つ作ってください。",
+            themeLine,
+            avoidLine,
+            "例: 「赤い食べ物といえば？」「夏休みの定番といえば？」「コンビニのおにぎりの具といえば？」「RPGの最初の仲間といえば？」",
+            "条件: 「〇〇といえば？」の形で、答えが割れそうでギリギリ全員一致も狙える絶妙なお題にしてください。お題の文章のみを出力し、カギカッコや前置きは不要です。",
+          ]
+            .filter(Boolean)
+            .join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: "Gemini Synchro Topic",
+    systemInstruction:
+      "あなたはパーティーゲーム「全員一致ゲーム」のお題作家です。お題の文章だけを簡潔に出力してください。",
+    thinkingLevel: ThinkingLevel.LOW,
+  });
+
+  return (
+    text.replace(/^[「『"']|[」』"']$/g, "").trim() || "赤い食べ物といえば？"
+  );
+}
+
+export async function judgeSynchroAnswers(
+  topic: string,
+  entries: SynchroSubmission[],
+): Promise<SynchroJudgeResult> {
+  const formatted = entries
+    .map((e, i) => `${i + 1}. ${e.author}: 「${e.answer}」`)
+    .join("\n");
+
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            `全員一致ゲームのお題: 「${topic}」`,
+            "",
+            "参加者の回答一覧:",
+            formatted,
+            "",
+            "実質的に同じ答え（例: 「いちご」「イチゴ」「苺」、または「カレー」「カレーライス」など明らかな表記揺れ）を同じグループにまとめて、全員一致したか判定してください。",
+            "以下のJSON形式のみを出力してください：",
+            `{`,
+            `  "allMatched": true,`,
+            `  "groups": [`,
+            `    { "canonical": "代表表記", "members": ["回答者名1", "回答者名2"] }`,
+            `  ],`,
+            `  "comment": "結果への愛あるツッコミや称賛（1〜2文、日本語）"`,
+            `}`,
+            "注意: 参加者全員を必ずどれか1つの group の members に含め、人数が多いグループ順に並べてください。",
+          ].join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: "Gemini Synchro Judge",
+    systemInstruction:
+      "あなたは全員一致ゲームの司会者です。表記揺れをフェアに同一判定し、必ず有効なJSONのみで出力してください。",
+    thinkingLevel: ThinkingLevel.LOW,
+    responseMimeType: "application/json",
+  });
+
+  const cleaned = text
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+  const parsed = JSON.parse(cleaned) as Partial<SynchroJudgeResult>;
+
+  const rawGroups = Array.isArray(parsed.groups) ? parsed.groups : [];
+  const validGroups: SynchroGroup[] = rawGroups
+    .filter(
+      (g): g is SynchroGroup =>
+        Boolean(g) &&
+        typeof g.canonical === "string" &&
+        Array.isArray(g.members) &&
+        g.members.length > 0,
+    )
+    .map((g) => ({
+      canonical: g.canonical.trim(),
+      members: g.members.map((m) => String(m)),
+    }))
+    .sort((a, b) => b.members.length - a.members.length);
+
+  // 万が一パースが不完全ならそのまま回答ごとにグループ化
+  if (validGroups.length === 0) {
+    const map = new Map<string, string[]>();
+    for (const e of entries) {
+      const list = map.get(e.answer) ?? [];
+      list.push(e.author);
+      map.set(e.answer, list);
+    }
+    for (const [canonical, members] of map.entries()) {
+      validGroups.push({ canonical, members });
+    }
+    validGroups.sort((a, b) => b.members.length - a.members.length);
+  }
+
+  const allMatched =
+    validGroups.length === 1 && entries.length >= 2
+      ? true
+      : Boolean(parsed.allMatched) && validGroups.length === 1;
+
+  return {
+    allMatched,
+    groups: validGroups,
+    comment:
+      parsed.comment?.trim() ||
+      (allMatched
+        ? "完璧な以心伝心！！息ぴったりです！"
+        : "惜しい！それぞれの個性が出ましたね！"),
+  };
+}

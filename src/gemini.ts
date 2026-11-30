@@ -2348,6 +2348,8 @@ export async function generateJustOneWord(
   };
 }
 
+export type SynchroMode = "match" | "unique";
+
 export interface SynchroSubmission {
   userId: string;
   author: string;
@@ -2361,6 +2363,7 @@ export interface SynchroGroup {
 
 export interface SynchroJudgeResult {
   allMatched: boolean;
+  allUnique: boolean;
   groups: SynchroGroup[];
   comment: string;
 }
@@ -2368,6 +2371,7 @@ export interface SynchroJudgeResult {
 export async function generateSynchroTopic(
   theme?: string,
   previousTopics: string[] = [],
+  mode: SynchroMode = "match",
 ): Promise<string> {
   const themeLine = theme?.trim()
     ? `テーマ・ジャンル: 「${theme.trim()}」`
@@ -2377,20 +2381,29 @@ export async function generateSynchroTopic(
       ? `すでに出したお題（かぶらないようにすること）: ${previousTopics.slice(-10).join(" / ")}`
       : "";
 
+  const modeLines =
+    mode === "unique"
+      ? [
+          "「全員バラバラゲーム（誰とも答えが被らなければクリア！1組でも被ったらドボン）」の面白いお題を1つ作ってください。",
+          themeLine,
+          avoidLine,
+          "例: 「コンビニのおにぎりの具といえば？」「定番の回転寿司ネタといえば？」「虹の色といえば？」「小学校の教科といえば？」",
+          "条件: 「〇〇といえば？」の形で、定番候補が5〜12個ほどあり、うっかり誰かと被りそうでスリルがある絶妙なお題にしてください。お題の文章のみを出力し、カギカッコや前置きは不要です。",
+        ]
+      : [
+          "「全員一致ゲーム（以心伝心ゲーム）」の面白いお題を1つ作ってください。",
+          themeLine,
+          avoidLine,
+          "例: 「赤い食べ物といえば？」「夏休みの定番といえば？」「コンビニのおにぎりの具といえば？」「RPGの最初の仲間といえば？」",
+          "条件: 「〇〇といえば？」の形で、答えが割れそうでギリギリ全員一致も狙える絶妙なお題にしてください。お題の文章のみを出力し、カギカッコや前置きは不要です。",
+        ];
+
   const contents: Content[] = [
     {
       role: "user",
       parts: [
         {
-          text: [
-            "「全員一致ゲーム（以心伝心ゲーム）」の面白いお題を1つ作ってください。",
-            themeLine,
-            avoidLine,
-            "例: 「赤い食べ物といえば？」「夏休みの定番といえば？」「コンビニのおにぎりの具といえば？」「RPGの最初の仲間といえば？」",
-            "条件: 「〇〇といえば？」の形で、答えが割れそうでギリギリ全員一致も狙える絶妙なお題にしてください。お題の文章のみを出力し、カギカッコや前置きは不要です。",
-          ]
-            .filter(Boolean)
-            .join("\n"),
+          text: modeLines.filter(Boolean).join("\n"),
         },
       ],
     },
@@ -2399,22 +2412,33 @@ export async function generateSynchroTopic(
   const { text } = await generateWithRetry(contents, {
     label: "Gemini Synchro Topic",
     systemInstruction:
-      "あなたはパーティーゲーム「全員一致ゲーム」のお題作家です。お題の文章だけを簡潔に出力してください。",
+      mode === "unique"
+        ? "あなたはパーティーゲーム「全員バラバラゲーム」のお題作家です。お題の文章だけを簡潔に出力してください。"
+        : "あなたはパーティーゲーム「全員一致ゲーム」のお題作家です。お題の文章だけを簡潔に出力してください。",
     thinkingLevel: ThinkingLevel.LOW,
   });
 
   return (
-    text.replace(/^[「『"']|[」』"']$/g, "").trim() || "赤い食べ物といえば？"
+    text.replace(/^[「『"']|[」』"']$/g, "").trim() ||
+    (mode === "unique"
+      ? "コンビニのおにぎりの具といえば？"
+      : "赤い食べ物といえば？")
   );
 }
 
 export async function judgeSynchroAnswers(
   topic: string,
   entries: SynchroSubmission[],
+  mode: SynchroMode = "match",
 ): Promise<SynchroJudgeResult> {
   const formatted = entries
     .map((e, i) => `${i + 1}. ${e.author}: 「${e.answer}」`)
     .join("\n");
+
+  const modeRuleLine =
+    mode === "unique"
+      ? "ルール: 【全員バラバラチャレンジ】誰とも答えが被らなければ大成功、1組でも同じ答えが被ったらドボンです！被ってしまったペアへのツッコミや、見事全員回避できたことへの称賛を comment に書いてください。"
+      : "ルール: 【全員一致チャレンジ】全員の答えが実質的に同じなら大成功です！結果への愛あるツッコミや称賛を comment に書いてください。";
 
   const contents: Content[] = [
     {
@@ -2422,12 +2446,13 @@ export async function judgeSynchroAnswers(
       parts: [
         {
           text: [
-            `全員一致ゲームのお題: 「${topic}」`,
+            `ゲームのお題: 「${topic}」`,
+            modeRuleLine,
             "",
             "参加者の回答一覧:",
             formatted,
             "",
-            "実質的に同じ答え（例: 「いちご」「イチゴ」「苺」、または「カレー」「カレーライス」など明らかな表記揺れ）を同じグループにまとめて、全員一致したか判定してください。",
+            "実質的に同じ答え（例: 「いちご」「イチゴ」「苺」、または「カレー」「カレーライス」など明らかな表記揺れ）を同じグループにまとめて判定してください。",
             "以下のJSON形式のみを出力してください：",
             `{`,
             `  "allMatched": true,`,
@@ -2490,15 +2515,24 @@ export async function judgeSynchroAnswers(
     validGroups.length === 1 && entries.length >= 2
       ? true
       : Boolean(parsed.allMatched) && validGroups.length === 1;
+  const allUnique =
+    entries.length >= 2 &&
+    validGroups.length === entries.length &&
+    validGroups.every((g) => g.members.length === 1);
 
   return {
     allMatched,
+    allUnique,
     groups: validGroups,
     comment:
       parsed.comment?.trim() ||
-      (allMatched
-        ? "完璧な以心伝心！！息ぴったりです！"
-        : "惜しい！それぞれの個性が出ましたね！"),
+      (mode === "unique"
+        ? allUnique
+          ? "見事な全員バラバラ！！誰とも被らず完全回避しました！"
+          : "あーっと！見事に被ってしまいました！"
+        : allMatched
+          ? "完璧な以心伝心！！息ぴったりです！"
+          : "惜しい！それぞれの個性が出ましたね！"),
   };
 }
 

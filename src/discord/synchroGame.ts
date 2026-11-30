@@ -13,6 +13,7 @@ import {
 import {
   generateSynchroTopic,
   judgeSynchroAnswers,
+  type SynchroMode,
   type SynchroSubmission,
 } from "../gemini.js";
 import {
@@ -26,6 +27,7 @@ export interface SynchroSession {
   channelId: string;
   guildId?: string;
   hostId: string;
+  mode: SynchroMode;
   theme?: string;
   goalCount?: number;
   round: number;
@@ -70,6 +72,7 @@ export function buildSynchroCollectEmbed(
       ? [...session.entries.values()].map((e) => `✅ ${e.author}`).join("　")
       : "まだ誰も回答していません";
 
+  const isUnique = session.mode === "unique";
   const statusLines: string[] = [];
   if (session.goalCount) {
     const filled = Math.min(session.successCount, session.goalCount);
@@ -80,19 +83,26 @@ export function buildSynchroCollectEmbed(
     );
   }
   if (session.currentStreak >= 2) {
-    statusLines.push(`🔥 **${session.currentStreak} 連続シンクロ中！**`);
+    statusLines.push(`🔥 **${session.currentStreak} 連続クリア中！**`);
   }
 
   const titleSuffix = session.goalCount
     ? `Round ${session.round} / 目標 ${session.successCount}/${session.goalCount}回`
-    : `Round ${session.round} / シンクロ成功: ${session.successCount}回`;
+    : `Round ${session.round} / 成功: ${session.successCount}回`;
 
   return new EmbedBuilder()
-    .setColor(session.goalCount ? 0xe17055 : 0xa29bfe)
-    .setTitle(`🔮 全員一致チャレンジ！（${titleSuffix}）`)
+    .setColor(isUnique ? 0xe67e22 : session.goalCount ? 0xe17055 : 0xa29bfe)
+    .setTitle(
+      isUnique
+        ? `⚡ 全員バラバラチャレンジ！（${titleSuffix}）`
+        : `🔮 全員一致チャレンジ！（${titleSuffix}）`,
+    )
     .setDescription(
       [
         `### 【お題】\n**${session.topic}**`,
+        ...(isUnique
+          ? ["_⚡ ルール: 誰とも答えが被らなければ成功！1組でも被ったらドボン💥_"]
+          : []),
         ...(statusLines.length > 0 ? ["", ...statusLines] : []),
         "",
         `👥 回答済み（**${session.entries.size} 人**）`,
@@ -100,7 +110,9 @@ export function buildSynchroCollectEmbed(
       ].join("\n"),
     )
     .setFooter({
-      text: "みんなで答えを合わせよう！全員回答したら主催者が「せーのでオープン！」を押してください",
+      text: isUnique
+        ? "他の人と答えが被らないように回答しよう！全員回答したら主催者が「せーのでオープン！」を押してください"
+        : "みんなで答えを合わせよう！全員回答したら主催者が「せーのでオープン！」を押してください",
     });
 }
 
@@ -229,6 +241,7 @@ function buildSynchroFinalEmbed(
 }
 
 function buildSynchroResultButtons(
+  session: SynchroSession,
   disabled = false,
 ): ActionRowBuilder<ButtonBuilder> {
   return new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -236,6 +249,17 @@ function buildSynchroResultButtons(
       .setCustomId("synchro_next")
       .setLabel("➡️ 次のお題へ！")
       .setStyle(ButtonStyle.Primary)
+      .setDisabled(disabled),
+    new ButtonBuilder()
+      .setCustomId("synchro_toggle_mode")
+      .setLabel(
+        session.mode === "unique"
+          ? "⚡ 次: 全員バラバラ"
+          : "🔮 次: 全員一致",
+      )
+      .setStyle(
+        session.mode === "unique" ? ButtonStyle.Success : ButtonStyle.Secondary,
+      )
       .setDisabled(disabled),
     new ButtonBuilder()
       .setCustomId("synchro_end")
@@ -275,12 +299,20 @@ export async function handleSynchroButton(
     const existing = session.entries.get(userId);
     const modal = new ModalBuilder()
       .setCustomId("synchro_modal")
-      .setTitle("🔮 全員一致チャレンジ 回答入力");
+      .setTitle(
+        session.mode === "unique"
+          ? "⚡ 全員バラバラチャレンジ 回答入力"
+          : "🔮 全員一致チャレンジ 回答入力",
+      );
 
     const input = new TextInputBuilder()
       .setCustomId("synchro_input")
       .setLabel(`お題「${session.topic.slice(0, 30)}」`)
-      .setPlaceholder("みんなと一致しそうな答えを入力！")
+      .setPlaceholder(
+        session.mode === "unique"
+          ? "他の人と被らなさそうな答えを入力！"
+          : "みんなと一致しそうな答えを入力！",
+      )
       .setStyle(TextInputStyle.Short)
       .setMaxLength(50)
       .setRequired(true);
@@ -322,9 +354,15 @@ export async function handleSynchroButton(
 
     try {
       const list = [...session.entries.values()];
-      const judged = await judgeSynchroAnswers(session.topic, list);
+      const judged = await judgeSynchroAnswers(
+        session.topic,
+        list,
+        session.mode,
+      );
+      const isUniqueMode = session.mode === "unique";
+      const succeeded = isUniqueMode ? judged.allUnique : judged.allMatched;
 
-      if (judged.allMatched) {
+      if (succeeded) {
         session.successCount += 1;
         session.currentStreak += 1;
         session.bestStreak = Math.max(session.bestStreak, session.currentStreak);
@@ -334,6 +372,7 @@ export async function handleSynchroButton(
 
       const maxGroupSize = judged.groups[0]?.members.length ?? 1;
       const syncRate = Math.round((maxGroupSize / list.length) * 100);
+      const collisionGroups = judged.groups.filter((g) => g.members.length >= 2);
 
       // 各プレイヤーの所属グループ番号を特定し、相性＆多数派スコアを集計
       const groupIndexByUser = new Map<string, number>();
@@ -406,15 +445,19 @@ export async function handleSynchroButton(
         (g) => `• **「${g.canonical}」**（${g.members.length}人）: ${g.members.join("、")}`,
       );
 
+      const resultTitle = isUniqueMode
+        ? succeeded
+          ? "⚡ 全員バラバラ達成！！被りゼロで完全回避！"
+          : `💥 被り発生でドボン…！（${collisionGroups.length}組が衝突）`
+        : succeeded
+          ? "🎉 全員一致！！以心伝心大成功！（100%）"
+          : `💥 不一致…！（最大一致率 ${syncRate}%）`;
+
       const resultEmbed = new EmbedBuilder()
-        .setColor(judged.allMatched ? 0x57f287 : 0xf1c40f)
-        .setTitle(
-          judged.allMatched
-            ? `🎉 全員一致！！以心伝心大成功！（100%）`
-            : `💥 不一致…！（最大一致率 ${syncRate}%）`,
-        )
+        .setColor(succeeded ? 0x57f287 : isUniqueMode ? 0xe74c3c : 0xf1c40f)
+        .setTitle(resultTitle)
         .setDescription(
-          `**【Round ${session.round} お題】** ${session.topic}\n（通算シンクロ成功: **${session.successCount} / ${session.round} 回**${streakNote}）${goalNote}`,
+          `**【Round ${session.round} お題】** ${session.topic}\n（通算クリア: **${session.successCount} / ${session.round} 回**${streakNote}）${goalNote}`,
         )
         .addFields(
           {
@@ -433,13 +476,13 @@ export async function handleSynchroButton(
         .setFooter({
           text: goalCleared
             ? "目標達成おめでとうございます！最終リザルトを発表します！"
-            : "「➡️ 次のお題へ！」でそのまま次のラウンドを遊べます！",
+            : "「➡️ 次のお題へ！」で続行できます（ボタンで 全員一致 ⇔ 全員バラバラ 切替OK）",
         });
 
       session.phase = "revealed";
       await interaction.editReply({
         embeds: [resultEmbed],
-        components: goalCleared ? [] : [buildSynchroResultButtons(false)],
+        components: goalCleared ? [] : [buildSynchroResultButtons(session, false)],
       });
 
       if (goalCleared) {
@@ -469,6 +512,27 @@ export async function handleSynchroButton(
     return true;
   }
 
+  // 2.5 ラウンド間のモード切替（全員一致 ⇔ 全員バラバラ）
+  if (interaction.customId === "synchro_toggle_mode") {
+    if (userId !== session.hostId) {
+      await interaction.reply({
+        content: "モードを切り替えられるのは主催者のみです。",
+        ephemeral: true,
+      });
+      return true;
+    }
+    if (session.phase !== "revealed" || session.busy) {
+      await interaction.deferUpdate();
+      return true;
+    }
+
+    session.mode = session.mode === "unique" ? "match" : "unique";
+    await interaction.update({
+      components: [buildSynchroResultButtons(session, false)],
+    });
+    return true;
+  }
+
   // 3. 次のお題へ！
   if (interaction.customId === "synchro_next") {
     if (session.phase !== "revealed" || session.busy) {
@@ -490,6 +554,7 @@ export async function handleSynchroButton(
       const nextTopic = await generateSynchroTopic(
         session.theme,
         session.previousTopics,
+        session.mode,
       );
       session.round += 1;
       session.topic = nextTopic;

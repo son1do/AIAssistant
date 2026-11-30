@@ -12,7 +12,7 @@ import {
   startSynchroSession,
   type SynchroSession,
 } from "../discord/synchroGame.js";
-import { generateSynchroTopic } from "../gemini.js";
+import { generateSynchroTopic, type SynchroMode } from "../gemini.js";
 import { getSynchroServerStats } from "../state.js";
 import type { SlashCommand } from "./index.js";
 
@@ -36,6 +36,19 @@ export const synchroCommand: SlashCommand = {
             .setName("topic")
             .setDescription("1問目のお題を直接指定したい場合に入力（任意）")
             .setMaxLength(100)
+            .setRequired(false),
+        )
+        .addStringOption((option) =>
+          option
+            .setName("mode")
+            .setDescription("ルール（省略時は全員一致）")
+            .addChoices(
+              { name: "🔮 全員一致（みんな同じ答えに揃える）", value: "match" },
+              {
+                name: "⚡ 全員バラバラ（誰とも被らなければクリア）",
+                value: "unique",
+              },
+            )
             .setRequired(false),
         )
         .addIntegerOption((option) =>
@@ -78,17 +91,21 @@ export const synchroCommand: SlashCommand = {
       const theme = interaction.options.getString("theme")?.trim() || undefined;
       const customTopic =
         interaction.options.getString("topic")?.trim() || undefined;
+      const mode: SynchroMode =
+        interaction.options.getString("mode") === "unique" ? "unique" : "match";
       const goalCount = interaction.options.getInteger("goal") ?? undefined;
 
       await interaction.deferReply();
 
       try {
-        const topic = customTopic ?? (await generateSynchroTopic(theme));
+        const topic =
+          customTopic ?? (await generateSynchroTopic(theme, [], mode));
 
         const session: SynchroSession = {
           channelId: interaction.channelId,
           guildId: interaction.guildId ?? undefined,
           hostId: interaction.user.id,
+          mode,
           theme,
           goalCount,
           round: 1,

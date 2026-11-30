@@ -53,7 +53,8 @@ export function buildOgiriBoardEmbed(session: OgiriSession): EmbedBuilder {
       [
         `### 【お題】\n**${session.topic}**`,
         "",
-        `⏳ 締切: <t:${session.endUnix}:R>（現在 **${session.entries.size} 人** が投稿済み）`,
+        `⏳ 締切: <t:${session.endUnix}:F>（<t:${session.endUnix}:R>）`,
+        `👥 現在 **${session.entries.size} 人** が投稿済み`,
       ].join("\n"),
     )
     .setFooter({
@@ -142,8 +143,17 @@ export async function finishAndJudgeOgiri(
 
     if (session.boardMessage) {
       await session.boardMessage
-        .edit({ embeds: [resultEmbed], components: [] })
+        .edit({ components: [buildOgiriButtons(true)] })
         .catch(() => {});
+
+      const channel = session.boardMessage.channel;
+      if ("send" in channel) {
+        await channel.send({ embeds: [resultEmbed] }).catch(() => {});
+      } else {
+        await session.boardMessage
+          .edit({ embeds: [resultEmbed], components: [] })
+          .catch(() => {});
+      }
     }
   } catch (error) {
     console.error("Gemini API error (/ogiri judge):", error);

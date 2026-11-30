@@ -12,10 +12,13 @@ import {
   type OgiriSession,
 } from "../discord/ogiriGame.js";
 import { formatErrorMessage } from "../discord/stream.js";
+import { parseRemindTime } from "../discord/time.js";
 import { generateOgiriTopic } from "../gemini.js";
 import type { SlashCommand } from "./index.js";
 
-const DEFAULT_SECONDS = 60;
+const DEFAULT_TIME_INPUT = "1h";
+const MIN_DURATION_MS = 20_000; // 20秒
+const MAX_DURATION_MS = 7 * 24 * 60 * 60 * 1000; // 7日
 
 export const ogiriCommand: SlashCommand = {
   data: new SlashCommandBuilder()
@@ -39,12 +42,13 @@ export const ogiriCommand: SlashCommand = {
             .setMaxLength(150)
             .setRequired(false),
         )
-        .addIntegerOption((option) =>
+        .addStringOption((option) =>
           option
-            .setName("seconds")
-            .setDescription("投稿受付時間（20〜180秒、デフォルト60秒）")
-            .setMinValue(20)
-            .setMaxValue(180)
+            .setName("time")
+            .setDescription(
+              "受付時間・締切（例: 60s / 30m / 3h / 24h / 21:00 / 省略時は1時間）",
+            )
+            .setMaxLength(40)
             .setRequired(false),
         ),
     )
@@ -70,14 +74,34 @@ export const ogiriCommand: SlashCommand = {
       const theme = interaction.options.getString("theme")?.trim() || undefined;
       const customTopic =
         interaction.options.getString("topic")?.trim() || undefined;
-      const seconds =
-        interaction.options.getInteger("seconds") ?? DEFAULT_SECONDS;
+      const timeInput =
+        interaction.options.getString("time")?.trim() || DEFAULT_TIME_INPUT;
+
+      const now = Date.now();
+      const endAt = parseRemindTime(timeInput, new Date(now));
+      if (!endAt) {
+        await interaction.reply({
+          content:
+            "時間の形式を認識できませんでした。\n例: `60s` / `30m` / `3h` / `24h` / `21:00` / `12/01 21:00`",
+          ephemeral: true,
+        });
+        return;
+      }
+
+      const durationMs = endAt - now;
+      if (durationMs < MIN_DURATION_MS || durationMs > MAX_DURATION_MS) {
+        await interaction.reply({
+          content: "受付時間は **20秒〜7日以内** で指定してください。",
+          ephemeral: true,
+        });
+        return;
+      }
 
       await interaction.deferReply();
 
       try {
         const topic = customTopic ?? (await generateOgiriTopic(theme));
-        const endUnix = Math.floor((Date.now() + seconds * 1000) / 1000);
+        const endUnix = Math.floor(endAt / 1000);
 
         const session: OgiriSession = {
           channelId: interaction.channelId,
@@ -97,7 +121,7 @@ export const ogiriCommand: SlashCommand = {
 
         session.timer = setTimeout(() => {
           void finishAndJudgeOgiri(session);
-        }, seconds * 1000);
+        }, durationMs);
       } catch (error) {
         console.error("Gemini API error (/ogiri start):", error);
         await interaction.editReply(formatErrorMessage(error));

@@ -72,7 +72,7 @@ export function buildOgiriBoardEmbed(session: OgiriSession): EmbedBuilder {
       ].join("\n"),
     )
     .setFooter({
-      text: "下の「ボケを投稿する」ボタンから回答できます（再投稿で上書きOK）",
+      text: "下の「ボケを投稿する」ボタンから回答できます（再投稿で上書きOK）。AIが採点と講評します。",
     });
 }
 

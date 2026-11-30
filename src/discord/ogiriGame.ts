@@ -98,10 +98,21 @@ export function buildOgiriButtons(
   );
 }
 
+const OGIRI_JUDGE_BUTTONS: Array<{
+  style: OgiriJudgeStyle;
+  label: string;
+}> = [
+  { style: "standard", label: "🎤 標準" },
+  { style: "strict", label: "🔥 超辛口" },
+  { style: "sweet", label: "🍯 甘々" },
+  { style: "kansai", label: "🐙 関西師匠" },
+];
+
 function buildOgiriResultButtons(
+  session: OgiriSession,
   disabled = false,
-): ActionRowBuilder<ButtonBuilder> {
-  return new ActionRowBuilder<ButtonBuilder>().addComponents(
+): ActionRowBuilder<ButtonBuilder>[] {
+  const row1 = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId("ogiri_next")
       .setLabel("➡️ 次のお題へ！（累計得点引き継ぎ）")
@@ -113,6 +124,19 @@ function buildOgiriResultButtons(
       .setStyle(ButtonStyle.Secondary)
       .setDisabled(disabled),
   );
+
+  const row2 = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    OGIRI_JUDGE_BUTTONS.map(({ style, label }) => {
+      const active = session.judgeStyle === style;
+      return new ButtonBuilder()
+        .setCustomId(`ogiri_judge_${style}`)
+        .setLabel(active ? `✓ ${label}` : label)
+        .setStyle(active ? ButtonStyle.Success : ButtonStyle.Secondary)
+        .setDisabled(disabled);
+    }),
+  );
+
+  return [row1, row2];
 }
 
 export async function finishAndJudgeOgiri(
@@ -140,7 +164,7 @@ export async function finishAndJudgeOgiri(
       await session.boardMessage
         .edit({
           embeds: [emptyEmbed],
-          components: [buildOgiriResultButtons(false)],
+          components: buildOgiriResultButtons(session, false),
         })
         .catch(() => {});
     }
@@ -212,7 +236,7 @@ export async function finishAndJudgeOgiri(
       },
     );
     resultEmbed.setFooter({
-      text: "「➡️ 次のお題へ！」で累計得点を引き継いで連続バトルできます",
+      text: "「➡️ 次のお題へ！」で累計得点を引き継いで連続バトルできます（下段で審査員チェンジOK）",
     });
 
     session.phase = "revealed";
@@ -228,7 +252,7 @@ export async function finishAndJudgeOgiri(
         const resultMsg = await channel
           .send({
             embeds: [resultEmbed],
-            components: [buildOgiriResultButtons(false)],
+            components: buildOgiriResultButtons(session, false),
           })
           .catch(() => undefined);
         if (resultMsg) {
@@ -238,7 +262,7 @@ export async function finishAndJudgeOgiri(
         await session.boardMessage
           .edit({
             embeds: [resultEmbed],
-            components: [buildOgiriResultButtons(false)],
+            components: buildOgiriResultButtons(session, false),
           })
           .catch(() => {});
       }
@@ -364,6 +388,33 @@ export async function handleOgiriButton(
     }
     await interaction.deferUpdate();
     await finishAndJudgeOgiri(session);
+    return true;
+  }
+
+  if (interaction.customId.startsWith("ogiri_judge_")) {
+    if (userId !== session.hostId) {
+      await interaction.reply({
+        content: "審査員を変更できるのは主催者のみです。",
+        ephemeral: true,
+      });
+      return true;
+    }
+    if (session.phase !== "revealed" || session.judging) {
+      await interaction.deferUpdate();
+      return true;
+    }
+
+    const nextStyle = interaction.customId.replace(
+      "ogiri_judge_",
+      "",
+    ) as OgiriJudgeStyle;
+    if (nextStyle in OGIRI_JUDGE_LABELS) {
+      session.judgeStyle = nextStyle;
+    }
+
+    await interaction.update({
+      components: buildOgiriResultButtons(session, false),
+    });
     return true;
   }
 

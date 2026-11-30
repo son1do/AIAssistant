@@ -39,6 +39,17 @@ export interface RankingSubmissionData {
   comment?: string;
 }
 
+export interface RankingScoreRecord {
+  userId: string;
+  name: string;
+  total: number;
+  exactMatches: number;
+  totalSlots: number;
+  totalRankDiff: number;
+  perfectCount: number;
+  roundsPlayed: number;
+}
+
 export interface RankingSession {
   channelId: string;
   hostId: string;
@@ -51,7 +62,7 @@ export interface RankingSession {
   pendingCustomTopic?: string;
   round: number;
   previousTopics: string[];
-  totalScores: Map<string, { name: string; total: number }>;
+  totalScores: Map<string, RankingScoreRecord>;
   topic: string;
   phase: "lobby" | "voting" | "revealed";
   members: Map<string, RankingMember>;
@@ -621,15 +632,22 @@ async function revealAllRankings(session: RankingSession): Promise<void> {
     isParent?: boolean;
   }> = [];
 
+  const refIndexMap = new Map(referenceOrderIds.map((id, idx) => [id, idx]));
+
   for (const [voterId, data] of submittedEntries) {
     if (isParentScored && voterId === session.parentId) {
       continue;
     }
     const voterName = session.members.get(voterId)?.name ?? voterId;
     let exactMatches = 0;
+    let rankDiff = 0;
     for (let i = 0; i < referenceOrderIds.length; i++) {
       if (data.order[i] === referenceOrderIds[i]) {
         exactMatches += 1;
+      }
+      const refIdx = refIndexMap.get(data.order[i]);
+      if (refIdx !== undefined) {
+        rankDiff += Math.abs(i - refIdx);
       }
     }
     const perfectBonus = exactMatches === referenceOrderIds.length;
@@ -645,8 +663,14 @@ async function revealAllRankings(session: RankingSession): Promise<void> {
 
     const prev = session.totalScores.get(voterId);
     session.totalScores.set(voterId, {
+      userId: voterId,
       name: voterName,
       total: (prev?.total ?? 0) + earned,
+      exactMatches: (prev?.exactMatches ?? 0) + exactMatches,
+      totalSlots: (prev?.totalSlots ?? 0) + referenceOrderIds.length,
+      totalRankDiff: (prev?.totalRankDiff ?? 0) + rankDiff,
+      perfectCount: (prev?.perfectCount ?? 0) + (perfectBonus ? 1 : 0),
+      roundsPlayed: (prev?.roundsPlayed ?? 0) + 1,
     });
   }
 
@@ -665,8 +689,14 @@ async function revealAllRankings(session: RankingSession): Promise<void> {
     });
     const prev = session.totalScores.get(session.parentId);
     session.totalScores.set(session.parentId, {
+      userId: session.parentId,
       name: parentName,
       total: (prev?.total ?? 0) + parentEarned,
+      exactMatches: prev?.exactMatches ?? 0,
+      totalSlots: prev?.totalSlots ?? 0,
+      totalRankDiff: prev?.totalRankDiff ?? 0,
+      perfectCount: prev?.perfectCount ?? 0,
+      roundsPlayed: prev?.roundsPlayed ?? 0,
     });
   }
 
@@ -1463,6 +1493,65 @@ export async function handleRankingButton(
         `${medals[idx] ?? `${idx + 1}位`} **${s.name}**: **${s.total}pt**`,
     );
 
+    const eligible = sorted.filter((s) => s.totalSlots > 0);
+    const titleLines: string[] = [];
+
+    if (eligible.length > 0) {
+      // 👑 世論マスター（総合一致率トップ）
+      const byMatchRate = [...eligible].sort((a, b) => {
+        const rateDiff =
+          b.exactMatches / b.totalSlots - a.exactMatches / a.totalSlots;
+        if (Math.abs(rateDiff) > 1e-9) return rateDiff;
+        if (b.exactMatches !== a.exactMatches) {
+          return b.exactMatches - a.exactMatches;
+        }
+        return a.totalRankDiff / a.totalSlots - b.totalRankDiff / b.totalSlots;
+      });
+      const master = byMatchRate[0];
+      const masterPct = Math.round(
+        (master.exactMatches / master.totalSlots) * 100,
+      );
+      titleLines.push(
+        `👑 **世論マスター**: **${master.name}**（一致率 ${masterPct}% / ${master.exactMatches}/${master.totalSlots}）`,
+      );
+
+      // 😈 孤高の逆張り王（総合順位から一番ズレていた人）
+      const byContrarian = [...eligible].sort((a, b) => {
+        const avgDiff =
+          b.totalRankDiff / b.totalSlots - a.totalRankDiff / a.totalSlots;
+        if (Math.abs(avgDiff) > 1e-9) return avgDiff;
+        return a.exactMatches / a.totalSlots - b.exactMatches / b.totalSlots;
+      });
+      const contrarian = byContrarian[0];
+      if (contrarian.totalRankDiff > 0) {
+        const contrarianAvg = (
+          contrarian.totalRankDiff / contrarian.totalSlots
+        ).toFixed(2);
+        const contrarianPct = Math.round(
+          (contrarian.exactMatches / contrarian.totalSlots) * 100,
+        );
+        titleLines.push(
+          `😈 **孤高の逆張り王**: **${contrarian.name}**（平均ズレ ${contrarianAvg}位 / 一致率 ${contrarianPct}%）`,
+        );
+      }
+
+      // 🎯 完全一致スナイパー（パーフェクト回数最多）
+      const maxPerfect = Math.max(...eligible.map((s) => s.perfectCount));
+      if (maxPerfect > 0) {
+        const snipers = eligible
+          .filter((s) => s.perfectCount === maxPerfect)
+          .map((s) => `**${s.name}**`)
+          .join("・");
+        titleLines.push(
+          `🎯 **完全一致スナイパー**: ${snipers}（完全一致 ${maxPerfect}回！）`,
+        );
+      } else {
+        titleLines.push(
+          "🎯 **完全一致スナイパー**: 該当者なし（次回パーフェクトを狙おう！）",
+        );
+      }
+    }
+
     const finalEmbed = new EmbedBuilder()
       .setColor(0xf1c40f)
       .setTitle(
@@ -1472,6 +1561,13 @@ export async function handleRankingButton(
         lines.length > 0 ? lines.join("\n") : "スコア記録はありませんでした。",
       )
       .setFooter({ text: "お疲れさまでした！また遊ぶには /ranking start" });
+
+    if (titleLines.length > 0) {
+      finalEmbed.addFields({
+        name: "🏅 特別称号",
+        value: titleLines.join("\n"),
+      });
+    }
 
     await interaction.followUp({ embeds: [finalEmbed] });
     return true;

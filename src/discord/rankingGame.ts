@@ -495,7 +495,19 @@ function truncateWidth(str: string, maxWidth: number): string {
 
 function padEndWidth(str: string, targetWidth: number): string {
   const diff = targetWidth - getDisplayWidth(str);
-  return diff > 0 ? str + " ".repeat(diff) : str;
+  if (diff <= 0) return str;
+  // Discord の等幅フォント（gg mono + 日本語フォント）は全角1文字≠半角2文字のため、
+  // 2幅ぶんごとに全角スペース(\u3000)で埋めることで日本語列のズレを抑える
+  return str + "\u3000".repeat(Math.floor(diff / 2)) + " ".repeat(diff % 2);
+}
+
+const FULLWIDTH_DIGITS = ["０", "１", "２", "３", "４", "５", "６", "７", "８", "９"];
+
+function formatRankLabel(rank: number): string {
+  if (rank >= 1 && rank <= 9) {
+    return `${FULLWIDTH_DIGITS[rank]}位`;
+  }
+  return `${rank}位`;
 }
 
 function formatRankingsTable(
@@ -525,7 +537,7 @@ function formatRankingsTable(
   ];
 
   const rows = Array.from({ length: targetCount }, (_, rankIdx) => {
-    const rankLabel = `${rankIdx + 1}位`;
+    const rankLabel = formatRankLabel(rankIdx + 1);
     const cells = orderedEntries.map(([, data]) => {
       const targetId = data.order[rankIdx];
       const name = targetId ? getTargetName(session, targetId) : "-";

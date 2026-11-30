@@ -58,6 +58,7 @@ export const helpCommand: SlashCommand = {
             "• **`/ogiri start|cancel`**: AI 審査員の大喜利バトル（長時間受付対応）",
             "• **`/nazo start|cancel`**: ひらめき謎解き・なぞなぞ早押し",
             "• **`/survival [theme]`**: 極限シチュエーション＋持ち物 3 つ審査",
+            "• **`/ranking start|cancel`**: みんなでランキング（各自こっそり順位付け → 全員出揃ったら一斉開示）",
           ].join("\n"),
         },
         {

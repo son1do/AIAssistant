@@ -21,6 +21,7 @@ import { nazoCommand } from "./nazo.js";
 import { ogiriCommand } from "./ogiri.js";
 import { personaCommand } from "./persona.js";
 import { quizCommand } from "./quiz.js";
+import { rankingCommand } from "./ranking.js";
 import { remindCommand } from "./remind.js";
 import { resetCommand } from "./reset.js";
 import { rpgCommand } from "./rpg.js";
@@ -58,6 +59,7 @@ const commandList: SlashCommand[] = [
   ogiriCommand,
   nazoCommand,
   survivalCommand,
+  rankingCommand,
   remindCommand,
   digestCommand,
   resetCommand,

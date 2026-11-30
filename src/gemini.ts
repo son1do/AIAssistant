@@ -1665,3 +1665,198 @@ export async function simulateSurvival(
     verdict: parsed.verdict?.trim() || "なかなか味わい深いサバイバルだった！",
   };
 }
+
+export type TierGrade = "S" | "A" | "B" | "C" | "D";
+
+export interface RankingSubmission {
+  userId: string;
+  author: string;
+  appeal?: string;
+}
+
+export interface RankedPlayer {
+  tier: TierGrade;
+  author: string;
+  appeal?: string;
+  epithet: string;
+  comment: string;
+}
+
+export interface RankingJudgeResult {
+  rankings: RankedPlayer[];
+  summary: string;
+}
+
+export async function generateRankingTopic(theme?: string): Promise<string> {
+  const themeLine = theme?.trim()
+    ? `テーマ・ジャンル: 「${theme.trim()}」`
+    : "ジャンル: 日常・ファンタジー・もしも系・性格ネタなどからランダム";
+
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            "Discordのみんなで盛り上がる「みんなでティア表！（S〜Dランク付け）」のお題を1つ作ってください。",
+            themeLine,
+            "例: 「実は裏社会のボスっぽい人」「無人島で一番頼りになりそうな人」「異世界転生したら最強になりそうな人」「宝くじ10億円を一番早く使い切りそうな人」",
+            "条件: お題の文章だけを簡潔に出力し、前置きやカギカッコは不要です。",
+          ].join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: "Gemini TierList Topic",
+    systemInstruction:
+      "あなたはパーティーゲームの企画作家です。お題の文章だけを簡潔に出力してください。",
+    thinkingLevel: ThinkingLevel.MEDIUM,
+  });
+
+  return (
+    text.replace(/^[「『"']|[」』"']$/g, "").trim() ||
+    "実は裏社会のボスっぽい人"
+  );
+}
+
+const TIER_ORDER: Record<TierGrade, number> = { S: 0, A: 1, B: 2, C: 3, D: 4 };
+
+export async function commentOnTierList(
+  topic: string,
+  rankingSummary: string,
+): Promise<string> {
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            `Discordのみんながそれぞれ参加者を順位付けして、結果を一斉開示しました！`,
+            `お題: 「${topic}」`,
+            "",
+            "集計結果とみんなの回答:",
+            rankingSummary,
+            "",
+            "この結果を見て、1位・最下位や「意見が割れたポイント」「自己評価とのギャップ」などに愛あるツッコミや盛り上げコメントを日本語で3〜4文ほど書いてください。",
+          ].join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: "Gemini Ranking Comment",
+    systemInstruction:
+      "あなたはパーティーゲームの司会者です。みんなの順位付け結果のギャップや偏見をユーモラスにツッコミながら盛り上げる総評を書いてください。",
+    thinkingLevel: ThinkingLevel.LOW,
+  });
+
+  return text.trim() || "それぞれの視点が出ていて最高に面白い結果でした！";
+}
+
+export async function judgeRankingEntries(
+  topic: string,
+  entries: RankingSubmission[],
+): Promise<RankingJudgeResult> {
+  const formatted = entries
+    .map(
+      (e, i) =>
+        `${i + 1}. 参加者: ${e.author}${e.appeal ? ` / 一言アピール: 「${e.appeal}」` : " / 一言アピール: なし（名前の雰囲気だけで勝手に偏見判定してOK）"}`,
+    )
+    .join("\n");
+
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            `ティア表のお題: 「${topic}」`,
+            "",
+            "参加者一覧:",
+            formatted,
+            "",
+            "あなたは愛のある辛口＆偏見たっぷりの名審査員です。参加者全員を、名前の雰囲気や一言アピールを勝手に深読みして **S / A / B / C / D** の5段階ティア表に振り分けてください。",
+            "各参加者に面白い「二つ名（epithet）」と、愛ある辛口・ツッコミコメント（1文）を付けて、以下のJSON形式のみを出力してください：",
+            `{`,
+            `  "rankings": [`,
+            `    { "tier": "S", "author": "参加者名", "epithet": "二つ名", "comment": "偏見コメント" }`,
+            `  ],`,
+            `  "summary": "ティア表全体の総評（1〜2文）"`,
+            `}`,
+            "注意: 参加者全員を必ず1回ずつ含め、同じティアに複数人いても構いませんが、なるべく S〜D にバランスよく散らして面白くしてください。",
+          ].join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: "Gemini TierList Judge",
+    systemInstruction:
+      "あなたはユーモアあふれるティア表審査員です。全員が笑えるティア振り分け・二つ名・コメントを、必ず有効なJSONのみで出力してください。",
+    thinkingLevel: ThinkingLevel.MEDIUM,
+    responseMimeType: "application/json",
+  });
+
+  const cleaned = text
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+  const parsed = JSON.parse(cleaned) as Partial<RankingJudgeResult>;
+
+  const validTiers = new Set<TierGrade>(["S", "A", "B", "C", "D"]);
+  const rawList = Array.isArray(parsed.rankings) ? parsed.rankings : [];
+  const usedAuthors = new Set<string>();
+  const ordered: RankedPlayer[] = [];
+
+  for (const item of rawList) {
+    if (!item || typeof item.author !== "string") continue;
+    const matched = entries.find(
+      (e) => e.author === item.author && !usedAuthors.has(e.author),
+    );
+    if (!matched) continue;
+    usedAuthors.add(matched.author);
+
+    const tier: TierGrade =
+      typeof item.tier === "string" && validTiers.has(item.tier as TierGrade)
+        ? (item.tier as TierGrade)
+        : "B";
+
+    ordered.push({
+      tier,
+      author: matched.author,
+      appeal: matched.appeal,
+      epithet:
+        typeof item.epithet === "string" && item.epithet.trim()
+          ? item.epithet.trim().slice(0, 30)
+          : "謎の挑戦者",
+      comment:
+        typeof item.comment === "string" && item.comment.trim()
+          ? item.comment.trim()
+          : "独特のオーラを放っています！",
+    });
+  }
+
+  for (const entry of entries) {
+    if (!usedAuthors.has(entry.author)) {
+      ordered.push({
+        tier: "B",
+        author: entry.author,
+        appeal: entry.appeal,
+        epithet: "ダークホース",
+        comment: "審査員の予想を上回る存在感でした！",
+      });
+    }
+  }
+
+  ordered.sort((a, b) => TIER_ORDER[a.tier] - TIER_ORDER[b.tier]);
+
+  return {
+    rankings: ordered,
+    summary:
+      parsed.summary?.trim() || "クセの強いメンバーが揃った名ティア表でした！",
+  };
+}

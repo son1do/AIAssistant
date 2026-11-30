@@ -8,6 +8,10 @@ import { config } from "./config.js";
 import { startDigestScheduler } from "./discord/digests.js";
 import { handleNazoButton } from "./discord/nazoGame.js";
 import { handleOgiriButton, handleOgiriModal } from "./discord/ogiriGame.js";
+import {
+  handleRankingButton,
+  handleRankingModal,
+} from "./discord/rankingGame.js";
 import { startReminderScheduler } from "./discord/reminders.js";
 import { handleRpgButton } from "./discord/rpgGame.js";
 import {
@@ -64,12 +68,14 @@ client.on(Events.InteractionCreate, async (interaction) => {
       if (await handleWordWolfButton(interaction)) return;
       if (await handleOgiriButton(interaction)) return;
       if (await handleNazoButton(interaction)) return;
-      await handleSurvivalButton(interaction);
+      if (await handleSurvivalButton(interaction)) return;
+      await handleRankingButton(interaction);
       return;
     }
     if (interaction.isModalSubmit()) {
       if (await handleOgiriModal(interaction)) return;
-      await handleSurvivalModal(interaction);
+      if (await handleSurvivalModal(interaction)) return;
+      await handleRankingModal(interaction);
     }
   } catch (error) {
     console.error("[InteractionCreate] 未処理エラー:", error);

@@ -8,6 +8,7 @@ import {
 import { config } from "../config.js";
 import { akinatorCommand } from "./akinator.js";
 import { anisonCommand } from "./anison.js";
+import { appraiseCommand } from "./appraise.js";
 import { askCommand } from "./ask.js";
 import { battleCommand } from "./battle.js";
 import { bluffCommand } from "./bluff.js";
@@ -69,6 +70,7 @@ const commandList: SlashCommand[] = [
   battleCommand,
   lovestoryCommand,
   profileCommand,
+  appraiseCommand,
   ogiriCommand,
   nazoCommand,
   survivalCommand,

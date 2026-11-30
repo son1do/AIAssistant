@@ -3309,3 +3309,118 @@ export async function generateMemberProfile(
       "その唯一無二のキャラクター、これからも大切にしてください！",
   };
 }
+
+export type AppraiserStyle = "antique" | "michelin" | "art" | "otaku";
+
+export const APPRAISER_LABELS: Record<AppraiserStyle, string> = {
+  antique: "🏺 なんでも鑑定団風",
+  michelin: "🍽️ ミシュラン審査員風",
+  art: "🎨 美術評論家風",
+  otaku: "🎮 熱血オタク鑑定士",
+};
+
+const APPRAISER_GUIDES: Record<AppraiserStyle, string> = {
+  antique:
+    "あなたは人気テレビ番組『なんでも鑑定団』のベテラン鑑定士です。「いい仕事してますねぇ〜！」のような名調子で、写真に写ったものを国宝級のお宝か偽物かのように大真面目かつユーモラスに査定してください。",
+  michelin:
+    "あなたはフランス帰りの超一流ミシュラン星付き審査員です。食べ物でなくても構わず『火入れ』『香り』『余韻』『マリアージュ』などのグルメ用語を駆使してエレガントかつ辛口ユーモアで評価してください。",
+  art: "あなたは世界的な現代美術評論家です。日常の何気ない写真やスクショに対しても、構図・光の陰影・現代社会へのアンチテーゼなどを大真面目に語り上げて高尚かつ面白く批評してください。",
+  otaku:
+    "あなたは解像度が高すぎる熱血オタク鑑定士です。写真の細かいディテールに異常に食いつき、早口気味のテンション高めで愛あふれる徹底解説をしてください。",
+};
+
+export interface AppraiseResult {
+  itemTitle: string;
+  estimatedValue: string;
+  score: number;
+  rank: string;
+  goodPoints: string[];
+  critique: string;
+  catchphrase: string;
+}
+
+export async function appraiseImage(
+  imageData: { mimeType: string; data: string },
+  appraiser: AppraiserStyle = "antique",
+  note?: string,
+): Promise<AppraiseResult> {
+  const noteLine = note?.trim()
+    ? `依頼人からの補足・アピール: 「${note.trim()}」`
+    : "";
+
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        { inlineData: imageData },
+        {
+          text: [
+            "添付された写真を、指定された鑑定士キャラクターになりきって楽しく査定・採点してください！",
+            `鑑定士タイプ: ${APPRAISER_LABELS[appraiser]}`,
+            `キャラクター方針: ${APPRAISER_GUIDES[appraiser]}`,
+            noteLine,
+            "",
+            "条件:",
+            "- 実際に写真に写っている細部（色・形・配置・背景・文字・表情など）に必ず具体的に触れること。",
+            "- 査定額（estimatedValue）はユーモアを込めて面白く設定すること（例: 「48万円！」「380円（税込）」「1億2,000万円（国宝級）」など）。",
+            "以下のJSON形式のみを出力してください：",
+            `{`,
+            `  "itemTitle": "鑑定士が名付けたお宝・作品タイトル（カギカッコ不要）",`,
+            `  "estimatedValue": "鑑定額（例: 48万円！）",`,
+            `  "score": 88,`,
+            `  "rank": "S / A / B / C / 伝説 など",`,
+            `  "goodPoints": ["写真の具体的な注目ポイント1", "注目ポイント2", "注目ポイント3"],`,
+            `  "critique": "鑑定士キャラになりきった総評＆愛あるツッコミ（3〜4文、日本語）",`,
+            `  "catchphrase": "鑑定士の決めゼリフ1文（カギカッコ不要）"`,
+            `}`,
+          ]
+            .filter(Boolean)
+            .join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: `Gemini Appraise (${appraiser})`,
+    systemInstruction:
+      "あなたは観察眼とユーモア抜群のカリスマ鑑定士です。写真の細部をしっかり観察し、必ず有効なJSONのみで出力してください。",
+    thinkingLevel: ThinkingLevel.MEDIUM,
+    responseMimeType: "application/json",
+  });
+
+  const cleaned = text
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+  const parsed = JSON.parse(cleaned) as Partial<AppraiseResult>;
+
+  const score =
+    typeof parsed.score === "number" && Number.isFinite(parsed.score)
+      ? Math.max(0, Math.min(100, Math.round(parsed.score)))
+      : 80;
+
+  const goodPoints = Array.isArray(parsed.goodPoints)
+    ? parsed.goodPoints
+        .map((p) => String(p).trim())
+        .filter((p) => p.length > 0)
+        .slice(0, 4)
+    : ["細部までこだわりが感じられる逸品"];
+
+  return {
+    itemTitle:
+      parsed.itemTitle?.replace(/^[「『"']|[」』"']$/g, "").trim() ||
+      "謎めいた秘宝",
+    estimatedValue: parsed.estimatedValue?.trim() || "時価（測定不能）",
+    score,
+    rank: parsed.rank?.trim() || (score >= 90 ? "SS" : score >= 75 ? "A" : "B"),
+    goodPoints:
+      goodPoints.length > 0 ? goodPoints : ["独特のオーラを放っています"],
+    critique:
+      parsed.critique?.trim() ||
+      "いやぁ、実に味わい深い一品です。細部の仕事ぶりが光っていますね！",
+    catchphrase:
+      parsed.catchphrase?.replace(/^[「『"']|[」』"']$/g, "").trim() ||
+      "いい仕事してますねぇ〜！",
+  };
+}

@@ -19,6 +19,7 @@ import { helpCommand } from "./help.js";
 import { insiderCommand } from "./insider.js";
 import { itoCommand } from "./ito.js";
 import { justoneCommand } from "./justone.js";
+import { lovestoryCommand } from "./lovestory.js";
 import { memoryCommand } from "./memory.js";
 import { modelCommand } from "./model.js";
 import { nazoCommand } from "./nazo.js";
@@ -62,6 +63,7 @@ const commandList: SlashCommand[] = [
   wordwolfCommand,
   turtleCommand,
   battleCommand,
+  lovestoryCommand,
   ogiriCommand,
   nazoCommand,
   survivalCommand,

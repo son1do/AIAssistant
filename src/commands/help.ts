@@ -62,6 +62,7 @@ export const helpCommand: SlashCommand = {
             "• **`/wordwolf start|cancel`**: ボタン式ワードウルフ（3〜10人）",
             "• **`/turtle start|hint|giveup`**: ウミガメのスープ（水平思考クイズ）",
             "• **`/battle fighter1 fighter2 [stage] [style]`**: 架空バトル実況",
+            "• **`/lovestory person1 person2 [genre] [setting]`**: 2人の創作ラブストーリーを執筆",
             "• **`/ogiri start|stats|cancel`**: AI 審査員の大喜利バトル（テキスト・写真で一言）",
             "• **`/nazo start|cancel`**: ひらめき謎解き・なぞなぞ早押し",
             "• **`/survival [theme]`**: 極限シチュエーション＋持ち物 3 つ審査",

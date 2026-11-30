@@ -2640,3 +2640,129 @@ export async function generateBluffWord(
     trivia: parsed.trivia?.trim() || "辞書に実際に載っている言葉です！",
   };
 }
+
+export type LoveStoryGenre =
+  | "romcom"
+  | "drama"
+  | "fantasy"
+  | "comedy"
+  | "suspense";
+
+export const LOVE_STORY_GENRE_LABELS: Record<LoveStoryGenre, string> = {
+  romcom: "王道ラブコメ",
+  drama: "切ない純愛ドラマ",
+  fantasy: "異世界ファンタジー恋愛",
+  comedy: "ドタバタギャグ恋愛",
+  suspense: "昼ドラ・愛憎劇",
+};
+
+const LOVE_STORY_GENRE_GUIDES: Record<LoveStoryGenre, string> = {
+  romcom:
+    "王道の甘酸っぱいラブコメ。ちょっとした勘違いや照れ隠し、胸キュン展開をテンポよく描いてください。",
+  drama:
+    "映画や恋愛小説のような美しく切ない純愛ドラマ。情景描写や心の機微をエモーショナルに描いてください。",
+  fantasy:
+    "剣と魔法・運命の再会など壮大な異世界ファンタジー恋愛。ドラマチックでロマンチックな展開にしてください。",
+  comedy:
+    "思わず吹き出すドタバタギャグ恋愛。シュールな状況やキレのあるボケ・ツッコミを入れつつ最後は妙にロマンチックにしてください。",
+  suspense:
+    "昼ドラ風の波乱万丈な愛憎劇。衝撃の秘密やドラマチックな急展開（ただし健全な範囲で楽しく！）を盛り込んでください。",
+};
+
+export interface LoveStoryResult {
+  title: string;
+  setting: string;
+  compatibility: number;
+  relationshipTag: string;
+  chapters: [string, string, string];
+  famousQuote: string;
+  ending: string;
+}
+
+export async function generateLoveStory(
+  person1: string,
+  person2: string,
+  genre: LoveStoryGenre = "romcom",
+  setting?: string,
+): Promise<LoveStoryResult> {
+  const settingLine = setting?.trim()
+    ? `舞台・シチュエーション: 「${setting.trim()}」`
+    : "舞台・シチュエーション: 2人の名前やジャンルに合う魅力的な舞台を自由に設定してください。";
+
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            "以下の2人を主役にした、Discordのみんなで読んで盛り上がる創作ラブストーリー（全年齢向け・健全で面白い内容）を執筆してください。",
+            `1人目: 「${person1}」`,
+            `2人目: 「${person2}」`,
+            `ジャンル: ${LOVE_STORY_GENRE_LABELS[genre]}`,
+            `作風ガイド: ${LOVE_STORY_GENRE_GUIDES[genre]}`,
+            settingLine,
+            "※ もし食べ物や物・動物・キャラ名などが指定されていても、擬人化やユニークな解釈で全力でロマンチック／面白く物語にしてください。",
+            "以下のJSON形式のみを出力してください：",
+            `{`,
+            `  "title": "映画やラノベ風の素敵なタイトル（カギカッコ不要）",`,
+            `  "setting": "物語の舞台（15〜30文字程度）",`,
+            `  "compatibility": 88,`,
+            `  "relationshipTag": "2人の関係性キャッチコピー（例: ケンカップル / 運命の両片想い / 宿敵からの恋）",`,
+            `  "chapters": [`,
+            `    "第一幕：出会い（3〜4文の生き生きした描写・セリフ入り）",`,
+            `    "第二幕：急接近（3〜4文の胸キュンまたは波乱の展開・セリフ入り）",`,
+            `    "第三幕：クライマックス（3〜4文の告白や決定的シーン・セリフ入り）"`,
+            `  ],`,
+            `  "famousQuote": "物語を象徴する印象的な名セリフ（1文、カギカッコ不要）",`,
+            `  "ending": "余韻のあるエピローグ・結末（2〜3文）"`,
+            `}`,
+          ].join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: `Gemini LoveStory (${genre})`,
+    systemInstruction:
+      "あなたは人気の恋愛小説家・脚本家です。読者が思わずニヤけたり笑ったりする魅力的な短編ラブストーリーを、必ず有効なJSONのみで出力してください。",
+    thinkingLevel: ThinkingLevel.MEDIUM,
+    responseMimeType: "application/json",
+  });
+
+  const cleaned = text
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+  const parsed = JSON.parse(cleaned) as Partial<LoveStoryResult>;
+
+  if (!Array.isArray(parsed.chapters) || parsed.chapters.length < 3) {
+    throw new Error("ラブストーリーの生成に失敗しました。");
+  }
+
+  const compatibility =
+    typeof parsed.compatibility === "number" &&
+    Number.isFinite(parsed.compatibility)
+      ? Math.max(0, Math.min(100, Math.round(parsed.compatibility)))
+      : 85;
+
+  return {
+    title:
+      parsed.title?.replace(/^[「『"']|[」』"']$/g, "").trim() ||
+      `${person1}と${person2}の恋物語`,
+    setting: parsed.setting?.trim() || setting?.trim() || "夕暮れの駅前",
+    compatibility,
+    relationshipTag: parsed.relationshipTag?.trim() || "運命のふたり",
+    chapters: [
+      String(parsed.chapters[0]).trim(),
+      String(parsed.chapters[1]).trim(),
+      String(parsed.chapters[2]).trim(),
+    ],
+    famousQuote:
+      parsed.famousQuote?.replace(/^[「『"']|[」』"']$/g, "").trim() ||
+      "君と出会えた今日を、ずっと忘れない。",
+    ending:
+      parsed.ending?.trim() ||
+      "こうしてふたりの新しい物語が、静かに幕を開けたのだった。",
+  };
+}

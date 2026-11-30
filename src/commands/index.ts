@@ -10,6 +10,7 @@ import { akinatorCommand } from "./akinator.js";
 import { askCommand } from "./ask.js";
 import { battleCommand } from "./battle.js";
 import { bluffCommand } from "./bluff.js";
+import { codenamesCommand } from "./codenames.js";
 import {
   messageContextCommands,
   type MessageContextCommand,
@@ -74,6 +75,7 @@ const commandList: SlashCommand[] = [
   synchroCommand,
   bluffCommand,
   insiderCommand,
+  codenamesCommand,
   remindCommand,
   digestCommand,
   resetCommand,

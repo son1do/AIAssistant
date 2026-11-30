@@ -2766,3 +2766,156 @@ export async function generateLoveStory(
       "こうしてふたりの新しい物語が、静かに幕を開けたのだった。",
   };
 }
+
+export interface CodenamesClue {
+  clueWord: string;
+  count: number;
+  intendedWords: string[];
+}
+
+const FALLBACK_CODENAMES_WORDS = [
+  "太陽",
+  "忍者",
+  "ピアノ",
+  "ラーメン",
+  "宇宙",
+  "桜",
+  "図書館",
+  "海賊",
+  "時計",
+  "雪だるま",
+  "魔法",
+  "新幹線",
+  "王冠",
+  "花火",
+  "ロボット",
+  "温泉",
+];
+
+export async function generateCodenamesWords(
+  theme?: string,
+): Promise<string[]> {
+  const themeLine = theme?.trim()
+    ? `テーマ・ジャンル（関連ワードを中心にしつつ、連想が広がる単語も混ぜる）: 「${theme.trim()}」`
+    : "ジャンル: 日常・自然・食べ物・職業・ファンタジー・歴史・乗り物などバランスよく混ぜる";
+
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            "協力連想ボードゲーム「コードネーム（Codenames）」用の日本語の単語をちょうど16個作ってください。",
+            themeLine,
+            "条件:",
+            "- すべて重複なしの具体的な名詞（2〜7文字程度）。",
+            "- 複数の単語を1つの連想ワードでまとめやすいよう、ゆるやかに共通点が生まれるバランスにしてください。",
+            "以下のJSON形式のみを出力してください：",
+            `{ "words": ["単語1", "単語2", ..., "単語16"] }`,
+          ].join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: "Gemini Codenames Words",
+    systemInstruction:
+      "あなたはボードゲーム「コードネーム」の単語セット作成担当です。必ず有効なJSONのみで出力してください。",
+    thinkingLevel: ThinkingLevel.LOW,
+    responseMimeType: "application/json",
+  });
+
+  const cleaned = text
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+  const parsed = JSON.parse(cleaned) as { words?: unknown };
+  const raw = Array.isArray(parsed.words)
+    ? parsed.words.map((w) => String(w).trim()).filter((w) => w.length > 0)
+    : [];
+  const unique = [...new Set(raw)];
+
+  for (const fb of FALLBACK_CODENAMES_WORDS) {
+    if (unique.length >= 16) break;
+    if (!unique.includes(fb)) unique.push(fb);
+  }
+
+  return unique.slice(0, 16);
+}
+
+export async function generateCodenamesClue(
+  remainingAllies: string[],
+  remainingNeutrals: string[],
+  assassinWord: string,
+  previousClues: string[] = [],
+): Promise<CodenamesClue> {
+  const avoidLine =
+    previousClues.length > 0
+      ? `すでに使ったヒント（重複禁止）: ${previousClues.join(" / ")}`
+      : "";
+
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            "あなたは協力連想ゲーム「コードネーム」の超優秀なAIスパイマスターです。",
+            "味方エージェントの単語だけを味方プレイヤーに当ててもらうための「連想ヒント（1語）」と「関連する個数」を考えてください。",
+            "",
+            `🟦 残りの味方ワード（これらを当てさせたい）: ${remainingAllies.join("、")}`,
+            `⬜ 市民ワード（選ばせたくない）: ${remainingNeutrals.join("、")}`,
+            `💀 暗殺者ワード（絶対に連想させてはいけない！）: ${assassinWord}`,
+            avoidLine,
+            "",
+            "厳守ルール:",
+            "- clueWord は盤面にある単語そのものや、盤面の単語の一部をそのまま含む言葉にしてはいけません。",
+            "- なるべく 2〜3 個の味方ワードをまとめて連想できる巧みな 1 語（日本語の名詞・形容詞など）を考えてください（無理なら 1 個でもOK）。",
+            "- 暗殺者ワードを少しでも連想させてしまうヒントは絶対に避けてください。",
+            "以下のJSON形式のみを出力してください：",
+            `{`,
+            `  "clueWord": "連想ヒント1語",`,
+            `  "count": 2,`,
+            `  "intendedWords": ["狙った味方ワード1", "狙った味方ワード2"]`,
+            `}`,
+          ]
+            .filter(Boolean)
+            .join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: "Gemini Codenames Clue",
+    systemInstruction:
+      "あなたはコードネームの名スパイマスターです。暗殺者を徹底回避しつつ、味方ワードを的確に結ぶヒントを必ず有効なJSONのみで出力してください。",
+    thinkingLevel: ThinkingLevel.MEDIUM,
+    responseMimeType: "application/json",
+  });
+
+  const cleaned = text
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+  const parsed = JSON.parse(cleaned) as Partial<CodenamesClue>;
+
+  const intended = Array.isArray(parsed.intendedWords)
+    ? parsed.intendedWords
+        .map((w) => String(w).trim())
+        .filter((w) => remainingAllies.includes(w))
+    : [];
+  const rawCount =
+    typeof parsed.count === "number" && Number.isFinite(parsed.count)
+      ? Math.round(parsed.count)
+      : intended.length || 1;
+  const count = Math.max(1, Math.min(remainingAllies.length, rawCount));
+
+  return {
+    clueWord:
+      parsed.clueWord?.replace(/^[「『"']|[」』"']$/g, "").trim() || "ひらめき",
+    count,
+    intendedWords: intended.length > 0 ? intended : remainingAllies.slice(0, count),
+  };
+}

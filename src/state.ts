@@ -79,6 +79,31 @@ export interface OgiriHallOfFameEntry {
   createdAt: number;
 }
 
+export interface SynchroPairRecord {
+  key: string;
+  nameA: string;
+  nameB: string;
+  sharedRounds: number;
+  matches: number;
+}
+
+export interface SynchroUserStats {
+  userId: string;
+  name: string;
+  rounds: number;
+  matchScoreSum: number;
+  majorityHits: number;
+}
+
+export interface SynchroServerStats {
+  gamesPlayed: number;
+  totalRounds: number;
+  totalSuccesses: number;
+  bestStreak: number;
+  users: Record<string, SynchroUserStats>;
+  pairs: Record<string, SynchroPairRecord>;
+}
+
 interface PersistedState {
   personas?: Record<string, PersonaConfig>;
   thinkingLevels?: Record<string, ThinkingLevelKey>;
@@ -90,6 +115,7 @@ interface PersistedState {
   rankingStats?: Record<string, Record<string, RankingUserCareerStats>>;
   ogiriStats?: Record<string, Record<string, OgiriUserCareerStats>>;
   ogiriHallOfFame?: Record<string, OgiriHallOfFameEntry[]>;
+  synchroStats?: Record<string, SynchroServerStats>;
 }
 
 // --- 会話履歴 ---
@@ -526,6 +552,66 @@ export function getOgiriHallOfFame(scopeId: string): OgiriHallOfFameEntry[] {
   return ogiriHallOfFameStore.get(scopeId) ?? [];
 }
 
+// --- /synchro サーバー通算記録 ---
+const synchroStatsStore = new Map<string, SynchroServerStats>();
+
+export function recordSynchroGameResult(
+  scopeId: string,
+  data: {
+    completedRounds: number;
+    successCount: number;
+    bestStreak: number;
+    users: SynchroUserStats[];
+    pairs: SynchroPairRecord[];
+  },
+): void {
+  if (data.completedRounds <= 0) return;
+  const prev = synchroStatsStore.get(scopeId) ?? {
+    gamesPlayed: 0,
+    totalRounds: 0,
+    totalSuccesses: 0,
+    bestStreak: 0,
+    users: {},
+    pairs: {},
+  };
+
+  prev.gamesPlayed += 1;
+  prev.totalRounds += data.completedRounds;
+  prev.totalSuccesses += data.successCount;
+  prev.bestStreak = Math.max(prev.bestStreak, data.bestStreak);
+
+  for (const u of data.users) {
+    const existing = prev.users[u.userId];
+    prev.users[u.userId] = {
+      userId: u.userId,
+      name: u.name,
+      rounds: (existing?.rounds ?? 0) + u.rounds,
+      matchScoreSum: (existing?.matchScoreSum ?? 0) + u.matchScoreSum,
+      majorityHits: (existing?.majorityHits ?? 0) + u.majorityHits,
+    };
+  }
+
+  for (const p of data.pairs) {
+    const existing = prev.pairs[p.key];
+    prev.pairs[p.key] = {
+      key: p.key,
+      nameA: p.nameA,
+      nameB: p.nameB,
+      sharedRounds: (existing?.sharedRounds ?? 0) + p.sharedRounds,
+      matches: (existing?.matches ?? 0) + p.matches,
+    };
+  }
+
+  synchroStatsStore.set(scopeId, prev);
+  persistState();
+}
+
+export function getSynchroServerStats(
+  scopeId: string,
+): SynchroServerStats | undefined {
+  return synchroStatsStore.get(scopeId);
+}
+
 export function getStateStats() {
   let totalMemories = 0;
   for (const list of memoryStore.values()) {
@@ -561,6 +647,7 @@ function persistState(): void {
       rankingStats: Object.fromEntries(rankingStatsStore),
       ogiriStats: Object.fromEntries(ogiriStatsStore),
       ogiriHallOfFame: Object.fromEntries(ogiriHallOfFameStore),
+      synchroStats: Object.fromEntries(synchroStatsStore),
     };
 
     const tmpPath = `${STATE_FILE_PATH}.tmp`;
@@ -759,6 +846,56 @@ function loadState(): void {
         if (valid.length > 0) {
           ogiriHallOfFameStore.set(scopeId, valid.slice(0, MAX_OGIRI_HALL_OF_FAME));
         }
+      }
+    }
+
+    if (parsed.synchroStats && typeof parsed.synchroStats === "object") {
+      for (const [scopeId, s] of Object.entries(parsed.synchroStats)) {
+        if (!s || typeof s !== "object") continue;
+        const users: Record<string, SynchroUserStats> = {};
+        if (s.users && typeof s.users === "object") {
+          for (const [uid, u] of Object.entries(s.users)) {
+            if (u && typeof u.name === "string" && typeof u.rounds === "number") {
+              users[uid] = {
+                userId: typeof u.userId === "string" ? u.userId : uid,
+                name: u.name,
+                rounds: u.rounds,
+                matchScoreSum:
+                  typeof u.matchScoreSum === "number" ? u.matchScoreSum : 0,
+                majorityHits:
+                  typeof u.majorityHits === "number" ? u.majorityHits : 0,
+              };
+            }
+          }
+        }
+        const pairs: Record<string, SynchroPairRecord> = {};
+        if (s.pairs && typeof s.pairs === "object") {
+          for (const [key, p] of Object.entries(s.pairs)) {
+            if (
+              p &&
+              typeof p.nameA === "string" &&
+              typeof p.nameB === "string" &&
+              typeof p.sharedRounds === "number"
+            ) {
+              pairs[key] = {
+                key,
+                nameA: p.nameA,
+                nameB: p.nameB,
+                sharedRounds: p.sharedRounds,
+                matches: typeof p.matches === "number" ? p.matches : 0,
+              };
+            }
+          }
+        }
+        synchroStatsStore.set(scopeId, {
+          gamesPlayed: typeof s.gamesPlayed === "number" ? s.gamesPlayed : 0,
+          totalRounds: typeof s.totalRounds === "number" ? s.totalRounds : 0,
+          totalSuccesses:
+            typeof s.totalSuccesses === "number" ? s.totalSuccesses : 0,
+          bestStreak: typeof s.bestStreak === "number" ? s.bestStreak : 0,
+          users,
+          pairs,
+        });
       }
     }
 

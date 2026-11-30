@@ -15,18 +15,28 @@ import {
   judgeSynchroAnswers,
   type SynchroSubmission,
 } from "../gemini.js";
+import {
+  recordSynchroGameResult,
+  type SynchroPairRecord,
+  type SynchroUserStats,
+} from "../state.js";
 import { formatErrorMessage } from "./stream.js";
 
 export interface SynchroSession {
   channelId: string;
+  guildId?: string;
   hostId: string;
   theme?: string;
   round: number;
   successCount: number;
+  currentStreak: number;
+  bestStreak: number;
   topic: string;
   previousTopics: string[];
   phase: "collecting" | "revealed";
   entries: Map<string, SynchroSubmission>;
+  playerStats: Map<string, SynchroUserStats>;
+  pairStats: Map<string, SynchroPairRecord>;
   boardMessage?: Message;
   busy: boolean;
 }
@@ -198,10 +208,70 @@ export async function handleSynchroButton(
 
       if (judged.allMatched) {
         session.successCount += 1;
+        session.currentStreak += 1;
+        session.bestStreak = Math.max(session.bestStreak, session.currentStreak);
+      } else {
+        session.currentStreak = 0;
       }
 
       const maxGroupSize = judged.groups[0]?.members.length ?? 1;
       const syncRate = Math.round((maxGroupSize / list.length) * 100);
+
+      // 各プレイヤーの所属グループ番号を特定し、相性＆多数派スコアを集計
+      const groupIndexByUser = new Map<string, number>();
+      const groupSizeByUser = new Map<string, number>();
+      for (const entry of list) {
+        const gIdx = judged.groups.findIndex((g) =>
+          g.members.includes(entry.author),
+        );
+        if (gIdx !== -1) {
+          groupIndexByUser.set(entry.userId, gIdx);
+          groupSizeByUser.set(entry.userId, judged.groups[gIdx].members.length);
+        } else {
+          groupIndexByUser.set(entry.userId, -1);
+          groupSizeByUser.set(entry.userId, 1);
+        }
+      }
+
+      const possiblePeers = Math.max(1, list.length - 1);
+      for (const entry of list) {
+        const gSize = groupSizeByUser.get(entry.userId) ?? 1;
+        const roundRatio = Math.max(0, gSize - 1) / possiblePeers;
+        const isMajority = gSize === maxGroupSize && maxGroupSize >= 2;
+        const prev = session.playerStats.get(entry.userId);
+        session.playerStats.set(entry.userId, {
+          userId: entry.userId,
+          name: entry.author,
+          rounds: (prev?.rounds ?? 0) + 1,
+          matchScoreSum: (prev?.matchScoreSum ?? 0) + roundRatio,
+          majorityHits: (prev?.majorityHits ?? 0) + (isMajority ? 1 : 0),
+        });
+      }
+
+      for (let i = 0; i < list.length; i++) {
+        for (let j = i + 1; j < list.length; j++) {
+          const a = list[i];
+          const b = list[j];
+          const [first, second] = a.userId < b.userId ? [a, b] : [b, a];
+          const key = `${first.userId}:${second.userId}`;
+          const gA = groupIndexByUser.get(first.userId) ?? -1;
+          const gB = groupIndexByUser.get(second.userId) ?? -2;
+          const matched = gA !== -1 && gA === gB;
+          const prev = session.pairStats.get(key);
+          session.pairStats.set(key, {
+            key,
+            nameA: first.author,
+            nameB: second.author,
+            sharedRounds: (prev?.sharedRounds ?? 0) + 1,
+            matches: (prev?.matches ?? 0) + (matched ? 1 : 0),
+          });
+        }
+      }
+
+      const streakNote =
+        session.currentStreak >= 2
+          ? `　🔥 **${session.currentStreak}連続シンクロ中！**`
+          : "";
 
       const answerLines = list.map(
         (e) => `• **${e.author}**: 「${e.answer}」`,
@@ -218,7 +288,7 @@ export async function handleSynchroButton(
             : `💥 不一致…！（最大一致率 ${syncRate}%）`,
         )
         .setDescription(
-          `**【Round ${session.round} お題】** ${session.topic}\n（通算シンクロ成功: **${session.successCount} / ${session.round} 回**）`,
+          `**【Round ${session.round} お題】** ${session.topic}\n（通算シンクロ成功: **${session.successCount} / ${session.round} 回**${streakNote}）`,
         )
         .addFields(
           {
@@ -317,9 +387,107 @@ export async function handleSynchroButton(
     await interaction.update({
       components: [],
     });
-    await interaction.followUp(
-      `🏁 全員一致チャレンジ終了！（全 **${completedRounds}** ラウンド中 **${session.successCount}** 回シンクロ成功！）お疲れさまでした！`,
-    );
+
+    const users = [...session.playerStats.values()];
+    const pairs = [...session.pairStats.values()];
+
+    if (completedRounds > 0) {
+      recordSynchroGameResult(
+        interaction.guildId ?? session.guildId ?? session.channelId,
+        {
+          completedRounds,
+          successCount: session.successCount,
+          bestStreak: session.bestStreak,
+          users,
+          pairs,
+        },
+      );
+    }
+
+    const awardLines: string[] = [];
+
+    // 💞 ベストシンクロコンビ
+    const matchedPairs = pairs.filter((p) => p.matches > 0);
+    if (matchedPairs.length > 0) {
+      matchedPairs.sort((a, b) => {
+        const rateDiff =
+          b.matches / b.sharedRounds - a.matches / a.sharedRounds;
+        if (Math.abs(rateDiff) > 1e-9) return rateDiff;
+        return b.matches - a.matches;
+      });
+      const bestPair = matchedPairs[0];
+      const pairPct = Math.round(
+        (bestPair.matches / bestPair.sharedRounds) * 100,
+      );
+      awardLines.push(
+        `💞 **ベストシンクロコンビ**: **${bestPair.nameA}** ＆ **${bestPair.nameB}**（シンクロ率 ${pairPct}% / ${bestPair.matches}/${bestPair.sharedRounds}回）`,
+      );
+    }
+
+    // 👑 多数派マスター & 👽 孤高の異星人
+    const activeUsers = users.filter((u) => u.rounds > 0);
+    if (activeUsers.length > 0) {
+      const byMajority = [...activeUsers].sort((a, b) => {
+        const diff = b.matchScoreSum / b.rounds - a.matchScoreSum / a.rounds;
+        if (Math.abs(diff) > 1e-9) return diff;
+        if (b.majorityHits !== a.majorityHits) {
+          return b.majorityHits - a.majorityHits;
+        }
+        return b.rounds - a.rounds;
+      });
+      const master = byMajority[0];
+      const masterPct = Math.round(
+        (master.matchScoreSum / master.rounds) * 100,
+      );
+      awardLines.push(
+        `👑 **多数派マスター**: **${master.name}**（平均一致率 ${masterPct}%）`,
+      );
+
+      const byAlien = [...activeUsers].sort((a, b) => {
+        const diff = a.matchScoreSum / a.rounds - b.matchScoreSum / b.rounds;
+        if (Math.abs(diff) > 1e-9) return diff;
+        return a.majorityHits - b.majorityHits;
+      });
+      const alien = byAlien[0];
+      const alienPct = Math.round((alien.matchScoreSum / alien.rounds) * 100);
+      if (alienPct < 100) {
+        awardLines.push(
+          `👽 **孤高の異星人**: **${alien.name}**（平均一致率 ${alienPct}%）`,
+        );
+      }
+    }
+
+    const successPct =
+      completedRounds > 0
+        ? Math.round((session.successCount / completedRounds) * 100)
+        : 0;
+
+    const finalEmbed = new EmbedBuilder()
+      .setColor(0xa29bfe)
+      .setTitle(
+        `🔮 全員一致チャレンジ 最終リザルト！（全 ${completedRounds} ラウンド）`,
+      )
+      .setDescription(
+        [
+          `🎉 **全員一致成功**: **${session.successCount} / ${completedRounds} 回**（成功率 ${successPct}%）`,
+          `🔥 **今回の最高連続シンクロ**: **${session.bestStreak} 連続**`,
+        ].join("\n"),
+      )
+      .setFooter({
+        text:
+          completedRounds > 0
+            ? "サーバー記録に保存しました！ /synchro stats で歴代記録を確認できます"
+            : "お疲れさまでした！また遊ぶには /synchro start",
+      });
+
+    if (awardLines.length > 0) {
+      finalEmbed.addFields({
+        name: "🏅 相性＆特別表彰",
+        value: awardLines.join("\n"),
+      });
+    }
+
+    await interaction.followUp({ embeds: [finalEmbed] });
     return true;
   }
 

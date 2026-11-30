@@ -1279,3 +1279,130 @@ export async function generateBattle(
       parsed.winnerComment?.trim() || "紙一重の激戦の末に決着がついた！",
   };
 }
+
+export interface OgiriSubmission {
+  userId: string;
+  author: string;
+  answer: string;
+}
+
+export interface OgiriScoredEntry {
+  author: string;
+  answer: string;
+  score: number;
+  tsukkomi: string;
+}
+
+export interface OgiriJudgeResult {
+  results: OgiriScoredEntry[];
+  mvpAuthor: string;
+  overallComment: string;
+}
+
+export async function generateOgiriTopic(theme?: string): Promise<string> {
+  const themeLine = theme?.trim()
+    ? `ジャンル・テーマ: 「${theme.trim()}」`
+    : "ジャンル: 誰でもボケやすい日常・学校・仕事・ファンタジーなど自由";
+
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            "Discordのみんなで遊ぶ大喜利の面白いお題を1つだけ作ってください。",
+            themeLine,
+            "条件: 短くて一目で分かりやすく、色んなパターンのボケが思いつく名お題にしてください。お題の文章のみを出力し、前置きやカギカッコは不要です。",
+          ].join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: "Gemini Ogiri Topic",
+    systemInstruction:
+      "あなたはバラエティ番組の大喜利お題作家です。お題の文章だけを簡潔に出力してください。",
+    thinkingLevel: ThinkingLevel.MEDIUM,
+  });
+
+  return text.replace(/^[「『"']|[」』"']$/g, "").trim() || "こんなAIアシスタントは嫌だ。どんなの？";
+}
+
+export async function judgeOgiriEntries(
+  topic: string,
+  entries: OgiriSubmission[],
+): Promise<OgiriJudgeResult> {
+  const formattedEntries = entries
+    .map((e, i) => `${i + 1}. 投稿者: ${e.author} / ボケ: 「${e.answer}」`)
+    .join("\n");
+
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            `大喜利のお題: 「${topic}」`,
+            "",
+            "参加者のボケ一覧:",
+            formattedEntries,
+            "",
+            "あなたはお笑い愛あふれる名審査員です。全員のボケに対して0〜100点で採点し、キレのある愛あるツッコミ（1〜2文）を付けて、以下のJSON形式のみを出力してください：",
+            `{`,
+            `  "results": [`,
+            `    { "author": "投稿者名", "answer": "ボケ本文", "score": 88, "tsukkomi": "ツッコミコメント" }`,
+            `  ],`,
+            `  "mvpAuthor": "最高得点の投稿者名",`,
+            `  "overallComment": "大会全体の総評（1〜2文）"`,
+            `}`,
+            "注意: 参加者全員分を必ず results に含め、点数はメリハリをつけてください。",
+          ].join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: "Gemini Ogiri Judge",
+    systemInstruction:
+      "あなたはセンス抜群の大喜利審査員です。全員を盛り上げるツッコミと採点を、必ず有効なJSONのみで出力してください。",
+    thinkingLevel: ThinkingLevel.MEDIUM,
+    responseMimeType: "application/json",
+  });
+
+  const cleaned = text
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+  const parsed = JSON.parse(cleaned) as Partial<OgiriJudgeResult>;
+
+  const rawResults = Array.isArray(parsed.results) ? parsed.results : [];
+  const normalized: OgiriScoredEntry[] = entries.map((entry) => {
+    const matched = rawResults.find(
+      (r) => r && r.author === entry.author,
+    );
+    const score =
+      matched && typeof matched.score === "number" && Number.isFinite(matched.score)
+        ? Math.max(0, Math.min(100, Math.round(matched.score)))
+        : 70;
+    return {
+      author: entry.author,
+      answer: entry.answer,
+      score,
+      tsukkomi:
+        matched && typeof matched.tsukkomi === "string" && matched.tsukkomi.trim()
+          ? matched.tsukkomi.trim()
+          : "ナイスボケ！会場が沸きました！",
+    };
+  });
+
+  normalized.sort((a, b) => b.score - a.score);
+
+  return {
+    results: normalized,
+    mvpAuthor: normalized[0]?.author || parsed.mvpAuthor || "",
+    overallComment:
+      parsed.overallComment?.trim() || "ハイレベルな大喜利バトルでした！",
+  };
+}

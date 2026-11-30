@@ -17,6 +17,7 @@ import { digestCommand } from "./digest.js";
 import { helpCommand } from "./help.js";
 import { memoryCommand } from "./memory.js";
 import { modelCommand } from "./model.js";
+import { ogiriCommand } from "./ogiri.js";
 import { personaCommand } from "./persona.js";
 import { quizCommand } from "./quiz.js";
 import { remindCommand } from "./remind.js";
@@ -52,6 +53,7 @@ const commandList: SlashCommand[] = [
   wordwolfCommand,
   turtleCommand,
   battleCommand,
+  ogiriCommand,
   remindCommand,
   digestCommand,
   resetCommand,

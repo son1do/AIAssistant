@@ -6,6 +6,7 @@ import {
 } from "./commands/index.js";
 import { config } from "./config.js";
 import { startDigestScheduler } from "./discord/digests.js";
+import { handleOgiriButton, handleOgiriModal } from "./discord/ogiriGame.js";
 import { startReminderScheduler } from "./discord/reminders.js";
 import { handleRpgButton } from "./discord/rpgGame.js";
 import { handleWordWolfButton } from "./discord/wordwolfGame.js";
@@ -54,7 +55,12 @@ client.on(Events.InteractionCreate, async (interaction) => {
   }
   if (interaction.isButton()) {
     if (await handleRpgButton(interaction)) return;
-    await handleWordWolfButton(interaction);
+    if (await handleWordWolfButton(interaction)) return;
+    await handleOgiriButton(interaction);
+    return;
+  }
+  if (interaction.isModalSubmit()) {
+    await handleOgiriModal(interaction);
   }
 });
 

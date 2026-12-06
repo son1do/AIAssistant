@@ -172,6 +172,7 @@ interface PersistedState {
   usageMonthly?: Record<string, UsageBucket>;
   usageNotifies?: Record<string, UsageNotifyConfig>;
   mutedChannels?: string[];
+  adminGuardGuilds?: string[];
 }
 
 // --- 会話履歴 ---
@@ -377,6 +378,25 @@ export function unmuteChannel(channelId: string): boolean {
 
 export function getMutedChannels(): string[] {
   return [...mutedChannelsStore];
+}
+
+// --- サーバー単位の設定コマンド権限ガード ---
+const adminGuardGuildsStore = new Set<string>();
+
+export function isGuildAdminGuardEnabled(guildId: string): boolean {
+  return adminGuardGuildsStore.has(guildId);
+}
+
+export function setGuildAdminGuard(guildId: string, enabled: boolean): boolean {
+  if (enabled) {
+    if (adminGuardGuildsStore.has(guildId)) return false;
+    adminGuardGuildsStore.add(guildId);
+    persistState();
+    return true;
+  }
+  const deleted = adminGuardGuildsStore.delete(guildId);
+  if (deleted) persistState();
+  return deleted;
 }
 
 // --- リマインダー ---
@@ -1004,6 +1024,7 @@ function persistState(): void {
       usageMonthly: Object.fromEntries(usageMonthlyStore),
       usageNotifies: Object.fromEntries(usageNotifyStore),
       mutedChannels: [...mutedChannelsStore],
+      adminGuardGuilds: [...adminGuardGuildsStore],
     };
 
     const json = writeJsonAtomically(STATE_FILE_PATH, payload);
@@ -1081,6 +1102,14 @@ function loadState(): void {
       for (const channelId of parsed.mutedChannels) {
         if (typeof channelId === "string" && channelId.length > 0) {
           mutedChannelsStore.add(channelId);
+        }
+      }
+    }
+
+    if (Array.isArray(parsed.adminGuardGuilds)) {
+      for (const guildId of parsed.adminGuardGuilds) {
+        if (typeof guildId === "string" && guildId.length > 0) {
+          adminGuardGuildsStore.add(guildId);
         }
       }
     }

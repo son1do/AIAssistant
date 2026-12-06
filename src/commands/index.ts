@@ -19,6 +19,7 @@ import {
   type MessageContextCommand,
 } from "./contextMenus.js";
 import { digestCommand } from "./digest.js";
+import { guardCommand } from "./guard.js";
 import { helpCommand } from "./help.js";
 import { insiderCommand } from "./insider.js";
 import { introCommand } from "./intro.js";
@@ -69,6 +70,7 @@ const commandList: SlashCommand[] = [
   modelCommand,
   memoryCommand,
   muteCommand,
+  guardCommand,
   threadCommand,
   quizCommand,
   akinatorCommand,

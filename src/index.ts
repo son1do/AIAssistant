@@ -7,6 +7,11 @@ import {
   registerSlashCommandsForGuild,
 } from "./commands/index.js";
 import { config } from "./config.js";
+import {
+  hasAdminOrOwnerPermission,
+  isAdminGuardedButton,
+  isAdminGuardedCommand,
+} from "./discord/adminGuard.js";
 import { handleAnisonButton } from "./discord/anisonGame.js";
 import { handleBluffButton, handleBluffModal } from "./discord/bluffGame.js";
 import { handleCodenamesButton } from "./discord/codenamesGame.js";
@@ -53,7 +58,7 @@ import { handleMessage } from "./handlers/message.js";
 import { handleReactionTranslate } from "./handlers/reaction.js";
 import { installFileLogger } from "./logger.js";
 import { acquireSingleInstanceLockOrExit } from "./singleInstance.js";
-import { isChannelMuted } from "./state.js";
+import { isChannelMuted, isGuildAdminGuardEnabled } from "./state.js";
 import { runWithUsageUser } from "./usageContext.js";
 
 installFileLogger({
@@ -156,6 +161,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
       if (interaction.isChatInputCommand()) {
         if (
           interaction.commandName !== "mute" &&
+          interaction.commandName !== "guard" &&
           isChannelMuted(interaction.channelId)
         ) {
           await interaction.reply({
@@ -165,6 +171,23 @@ client.on(Events.InteractionCreate, async (interaction) => {
           });
           return;
         }
+        if (
+          interaction.guildId &&
+          isGuildAdminGuardEnabled(interaction.guildId)
+        ) {
+          const subcommand = interaction.options.getSubcommand(false);
+          if (
+            isAdminGuardedCommand(interaction.commandName, subcommand) &&
+            !hasAdminOrOwnerPermission(interaction)
+          ) {
+            await interaction.reply({
+              content:
+                "🔐 このサーバーでは設定系コマンドの権限ガードが有効です（サーバー管理者または Bot オーナーのみ実行できます）。",
+              ephemeral: true,
+            });
+            return;
+          }
+        }
         await dispatchSlashCommand(interaction);
         return;
       }
@@ -173,6 +196,19 @@ client.on(Events.InteractionCreate, async (interaction) => {
         return;
       }
       if (interaction.isButton()) {
+        if (
+          interaction.guildId &&
+          isGuildAdminGuardEnabled(interaction.guildId) &&
+          isAdminGuardedButton(interaction.customId) &&
+          !hasAdminOrOwnerPermission(interaction)
+        ) {
+          await interaction.reply({
+            content:
+              "🔐 この操作はサーバー管理者または Bot オーナーのみ実行できます。",
+            ephemeral: true,
+          });
+          return;
+        }
         if (await handleRpgButton(interaction)) return;
         if (await handleWordWolfButton(interaction)) return;
         if (await handleOgiriButton(interaction)) return;

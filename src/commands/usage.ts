@@ -11,9 +11,11 @@ import {
   USAGE_FREQUENCY_LABELS,
   buildUsageCsv,
   buildUsageReportEmbed,
+  formatForecastAndComparison,
   formatLast7DaysChart,
   formatMonthKey,
   generateUsageAiComment,
+  getPreviousMonthKeyFromStr,
   type UsageExportType,
 } from "../discord/usage.js";
 import {
@@ -168,14 +170,22 @@ export const usageCommand: SlashCommand = {
       }
 
       const monthKey = monthInput || currentMonth;
+      const isCurrentMonth = monthKey === currentMonth;
       const bucket = getMonthlyUsage(monthKey);
+      const prevMonthKey = getPreviousMonthKeyFromStr(monthKey);
+      const forecastText = formatForecastAndComparison({
+        bucket,
+        previousMonthBucket: getMonthlyUsage(prevMonthKey),
+        previousMonthKey: prevMonthKey,
+        isCurrentMonth,
+        now,
+      });
       const todayKey = formatLocalDateKey(now);
-      const todayBucket =
-        monthKey === currentMonth ? getDailyUsage(todayKey) : undefined;
-      const recentDailyChart =
-        monthKey === currentMonth ? formatLast7DaysChart(now) : undefined;
-      const periodLabel =
-        monthKey === currentMonth ? `${monthKey}（今月累計）` : monthKey;
+      const todayBucket = isCurrentMonth ? getDailyUsage(todayKey) : undefined;
+      const recentDailyChart = isCurrentMonth
+        ? formatLast7DaysChart(now)
+        : undefined;
+      const periodLabel = isCurrentMonth ? `${monthKey}（今月累計）` : monthKey;
 
       if (bucket.requests > 0) {
         await interaction.deferReply({ ephemeral: !isPublic });
@@ -186,6 +196,7 @@ export const usageCommand: SlashCommand = {
           bucket,
           todayBucket,
           todayLabel: todayKey,
+          forecastText,
           recentDailyChart,
           aiComment,
           footer: "定期通知の設定は /usage notify set で行えます",
@@ -198,6 +209,7 @@ export const usageCommand: SlashCommand = {
           bucket,
           todayBucket,
           todayLabel: todayKey,
+          forecastText,
           recentDailyChart,
           footer: "定期通知の設定は /usage notify set で行えます",
         });

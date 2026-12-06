@@ -4,6 +4,7 @@ import {
   buildUsageCsv,
   estimateUsageCostUsd,
   formatFeatureBreakdown,
+  formatForecastAndComparison,
   formatLast7DaysChart,
   formatTopUsers,
   getPreviousMonthKey,
@@ -179,5 +180,31 @@ describe("usage helpers", () => {
     );
     assert.match(chart, /11\/30 ░░░░░░░░/);
     assert.match(chart, /12\/06 ████████  42\.0k \( 18回\)/);
+  });
+
+  it("月末着地予測と前月比（増減%）を正しく計算できる", () => {
+    const base: UsageBucket = {
+      requests: 10,
+      promptTokens: 50_000,
+      candidatesTokens: 25_000,
+      thoughtsTokens: 25_000,
+      totalTokens: 100_000,
+      byModel: {},
+    };
+    const prev: UsageBucket = {
+      ...base,
+      totalTokens: 200_000,
+    };
+    // 2026年12月（31日間）の15日目 → 100,000 * 31 / 15 = 206,667 → 前月比 +3%
+    const text = formatForecastAndComparison({
+      bucket: base,
+      previousMonthBucket: prev,
+      previousMonthKey: "2026-11",
+      isCurrentMonth: true,
+      now: new Date(2026, 11, 15),
+    });
+    assert.ok(text);
+    assert.match(text, /月末着地予測.*206,667/);
+    assert.match(text, /\+3%/);
   });
 });

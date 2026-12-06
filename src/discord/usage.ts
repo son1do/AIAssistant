@@ -192,6 +192,71 @@ export function getPreviousMonthKey(date: Date): string {
   return formatMonthKey(prev);
 }
 
+export function getPreviousMonthKeyFromStr(monthKey: string): string {
+  const [yStr, mStr] = monthKey.split("-");
+  const y = Number(yStr);
+  const m = Number(mStr);
+  if (!Number.isFinite(y) || !Number.isFinite(m)) return monthKey;
+  return getPreviousMonthKey(new Date(y, m - 1, 1));
+}
+
+export function formatForecastAndComparison(options: {
+  bucket: UsageBucket;
+  previousMonthBucket: UsageBucket;
+  previousMonthKey: string;
+  isCurrentMonth: boolean;
+  now?: Date;
+}): string | undefined {
+  const {
+    bucket,
+    previousMonthBucket,
+    previousMonthKey,
+    isCurrentMonth,
+    now = new Date(),
+  } = options;
+  if (bucket.requests === 0 && previousMonthBucket.requests === 0) {
+    return undefined;
+  }
+
+  const lines: string[] = [];
+  let compareTargetTokens = bucket.totalTokens;
+
+  if (isCurrentMonth && bucket.requests > 0) {
+    const elapsedDays = Math.max(1, now.getDate());
+    const daysInMonth = new Date(
+      now.getFullYear(),
+      now.getMonth() + 1,
+      0,
+    ).getDate();
+    const scale = daysInMonth / elapsedDays;
+    const projectedTokens = Math.round(bucket.totalTokens * scale);
+    const projectedRequests = Math.round(bucket.requests * scale);
+    const projectedCostUsd = estimateUsageCostUsd(bucket) * scale;
+    compareTargetTokens = projectedTokens;
+
+    lines.push(
+      `🔮 **月末着地予測**: 約 **${projectedTokens.toLocaleString("ja-JP")}** tokens / 約 **${projectedRequests.toLocaleString("ja-JP")}回**（目安 **${formatCostSummary(projectedCostUsd)}**）`,
+    );
+  }
+
+  if (previousMonthBucket.totalTokens > 0) {
+    const diffPct = Math.round(
+      ((compareTargetTokens - previousMonthBucket.totalTokens) /
+        previousMonthBucket.totalTokens) *
+        100,
+    );
+    const sign = diffPct >= 0 ? "+" : "";
+    const basisNote = isCurrentMonth ? "予測ペース比・" : "";
+    lines.push(
+      `📊 **前月比 (${previousMonthKey})**: **${sign}${diffPct}%**（${basisNote}前月 ${previousMonthBucket.totalTokens.toLocaleString("ja-JP")} tokens）`,
+    );
+  } else {
+    lines.push(`📊 **前月比 (${previousMonthKey})**: 前月データなし`);
+  }
+
+  return lines.join("\n");
+}
+
 export function formatModelBreakdown(
   bucket: UsageBucket,
   limit = 6,
@@ -338,6 +403,7 @@ export function buildUsageReportEmbed(options: {
   bucket: UsageBucket;
   todayBucket?: UsageBucket;
   todayLabel?: string;
+  forecastText?: string;
   recentDailyChart?: string;
   aiComment?: string;
   footer?: string;
@@ -348,6 +414,7 @@ export function buildUsageReportEmbed(options: {
     bucket,
     todayBucket,
     todayLabel,
+    forecastText,
     recentDailyChart,
     aiComment,
     footer,
@@ -369,6 +436,13 @@ export function buildUsageReportEmbed(options: {
         "_※ 無料枠（Free tier）利用時は実際の課金額は ¥0 です_",
       ].join("\n"),
     );
+
+  if (forecastText) {
+    embed.addFields({
+      name: "🔮 着地予測 ＆ 前月比",
+      value: forecastText.slice(0, 1020),
+    });
+  }
 
   if (todayBucket && todayLabel) {
     const todayCost = estimateUsageCostUsd(todayBucket);
@@ -449,6 +523,14 @@ async function processDueUsageNotifies(client: Client): Promise<void> {
       const periodLabel = isMonthly
         ? `${monthKey}（先月確定分）`
         : `${monthKey}（今月累計）`;
+      const prevMonthKey = getPreviousMonthKeyFromStr(monthKey);
+      const forecastText = formatForecastAndComparison({
+        bucket,
+        previousMonthBucket: getMonthlyUsage(prevMonthKey),
+        previousMonthKey: prevMonthKey,
+        isCurrentMonth: !isMonthly,
+        now,
+      });
       const aiComment = await generateUsageAiComment(periodLabel, bucket);
 
       const embed = buildUsageReportEmbed({
@@ -459,6 +541,7 @@ async function processDueUsageNotifies(client: Client): Promise<void> {
         bucket,
         todayBucket,
         todayLabel: todayKey,
+        forecastText,
         recentDailyChart: isMonthly ? undefined : formatLast7DaysChart(now),
         aiComment,
         footer: `定期通知: ${USAGE_FREQUENCY_LABELS[cfg.frequency]}（${cfg.time}）｜停止は /usage notify off`,

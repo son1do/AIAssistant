@@ -10,6 +10,7 @@ import {
 import {
   USAGE_FREQUENCY_LABELS,
   buildUsageCsv,
+  buildUsageReportComponents,
   buildUsageReportEmbed,
   formatForecastAndComparison,
   formatLast7DaysChart,
@@ -186,6 +187,7 @@ export const usageCommand: SlashCommand = {
         ? formatLast7DaysChart(now)
         : undefined;
       const periodLabel = isCurrentMonth ? `${monthKey}（今月累計）` : monthKey;
+      const components = buildUsageReportComponents(monthKey, now);
 
       if (bucket.requests > 0) {
         await interaction.deferReply({ ephemeral: !isPublic });
@@ -201,7 +203,7 @@ export const usageCommand: SlashCommand = {
           aiComment,
           footer: "定期通知の設定は /usage notify set で行えます",
         });
-        await interaction.editReply({ embeds: [embed] });
+        await interaction.editReply({ embeds: [embed], components });
       } else {
         const embed = buildUsageReportEmbed({
           title: `📊 Gemini API 使用量レポート（${monthKey}）`,
@@ -213,7 +215,11 @@ export const usageCommand: SlashCommand = {
           recentDailyChart,
           footer: "定期通知の設定は /usage notify set で行えます",
         });
-        await interaction.reply({ embeds: [embed], ephemeral: !isPublic });
+        await interaction.reply({
+          embeds: [embed],
+          components,
+          ephemeral: !isPublic,
+        });
       }
       return;
     }

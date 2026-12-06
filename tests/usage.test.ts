@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   buildUsageCsv,
+  buildUsageReportComponents,
   estimateUsageCostUsd,
   formatFeatureBreakdown,
   formatForecastAndComparison,
@@ -10,6 +11,7 @@ import {
   formatHourlyActivity,
   formatLast7DaysChart,
   formatTopUsers,
+  getNextMonthKeyFromStr,
   getPreviousMonthKey,
   isUsageNotifyDue,
 } from "../src/discord/usage.js";
@@ -283,5 +285,34 @@ describe("usage helpers", () => {
     assert.ok(result);
     assert.match(result, /ピーク時間帯.*21時〜24時.*80%/);
     assert.match(result, /21-24 ████████  80% \(  8回\)/);
+  });
+
+  it("翌月の YYYY-MM キーを年跨ぎも含めて計算でき、操作ボタンの有効/無効を正しく構築できる", () => {
+    assert.equal(getNextMonthKeyFromStr("2026-11"), "2026-12");
+    assert.equal(getNextMonthKeyFromStr("2026-12"), "2027-01");
+
+    const now = new Date(2026, 11, 6); // 2026-12
+    const currentRows = buildUsageReportComponents("2026-12", now);
+    assert.equal(currentRows.length, 1);
+    const currentButtons = currentRows[0].toJSON().components as Array<{
+      custom_id?: string;
+      disabled?: boolean;
+    }>;
+    assert.equal(currentButtons.length, 3);
+    assert.equal(currentButtons[0].custom_id, "usage_nav_2026-11");
+    assert.equal(currentButtons[0].disabled, undefined);
+    assert.equal(currentButtons[1].custom_id, "usage_nav_2027-01");
+    assert.equal(currentButtons[1].disabled, true);
+    assert.equal(currentButtons[2].custom_id, "usage_csv_2026-12");
+
+    const pastRows = buildUsageReportComponents("2026-11", now);
+    const pastButtons = pastRows[0].toJSON().components as Array<{
+      custom_id?: string;
+      disabled?: boolean;
+    }>;
+    assert.equal(pastButtons[0].custom_id, "usage_nav_2026-10");
+    assert.equal(pastButtons[1].custom_id, "usage_nav_2026-12");
+    assert.equal(pastButtons[1].disabled, false);
+    assert.equal(pastButtons[2].custom_id, "usage_csv_2026-11");
   });
 });

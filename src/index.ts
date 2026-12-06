@@ -24,7 +24,10 @@ import {
 } from "./discord/rankingGame.js";
 import { startReminderScheduler } from "./discord/reminders.js";
 import { handleRpgButton } from "./discord/rpgGame.js";
-import { startUsageNotifyScheduler } from "./discord/usage.js";
+import {
+  handleUsageButton,
+  startUsageNotifyScheduler,
+} from "./discord/usage.js";
 import {
   handleSurvivalButton,
   handleSurvivalModal,
@@ -136,6 +139,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
         if (await handleInsiderButton(interaction)) return;
         if (await handleCodenamesButton(interaction)) return;
         if (await handleAnisonButton(interaction)) return;
+        if (await handleUsageButton(interaction)) return;
         await handleIntroButton(interaction);
         return;
       }

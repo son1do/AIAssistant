@@ -1,6 +1,15 @@
-import { EmbedBuilder, type Client } from "discord.js";
+import {
+  ActionRowBuilder,
+  AttachmentBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  EmbedBuilder,
+  type ButtonInteraction,
+  type Client,
+} from "discord.js";
 import { generateUsageSummaryComment } from "../gemini.js";
 import {
+  getAllDailyUsage,
   getAllUsageNotifies,
   getDailyUsage,
   getMonthlyUsage,
@@ -198,6 +207,14 @@ export function getPreviousMonthKeyFromStr(monthKey: string): string {
   const m = Number(mStr);
   if (!Number.isFinite(y) || !Number.isFinite(m)) return monthKey;
   return getPreviousMonthKey(new Date(y, m - 1, 1));
+}
+
+export function getNextMonthKeyFromStr(monthKey: string): string {
+  const [yStr, mStr] = monthKey.split("-");
+  const y = Number(yStr);
+  const m = Number(mStr);
+  if (!Number.isFinite(y) || !Number.isFinite(m)) return monthKey;
+  return formatMonthKey(new Date(y, m, 1));
 }
 
 export function formatForecastAndComparison(options: {
@@ -628,6 +645,150 @@ export function buildUsageReportEmbed(options: {
   return embed;
 }
 
+export function buildUsageReportComponents(
+  monthKey: string,
+  now = new Date(),
+): ActionRowBuilder<ButtonBuilder>[] {
+  const currentMonthKey = formatMonthKey(now);
+  const prevMonthKey = getPreviousMonthKeyFromStr(monthKey);
+  const nextMonthKey = getNextMonthKeyFromStr(monthKey);
+  const isAtOrAfterCurrentMonth = monthKey >= currentMonthKey;
+
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`usage_nav_${prevMonthKey}`)
+      .setLabel(`先月 (${prevMonthKey})`)
+      .setEmoji("◀️")
+      .setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId(`usage_nav_${nextMonthKey}`)
+      .setLabel(`翌月 (${nextMonthKey})`)
+      .setEmoji("▶️")
+      .setStyle(ButtonStyle.Secondary)
+      .setDisabled(isAtOrAfterCurrentMonth),
+    new ButtonBuilder()
+      .setCustomId(`usage_csv_${monthKey}`)
+      .setLabel("CSV出力")
+      .setEmoji("📁")
+      .setStyle(ButtonStyle.Primary),
+  );
+
+  return [row];
+}
+
+export async function handleUsageButton(
+  interaction: ButtonInteraction,
+): Promise<boolean> {
+  if (!interaction.customId.startsWith("usage_")) return false;
+
+  const navMatch = /^usage_nav_(\d{4}-(0[1-9]|1[0-2]))$/.exec(
+    interaction.customId,
+  );
+  if (navMatch) {
+    const monthKey = navMatch[1];
+    const now = new Date();
+    const currentMonth = formatMonthKey(now);
+    const isCurrentMonth = monthKey === currentMonth;
+    const bucket = getMonthlyUsage(monthKey);
+    const prevMonthKey = getPreviousMonthKeyFromStr(monthKey);
+    const forecastText = formatForecastAndComparison({
+      bucket,
+      previousMonthBucket: getMonthlyUsage(prevMonthKey),
+      previousMonthKey: prevMonthKey,
+      isCurrentMonth,
+      now,
+    });
+    const todayKey = formatLocalDateKey(now);
+    const todayBucket = isCurrentMonth ? getDailyUsage(todayKey) : undefined;
+    const recentDailyChart = isCurrentMonth
+      ? formatLast7DaysChart(now)
+      : undefined;
+    const periodLabel = isCurrentMonth ? `${monthKey}（今月累計）` : monthKey;
+    const components = buildUsageReportComponents(monthKey, now);
+
+    if (bucket.requests > 0) {
+      await interaction.deferUpdate();
+      const aiComment = await generateUsageAiComment(periodLabel, bucket);
+      const embed = buildUsageReportEmbed({
+        title: `📊 Gemini API 使用量レポート（${monthKey}）`,
+        periodLabel,
+        bucket,
+        todayBucket,
+        todayLabel: todayKey,
+        forecastText,
+        recentDailyChart,
+        aiComment,
+        footer: "定期通知の設定は /usage notify set で行えます",
+      });
+      await interaction.editReply({ embeds: [embed], components });
+    } else {
+      const embed = buildUsageReportEmbed({
+        title: `📊 Gemini API 使用量レポート（${monthKey}）`,
+        periodLabel,
+        bucket,
+        todayBucket,
+        todayLabel: todayKey,
+        forecastText,
+        recentDailyChart,
+        footer: "定期通知の設定は /usage notify set で行えます",
+      });
+      await interaction.update({ embeds: [embed], components });
+    }
+    return true;
+  }
+
+  const csvMatch = /^usage_csv_(\d{4}-(0[1-9]|1[0-2]))$/.exec(
+    interaction.customId,
+  );
+  if (csvMatch) {
+    const monthKey = csvMatch[1];
+    const dailyCsv = buildUsageCsv("daily", {
+      daily: getAllDailyUsage(),
+      monthKey,
+    });
+    const featureCsv = buildUsageCsv("feature", {
+      monthKey,
+      monthBucket: getMonthlyUsage(monthKey),
+    });
+
+    const files: AttachmentBuilder[] = [];
+    const summaryParts: string[] = [];
+    if (dailyCsv.rowCount > 0) {
+      files.push(
+        new AttachmentBuilder(Buffer.from(dailyCsv.csv, "utf-8"), {
+          name: dailyCsv.filename,
+        }),
+      );
+      summaryParts.push(`日別推移（${dailyCsv.rowCount}行）`);
+    }
+    if (featureCsv.rowCount > 0) {
+      files.push(
+        new AttachmentBuilder(Buffer.from(featureCsv.csv, "utf-8"), {
+          name: featureCsv.filename,
+        }),
+      );
+      summaryParts.push(`機能別内訳（${featureCsv.rowCount}行）`);
+    }
+
+    if (files.length === 0) {
+      await interaction.reply({
+        content: `**${monthKey}** の出力対象データはまだありません。`,
+        ephemeral: true,
+      });
+      return true;
+    }
+
+    await interaction.reply({
+      content: `📁 **${monthKey}** の使用量 CSV（${summaryParts.join("・")}）を出力しました（Excel でそのまま開けます）。`,
+      files,
+      ephemeral: true,
+    });
+    return true;
+  }
+
+  return false;
+}
+
 export function isUsageNotifyDue(
   cfg: UsageNotifyConfig,
   now: Date,
@@ -687,13 +848,15 @@ async function processDueUsageNotifies(client: Client): Promise<void> {
         footer: `定期通知: ${USAGE_FREQUENCY_LABELS[cfg.frequency]}（${cfg.time}）｜停止は /usage notify off`,
       });
 
+      const components = buildUsageReportComponents(monthKey, now);
+
       if (cfg.targetType === "dm") {
         const user = await client.users.fetch(cfg.targetId);
-        await user.send({ embeds: [embed] });
+        await user.send({ embeds: [embed], components });
       } else {
         const channel = await client.channels.fetch(cfg.targetId);
         if (channel && channel.isTextBased() && "send" in channel) {
-          await channel.send({ embeds: [embed] });
+          await channel.send({ embeds: [embed], components });
         }
       }
       console.log(

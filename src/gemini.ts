@@ -447,6 +447,80 @@ export async function transcribeAndSummarizeAudioStream(
   return appendFallbackNotice(replyText, primaryModel, usedModel);
 }
 
+export type YouTubeSummaryStyle = "summary" | "timestamps" | "three_lines";
+
+export async function analyzeYouTubeStream(
+  channelId: string,
+  canonicalUrl: string,
+  style: YouTubeSummaryStyle = "summary",
+  prompt?: string,
+  onText?: (accumulatedText: string) => void,
+): Promise<string> {
+  const styleInstruction = prompt
+    ? `ユーザーからの質問・指示に、動画内の該当箇所のタイムスタンプ（MM:SS 形式）を添えて日本語で分かりやすく回答してください。\n質問・指示: ${prompt}`
+    : style === "timestamps"
+      ? [
+          "この YouTube 動画の内容を時系列で整理し、チャプター・見どころのタイムスタンプ一覧を日本語で作成してください。",
+          "出力形式:",
+          "### ⏱️ タイムスタンプ・チャプター一覧",
+          "- MM:SS **トピック見出し** — 内容の簡潔な説明（5〜10件程度）",
+          "",
+          "### 💡 全体のひとことまとめ",
+          "（1〜2文で総括）",
+        ].join("\n")
+      : style === "three_lines"
+        ? [
+            "この YouTube 動画の内容を日本語で超簡潔にまとめてください。",
+            "出力形式:",
+            "### 📝 3行まとめ",
+            "1. ...",
+            "2. ...",
+            "3. ...",
+            "",
+            "### ⭐ いちばんの見どころ",
+            "- MM:SS 見どころの一言説明",
+          ].join("\n")
+        : [
+            "この YouTube 動画の内容を日本語で分かりやすく要約し、見どころのタイムスタンプを抽出してください。",
+            "出力形式:",
+            "### 📝 動画の要点まとめ",
+            "- ...（重要なポイントを 3〜6 点）",
+            "",
+            "### ⏱️ 見どころ・タイムスタンプ",
+            "- MM:SS 見どころの内容（4〜8 件）",
+          ].join("\n");
+
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          fileData: {
+            fileUri: canonicalUrl,
+          },
+        },
+        {
+          text: styleInstruction,
+        },
+      ],
+    },
+  ];
+
+  const primaryModel = getChannelModel(channelId);
+  const { text, usedModel } = await streamWithRetry(
+    contents,
+    {
+      label: `Gemini YouTube (${prompt ? "custom" : style})`,
+      model: primaryModel,
+      thinkingLevel: ThinkingLevel.LOW,
+    },
+    onText,
+  );
+
+  const replyText = text || "（動画の内容を解析できませんでした）";
+  return appendFallbackNotice(replyText, primaryModel, usedModel);
+}
+
 export async function translateText(
   text: string,
   targetLanguage: string,

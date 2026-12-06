@@ -47,7 +47,8 @@ export const helpCommand: SlashCommand = {
           name: "🔍 調査・要約・通知",
           value: [
             "• **`/search query`**: Google 検索で最新情報を出典リンク付きで調査",
-            "• **`/url url [prompt] [style]`**: Web 記事・ドキュメントを読み込んで要約＆質問",
+            "• **`/url url [prompt] [style]`**: Web 記事・ドキュメント（YouTube も自動対応）を読み込んで要約＆質問",
+            "• **`/yt url [style] [prompt]`**: YouTube 動画の要点まとめ＆クリック可能なタイムスタンプ一覧を抽出",
             "• **`/summarize [count] [focus]`**: 直近 5〜100 件の会話を要約",
             "• **`/remind add|list|cancel`**: 単発＆繰り返し（`30m`, `毎日 22:00`, `毎週月曜 09:00`, `毎月25日` 等）のリマインダー通知",
             "• **`/digest set|status|now|off`**: 毎日指定時刻に最新ニュース・天気を自動投稿",

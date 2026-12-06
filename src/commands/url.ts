@@ -3,7 +3,15 @@ import {
   type ChatInputCommandInteraction,
 } from "discord.js";
 import { createStreamUpdater, formatErrorMessage } from "../discord/stream.js";
-import { analyzeUrlStream, type UrlSummaryStyle } from "../gemini.js";
+import {
+  linkifyYouTubeTimestamps,
+  parseYouTubeUrl,
+} from "../discord/youtube.js";
+import {
+  analyzeUrlStream,
+  analyzeYouTubeStream,
+  type UrlSummaryStyle,
+} from "../gemini.js";
 import { splitMessage } from "../utils.js";
 import type { SlashCommand } from "./index.js";
 
@@ -70,17 +78,31 @@ export const urlCommand: SlashCommand = {
     );
 
     try {
-      const answer = await analyzeUrlStream(
-        interaction.channelId,
-        url,
-        style,
-        prompt,
-        (text) => updater.push(text),
-      );
+      const yt = parseYouTubeUrl(url);
+      const answer = yt
+        ? await analyzeYouTubeStream(
+            interaction.channelId,
+            yt.canonicalUrl,
+            style === "three_lines" ? "three_lines" : "summary",
+            prompt,
+            (text) => updater.push(text),
+          )
+        : await analyzeUrlStream(
+            interaction.channelId,
+            url,
+            style,
+            prompt,
+            (text) => updater.push(text),
+          );
       await updater.stop();
 
-      const header = `🔗 **対象ページ**: <${url}>\n\n`;
-      const chunks = splitMessage(header + answer);
+      const body = yt
+        ? linkifyYouTubeTimestamps(answer, yt.canonicalUrl)
+        : answer;
+      const header = yt
+        ? `📺 **対象動画**: <${yt.canonicalUrl}>\n\n`
+        : `🔗 **対象ページ**: <${url}>\n\n`;
+      const chunks = splitMessage(header + body);
       await interaction.editReply(chunks[0]);
       for (const chunk of chunks.slice(1)) {
         await interaction.followUp(chunk);

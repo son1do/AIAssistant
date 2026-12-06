@@ -49,6 +49,7 @@ import { turtleCommand } from "./turtle.js";
 import { urlCommand } from "./url.js";
 import { usageCommand } from "./usage.js";
 import { wordwolfCommand } from "./wordwolf.js";
+import { ytCommand } from "./yt.js";
 
 export interface SlashCommand {
   data: Pick<SlashCommandOptionsOnlyBuilder, "name" | "toJSON">;
@@ -61,6 +62,7 @@ const commandList: SlashCommand[] = [
   searchCommand,
   summarizeCommand,
   urlCommand,
+  ytCommand,
   personaCommand,
   thinkingCommand,
   modelCommand,

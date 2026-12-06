@@ -104,6 +104,30 @@ export interface SynchroServerStats {
   pairs: Record<string, SynchroPairRecord>;
 }
 
+export interface UsageCounter {
+  requests: number;
+  promptTokens: number;
+  candidatesTokens: number;
+  thoughtsTokens: number;
+  totalTokens: number;
+}
+
+export interface UsageBucket extends UsageCounter {
+  byModel: Record<string, UsageCounter>;
+}
+
+export type UsageNotifyFrequency = "monthly" | "weekly" | "daily";
+export type UsageNotifyTargetType = "channel" | "dm";
+
+export interface UsageNotifyConfig {
+  id: string;
+  targetType: UsageNotifyTargetType;
+  targetId: string;
+  frequency: UsageNotifyFrequency;
+  time: string; // "HH:MM"
+  lastSentDate?: string; // "YYYY-MM-DD"
+}
+
 interface PersistedState {
   personas?: Record<string, PersonaConfig>;
   thinkingLevels?: Record<string, ThinkingLevelKey>;
@@ -116,6 +140,9 @@ interface PersistedState {
   ogiriStats?: Record<string, Record<string, OgiriUserCareerStats>>;
   ogiriHallOfFame?: Record<string, OgiriHallOfFameEntry[]>;
   synchroStats?: Record<string, SynchroServerStats>;
+  usageDaily?: Record<string, UsageBucket>;
+  usageMonthly?: Record<string, UsageBucket>;
+  usageNotifies?: Record<string, UsageNotifyConfig>;
 }
 
 // --- 会話履歴 ---
@@ -612,6 +639,150 @@ export function getSynchroServerStats(
   return synchroStatsStore.get(scopeId);
 }
 
+// --- Gemini API 使用量・定期通知 ---
+const usageDailyStore = new Map<string, UsageBucket>();
+const usageMonthlyStore = new Map<string, UsageBucket>();
+const usageNotifyStore = new Map<string, UsageNotifyConfig>();
+const MAX_DAILY_USAGE_DAYS = 90;
+
+function createEmptyCounter(): UsageCounter {
+  return {
+    requests: 0,
+    promptTokens: 0,
+    candidatesTokens: 0,
+    thoughtsTokens: 0,
+    totalTokens: 0,
+  };
+}
+
+function createEmptyUsageBucket(): UsageBucket {
+  return {
+    ...createEmptyCounter(),
+    byModel: {},
+  };
+}
+
+function addToCounter(target: UsageCounter, delta: UsageCounter): void {
+  target.requests += delta.requests;
+  target.promptTokens += delta.promptTokens;
+  target.candidatesTokens += delta.candidatesTokens;
+  target.thoughtsTokens += delta.thoughtsTokens;
+  target.totalTokens += delta.totalTokens;
+}
+
+function addToUsageBucket(
+  store: Map<string, UsageBucket>,
+  key: string,
+  model: string,
+  delta: UsageCounter,
+): void {
+  const bucket = store.get(key) ?? createEmptyUsageBucket();
+  addToCounter(bucket, delta);
+  const modelCounter = bucket.byModel[model] ?? createEmptyCounter();
+  addToCounter(modelCounter, delta);
+  bucket.byModel[model] = modelCounter;
+  store.set(key, bucket);
+}
+
+function formatDateKeyLocal(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function formatMonthKeyLocal(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  return `${y}-${m}`;
+}
+
+export function recordGeminiUsage(
+  model: string,
+  usage?: {
+    promptTokenCount?: number;
+    candidatesTokenCount?: number;
+    thoughtsTokenCount?: number;
+    totalTokenCount?: number;
+  },
+  now = new Date(),
+): void {
+  const promptTokens =
+    typeof usage?.promptTokenCount === "number" && usage.promptTokenCount > 0
+      ? usage.promptTokenCount
+      : 0;
+  const candidatesTokens =
+    typeof usage?.candidatesTokenCount === "number" &&
+    usage.candidatesTokenCount > 0
+      ? usage.candidatesTokenCount
+      : 0;
+  const thoughtsTokens =
+    typeof usage?.thoughtsTokenCount === "number" &&
+    usage.thoughtsTokenCount > 0
+      ? usage.thoughtsTokenCount
+      : 0;
+  const totalTokens =
+    typeof usage?.totalTokenCount === "number" && usage.totalTokenCount > 0
+      ? usage.totalTokenCount
+      : promptTokens + candidatesTokens + thoughtsTokens;
+
+  const delta: UsageCounter = {
+    requests: 1,
+    promptTokens,
+    candidatesTokens,
+    thoughtsTokens,
+    totalTokens,
+  };
+
+  addToUsageBucket(usageDailyStore, formatDateKeyLocal(now), model, delta);
+  addToUsageBucket(usageMonthlyStore, formatMonthKeyLocal(now), model, delta);
+
+  // 日別履歴は直近90日分のみ保持
+  if (usageDailyStore.size > MAX_DAILY_USAGE_DAYS) {
+    const sortedKeys = [...usageDailyStore.keys()].sort();
+    const removeCount = sortedKeys.length - MAX_DAILY_USAGE_DAYS;
+    for (let i = 0; i < removeCount; i++) {
+      usageDailyStore.delete(sortedKeys[i]);
+    }
+  }
+
+  persistState();
+}
+
+export function getDailyUsage(dateKey: string): UsageBucket {
+  return usageDailyStore.get(dateKey) ?? createEmptyUsageBucket();
+}
+
+export function getMonthlyUsage(monthKey: string): UsageBucket {
+  return usageMonthlyStore.get(monthKey) ?? createEmptyUsageBucket();
+}
+
+export function setUsageNotify(cfg: UsageNotifyConfig): void {
+  usageNotifyStore.set(cfg.id, cfg);
+  persistState();
+}
+
+export function removeUsageNotify(id: string): boolean {
+  const deleted = usageNotifyStore.delete(id);
+  if (deleted) persistState();
+  return deleted;
+}
+
+export function getUsageNotify(id: string): UsageNotifyConfig | undefined {
+  return usageNotifyStore.get(id);
+}
+
+export function getAllUsageNotifies(): UsageNotifyConfig[] {
+  return [...usageNotifyStore.values()];
+}
+
+export function markUsageNotifySent(id: string, dateKey: string): void {
+  const entry = usageNotifyStore.get(id);
+  if (!entry) return;
+  entry.lastSentDate = dateKey;
+  persistState();
+}
+
 export function getStateStats() {
   let totalMemories = 0;
   for (const list of memoryStore.values()) {
@@ -648,6 +819,9 @@ function persistState(): void {
       ogiriStats: Object.fromEntries(ogiriStatsStore),
       ogiriHallOfFame: Object.fromEntries(ogiriHallOfFameStore),
       synchroStats: Object.fromEntries(synchroStatsStore),
+      usageDaily: Object.fromEntries(usageDailyStore),
+      usageMonthly: Object.fromEntries(usageMonthlyStore),
+      usageNotifies: Object.fromEntries(usageNotifyStore),
     };
 
     const tmpPath = `${STATE_FILE_PATH}.tmp`;
@@ -896,6 +1070,80 @@ function loadState(): void {
           users,
           pairs,
         });
+      }
+    }
+
+    const parseUsageBucket = (raw: unknown): UsageBucket | null => {
+      if (!raw || typeof raw !== "object") return null;
+      const b = raw as Partial<UsageBucket>;
+      if (typeof b.requests !== "number") return null;
+      const byModel: Record<string, UsageCounter> = {};
+      if (b.byModel && typeof b.byModel === "object") {
+        for (const [mName, mc] of Object.entries(b.byModel)) {
+          if (mc && typeof mc.requests === "number") {
+            byModel[mName] = {
+              requests: mc.requests,
+              promptTokens:
+                typeof mc.promptTokens === "number" ? mc.promptTokens : 0,
+              candidatesTokens:
+                typeof mc.candidatesTokens === "number"
+                  ? mc.candidatesTokens
+                  : 0,
+              thoughtsTokens:
+                typeof mc.thoughtsTokens === "number" ? mc.thoughtsTokens : 0,
+              totalTokens:
+                typeof mc.totalTokens === "number" ? mc.totalTokens : 0,
+            };
+          }
+        }
+      }
+      return {
+        requests: b.requests,
+        promptTokens: typeof b.promptTokens === "number" ? b.promptTokens : 0,
+        candidatesTokens:
+          typeof b.candidatesTokens === "number" ? b.candidatesTokens : 0,
+        thoughtsTokens:
+          typeof b.thoughtsTokens === "number" ? b.thoughtsTokens : 0,
+        totalTokens: typeof b.totalTokens === "number" ? b.totalTokens : 0,
+        byModel,
+      };
+    };
+
+    if (parsed.usageDaily && typeof parsed.usageDaily === "object") {
+      for (const [dateKey, raw] of Object.entries(parsed.usageDaily)) {
+        const bucket = parseUsageBucket(raw);
+        if (bucket) usageDailyStore.set(dateKey, bucket);
+      }
+    }
+
+    if (parsed.usageMonthly && typeof parsed.usageMonthly === "object") {
+      for (const [monthKey, raw] of Object.entries(parsed.usageMonthly)) {
+        const bucket = parseUsageBucket(raw);
+        if (bucket) usageMonthlyStore.set(monthKey, bucket);
+      }
+    }
+
+    if (parsed.usageNotifies && typeof parsed.usageNotifies === "object") {
+      for (const [id, n] of Object.entries(parsed.usageNotifies)) {
+        if (
+          n &&
+          (n.targetType === "channel" || n.targetType === "dm") &&
+          typeof n.targetId === "string" &&
+          (n.frequency === "monthly" ||
+            n.frequency === "weekly" ||
+            n.frequency === "daily") &&
+          typeof n.time === "string"
+        ) {
+          usageNotifyStore.set(id, {
+            id,
+            targetType: n.targetType,
+            targetId: n.targetId,
+            frequency: n.frequency,
+            time: n.time,
+            lastSentDate:
+              typeof n.lastSentDate === "string" ? n.lastSentDate : undefined,
+          });
+        }
       }
     }
 

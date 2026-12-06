@@ -45,6 +45,7 @@ import { threadCommand } from "./thread.js";
 import { turingCommand } from "./turing.js";
 import { turtleCommand } from "./turtle.js";
 import { urlCommand } from "./url.js";
+import { usageCommand } from "./usage.js";
 import { wordwolfCommand } from "./wordwolf.js";
 
 export interface SlashCommand {
@@ -88,6 +89,7 @@ const commandList: SlashCommand[] = [
   digestCommand,
   resetCommand,
   statusCommand,
+  usageCommand,
   helpCommand,
 ];
 

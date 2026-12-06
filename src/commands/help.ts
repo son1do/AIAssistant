@@ -92,7 +92,7 @@ export const helpCommand: SlashCommand = {
             "• **`/thinking [level]`**: 思考レベル（Low / Medium / High）を切り替え",
             "• **`/model [preset] [custom]`**: 使用する Gemini モデルを切り替え",
             "• **`/memory add|list|remove|clear`**: チャンネルの前提知識・メモを記憶",
-            "• **`/reset`**: 会話履歴リセット / **`/status`**: 稼働状況 / **`/help`**: ヘルプ",
+            "• **`/reset`**: 会話履歴リセット / **`/status`**: 稼働状況＆使用量 / **`/usage now|notify`**: 使用量レポート＆定期通知 / **`/help`**: ヘルプ",
           ].join("\n"),
         },
         {

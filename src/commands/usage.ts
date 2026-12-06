@@ -1,0 +1,251 @@
+import {
+  SlashCommandBuilder,
+  type ChatInputCommandInteraction,
+} from "discord.js";
+import {
+  formatLocalDateKey,
+  parseDailyTime,
+} from "../discord/digestTime.js";
+import {
+  USAGE_FREQUENCY_LABELS,
+  buildUsageReportEmbed,
+  formatMonthKey,
+} from "../discord/usage.js";
+import {
+  getDailyUsage,
+  getMonthlyUsage,
+  getUsageNotify,
+  removeUsageNotify,
+  setUsageNotify,
+  type UsageNotifyFrequency,
+  type UsageNotifyTargetType,
+} from "../state.js";
+import type { SlashCommand } from "./index.js";
+
+const DEFAULT_NOTIFY_TIME = "09:00";
+
+function getNotifyId(
+  targetType: UsageNotifyTargetType,
+  channelId: string,
+  userId: string,
+): string {
+  return targetType === "dm" ? `dm:${userId}` : channelId;
+}
+
+export const usageCommand: SlashCommand = {
+  data: new SlashCommandBuilder()
+    .setName("usage")
+    .setDescription("Gemini API の使用量（リクエスト数・トークン数・概算コスト）と定期通知を管理します")
+    .addSubcommand((sub) =>
+      sub
+        .setName("now")
+        .setDescription("今月（または指定月）の Gemini API 使用量レポートを表示します")
+        .addStringOption((option) =>
+          option
+            .setName("month")
+            .setDescription("確認したい月（YYYY-MM形式・省略時は今月）")
+            .setMaxLength(7)
+            .setRequired(false),
+        )
+        .addBooleanOption((option) =>
+          option
+            .setName("public")
+            .setDescription("チャンネル全員に公開表示する（省略時は自分のみ表示）")
+            .setRequired(false),
+        ),
+    )
+    .addSubcommandGroup((group) =>
+      group
+        .setName("notify")
+        .setDescription("使用量レポートの定期自動通知を設定・解除します")
+        .addSubcommand((sub) =>
+          sub
+            .setName("set")
+            .setDescription("使用量レポートの定期通知を設定します")
+            .addStringOption((option) =>
+              option
+                .setName("frequency")
+                .setDescription("通知頻度（省略時は毎月1日・先月レポート）")
+                .addChoices(
+                  { name: "毎月 1 日（先月レポート）", value: "monthly" },
+                  { name: "毎週 月曜日（今月累計）", value: "weekly" },
+                  { name: "毎日（今日＋今月累計）", value: "daily" },
+                )
+                .setRequired(false),
+            )
+            .addStringOption((option) =>
+              option
+                .setName("time")
+                .setDescription("通知時刻（HH:MM 形式・省略時は 09:00）")
+                .setMaxLength(5)
+                .setRequired(false),
+            )
+            .addStringOption((option) =>
+              option
+                .setName("target")
+                .setDescription("通知先（省略時はこのチャンネル）")
+                .addChoices(
+                  { name: "このチャンネルに通知", value: "channel" },
+                  { name: "自分のDMに通知（非公開）", value: "dm" },
+                )
+                .setRequired(false),
+            ),
+        )
+        .addSubcommand((sub) =>
+          sub
+            .setName("status")
+            .setDescription("このチャンネルおよび自分のDMの定期通知設定を確認します"),
+        )
+        .addSubcommand((sub) =>
+          sub
+            .setName("off")
+            .setDescription("使用量レポートの定期通知を解除します")
+            .addStringOption((option) =>
+              option
+                .setName("target")
+                .setDescription("解除する通知先（省略時はこのチャンネル）")
+                .addChoices(
+                  { name: "このチャンネルの通知を解除", value: "channel" },
+                  { name: "自分のDM通知を解除", value: "dm" },
+                )
+                .setRequired(false),
+            ),
+        ),
+    ),
+
+  async execute(interaction: ChatInputCommandInteraction): Promise<void> {
+    const group = interaction.options.getSubcommandGroup(false);
+    const sub = interaction.options.getSubcommand();
+
+    if (!group && sub === "now") {
+      const now = new Date();
+      const currentMonth = formatMonthKey(now);
+      const monthInput = interaction.options.getString("month")?.trim();
+      const isPublic = interaction.options.getBoolean("public") ?? false;
+
+      if (monthInput && !/^\d{4}-(0[1-9]|1[0-2])$/.test(monthInput)) {
+        await interaction.reply({
+          content: "月の形式が正しくありません。`YYYY-MM`（例: `2026-12`）で指定してください。",
+          ephemeral: true,
+        });
+        return;
+      }
+
+      const monthKey = monthInput || currentMonth;
+      const bucket = getMonthlyUsage(monthKey);
+      const todayKey = formatLocalDateKey(now);
+      const todayBucket =
+        monthKey === currentMonth ? getDailyUsage(todayKey) : undefined;
+
+      const embed = buildUsageReportEmbed({
+        title: `📊 Gemini API 使用量レポート（${monthKey}）`,
+        periodLabel:
+          monthKey === currentMonth ? `${monthKey}（今月累計）` : monthKey,
+        bucket,
+        todayBucket,
+        todayLabel: todayKey,
+        footer: "定期通知の設定は /usage notify set で行えます",
+      });
+
+      await interaction.reply({ embeds: [embed], ephemeral: !isPublic });
+      return;
+    }
+
+    if (group === "notify") {
+      if (sub === "set") {
+        const frequency =
+          (interaction.options.getString("frequency") as UsageNotifyFrequency | null) ??
+          "monthly";
+        const timeInput =
+          interaction.options.getString("time")?.trim() || DEFAULT_NOTIFY_TIME;
+        const normalizedTime = parseDailyTime(timeInput);
+        if (!normalizedTime) {
+          await interaction.reply({
+            content:
+              "時刻の形式が正しくありません。`HH:MM`（例: `09:00` や `21:30`）で指定してください。",
+            ephemeral: true,
+          });
+          return;
+        }
+
+        const targetType: UsageNotifyTargetType =
+          interaction.options.getString("target") === "dm" ? "dm" : "channel";
+        const targetId =
+          targetType === "dm" ? interaction.user.id : interaction.channelId;
+        const id = getNotifyId(
+          targetType,
+          interaction.channelId,
+          interaction.user.id,
+        );
+
+        setUsageNotify({
+          id,
+          targetType,
+          targetId,
+          frequency,
+          time: normalizedTime,
+        });
+
+        const destLabel =
+          targetType === "dm" ? "あなたの DM" : "このチャンネル";
+        await interaction.reply({
+          content: [
+            `✅ Gemini API 使用量の定期通知を設定しました！`,
+            `• **通知先**: ${destLabel}`,
+            `• **頻度**: ${USAGE_FREQUENCY_LABELS[frequency]}`,
+            `• **時刻**: 毎日/指定日の **${normalizedTime}**`,
+          ].join("\n"),
+          ephemeral: true,
+        });
+        return;
+      }
+
+      if (sub === "status") {
+        const chCfg = getUsageNotify(interaction.channelId);
+        const dmCfg = getUsageNotify(`dm:${interaction.user.id}`);
+
+        const lines: string[] = [];
+        if (chCfg) {
+          lines.push(
+            `• **このチャンネル**: ${USAGE_FREQUENCY_LABELS[chCfg.frequency]} / **${chCfg.time}**（最終送信: ${chCfg.lastSentDate ?? "まだなし"}）`,
+          );
+        } else {
+          lines.push("• **このチャンネル**: 未設定");
+        }
+        if (dmCfg) {
+          lines.push(
+            `• **あなたの DM**: ${USAGE_FREQUENCY_LABELS[dmCfg.frequency]} / **${dmCfg.time}**（最終送信: ${dmCfg.lastSentDate ?? "まだなし"}）`,
+          );
+        } else {
+          lines.push("• **あなたの DM**: 未設定");
+        }
+
+        await interaction.reply({
+          content: `📊 **使用量レポート定期通知の設定状況**\n${lines.join("\n")}`,
+          ephemeral: true,
+        });
+        return;
+      }
+
+      if (sub === "off") {
+        const targetType: UsageNotifyTargetType =
+          interaction.options.getString("target") === "dm" ? "dm" : "channel";
+        const id = getNotifyId(
+          targetType,
+          interaction.channelId,
+          interaction.user.id,
+        );
+        const removed = removeUsageNotify(id);
+        const destLabel =
+          targetType === "dm" ? "あなたの DM" : "このチャンネル";
+
+        await interaction.reply({
+          content: removed
+            ? `🛑 ${destLabel} の使用量レポート定期通知を解除しました。`
+            : `${destLabel} には使用量レポートの定期通知は設定されていません。`,
+          ephemeral: true,
+        });
+      }
+    }
+  },
+};

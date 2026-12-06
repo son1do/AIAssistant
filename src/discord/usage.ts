@@ -1,0 +1,214 @@
+import { EmbedBuilder, type Client } from "discord.js";
+import {
+  getAllUsageNotifies,
+  getDailyUsage,
+  getMonthlyUsage,
+  markUsageNotifySent,
+  type UsageBucket,
+  type UsageCounter,
+  type UsageNotifyConfig,
+  type UsageNotifyFrequency,
+} from "../state.js";
+import {
+  formatLocalDateKey,
+  formatLocalTimeHHMM,
+} from "./digestTime.js";
+
+const CHECK_INTERVAL_MS = 30_000;
+const USD_TO_JPY = 150;
+
+export const USAGE_FREQUENCY_LABELS: Record<UsageNotifyFrequency, string> = {
+  monthly: "毎月 1 日（先月レポート）",
+  weekly: "毎週 月曜日（今月累計）",
+  daily: "毎日（今日＋今月累計）",
+};
+
+interface ModelPricing {
+  inputPerMillion: number;
+  outputPerMillion: number;
+}
+
+function getModelPricing(model: string): ModelPricing {
+  const lower = model.toLowerCase();
+  if (lower.includes("lite")) {
+    return { inputPerMillion: 0.075, outputPerMillion: 0.3 };
+  }
+  if (lower.includes("pro") || lower.includes("argon")) {
+    return { inputPerMillion: 1.25, outputPerMillion: 10.0 };
+  }
+  // Flash / Hydrogen 系の標準目安レート（USD / 1M tokens）
+  return { inputPerMillion: 0.15, outputPerMillion: 0.6 };
+}
+
+export function estimateCounterCostUsd(
+  model: string,
+  counter: UsageCounter,
+): number {
+  const pricing = getModelPricing(model);
+  const outputTokens = counter.candidatesTokens + counter.thoughtsTokens;
+  return (
+    (counter.promptTokens / 1_000_000) * pricing.inputPerMillion +
+    (outputTokens / 1_000_000) * pricing.outputPerMillion
+  );
+}
+
+export function estimateUsageCostUsd(bucket: UsageBucket): number {
+  const entries = Object.entries(bucket.byModel);
+  if (entries.length === 0) {
+    return estimateCounterCostUsd("default", bucket);
+  }
+  let total = 0;
+  for (const [model, counter] of entries) {
+    total += estimateCounterCostUsd(model, counter);
+  }
+  return total;
+}
+
+export function formatCostSummary(usd: number): string {
+  const jpy = Math.round(usd * USD_TO_JPY);
+  return `$${usd.toFixed(4)}（約 ¥${jpy.toLocaleString("ja-JP")}）`;
+}
+
+export function formatMonthKey(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  return `${y}-${m}`;
+}
+
+export function getPreviousMonthKey(date: Date): string {
+  const prev = new Date(date.getFullYear(), date.getMonth() - 1, 1);
+  return formatMonthKey(prev);
+}
+
+export function formatModelBreakdown(
+  bucket: UsageBucket,
+  limit = 6,
+): string {
+  const entries = Object.entries(bucket.byModel).sort(
+    ([, a], [, b]) => b.totalTokens - a.totalTokens || b.requests - a.requests,
+  );
+  if (entries.length === 0) return "記録なし";
+  return entries
+    .slice(0, limit)
+    .map(([model, c]) => {
+      const cost = estimateCounterCostUsd(model, c);
+      return `• \`${model}\`: **${c.requests.toLocaleString("ja-JP")}回** / **${c.totalTokens.toLocaleString("ja-JP")}** tokens（$${cost.toFixed(4)}）`;
+    })
+    .join("\n");
+}
+
+export function buildUsageReportEmbed(options: {
+  title: string;
+  periodLabel: string;
+  bucket: UsageBucket;
+  todayBucket?: UsageBucket;
+  todayLabel?: string;
+  footer?: string;
+}): EmbedBuilder {
+  const { title, periodLabel, bucket, todayBucket, todayLabel, footer } =
+    options;
+  const costUsd = estimateUsageCostUsd(bucket);
+
+  const embed = new EmbedBuilder()
+    .setColor(0x4285f4)
+    .setTitle(title)
+    .setDescription(
+      [
+        `📅 **対象期間**: **${periodLabel}**`,
+        `📨 **リクエスト数**: **${bucket.requests.toLocaleString("ja-JP")} 回**`,
+        `🪙 **合計トークン**: **${bucket.totalTokens.toLocaleString("ja-JP")}** tokens`,
+        `　├ 入力 (prompt): ${bucket.promptTokens.toLocaleString("ja-JP")}`,
+        `　├ 出力 (output): ${bucket.candidatesTokens.toLocaleString("ja-JP")}`,
+        `　└ 思考 (thoughts): ${bucket.thoughtsTokens.toLocaleString("ja-JP")}`,
+        `💰 **従量課金換算の目安**: **${formatCostSummary(costUsd)}**`,
+        "_※ 無料枠（Free tier）利用時は実際の課金額は ¥0 です_",
+      ].join("\n"),
+    );
+
+  if (todayBucket && todayLabel) {
+    const todayCost = estimateUsageCostUsd(todayBucket);
+    embed.addFields({
+      name: `📆 本日（${todayLabel}）の使用量`,
+      value: `**${todayBucket.requests.toLocaleString("ja-JP")} 回** / **${todayBucket.totalTokens.toLocaleString("ja-JP")}** tokens（目安 ${formatCostSummary(todayCost)}）`,
+    });
+  }
+
+  embed.addFields({
+    name: "🤖 モデル別内訳",
+    value: formatModelBreakdown(bucket).slice(0, 1020),
+  });
+
+  if (footer) {
+    embed.setFooter({ text: footer });
+  }
+  embed.setTimestamp();
+  return embed;
+}
+
+export function isUsageNotifyDue(
+  cfg: UsageNotifyConfig,
+  now: Date,
+): boolean {
+  const todayKey = formatLocalDateKey(now);
+  if (cfg.lastSentDate === todayKey) return false;
+  if (cfg.time !== formatLocalTimeHHMM(now)) return false;
+
+  if (cfg.frequency === "daily") return true;
+  if (cfg.frequency === "weekly") return now.getDay() === 1; // 月曜日
+  if (cfg.frequency === "monthly") return now.getDate() === 1; // 毎月1日
+  return false;
+}
+
+async function processDueUsageNotifies(client: Client): Promise<void> {
+  const now = new Date();
+  const todayKey = formatLocalDateKey(now);
+
+  for (const cfg of getAllUsageNotifies()) {
+    if (!isUsageNotifyDue(cfg, now)) continue;
+
+    // 二重送信防止のため先に記録
+    markUsageNotifySent(cfg.id, todayKey);
+
+    try {
+      const isMonthly = cfg.frequency === "monthly";
+      const monthKey = isMonthly
+        ? getPreviousMonthKey(now)
+        : formatMonthKey(now);
+      const bucket = getMonthlyUsage(monthKey);
+      const todayBucket = isMonthly ? undefined : getDailyUsage(todayKey);
+
+      const embed = buildUsageReportEmbed({
+        title: isMonthly
+          ? `📊 Gemini API 月間使用量レポート（${monthKey}）`
+          : `📊 Gemini API 定期使用量レポート（${monthKey}）`,
+        periodLabel: isMonthly ? `${monthKey}（先月確定分）` : `${monthKey}（今月累計）`,
+        bucket,
+        todayBucket,
+        todayLabel: todayKey,
+        footer: `定期通知: ${USAGE_FREQUENCY_LABELS[cfg.frequency]}（${cfg.time}）｜停止は /usage notify off`,
+      });
+
+      if (cfg.targetType === "dm") {
+        const user = await client.users.fetch(cfg.targetId);
+        await user.send({ embeds: [embed] });
+      } else {
+        const channel = await client.channels.fetch(cfg.targetId);
+        if (channel && channel.isTextBased() && "send" in channel) {
+          await channel.send({ embeds: [embed] });
+        }
+      }
+      console.log(
+        `[UsageNotify] 定期通知完了: id=${cfg.id} freq=${cfg.frequency}`,
+      );
+    } catch (error) {
+      console.error(`[UsageNotify] 定期通知エラー (id=${cfg.id}):`, error);
+    }
+  }
+}
+
+export function startUsageNotifyScheduler(client: Client): void {
+  void processDueUsageNotifies(client);
+  setInterval(() => {
+    void processDueUsageNotifies(client);
+  }, CHECK_INTERVAL_MS);
+}

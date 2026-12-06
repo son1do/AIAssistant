@@ -14,6 +14,7 @@ import {
   getChannelThinkingLevel,
   getChannelThinkingLevelKey,
   getHistory,
+  recordGeminiUsage,
   saveHistory,
 } from "./state.js";
 
@@ -129,6 +130,7 @@ async function generateWithRetry(
             abortSignal: controller.signal,
           },
         });
+        recordGeminiUsage(model, response.usageMetadata);
         return { text: response.text?.trim() || "", usedModel: model };
       } catch (error) {
         lastError = error;
@@ -183,6 +185,14 @@ async function streamWithRetry(
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
       let accumulated = "";
+      let lastUsage:
+        | {
+            promptTokenCount?: number;
+            candidatesTokenCount?: number;
+            thoughtsTokenCount?: number;
+            totalTokenCount?: number;
+          }
+        | undefined;
       const sourceMap = new Map<string, SearchSource>();
 
       try {
@@ -210,6 +220,10 @@ async function streamWithRetry(
             onText?.(accumulated);
           }
 
+          if (chunk.usageMetadata) {
+            lastUsage = chunk.usageMetadata;
+          }
+
           const groundingChunks =
             chunk.candidates?.[0]?.groundingMetadata?.groundingChunks;
           if (groundingChunks) {
@@ -225,6 +239,7 @@ async function streamWithRetry(
           }
         }
 
+        recordGeminiUsage(model, lastUsage);
         return {
           text: accumulated.trim(),
           usedModel: model,

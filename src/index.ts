@@ -24,6 +24,7 @@ import {
 } from "./discord/rankingGame.js";
 import { startReminderScheduler } from "./discord/reminders.js";
 import { handleRpgButton } from "./discord/rpgGame.js";
+import { startUsageNotifyScheduler } from "./discord/usage.js";
 import {
   handleSurvivalButton,
   handleSurvivalModal,
@@ -63,6 +64,7 @@ client.once(Events.ClientReady, async (readyClient) => {
   );
   startReminderScheduler(readyClient);
   startDigestScheduler(readyClient);
+  startUsageNotifyScheduler(readyClient);
   try {
     const joinedGuildIds = [...readyClient.guilds.cache.keys()];
     await registerSlashCommands(readyClient.user.id, joinedGuildIds);

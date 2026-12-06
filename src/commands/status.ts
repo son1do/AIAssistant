@@ -4,11 +4,20 @@ import {
   type ChatInputCommandInteraction,
 } from "discord.js";
 import { config } from "../config.js";
+import { formatLocalDateKey } from "../discord/digestTime.js";
+import {
+  estimateUsageCostUsd,
+  formatCostSummary,
+  formatModelBreakdown,
+  formatMonthKey,
+} from "../discord/usage.js";
 import {
   THINKING_LEVEL_LABELS,
   getChannelModel,
   getChannelPersona,
   getChannelThinkingLevelKey,
+  getDailyUsage,
+  getMonthlyUsage,
   getStateStats,
 } from "../state.js";
 import type { SlashCommand } from "./index.js";
@@ -49,6 +58,13 @@ export const statusCommand: SlashCommand = {
         ? config.geminiFallbackModels.map((m) => `\`${m}\``).join(", ")
         : "なし";
 
+    const now = new Date();
+    const todayKey = formatLocalDateKey(now);
+    const monthKey = formatMonthKey(now);
+    const todayUsage = getDailyUsage(todayKey);
+    const monthUsage = getMonthlyUsage(monthKey);
+    const monthCostUsd = estimateUsageCostUsd(monthUsage);
+
     const embed = new EmbedBuilder()
       .setColor(0x34a853)
       .setTitle("📈 AI Assistant 稼働状況")
@@ -75,6 +91,17 @@ export const statusCommand: SlashCommand = {
             `• **キャラ**: ${persona.label}`,
             `• **思考レベル**: ${THINKING_LEVEL_LABELS[thinkingKey]}`,
           ].join("\n"),
+        },
+        {
+          name: `🪙 Gemini API 使用量（${monthKey}）`,
+          value: [
+            `• **今日 (${todayKey})**: **${todayUsage.requests.toLocaleString("ja-JP")}回** / **${todayUsage.totalTokens.toLocaleString("ja-JP")}** tokens`,
+            `• **今月 (${monthKey})**: **${monthUsage.requests.toLocaleString("ja-JP")}回** / **${monthUsage.totalTokens.toLocaleString("ja-JP")}** tokens（入力 ${monthUsage.promptTokens.toLocaleString("ja-JP")} / 出力 ${monthUsage.candidatesTokens.toLocaleString("ja-JP")} / 思考 ${monthUsage.thoughtsTokens.toLocaleString("ja-JP")}）`,
+            `• **概算コスト目安**: **${formatCostSummary(monthCostUsd)}**（※無料枠は ¥0）`,
+            `• **モデル別（今月）**:\n${formatModelBreakdown(monthUsage, 3)}`,
+          ]
+            .join("\n")
+            .slice(0, 1020),
         },
         {
           name: "📊 保存・稼働データ",

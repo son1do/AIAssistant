@@ -116,11 +116,18 @@ if ($Install) {
     -Argument $args `
     -WorkingDirectory $ProjectRoot
 
-  $trigger = New-ScheduledTaskTrigger `
-    -Once `
-    -At ((Get-Date).AddMinutes(1)) `
-    -RepetitionInterval (New-TimeSpan -Minutes $IntervalMinutes) `
-    -RepetitionDuration ([TimeSpan]::MaxValue)
+  try {
+    $trigger = New-ScheduledTaskTrigger `
+      -Once `
+      -At ((Get-Date).AddMinutes(1)) `
+      -RepetitionInterval (New-TimeSpan -Minutes $IntervalMinutes)
+  } catch {
+    $trigger = New-ScheduledTaskTrigger `
+      -Once `
+      -At ((Get-Date).AddMinutes(1)) `
+      -RepetitionInterval (New-TimeSpan -Minutes $IntervalMinutes) `
+      -RepetitionDuration (New-TimeSpan -Days 3650)
+  }
 
   $logonTrigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
 

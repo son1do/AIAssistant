@@ -320,6 +320,17 @@ export interface QuakeAlertConfig {
   updatedAt: number;
 }
 
+export interface RssSubscriptionEntry {
+  id: string;
+  channelId: string;
+  feedUrl: string;
+  title: string;
+  summarize: boolean;
+  mentionRoleId?: string;
+  lastItemId?: string;
+  createdAt: number;
+}
+
 export interface UsageNotifyConfig {
   id: string;
   targetType: UsageNotifyTargetType;
@@ -362,6 +373,7 @@ interface PersistedState {
   guildTempVcs?: Record<string, GuildTempVcConfig>;
   tempVcChannels?: string[];
   quakeAlerts?: Record<string, QuakeAlertConfig>;
+  rssSubscriptions?: RssSubscriptionEntry[];
 }
 
 // --- 会話履歴 ---
@@ -1567,6 +1579,44 @@ export function getAllQuakeAlerts(): QuakeAlertConfig[] {
   return [...quakeAlertStore.values()];
 }
 
+// --- チャンネル別 RSS / ブログ更新通知 (/rss) ---
+const rssSubscriptionStore = new Map<string, RssSubscriptionEntry>();
+const MAX_RSS_SUBSCRIPTIONS = 50;
+
+export function getAllRssSubscriptions(): RssSubscriptionEntry[] {
+  return [...rssSubscriptionStore.values()].sort(
+    (a, b) => a.createdAt - b.createdAt,
+  );
+}
+
+export function getChannelRssSubscriptions(
+  channelId: string,
+): RssSubscriptionEntry[] {
+  return getAllRssSubscriptions().filter((r) => r.channelId === channelId);
+}
+
+export function saveRssSubscription(entry: RssSubscriptionEntry): void {
+  if (
+    !rssSubscriptionStore.has(entry.id) &&
+    rssSubscriptionStore.size >= MAX_RSS_SUBSCRIPTIONS
+  ) {
+    const oldest = getAllRssSubscriptions()[0];
+    if (oldest) rssSubscriptionStore.delete(oldest.id);
+  }
+  rssSubscriptionStore.set(entry.id, entry);
+  persistState();
+}
+
+export function removeRssSubscription(
+  id: string,
+): RssSubscriptionEntry | undefined {
+  const existing = rssSubscriptionStore.get(id);
+  if (!existing) return undefined;
+  rssSubscriptionStore.delete(id);
+  persistState();
+  return existing;
+}
+
 export function getStateStats() {
   let totalMemories = 0;
   for (const list of memoryStore.values()) {
@@ -1620,6 +1670,7 @@ function persistState(): void {
       guildTempVcs: Object.fromEntries(guildTempVcStore),
       tempVcChannels: [...trackedTempVcChannels],
       quakeAlerts: Object.fromEntries(quakeAlertStore),
+      rssSubscriptions: [...rssSubscriptionStore.values()],
     };
 
     const json = writeJsonAtomically(STATE_FILE_PATH, payload);
@@ -1901,62 +1952,6 @@ function loadState(): void {
       }
     }
 
-    if (parsed.guildTempVcs && typeof parsed.guildTempVcs === "object") {
-      for (const [guildId, cfg] of Object.entries(parsed.guildTempVcs)) {
-        if (cfg && typeof cfg.lobbyChannelId === "string") {
-          guildTempVcStore.set(guildId, {
-            guildId,
-            lobbyChannelId: cfg.lobbyChannelId,
-            categoryId:
-              typeof cfg.categoryId === "string" ? cfg.categoryId : undefined,
-            nameTemplate:
-              typeof cfg.nameTemplate === "string" && cfg.nameTemplate.trim()
-                ? cfg.nameTemplate
-                : "{user}の部屋",
-            userLimit:
-              typeof cfg.userLimit === "number" && cfg.userLimit >= 0
-                ? cfg.userLimit
-                : undefined,
-            updatedAt:
-              typeof cfg.updatedAt === "number" ? cfg.updatedAt : Date.now(),
-          });
-        }
-      }
-    }
-
-    if (Array.isArray(parsed.tempVcChannels)) {
-      for (const chId of parsed.tempVcChannels) {
-        if (typeof chId === "string" && chId) {
-          trackedTempVcChannels.add(chId);
-        }
-      }
-    }
-
-    if (parsed.quakeAlerts && typeof parsed.quakeAlerts === "object") {
-      for (const [channelId, cfg] of Object.entries(parsed.quakeAlerts)) {
-        if (cfg && typeof cfg.minScale === "number") {
-          quakeAlertStore.set(channelId, {
-            channelId,
-            minScale: cfg.minScale,
-            prefectureFilter:
-              typeof cfg.prefectureFilter === "string" && cfg.prefectureFilter
-                ? cfg.prefectureFilter
-                : undefined,
-            mentionRoleId:
-              typeof cfg.mentionRoleId === "string" && cfg.mentionRoleId
-                ? cfg.mentionRoleId
-                : undefined,
-            lastNotifiedId:
-              typeof cfg.lastNotifiedId === "string" && cfg.lastNotifiedId
-                ? cfg.lastNotifiedId
-                : undefined,
-            updatedAt:
-              typeof cfg.updatedAt === "number" ? cfg.updatedAt : Date.now(),
-          });
-        }
-      }
-    }
-
     if (parsed.guildAutoMods && typeof parsed.guildAutoMods === "object") {
       for (const [guildId, cfg] of Object.entries(parsed.guildAutoMods)) {
         if (cfg && typeof cfg.blockInvites === "boolean") {
@@ -2036,6 +2031,32 @@ function loadState(): void {
                 : undefined,
             updatedAt:
               typeof cfg.updatedAt === "number" ? cfg.updatedAt : Date.now(),
+          });
+        }
+      }
+    }
+
+    if (Array.isArray(parsed.rssSubscriptions)) {
+      for (const r of parsed.rssSubscriptions) {
+        if (
+          r &&
+          typeof r.id === "string" &&
+          typeof r.channelId === "string" &&
+          typeof r.feedUrl === "string" &&
+          typeof r.title === "string"
+        ) {
+          rssSubscriptionStore.set(r.id, {
+            id: r.id,
+            channelId: r.channelId,
+            feedUrl: r.feedUrl,
+            title: r.title,
+            summarize: typeof r.summarize === "boolean" ? r.summarize : true,
+            mentionRoleId:
+              typeof r.mentionRoleId === "string" ? r.mentionRoleId : undefined,
+            lastItemId:
+              typeof r.lastItemId === "string" ? r.lastItemId : undefined,
+            createdAt:
+              typeof r.createdAt === "number" ? r.createdAt : Date.now(),
           });
         }
       }

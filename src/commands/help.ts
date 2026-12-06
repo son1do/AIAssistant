@@ -175,6 +175,7 @@ export function buildHelpEmbed(
             "• **`/digest set|status|now|off`**: 毎日指定時刻に最新ニュース・天気を自動投稿",
             "• **`/watch add|list|remove|check`**: YouTube 新着動画・Twitch 配信開始を自動通知",
             "• **`/github add|list|remove|check`**: GitHub リポジトリの最新リリース・新着 PR を自動通知",
+            "• **`/rss add|list|remove|check`**: ブログ・Zenn・Qiita・note 等の RSS 新着を AI 3行要約付きで通知",
             "• **`/weather now|alert-set|alert-status|alert-off`**: 天気・傘予報＆気象庁警報の自動通知",
             "• **`/quake latest|alert-set|alert-status|alert-off`**: 気象庁／P2P地震情報の最新確認＆震度別リアルタイム速報",
             "• **`/price now|alert-add|alert-list|alert-remove`**: 為替・株価・仮想通貨の価格確認＆到達アラート",

@@ -52,6 +52,7 @@ import { remindCommand } from "./remind.js";
 import { resetCommand } from "./reset.js";
 import { rolepanelCommand } from "./rolepanel.js";
 import { rpgCommand } from "./rpg.js";
+import { rssCommand } from "./rss.js";
 import { scheduleCommand } from "./schedule.js";
 import { searchCommand } from "./search.js";
 import { statusCommand } from "./status.js";
@@ -131,6 +132,7 @@ const commandList: SlashCommand[] = [
   digestCommand,
   watchCommand,
   githubCommand,
+  rssCommand,
   weatherCommand,
   quakeCommand,
   priceCommand,

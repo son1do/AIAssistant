@@ -3769,3 +3769,38 @@ export async function generateUsageSummaryComment(
 
   return text.trim();
 }
+
+export async function summarizeRssArticle(
+  feedTitle: string,
+  articleTitle: string,
+  excerpt: string,
+): Promise<string> {
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            `以下の新着記事（${feedTitle}）の内容を、日本語の箇条書き 3 行以内で簡潔に要約してください。`,
+            `タイトル: ${articleTitle}`,
+            excerpt ? `本文抜粋:\n${excerpt.slice(0, 2000)}` : "（本文抜粋なし：タイトルから読み取れる要点のみ簡潔に1〜2行でまとめてください）",
+            "",
+            "条件:",
+            "- 各行は `• ` で始めること。",
+            "- 推測で事実を捏造しないこと。",
+            "- 前置きや挨拶は一切書かないこと。",
+          ].join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: "Gemini RSS Summary",
+    systemInstruction:
+      "あなたは技術記事・ニュース・ブログを3行以内でわかりやすく要約するアシスタントです。",
+    thinkingLevel: ThinkingLevel.LOW,
+  });
+
+  return text.trim().slice(0, 900);
+}

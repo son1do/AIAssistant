@@ -20,6 +20,7 @@ import {
   isAudioAttachment,
   splitMessage,
 } from "../utils.js";
+import { handleTranslateBridgeMessage } from "./translateBridge.js";
 
 export async function handleMessage(
   message: Message,
@@ -57,6 +58,7 @@ export async function handleMessage(
   const hasAudioAttachment = audioRawAttachments.length > 0;
 
   if (!isBotChatThread && !isMentioned && !isReplyToBot && !(isVoiceMessage && hasAudioAttachment)) {
+    await handleTranslateBridgeMessage(message);
     return;
   }
 

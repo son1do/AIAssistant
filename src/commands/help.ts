@@ -98,6 +98,7 @@ export const helpCommand: SlashCommand = {
             "• **`/memory add|list|remove|clear`**: チャンネルの前提知識・メモを記憶",
             "• **`/mute on|off|list`**: お知らせチャンネル等での Bot 反応をミュート／解除",
             "• **`/guard on|off|status`**: 設定系コマンドをサーバー管理者・オーナー限定に切替",
+            "• **`/translate-bridge on|off|status`**: チャンネル投稿を自動で双方向翻訳リプライ",
             "• **`/admin logs|diag`**: Bot オーナー専用のログ確認＆稼働診断（ephemeral）",
             "• **`/reset`**: 会話履歴リセット / **`/status`**: 稼働状況＆使用量 / **`/usage now|notify`**: 使用量レポート＆定期通知 / **`/help`**: ヘルプ",
           ].join("\n"),

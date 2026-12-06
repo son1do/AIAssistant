@@ -185,6 +185,13 @@ export interface GuildQuoteConfig {
   threshold: number;
 }
 
+export type TranslateBridgePair = "ja-en" | "ja-ko" | "ja-zh" | "en-ko";
+
+export interface TranslateBridgeConfig {
+  channelId: string;
+  pair: TranslateBridgePair;
+}
+
 export interface UsageNotifyConfig {
   id: string;
   targetType: UsageNotifyTargetType;
@@ -215,6 +222,7 @@ interface PersistedState {
   dailyFortunes?: Record<string, DailyFortuneEntry>;
   guildQuotes?: Record<string, GuildQuoteEntry[]>;
   guildQuoteConfigs?: Record<string, GuildQuoteConfig>;
+  translateBridges?: Record<string, TranslateBridgeConfig>;
 }
 
 // --- 会話履歴 ---
@@ -543,6 +551,31 @@ export function clearGuildQuotesForTest(scopeId: string): void {
   const changed =
     guildQuotesStore.delete(scopeId) || guildQuoteConfigStore.delete(scopeId);
   if (changed) persistState();
+}
+
+// --- チャンネル自動翻訳ブリッジ ---
+const translateBridgeStore = new Map<string, TranslateBridgeConfig>();
+
+export function getChannelTranslateBridge(
+  channelId: string,
+): TranslateBridgeConfig | undefined {
+  return translateBridgeStore.get(channelId);
+}
+
+export function setChannelTranslateBridge(
+  channelId: string,
+  pair: TranslateBridgePair,
+): TranslateBridgeConfig {
+  const cfg: TranslateBridgeConfig = { channelId, pair };
+  translateBridgeStore.set(channelId, cfg);
+  persistState();
+  return cfg;
+}
+
+export function removeChannelTranslateBridge(channelId: string): boolean {
+  const deleted = translateBridgeStore.delete(channelId);
+  if (deleted) persistState();
+  return deleted;
 }
 
 // --- リマインダー ---
@@ -1174,6 +1207,7 @@ function persistState(): void {
       dailyFortunes: Object.fromEntries(dailyFortuneStore),
       guildQuotes: Object.fromEntries(guildQuotesStore),
       guildQuoteConfigs: Object.fromEntries(guildQuoteConfigStore),
+      translateBridges: Object.fromEntries(translateBridgeStore),
     };
 
     const json = writeJsonAtomically(STATE_FILE_PATH, payload);
@@ -1304,6 +1338,23 @@ function loadState(): void {
       for (const [scopeId, c] of Object.entries(parsed.guildQuoteConfigs)) {
         if (c && typeof c.threshold === "number" && c.threshold >= 1) {
           guildQuoteConfigStore.set(scopeId, { threshold: c.threshold });
+        }
+      }
+    }
+
+    if (
+      parsed.translateBridges &&
+      typeof parsed.translateBridges === "object"
+    ) {
+      for (const [channelId, tb] of Object.entries(parsed.translateBridges)) {
+        if (
+          tb &&
+          (tb.pair === "ja-en" ||
+            tb.pair === "ja-ko" ||
+            tb.pair === "ja-zh" ||
+            tb.pair === "en-ko")
+        ) {
+          translateBridgeStore.set(channelId, { channelId, pair: tb.pair });
         }
       }
     }

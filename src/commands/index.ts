@@ -51,6 +51,7 @@ import { synchroCommand } from "./synchro.js";
 import { teamCommand } from "./team.js";
 import { thinkingCommand } from "./thinking.js";
 import { threadCommand } from "./thread.js";
+import { translateBridgeCommand } from "./translateBridge.js";
 import { turingCommand } from "./turing.js";
 import { turtleCommand } from "./turtle.js";
 import { urlCommand } from "./url.js";
@@ -76,6 +77,7 @@ const commandList: SlashCommand[] = [
   memoryCommand,
   muteCommand,
   guardCommand,
+  translateBridgeCommand,
   threadCommand,
   quizCommand,
   akinatorCommand,

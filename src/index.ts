@@ -21,6 +21,10 @@ import {
 import { handleNazoButton } from "./discord/nazoGame.js";
 import { handleOgiriButton, handleOgiriModal } from "./discord/ogiriGame.js";
 import {
+  handleQuickLauncherButton,
+  handleQuickLauncherModal,
+} from "./discord/quickLauncher.js";
+import {
   handleRankingButton,
   handleRankingModal,
 } from "./discord/rankingGame.js";
@@ -161,6 +165,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
         if (await handleCodenamesButton(interaction)) return;
         if (await handleAnisonButton(interaction)) return;
         if (await handleUsageButton(interaction)) return;
+        if (await handleQuickLauncherButton(interaction)) return;
         await handleIntroButton(interaction);
         return;
       }
@@ -172,6 +177,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
         if (await handleItoModal(interaction)) return;
         if (await handleJustOneModal(interaction)) return;
         if (await handleSynchroModal(interaction)) return;
+        if (await handleQuickLauncherModal(interaction)) return;
         await handleBluffModal(interaction);
       }
     } catch (error) {

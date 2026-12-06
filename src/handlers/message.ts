@@ -2,6 +2,7 @@ import type { Message } from "discord.js";
 import { handleAkinatorMessage } from "../discord/akinatorGame.js";
 import { handleInsiderMessage } from "../discord/insiderGame.js";
 import { handleNazoMessage } from "../discord/nazoGame.js";
+import { buildQuickLauncherPayload } from "../discord/quickLauncher.js";
 import { handleRpgMessage } from "../discord/rpgGame.js";
 import { createStreamUpdater, formatErrorMessage } from "../discord/stream.js";
 import { handleTurtleMessage } from "../discord/turtleGame.js";
@@ -43,6 +44,17 @@ export async function handleMessage(
   const cleanedPrompt = message.content
     .replace(new RegExp(`<@!?${botUserId}>`, "g"), "")
     .trim();
+
+  // テキスト・添付なしの空メンション時はクイックランチャーを表示
+  if (
+    isMentioned &&
+    !isReplyToBot &&
+    cleanedPrompt.length === 0 &&
+    message.attachments.size === 0
+  ) {
+    await message.reply(buildQuickLauncherPayload(message.channelId));
+    return;
+  }
 
   const replyMessage = await message.reply("考え中… ▍");
   const updater = createStreamUpdater((content) => replyMessage.edit(content));

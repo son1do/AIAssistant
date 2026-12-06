@@ -10,6 +10,7 @@ import { handleAnisonButton } from "./discord/anisonGame.js";
 import { handleBluffButton, handleBluffModal } from "./discord/bluffGame.js";
 import { handleCodenamesButton } from "./discord/codenamesGame.js";
 import { startDigestScheduler } from "./discord/digests.js";
+import { installGlobalErrorHandlers } from "./discord/errorHandler.js";
 import { handleInsiderButton } from "./discord/insiderGame.js";
 import { handleIntroButton } from "./discord/introGame.js";
 import { handleItoButton, handleItoModal } from "./discord/itoGame.js";
@@ -64,6 +65,11 @@ const client = new Client({
     Partials.Reaction,
     Partials.User,
   ],
+});
+
+installGlobalErrorHandlers(client, {
+  ownerId: config.botOwnerId,
+  secrets: [config.discordToken, config.geminiApiKey],
 });
 
 client.once(Events.ClientReady, async (readyClient) => {

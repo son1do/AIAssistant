@@ -21,6 +21,8 @@ const discordGuildIds = (process.env.DISCORD_GUILD_ID ?? "")
   .map((id) => id.trim())
   .filter((id) => id.length > 0);
 
+const botOwnerId = process.env.BOT_OWNER_ID?.trim() || undefined;
+
 export const config = {
   discordToken: requireEnv("DISCORD_TOKEN"),
   geminiApiKey: requireEnv("GEMINI_API_KEY"),
@@ -30,5 +32,6 @@ export const config = {
     process.env.SYSTEM_INSTRUCTION?.trim() ||
     "あなたは親切で簡潔に回答するDiscord上のAIアシスタントです。日本語で分かりやすく答えてください。",
   discordGuildIds,
+  botOwnerId,
   maxHistoryMessages: 20,
 } as const;

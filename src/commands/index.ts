@@ -38,6 +38,7 @@ import { muteCommand } from "./mute.js";
 import { nazoCommand } from "./nazo.js";
 import { ogiriCommand } from "./ogiri.js";
 import { personaCommand } from "./persona.js";
+import { priceCommand } from "./price.js";
 import { profileCommand } from "./profile.js";
 import { quizCommand } from "./quiz.js";
 import { quoteCommand } from "./quote.js";
@@ -118,6 +119,7 @@ const commandList: SlashCommand[] = [
   watchCommand,
   githubCommand,
   weatherCommand,
+  priceCommand,
   resetCommand,
   statusCommand,
   usageCommand,

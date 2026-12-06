@@ -47,6 +47,7 @@ Discord上で Google Gemini に問い合わせできる Bot です（TypeScript 
   - `/watch add|list|remove|check` — YouTube チャンネルの新着動画／配信、Twitch の配信開始を 3 分おきに自動チェックして通知（追加 API キー不要・ロールメンション対応）
   - `/github add|list|remove|check` — GitHub リポジトリの最新リリース（タグ）または新着 PR を 10 分おきに自動通知（Webhook 不要・任意の `GITHUB_TOKEN` でプライベートリポジトリにも対応）
   - `/weather now|alert-set|alert-status|alert-off` — 指定地域の現在天気・直近 3 時間の傘予報・気象庁警報の確認および 15 分おきの自動アラート通知（API キー不要）
+  - `/price now|alert-add|alert-list|alert-remove` — 為替（ドル円等）・日本株・米国株・仮想通貨（BTC/ETH 等）の現在価格確認と目標価格到達アラート（5 分おき監視・API キー不要）
   - `/reset` — そのチャンネル / スレッドの会話履歴をリセット
   - `/status` — Bot の稼働時間・Ping・メモリ使用量・Gemini API の今日／今月の使用量（トークン数・モデル別・概算コスト）を表示
   - `/usage now|export|notify set|notify test|notify status|notify off` — Gemini API の全サーバー合算・月別使用量レポート（月末着地予測・前月比・直近7日間グラフ・時間帯別アクティビティ・サーバー別内訳・機能別内訳・モデル別・ヘビーユーザー Top 5・API 健全性レポート・AI ひとこと総評・先月/翌月切替＆CSV出力ボタン付き）、CSV エクスポート、および毎月1日（先月分 CSV 自動添付付き）／毎週／毎日の自動通知（チャンネルまたは DM・利用 0 件スキップ・即時テスト送信対応）を管理

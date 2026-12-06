@@ -33,6 +33,7 @@ import {
   logGuildPermissionSelfCheck,
   logSingleGuildPermissionCheck,
 } from "./discord/permissionCheck.js";
+import { startPriceAlertScheduler } from "./discord/priceAlert.js";
 import {
   handleQuickLauncherButton,
   handleQuickLauncherModal,
@@ -113,6 +114,7 @@ client.once(Events.ClientReady, async (readyClient) => {
   startWatchNotifierScheduler(readyClient);
   startGitHubWatchScheduler(readyClient);
   startWeatherAlertScheduler(readyClient);
+  startPriceAlertScheduler(readyClient);
   logGuildPermissionSelfCheck(readyClient);
   try {
     const joinedGuildIds = [...readyClient.guilds.cache.keys()];

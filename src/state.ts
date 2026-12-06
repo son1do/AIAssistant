@@ -248,6 +248,20 @@ export interface WeatherAlertConfig {
   lastRainAlertAt?: number;
 }
 
+export type PriceAlertDirection = "above" | "below";
+
+export interface PriceAlertEntry {
+  id: string;
+  channelId: string;
+  userId: string;
+  symbol: string;
+  displayName: string;
+  direction: PriceAlertDirection;
+  targetPrice: number;
+  currency: string;
+  createdAt: number;
+}
+
 export interface UsageNotifyConfig {
   id: string;
   targetType: UsageNotifyTargetType;
@@ -283,6 +297,7 @@ interface PersistedState {
   watchSubscriptions?: WatchSubscription[];
   githubWatches?: GitHubWatchEntry[];
   weatherAlerts?: Record<string, WeatherAlertConfig>;
+  priceAlerts?: PriceAlertEntry[];
 }
 
 // --- 会話履歴 ---
@@ -738,6 +753,30 @@ export function removeChannelWeatherAlert(channelId: string): boolean {
   const deleted = weatherAlertStore.delete(channelId);
   if (deleted) persistState();
   return deleted;
+}
+
+// --- 為替・株価・仮想通貨 価格アラート ---
+const priceAlertStore = new Map<string, PriceAlertEntry>();
+
+export function getAllPriceAlerts(): PriceAlertEntry[] {
+  return [...priceAlertStore.values()];
+}
+
+export function getUserPriceAlerts(userId: string): PriceAlertEntry[] {
+  return [...priceAlertStore.values()].filter((p) => p.userId === userId);
+}
+
+export function savePriceAlert(entry: PriceAlertEntry): void {
+  priceAlertStore.set(entry.id, entry);
+  persistState();
+}
+
+export function removePriceAlert(id: string): PriceAlertEntry | null {
+  const existing = priceAlertStore.get(id);
+  if (!existing) return null;
+  priceAlertStore.delete(id);
+  persistState();
+  return existing;
 }
 
 // --- リマインダー ---
@@ -1374,6 +1413,7 @@ function persistState(): void {
       watchSubscriptions: [...watchSubscriptionStore.values()],
       githubWatches: [...githubWatchStore.values()],
       weatherAlerts: Object.fromEntries(weatherAlertStore),
+      priceAlerts: [...priceAlertStore.values()],
     };
 
     const json = writeJsonAtomically(STATE_FILE_PATH, payload);
@@ -1596,6 +1636,27 @@ function loadState(): void {
           weatherAlertStore.set(channelId, {
             ...wa,
             channelId,
+          });
+        }
+      }
+    }
+
+    if (Array.isArray(parsed.priceAlerts)) {
+      for (const p of parsed.priceAlerts) {
+        if (
+          p &&
+          typeof p.id === "string" &&
+          typeof p.channelId === "string" &&
+          typeof p.userId === "string" &&
+          typeof p.symbol === "string" &&
+          (p.direction === "above" || p.direction === "below") &&
+          typeof p.targetPrice === "number"
+        ) {
+          priceAlertStore.set(p.id, {
+            ...p,
+            displayName: typeof p.displayName === "string" ? p.displayName : p.symbol,
+            currency: typeof p.currency === "string" ? p.currency : "",
+            createdAt: typeof p.createdAt === "number" ? p.createdAt : Date.now(),
           });
         }
       }

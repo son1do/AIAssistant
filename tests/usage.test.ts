@@ -7,6 +7,7 @@ import {
   formatForecastAndComparison,
   formatGuildBreakdown,
   formatHealthSummary,
+  formatHourlyActivity,
   formatLast7DaysChart,
   formatTopUsers,
   getPreviousMonthKey,
@@ -262,5 +263,25 @@ describe("usage helpers", () => {
     const formatted = formatGuildBreakdown(bucket, 5);
     assert.match(formatted, /\*\*A鯖\*\* `████░` \*\*70%\*\*/);
     assert.match(formatted, /\*\*DM\*\* `██░░░` \*\*30%\*\*/);
+  });
+
+  it("時間帯別アクティビティとピーク時間帯を3時間ごとの棒グラフで生成できる", () => {
+    const bucket: UsageBucket = {
+      requests: 10,
+      promptTokens: 0,
+      candidatesTokens: 0,
+      thoughtsTokens: 0,
+      totalTokens: 0,
+      byModel: {},
+      byHour: {
+        "09": 2,
+        "21": 5,
+        "22": 3,
+      },
+    };
+    const result = formatHourlyActivity(bucket);
+    assert.ok(result);
+    assert.match(result, /ピーク時間帯.*21時〜24時.*80%/);
+    assert.match(result, /21-24 ████████  80% \(  8回\)/);
   });
 });

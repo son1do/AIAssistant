@@ -129,6 +129,7 @@ export interface UsageBucket extends UsageCounter {
   byUser?: Record<string, UsageUserCounter>;
   byFeature?: Record<string, UsageCounter>;
   byGuild?: Record<string, UsageUserCounter>;
+  byHour?: Record<string, number>;
   health?: UsageHealthStats;
 }
 
@@ -687,6 +688,7 @@ function createEmptyUsageBucket(): UsageBucket {
     byUser: {},
     byFeature: {},
     byGuild: {},
+    byHour: {},
     health: createEmptyHealthStats(),
   };
 }
@@ -706,7 +708,7 @@ function addToUsageBucket(
   delta: UsageCounter,
   user?: { userId: string; userName: string; guildId?: string; guildName?: string },
   feature?: string,
-  meta?: { latencyMs?: number; didFallback?: boolean },
+  meta?: { latencyMs?: number; didFallback?: boolean; hourKey?: string },
 ): void {
   const bucket = store.get(key) ?? createEmptyUsageBucket();
   addToCounter(bucket, delta);
@@ -742,6 +744,12 @@ function addToUsageBucket(
     const featureCounter = bucket.byFeature[feature] ?? createEmptyCounter();
     addToCounter(featureCounter, delta);
     bucket.byFeature[feature] = featureCounter;
+  }
+
+  if (meta?.hourKey) {
+    if (!bucket.byHour) bucket.byHour = {};
+    bucket.byHour[meta.hourKey] =
+      (bucket.byHour[meta.hourKey] ?? 0) + delta.requests;
   }
 
   if (!bucket.health) bucket.health = createEmptyHealthStats();
@@ -834,6 +842,8 @@ export function recordGeminiUsage(
   const activeUser = getCurrentUsageUser();
   const feature =
     activeUser?.feature || normalizeFeatureFromLabel(fallbackLabel);
+  const hourKey = String(now.getHours()).padStart(2, "0");
+  const fullMeta = { ...meta, hourKey };
   addToUsageBucket(
     usageDailyStore,
     formatDateKeyLocal(now),
@@ -841,7 +851,7 @@ export function recordGeminiUsage(
     delta,
     activeUser,
     feature,
-    meta,
+    fullMeta,
   );
   addToUsageBucket(
     usageMonthlyStore,
@@ -850,7 +860,7 @@ export function recordGeminiUsage(
     delta,
     activeUser,
     feature,
-    meta,
+    fullMeta,
   );
 
   // 日別履歴は直近90日分のみ保持
@@ -1297,6 +1307,14 @@ function loadState(): void {
           }
         }
       }
+      const byHour: Record<string, number> = {};
+      if (b.byHour && typeof b.byHour === "object") {
+        for (const [hKey, count] of Object.entries(b.byHour)) {
+          if (typeof count === "number" && Number.isFinite(count) && count > 0) {
+            byHour[hKey] = count;
+          }
+        }
+      }
       const health: UsageHealthStats | undefined =
         b.health && typeof b.health === "object"
           ? {
@@ -1330,6 +1348,7 @@ function loadState(): void {
         byUser,
         byFeature,
         byGuild,
+        byHour,
         health,
       };
     };

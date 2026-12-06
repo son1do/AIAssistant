@@ -350,6 +350,53 @@ export function formatLast7DaysChart(
   return `\`\`\`text\n${lines.join("\n")}\n\`\`\``;
 }
 
+export function formatHourlyActivity(bucket: UsageBucket): string | undefined {
+  const byHour = bucket.byHour;
+  if (!byHour) return undefined;
+
+  const slots: Array<{
+    start: number;
+    end: number;
+    label: string;
+    count: number;
+  }> = [];
+  for (let start = 0; start < 24; start += 3) {
+    let count = 0;
+    for (let h = start; h < start + 3; h++) {
+      const key = String(h).padStart(2, "0");
+      count += byHour[key] ?? 0;
+    }
+    const end = start + 3;
+    const label = `${String(start).padStart(2, "0")}-${String(end).padStart(2, "0")}`;
+    slots.push({ start, end, label, count });
+  }
+
+  const total = slots.reduce((sum, s) => sum + s.count, 0);
+  if (total <= 0) return undefined;
+
+  const maxCount = Math.max(...slots.map((s) => s.count), 1);
+  const peak = [...slots].sort((a, b) => b.count - a.count)[0];
+  const peakPct = Math.round((peak.count / total) * 100);
+
+  const lines = slots.map((s) => {
+    const ratio = s.count / maxCount;
+    const pct = Math.round((s.count / total) * 100);
+    const filled = Math.max(
+      s.count > 0 ? 1 : 0,
+      Math.min(8, Math.round(ratio * 8)),
+    );
+    const bar = `${"█".repeat(filled)}${"░".repeat(8 - filled)}`;
+    const pctStr = `${pct}%`.padStart(4, " ");
+    const cntStr = String(s.count).padStart(3, " ");
+    return `${s.label} ${bar} ${pctStr} (${cntStr}回)`;
+  });
+
+  return [
+    `🔥 **ピーク時間帯**: **${peak.start}時〜${peak.end}時**（${peakPct}% / ${peak.count.toLocaleString("ja-JP")}回）`,
+    `\`\`\`text\n${lines.join("\n")}\n\`\`\``,
+  ].join("\n");
+}
+
 export function formatHealthSummary(bucket: UsageBucket): string | undefined {
   const h = bucket.health;
   if (!h) return undefined;
@@ -550,6 +597,14 @@ export function buildUsageReportEmbed(options: {
       value: formatTopUsers(bucket, 5).slice(0, 1020),
     },
   );
+
+  const hourlyText = formatHourlyActivity(bucket);
+  if (hourlyText) {
+    embed.addFields({
+      name: "🕒 時間帯別アクティビティ",
+      value: hourlyText.slice(0, 1020),
+    });
+  }
 
   const healthText = formatHealthSummary(bucket);
   if (healthText) {

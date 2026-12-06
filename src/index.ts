@@ -3,6 +3,7 @@ import {
   dispatchMessageContextMenu,
   dispatchSlashCommand,
   registerSlashCommands,
+  registerSlashCommandsForGuild,
 } from "./commands/index.js";
 import { config } from "./config.js";
 import { handleAnisonButton } from "./discord/anisonGame.js";
@@ -77,6 +78,18 @@ client.once(Events.ClientReady, async (readyClient) => {
     await registerSlashCommands(readyClient.user.id, joinedGuildIds);
   } catch (error) {
     console.error("スラッシュコマンド登録エラー:", error);
+  }
+});
+
+client.on(Events.GuildCreate, async (guild) => {
+  if (!client.user || config.discordGuildIds.length > 0) return;
+  try {
+    await registerSlashCommandsForGuild(client.user.id, guild.id);
+  } catch (error) {
+    console.error(
+      `新規参加ギルド (${guild.id}) へのスラッシュコマンド登録エラー:`,
+      error,
+    );
   }
 });
 

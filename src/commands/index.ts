@@ -101,15 +101,33 @@ const contextCommandMap = new Map<string, MessageContextCommand>(
   messageContextCommands.map((cmd) => [cmd.data.name, cmd]),
 );
 
+function buildCommandPayload() {
+  return [
+    ...commandList.map((cmd) => cmd.data.toJSON()),
+    ...messageContextCommands.map((cmd) => cmd.data.toJSON()),
+  ];
+}
+
+export async function registerSlashCommandsForGuild(
+  applicationId: string,
+  guildId: string,
+): Promise<void> {
+  const rest = new REST({ version: "10" }).setToken(config.discordToken);
+  const body = buildCommandPayload();
+  await rest.put(Routes.applicationGuildCommands(applicationId, guildId), {
+    body,
+  });
+  console.log(
+    `スラッシュコマンド＆右クリックメニューを新規参加ギルド (${guildId}) に即時登録しました。`,
+  );
+}
+
 export async function registerSlashCommands(
   applicationId: string,
   joinedGuildIds: string[] = [],
 ): Promise<void> {
   const rest = new REST({ version: "10" }).setToken(config.discordToken);
-  const body = [
-    ...commandList.map((cmd) => cmd.data.toJSON()),
-    ...messageContextCommands.map((cmd) => cmd.data.toJSON()),
-  ];
+  const body = buildCommandPayload();
 
   if (config.discordGuildIds.length > 0) {
     // 以前グローバル登録された古いコマンドが残っていると重複するためクリア
@@ -122,18 +140,27 @@ export async function registerSlashCommands(
     console.log(
       `スラッシュコマンド＆右クリックメニューをギルド (${config.discordGuildIds.join(", ")}) に登録しました。`,
     );
-  } else {
-    // グローバル登録時は、過去に残ったギルド専用コマンドの重複を防ぐため掃除
+  } else if (joinedGuildIds.length > 0) {
+    // 重複表示を防ぐためグローバルコマンドをクリアし、参加中の全サーバーへ即時反映（ギルド登録）
+    await rest.put(Routes.applicationCommands(applicationId), { body: [] });
+    const succeeded: string[] = [];
     for (const guildId of joinedGuildIds) {
-      await rest
-        .put(Routes.applicationGuildCommands(applicationId, guildId), {
-          body: [],
-        })
-        .catch(() => {});
+      try {
+        await rest.put(Routes.applicationGuildCommands(applicationId, guildId), {
+          body,
+        });
+        succeeded.push(guildId);
+      } catch (error) {
+        console.error(`ギルド (${guildId}) へのコマンド登録エラー:`, error);
+      }
     }
+    console.log(
+      `スラッシュコマンド＆右クリックメニューを参加中の全 ${succeeded.length} サーバーに即時登録しました (${succeeded.join(", ")})。`,
+    );
+  } else {
     await rest.put(Routes.applicationCommands(applicationId), { body });
     console.log(
-      "スラッシュコマンド＆右クリックメニューを全サーバー共通（グローバル）で登録しました（反映まで数分かかる場合があります）。",
+      "スラッシュコマンド＆右クリックメニューをグローバル登録しました（参加サーバーなし）。",
     );
   }
 }

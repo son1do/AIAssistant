@@ -1,0 +1,366 @@
+import { EmbedBuilder, type Client } from "discord.js";
+import {
+  getAllWatchSubscriptions,
+  saveWatchSubscription,
+  type WatchPlatform,
+  type WatchSubscription,
+} from "../state.js";
+
+const CHECK_INTERVAL_MS = 3 * 60 * 1000; // 3分おき
+const FETCH_TIMEOUT_MS = 12_000;
+
+export interface YouTubeFeedItem {
+  videoId: string;
+  title: string;
+  link: string;
+  author: string;
+  published?: string;
+  thumbnailUrl: string;
+}
+
+export interface TwitchLiveStatus {
+  isLive: boolean;
+  displayName: string;
+  title?: string;
+  url: string;
+}
+
+function decodeXmlEntities(text: string): string {
+  return text
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'");
+}
+
+async function fetchTextWithTimeout(url: string): Promise<string> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        "User-Agent": "Mozilla/5.0 (compatible; DiscordGeminiBot/1.0)",
+        "Accept-Language": "ja,en;q=0.8",
+      },
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    return await res.text();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function parseWatchInput(
+  platform: WatchPlatform,
+  rawInput: string,
+): { normalized: string; kind: "channel_id" | "handle" | "url" | "twitch_login" } | null {
+  const trimmed = rawInput.trim();
+  if (!trimmed) return null;
+
+  if (platform === "youtube") {
+    if (/^UC[A-Za-z0-9_-]{22}$/.test(trimmed)) {
+      return { normalized: trimmed, kind: "channel_id" };
+    }
+    if (/^@[A-Za-z0-9_.-]{2,40}$/.test(trimmed)) {
+      return { normalized: trimmed, kind: "handle" };
+    }
+    try {
+      const u = new URL(trimmed);
+      const host = u.hostname.toLowerCase();
+      if (!host.includes("youtube.com") && !host.includes("youtu.be")) {
+        return null;
+      }
+      const parts = u.pathname.split("/").filter(Boolean);
+      if (parts[0] === "channel" && parts[1] && /^UC[A-Za-z0-9_-]{22}$/.test(parts[1])) {
+        return { normalized: parts[1], kind: "channel_id" };
+      }
+      if (parts[0]?.startsWith("@")) {
+        return { normalized: parts[0], kind: "handle" };
+      }
+      return { normalized: trimmed, kind: "url" };
+    } catch {
+      return null;
+    }
+  }
+
+  // twitch
+  let login = trimmed;
+  if (login.startsWith("http://") || login.startsWith("https://")) {
+    try {
+      const u = new URL(login);
+      if (!u.hostname.toLowerCase().includes("twitch.tv")) return null;
+      const parts = u.pathname.split("/").filter(Boolean);
+      if (!parts[0]) return null;
+      login = parts[0];
+    } catch {
+      return null;
+    }
+  }
+  login = login.replace(/^@/, "").toLowerCase();
+  if (!/^[a-z0-9_]{3,25}$/.test(login)) return null;
+  return { normalized: login, kind: "twitch_login" };
+}
+
+export function parseYouTubeAtomFeed(xml: string): {
+  channelTitle?: string;
+  latest?: YouTubeFeedItem;
+} {
+  const channelTitleMatch = /<feed[\s\S]*?<title>([\s\S]*?)<\/title>/i.exec(xml);
+  const channelTitle = channelTitleMatch
+    ? decodeXmlEntities(channelTitleMatch[1].trim())
+    : undefined;
+
+  const entryMatch = /<entry>([\s\S]*?)<\/entry>/i.exec(xml);
+  if (!entryMatch) {
+    return { channelTitle };
+  }
+
+  const entry = entryMatch[1];
+  const videoIdMatch = /<yt:videoId>([^<]+)<\/yt:videoId>/i.exec(entry);
+  const titleMatch = /<title>([\s\S]*?)<\/title>/i.exec(entry);
+  const linkMatch = /<link[^>]+href="([^"]+)"/i.exec(entry);
+  const authorMatch = /<author>[\s\S]*?<name>([\s\S]*?)<\/name>/i.exec(entry);
+  const publishedMatch = /<published>([^<]+)<\/published>/i.exec(entry);
+
+  if (!videoIdMatch) {
+    return { channelTitle };
+  }
+
+  const videoId = videoIdMatch[1].trim();
+  const title = titleMatch ? decodeXmlEntities(titleMatch[1].trim()) : "(無題)";
+  const link =
+    linkMatch?.[1]?.trim() || `https://www.youtube.com/watch?v=${videoId}`;
+  const author = authorMatch
+    ? decodeXmlEntities(authorMatch[1].trim())
+    : channelTitle || "YouTube チャンネル";
+
+  return {
+    channelTitle,
+    latest: {
+      videoId,
+      title,
+      link,
+      author,
+      published: publishedMatch?.[1]?.trim(),
+      thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+    },
+  };
+}
+
+export function parseTwitchLiveHtml(
+  html: string,
+  login: string,
+): TwitchLiveStatus {
+  const isLive = /"isLiveBroadcast"\s*:\s*true/i.test(html);
+  const ogTitleMatch =
+    /<meta[^>]+property="og:title"[^>]+content="([^"]+)"/i.exec(html);
+  const descMatch =
+    /<meta[^>]+name="description"[^>]+content="([^"]+)"/i.exec(html);
+
+  const rawTitle = ogTitleMatch?.[1]
+    ? decodeXmlEntities(ogTitleMatch[1]).replace(/\s*-\s*Twitch$/i, "").trim()
+    : login;
+
+  return {
+    isLive,
+    displayName: rawTitle || login,
+    title: descMatch?.[1] ? decodeXmlEntities(descMatch[1].trim()) : undefined,
+    url: `https://www.twitch.tv/${login}`,
+  };
+}
+
+export async function resolveWatchTarget(
+  platform: WatchPlatform,
+  rawInput: string,
+): Promise<{
+  targetId: string;
+  displayName: string;
+  url: string;
+  lastItemId?: string;
+  isLive?: boolean;
+}> {
+  const parsed = parseWatchInput(platform, rawInput);
+  if (!parsed) {
+    throw new Error(
+      platform === "youtube"
+        ? "YouTube のチャンネル URL・`@ハンドル`・チャンネル ID (`UC...`) を指定してください。"
+        : "Twitch のチャンネル URL またはユーザー名（英数字 3〜25 文字）を指定してください。",
+    );
+  }
+
+  if (platform === "youtube") {
+    let channelId = parsed.kind === "channel_id" ? parsed.normalized : "";
+    if (!channelId) {
+      const pageUrl =
+        parsed.kind === "handle"
+          ? `https://www.youtube.com/${parsed.normalized}`
+          : parsed.normalized;
+      const html = await fetchTextWithTimeout(pageUrl);
+      const idMatch =
+        /"channelId"\s*:\s*"(UC[A-Za-z0-9_-]{22})"/.exec(html) ??
+        /youtube\.com\/channel\/(UC[A-Za-z0-9_-]{22})/.exec(html);
+      if (!idMatch) {
+        throw new Error(
+          "YouTube チャンネル ID を自動取得できませんでした。チャンネル URL または `UC...` ID を指定してください。",
+        );
+      }
+      channelId = idMatch[1];
+    }
+
+    const feedXml = await fetchTextWithTimeout(
+      `https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}`,
+    );
+    const feed = parseYouTubeAtomFeed(feedXml);
+    return {
+      targetId: channelId,
+      displayName: feed.channelTitle || feed.latest?.author || channelId,
+      url: `https://www.youtube.com/channel/${channelId}`,
+      lastItemId: feed.latest?.videoId,
+    };
+  }
+
+  // twitch
+  const login = parsed.normalized;
+  const html = await fetchTextWithTimeout(`https://www.twitch.tv/${login}`);
+  const status = parseTwitchLiveHtml(html, login);
+  return {
+    targetId: login,
+    displayName: status.displayName,
+    url: status.url,
+    isLive: status.isLive,
+  };
+}
+
+export async function checkSingleWatchSubscription(
+  client: Client,
+  sub: WatchSubscription,
+): Promise<{ notified: boolean; detail: string }> {
+  if (sub.platform === "youtube") {
+    const feedXml = await fetchTextWithTimeout(
+      `https://www.youtube.com/feeds/videos.xml?channel_id=${sub.targetId}`,
+    );
+    const feed = parseYouTubeAtomFeed(feedXml);
+    const latest = feed.latest;
+    if (!latest) return { notified: false, detail: "動画なし" };
+
+    if (!sub.lastItemId) {
+      saveWatchSubscription({ ...sub, lastItemId: latest.videoId });
+      return { notified: false, detail: "初期ID同期" };
+    }
+
+    if (latest.videoId === sub.lastItemId) {
+      return { notified: false, detail: "新着なし" };
+    }
+
+    // 新着動画・配信を検知！
+    saveWatchSubscription({
+      ...sub,
+      displayName: latest.author || sub.displayName,
+      lastItemId: latest.videoId,
+    });
+
+    const channel = await client.channels.fetch(sub.channelId);
+    if (channel && channel.isTextBased() && "send" in channel) {
+      const embed = new EmbedBuilder()
+        .setColor(0xff0000)
+        .setAuthor({ name: `📺 YouTube 新着動画 / 配信 — ${latest.author}` })
+        .setTitle(latest.title.slice(0, 250))
+        .setURL(latest.link)
+        .setImage(latest.thumbnailUrl)
+        .setFooter({ text: "YouTube 監視通知 (/watch)" })
+        .setTimestamp(latest.published ? new Date(latest.published) : new Date());
+
+      const mention = sub.mentionRoleId ? `<@&${sub.mentionRoleId}> ` : "";
+      await channel.send({
+        content: `${mention}📺 **${latest.author}** が新しい動画／配信を投稿しました！\n${latest.link}`,
+        embeds: [embed],
+      });
+    }
+    return { notified: true, detail: `新着通知: ${latest.title}` };
+  }
+
+  // twitch
+  const html = await fetchTextWithTimeout(sub.url);
+  const status = parseTwitchLiveHtml(html, sub.targetId);
+  const wasLive = Boolean(sub.isLive);
+
+  if (status.isLive !== wasLive) {
+    saveWatchSubscription({
+      ...sub,
+      displayName: status.displayName || sub.displayName,
+      isLive: status.isLive,
+    });
+  }
+
+  if (!wasLive && status.isLive) {
+    const channel = await client.channels.fetch(sub.channelId);
+    if (channel && channel.isTextBased() && "send" in channel) {
+      const embed = new EmbedBuilder()
+        .setColor(0x9146ff)
+        .setAuthor({ name: `🟣 Twitch 配信開始 — ${status.displayName}` })
+        .setTitle(`${status.displayName} がライブ配信を開始しました！`)
+        .setURL(status.url)
+        .setDescription(status.title?.slice(0, 300) ?? "配信を見に行こう！")
+        .setFooter({ text: "Twitch 監視通知 (/watch)" })
+        .setTimestamp();
+
+      const mention = sub.mentionRoleId ? `<@&${sub.mentionRoleId}> ` : "";
+      await channel.send({
+        content: `${mention}🟣 **${status.displayName}** の Twitch 配信が始まりました！\n${status.url}`,
+        embeds: [embed],
+      });
+    }
+    return { notified: true, detail: "配信開始を通知" };
+  }
+
+  return {
+    notified: false,
+    detail: status.isLive ? "配信継続中" : "オフライン",
+  };
+}
+
+let isPolling = false;
+
+export async function runWatchPollCycle(
+  client: Client,
+  channelIdFilter?: string,
+): Promise<{ checked: number; notified: number; errors: number }> {
+  if (isPolling) return { checked: 0, notified: 0, errors: 0 };
+  isPolling = true;
+  let checked = 0;
+  let notified = 0;
+  let errors = 0;
+
+  try {
+    const list = getAllWatchSubscriptions().filter(
+      (s) => !channelIdFilter || s.channelId === channelIdFilter,
+    );
+    for (const sub of list) {
+      checked += 1;
+      try {
+        const res = await checkSingleWatchSubscription(client, sub);
+        if (res.notified) notified += 1;
+      } catch (error) {
+        errors += 1;
+        console.error(
+          `[Watch] チェックエラー (${sub.platform}:${sub.targetId}):`,
+          error,
+        );
+      }
+    }
+  } finally {
+    isPolling = false;
+  }
+
+  return { checked, notified, errors };
+}
+
+export function startWatchNotifierScheduler(client: Client): void {
+  setInterval(() => {
+    void runWatchPollCycle(client);
+  }, CHECK_INTERVAL_MS);
+}

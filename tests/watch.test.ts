@@ -1,0 +1,113 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { buildWatchChoices } from "../src/commands/watch.js";
+import {
+  parseTwitchLiveHtml,
+  parseWatchInput,
+  parseYouTubeAtomFeed,
+} from "../src/discord/watchNotifier.js";
+import {
+  getChannelWatchSubscriptions,
+  removeWatchSubscription,
+  saveWatchSubscription,
+  type WatchSubscription,
+} from "../src/state.js";
+
+describe("watchNotifier", () => {
+  it("YouTube / Twitch の入力（URL・@ハンドル・ID・ユーザー名）を正しくパースできる", () => {
+    assert.deepEqual(
+      parseWatchInput("youtube", "UC1234567890123456789012"),
+      { normalized: "UC1234567890123456789012", kind: "channel_id" },
+    );
+    assert.deepEqual(parseWatchInput("youtube", "@ExampleChannel"), {
+      normalized: "@ExampleChannel",
+      kind: "handle",
+    });
+    assert.deepEqual(
+      parseWatchInput(
+        "youtube",
+        "https://www.youtube.com/channel/UC1234567890123456789012",
+      ),
+      { normalized: "UC1234567890123456789012", kind: "channel_id" },
+    );
+    assert.deepEqual(
+      parseWatchInput("youtube", "https://www.youtube.com/@ExampleChannel"),
+      { normalized: "@ExampleChannel", kind: "handle" },
+    );
+    assert.equal(parseWatchInput("youtube", "https://example.com/foo"), null);
+
+    assert.deepEqual(parseWatchInput("twitch", "https://www.twitch.tv/Shaka"), {
+      normalized: "shaka",
+      kind: "twitch_login",
+    });
+    assert.deepEqual(parseWatchInput("twitch", "fps_shaka"), {
+      normalized: "fps_shaka",
+      kind: "twitch_login",
+    });
+    assert.equal(parseWatchInput("twitch", "a"), null);
+  });
+
+  it("YouTube Atom フィード XML から最新動画の情報を抽出できる", () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015">
+  <title>テストチャンネル &amp; 公式</title>
+  <entry>
+    <yt:videoId>dQw4w9WgXcQ</yt:videoId>
+    <title>新作ゲーム実況 #1 &lt;生配信&gt;</title>
+    <link rel="alternate" href="https://www.youtube.com/watch?v=dQw4w9WgXcQ"/>
+    <author><name>テストチャンネル &amp; 公式</name></author>
+    <published>2026-12-07T01:00:00+00:00</published>
+  </entry>
+</feed>`;
+
+    const parsed = parseYouTubeAtomFeed(xml);
+    assert.equal(parsed.channelTitle, "テストチャンネル & 公式");
+    assert.equal(parsed.latest?.videoId, "dQw4w9WgXcQ");
+    assert.equal(parsed.latest?.title, "新作ゲーム実況 #1 <生配信>");
+    assert.equal(
+      parsed.latest?.thumbnailUrl,
+      "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+    );
+  });
+
+  it("Twitch HTML からライブ配信中／オフライン状態を正しく判定できる", () => {
+    const liveHtml = `<html><head><meta property="og:title" content="SHAKA - Twitch"><meta name="description" content="深夜ランクマッチ！"></head><body>{"isLiveBroadcast":true}</body></html>`;
+    const live = parseTwitchLiveHtml(liveHtml, "shaka");
+    assert.equal(live.isLive, true);
+    assert.equal(live.displayName, "SHAKA");
+    assert.equal(live.title, "深夜ランクマッチ！");
+
+    const offlineHtml = `<html><head><meta property="og:title" content="SHAKA - Twitch"></head><body>offline</body></html>`;
+    const offline = parseTwitchLiveHtml(offlineHtml, "shaka");
+    assert.equal(offline.isLive, false);
+  });
+
+  it("監視登録の永続化・削除とオートコンプリート候補構築が正しく動く", () => {
+    const entry: WatchSubscription = {
+      id: "__test_watch_01__",
+      channelId: "__test_watch_ch__",
+      platform: "youtube",
+      targetId: "UC1234567890123456789012",
+      displayName: "推しチャンネル",
+      url: "https://www.youtube.com/channel/UC1234567890123456789012",
+      lastItemId: "dQw4w9WgXcQ",
+      createdAt: 1_700_000_000_000,
+    };
+
+    try {
+      saveWatchSubscription(entry);
+      const list = getChannelWatchSubscriptions("__test_watch_ch__");
+      assert.equal(list.length, 1);
+
+      const choices = buildWatchChoices("推し", list);
+      assert.equal(choices.length, 1);
+      assert.equal(choices[0].value, "__test_watch_01__");
+
+      const removed = removeWatchSubscription("__test_watch_01__");
+      assert.equal(removed?.id, "__test_watch_01__");
+      assert.equal(getChannelWatchSubscriptions("__test_watch_ch__").length, 0);
+    } finally {
+      removeWatchSubscription("__test_watch_01__");
+    }
+  });
+});

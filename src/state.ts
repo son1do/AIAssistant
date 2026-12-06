@@ -212,6 +212,21 @@ export interface SchedulePollEntry {
   createdAt: number;
 }
 
+export type WatchPlatform = "youtube" | "twitch";
+
+export interface WatchSubscription {
+  id: string;
+  channelId: string;
+  platform: WatchPlatform;
+  targetId: string;
+  displayName: string;
+  url: string;
+  lastItemId?: string;
+  isLive?: boolean;
+  mentionRoleId?: string;
+  createdAt: number;
+}
+
 export interface UsageNotifyConfig {
   id: string;
   targetType: UsageNotifyTargetType;
@@ -244,6 +259,7 @@ interface PersistedState {
   guildQuoteConfigs?: Record<string, GuildQuoteConfig>;
   translateBridges?: Record<string, TranslateBridgeConfig>;
   schedulePolls?: Record<string, SchedulePollEntry>;
+  watchSubscriptions?: WatchSubscription[];
 }
 
 // --- 会話履歴 ---
@@ -621,6 +637,34 @@ export function deleteSchedulePollForTest(id: string): void {
   if (schedulePollStore.delete(id)) {
     persistState();
   }
+}
+
+// --- YouTube / Twitch 配信・新着動画監視 ---
+const watchSubscriptionStore = new Map<string, WatchSubscription>();
+
+export function getAllWatchSubscriptions(): WatchSubscription[] {
+  return [...watchSubscriptionStore.values()];
+}
+
+export function getChannelWatchSubscriptions(
+  channelId: string,
+): WatchSubscription[] {
+  return [...watchSubscriptionStore.values()].filter(
+    (w) => w.channelId === channelId,
+  );
+}
+
+export function saveWatchSubscription(entry: WatchSubscription): void {
+  watchSubscriptionStore.set(entry.id, entry);
+  persistState();
+}
+
+export function removeWatchSubscription(id: string): WatchSubscription | null {
+  const existing = watchSubscriptionStore.get(id);
+  if (!existing) return null;
+  watchSubscriptionStore.delete(id);
+  persistState();
+  return existing;
 }
 
 // --- リマインダー ---
@@ -1254,6 +1298,7 @@ function persistState(): void {
       guildQuoteConfigs: Object.fromEntries(guildQuoteConfigStore),
       translateBridges: Object.fromEntries(translateBridgeStore),
       schedulePolls: Object.fromEntries(schedulePollStore),
+      watchSubscriptions: [...watchSubscriptionStore.values()],
     };
 
     const json = writeJsonAtomically(STATE_FILE_PATH, payload);
@@ -1423,6 +1468,26 @@ function loadState(): void {
                 : {},
             closed: Boolean(p.closed),
             createdAt: typeof p.createdAt === "number" ? p.createdAt : Date.now(),
+          });
+        }
+      }
+    }
+
+    if (Array.isArray(parsed.watchSubscriptions)) {
+      for (const w of parsed.watchSubscriptions) {
+        if (
+          w &&
+          typeof w.id === "string" &&
+          typeof w.channelId === "string" &&
+          (w.platform === "youtube" || w.platform === "twitch") &&
+          typeof w.targetId === "string" &&
+          typeof w.displayName === "string" &&
+          typeof w.url === "string"
+        ) {
+          watchSubscriptionStore.set(w.id, {
+            ...w,
+            createdAt:
+              typeof w.createdAt === "number" ? w.createdAt : Date.now(),
           });
         }
       }

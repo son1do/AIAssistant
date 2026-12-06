@@ -48,6 +48,7 @@ import {
   handleUsageButton,
   startUsageNotifyScheduler,
 } from "./discord/usage.js";
+import { startWatchNotifierScheduler } from "./discord/watchNotifier.js";
 import {
   handleSurvivalButton,
   handleSurvivalModal,
@@ -107,6 +108,7 @@ client.once(Events.ClientReady, async (readyClient) => {
   startReminderScheduler(readyClient);
   startDigestScheduler(readyClient);
   startUsageNotifyScheduler(readyClient);
+  startWatchNotifierScheduler(readyClient);
   logGuildPermissionSelfCheck(readyClient);
   try {
     const joinedGuildIds = [...readyClient.guilds.cache.keys()];

@@ -58,6 +58,7 @@ import { turingCommand } from "./turing.js";
 import { turtleCommand } from "./turtle.js";
 import { urlCommand } from "./url.js";
 import { usageCommand } from "./usage.js";
+import { watchCommand } from "./watch.js";
 import { wordwolfCommand } from "./wordwolf.js";
 import { ytCommand } from "./yt.js";
 
@@ -112,6 +113,7 @@ const commandList: SlashCommand[] = [
   scheduleCommand,
   remindCommand,
   digestCommand,
+  watchCommand,
   resetCommand,
   statusCommand,
   usageCommand,

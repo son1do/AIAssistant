@@ -27,6 +27,7 @@ import { justoneCommand } from "./justone.js";
 import { lovestoryCommand } from "./lovestory.js";
 import { memoryCommand } from "./memory.js";
 import { modelCommand } from "./model.js";
+import { muteCommand } from "./mute.js";
 import { nazoCommand } from "./nazo.js";
 import { ogiriCommand } from "./ogiri.js";
 import { personaCommand } from "./persona.js";
@@ -64,6 +65,7 @@ const commandList: SlashCommand[] = [
   thinkingCommand,
   modelCommand,
   memoryCommand,
+  muteCommand,
   threadCommand,
   quizCommand,
   akinatorCommand,

@@ -14,6 +14,7 @@ Discord上で Google Gemini に問い合わせできる Bot です（TypeScript 
   - `/thinking [level:<low/medium/high>]` — このチャンネルの思考レベルを切り替え（未指定で現在の設定を表示）
   - `/model [preset:<モデル>] [custom:<モデルID>]` — このチャンネルの Gemini モデルを切り替え（未指定で現在の設定を表示）
   - `/memory add|list|remove|clear` — このチャンネルの前提知識・共通メモを記憶し、普段の会話や `/ask` に自動反映
+  - `/mute on|off|list` — 指定チャンネルでの Bot 反応（会話・リアクション翻訳・スラッシュコマンド）をミュート／解除（チャンネル管理権限）
   - `/thread [title:<タイトル>] [prompt:<最初の質問>]` — メンション不要で連続会話できる専用スレッドを作成
   - `/quiz topic:<テーマ> [difficulty:<難易度>] [seconds:<秒数>]` — 複数人参加できるボタン付き 4 択クイズを出題（結果発表・解説付き）
   - `/akinator start|hint|giveup` — AI が思い浮かべたお題を 20 の質問で当て合う推理ゲーム

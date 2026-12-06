@@ -11,7 +11,7 @@ import { handleRpgMessage } from "../discord/rpgGame.js";
 import { createStreamUpdater, formatErrorMessage } from "../discord/stream.js";
 import { handleTurtleMessage } from "../discord/turtleGame.js";
 import { askGeminiStream } from "../gemini.js";
-import { isRegisteredChatThread } from "../state.js";
+import { isChannelMuted, isRegisteredChatThread } from "../state.js";
 import { extractAttachments, splitMessage } from "../utils.js";
 
 export async function handleMessage(
@@ -19,6 +19,7 @@ export async function handleMessage(
   botUserId: string,
 ): Promise<void> {
   if (message.author.bot) return;
+  if (isChannelMuted(message.channelId)) return;
 
   // ゲームが進行中のチャンネル/スレッドならゲーム処理を優先
   if (await handleAkinatorMessage(message)) return;

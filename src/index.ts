@@ -53,6 +53,7 @@ import { handleMessage } from "./handlers/message.js";
 import { handleReactionTranslate } from "./handlers/reaction.js";
 import { installFileLogger } from "./logger.js";
 import { acquireSingleInstanceLockOrExit } from "./singleInstance.js";
+import { isChannelMuted } from "./state.js";
 import { runWithUsageUser } from "./usageContext.js";
 
 installFileLogger({
@@ -153,6 +154,17 @@ client.on(Events.InteractionCreate, async (interaction) => {
         return;
       }
       if (interaction.isChatInputCommand()) {
+        if (
+          interaction.commandName !== "mute" &&
+          isChannelMuted(interaction.channelId)
+        ) {
+          await interaction.reply({
+            content:
+              "🔕 このチャンネルは現在 Bot ミュート中です（解除するには `/mute off` を実行してください）。",
+            ephemeral: true,
+          });
+          return;
+        }
         await dispatchSlashCommand(interaction);
         return;
       }

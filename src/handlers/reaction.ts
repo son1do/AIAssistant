@@ -6,6 +6,7 @@ import type {
 } from "discord.js";
 import { formatErrorMessage } from "../discord/stream.js";
 import { translateText } from "../gemini.js";
+import { isChannelMuted } from "../state.js";
 import { splitMessage } from "../utils.js";
 
 const FLAG_LANGUAGES: Record<string, string> = {
@@ -33,6 +34,7 @@ export async function handleReactionTranslate(
   user: User | PartialUser,
 ): Promise<void> {
   if (user.bot) return;
+  if (isChannelMuted(reaction.message.channelId)) return;
 
   try {
     if (reaction.partial) {

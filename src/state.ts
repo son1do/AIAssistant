@@ -167,6 +167,7 @@ interface PersistedState {
   usageDaily?: Record<string, UsageBucket>;
   usageMonthly?: Record<string, UsageBucket>;
   usageNotifies?: Record<string, UsageNotifyConfig>;
+  mutedChannels?: string[];
 }
 
 // --- 会話履歴 ---
@@ -348,6 +349,30 @@ export function registerChatThread(threadId: string): void {
 
 export function isRegisteredChatThread(threadId: string): boolean {
   return activeChatThreads.has(threadId);
+}
+
+// --- チャンネル単位の Bot ミュート ---
+const mutedChannelsStore = new Set<string>();
+
+export function isChannelMuted(channelId: string): boolean {
+  return mutedChannelsStore.has(channelId);
+}
+
+export function muteChannel(channelId: string): boolean {
+  if (mutedChannelsStore.has(channelId)) return false;
+  mutedChannelsStore.add(channelId);
+  persistState();
+  return true;
+}
+
+export function unmuteChannel(channelId: string): boolean {
+  const deleted = mutedChannelsStore.delete(channelId);
+  if (deleted) persistState();
+  return deleted;
+}
+
+export function getMutedChannels(): string[] {
+  return [...mutedChannelsStore];
 }
 
 // --- リマインダー ---
@@ -974,6 +999,7 @@ function persistState(): void {
       usageDaily: Object.fromEntries(usageDailyStore),
       usageMonthly: Object.fromEntries(usageMonthlyStore),
       usageNotifies: Object.fromEntries(usageNotifyStore),
+      mutedChannels: [...mutedChannelsStore],
     };
 
     const json = writeJsonAtomically(STATE_FILE_PATH, payload);
@@ -1043,6 +1069,14 @@ function loadState(): void {
       for (const threadId of parsed.chatThreads) {
         if (typeof threadId === "string" && threadId.length > 0) {
           activeChatThreads.add(threadId);
+        }
+      }
+    }
+
+    if (Array.isArray(parsed.mutedChannels)) {
+      for (const channelId of parsed.mutedChannels) {
+        if (typeof channelId === "string" && channelId.length > 0) {
+          mutedChannelsStore.add(channelId);
         }
       }
     }

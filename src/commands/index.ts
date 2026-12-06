@@ -23,6 +23,7 @@ import {
 import { diceCommand } from "./dice.js";
 import { digestCommand } from "./digest.js";
 import { fortuneCommand } from "./fortune.js";
+import { githubCommand } from "./github.js";
 import { guardCommand } from "./guard.js";
 import { helpCommand } from "./help.js";
 import { insiderCommand } from "./insider.js";
@@ -114,6 +115,7 @@ const commandList: SlashCommand[] = [
   remindCommand,
   digestCommand,
   watchCommand,
+  githubCommand,
   resetCommand,
   statusCommand,
   usageCommand,

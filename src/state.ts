@@ -227,6 +227,18 @@ export interface WatchSubscription {
   createdAt: number;
 }
 
+export type GitHubWatchMode = "releases" | "prs";
+
+export interface GitHubWatchEntry {
+  id: string;
+  channelId: string;
+  repo: string; // "owner/repo"
+  mode: GitHubWatchMode;
+  lastItemId?: string;
+  mentionRoleId?: string;
+  createdAt: number;
+}
+
 export interface UsageNotifyConfig {
   id: string;
   targetType: UsageNotifyTargetType;
@@ -260,6 +272,7 @@ interface PersistedState {
   translateBridges?: Record<string, TranslateBridgeConfig>;
   schedulePolls?: Record<string, SchedulePollEntry>;
   watchSubscriptions?: WatchSubscription[];
+  githubWatches?: GitHubWatchEntry[];
 }
 
 // --- 会話履歴 ---
@@ -663,6 +676,32 @@ export function removeWatchSubscription(id: string): WatchSubscription | null {
   const existing = watchSubscriptionStore.get(id);
   if (!existing) return null;
   watchSubscriptionStore.delete(id);
+  persistState();
+  return existing;
+}
+
+// --- GitHub リリース・PR 監視 ---
+const githubWatchStore = new Map<string, GitHubWatchEntry>();
+
+export function getAllGitHubWatches(): GitHubWatchEntry[] {
+  return [...githubWatchStore.values()];
+}
+
+export function getChannelGitHubWatches(channelId: string): GitHubWatchEntry[] {
+  return [...githubWatchStore.values()].filter(
+    (g) => g.channelId === channelId,
+  );
+}
+
+export function saveGitHubWatch(entry: GitHubWatchEntry): void {
+  githubWatchStore.set(entry.id, entry);
+  persistState();
+}
+
+export function removeGitHubWatch(id: string): GitHubWatchEntry | null {
+  const existing = githubWatchStore.get(id);
+  if (!existing) return null;
+  githubWatchStore.delete(id);
   persistState();
   return existing;
 }
@@ -1299,6 +1338,7 @@ function persistState(): void {
       translateBridges: Object.fromEntries(translateBridgeStore),
       schedulePolls: Object.fromEntries(schedulePollStore),
       watchSubscriptions: [...watchSubscriptionStore.values()],
+      githubWatches: [...githubWatchStore.values()],
     };
 
     const json = writeJsonAtomically(STATE_FILE_PATH, payload);
@@ -1488,6 +1528,24 @@ function loadState(): void {
             ...w,
             createdAt:
               typeof w.createdAt === "number" ? w.createdAt : Date.now(),
+          });
+        }
+      }
+    }
+
+    if (Array.isArray(parsed.githubWatches)) {
+      for (const g of parsed.githubWatches) {
+        if (
+          g &&
+          typeof g.id === "string" &&
+          typeof g.channelId === "string" &&
+          typeof g.repo === "string" &&
+          (g.mode === "releases" || g.mode === "prs")
+        ) {
+          githubWatchStore.set(g.id, {
+            ...g,
+            createdAt:
+              typeof g.createdAt === "number" ? g.createdAt : Date.now(),
           });
         }
       }

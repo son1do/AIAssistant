@@ -173,6 +173,7 @@ export function buildHelpEmbed(
             "• **`/remind add|list|cancel`**: 単発＆繰り返し（`30m`, `毎日 22:00`, `毎週月曜 09:00`, `毎月25日` 等）のリマインダー通知",
             "• **`/digest set|status|now|off`**: 毎日指定時刻に最新ニュース・天気を自動投稿",
             "• **`/watch add|list|remove|check`**: YouTube 新着動画・Twitch 配信開始を自動通知",
+            "• **`/github add|list|remove|check`**: GitHub リポジトリの最新リリース・新着 PR を自動通知",
             "• **`/team split|order|pick`**: VC 参加者や指定メンバーのチーム分け・順番決め・抽選",
             "• **`/dice [expression] [reason] [secret]`**: 高機能ダイス（`2d6+3` / `4d6kh3` / `1d100<=60`）",
             "• **`/quote random|list|remove|config`**: ⭐ リアクションで保存されたサーバー名言集",

@@ -18,6 +18,7 @@ import { handleBluffButton, handleBluffModal } from "./discord/bluffGame.js";
 import { handleCodenamesButton } from "./discord/codenamesGame.js";
 import { handleDebateButton } from "./discord/debateGame.js";
 import { startDigestScheduler } from "./discord/digests.js";
+import { startGitHubWatchScheduler } from "./discord/githubWatch.js";
 import { installGlobalErrorHandlers } from "./discord/errorHandler.js";
 import { handleInsiderButton } from "./discord/insiderGame.js";
 import { handleIntroButton } from "./discord/introGame.js";
@@ -109,6 +110,7 @@ client.once(Events.ClientReady, async (readyClient) => {
   startDigestScheduler(readyClient);
   startUsageNotifyScheduler(readyClient);
   startWatchNotifierScheduler(readyClient);
+  startGitHubWatchScheduler(readyClient);
   logGuildPermissionSelfCheck(readyClient);
   try {
     const joinedGuildIds = [...readyClient.guilds.cache.keys()];

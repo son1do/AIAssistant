@@ -45,6 +45,7 @@ Discord上で Google Gemini に問い合わせできる Bot です（TypeScript 
   - `/remind add|list|cancel` — 単発（`30m`, `21:00`, `12/01 09:00` 等）および繰り返し（`毎日 22:00`, `毎週月曜 09:00`, `毎月25日` または `repeat` オプション）でメンション通知
   - `/digest set|status|now|off` — 毎日指定時刻（例: `08:00`）に Google 検索で最新ニュース・天気を自動投稿
   - `/watch add|list|remove|check` — YouTube チャンネルの新着動画／配信、Twitch の配信開始を 3 分おきに自動チェックして通知（追加 API キー不要・ロールメンション対応）
+  - `/github add|list|remove|check` — GitHub リポジトリの最新リリース（タグ）または新着 PR を 10 分おきに自動通知（Webhook 不要・任意の `GITHUB_TOKEN` でプライベートリポジトリにも対応）
   - `/reset` — そのチャンネル / スレッドの会話履歴をリセット
   - `/status` — Bot の稼働時間・Ping・メモリ使用量・Gemini API の今日／今月の使用量（トークン数・モデル別・概算コスト）を表示
   - `/usage now|export|notify set|notify test|notify status|notify off` — Gemini API の全サーバー合算・月別使用量レポート（月末着地予測・前月比・直近7日間グラフ・時間帯別アクティビティ・サーバー別内訳・機能別内訳・モデル別・ヘビーユーザー Top 5・API 健全性レポート・AI ひとこと総評・先月/翌月切替＆CSV出力ボタン付き）、CSV エクスポート、および毎月1日（先月分 CSV 自動添付付き）／毎週／毎日の自動通知（チャンネルまたは DM・利用 0 件スキップ・即時テスト送信対応）を管理

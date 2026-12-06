@@ -146,6 +146,28 @@ export interface UsageBucket extends UsageCounter {
 export type UsageNotifyFrequency = "monthly" | "weekly" | "daily";
 export type UsageNotifyTargetType = "channel" | "dm";
 
+export type FortuneRank =
+  | "超大吉"
+  | "大吉"
+  | "中吉"
+  | "小吉"
+  | "吉"
+  | "末吉"
+  | "凶"
+  | "大凶";
+
+export interface DailyFortuneEntry {
+  dateKey: string; // "YYYY-MM-DD"
+  rank: FortuneRank;
+  headline: string;
+  workOrStudy: string;
+  socialOrLove: string;
+  moneyOrLuck: string;
+  luckyItem: string;
+  luckyColor: string;
+  advice: string;
+}
+
 export interface UsageNotifyConfig {
   id: string;
   targetType: UsageNotifyTargetType;
@@ -173,6 +195,7 @@ interface PersistedState {
   usageNotifies?: Record<string, UsageNotifyConfig>;
   mutedChannels?: string[];
   adminGuardGuilds?: string[];
+  dailyFortunes?: Record<string, DailyFortuneEntry>;
 }
 
 // --- 会話履歴 ---
@@ -397,6 +420,40 @@ export function setGuildAdminGuard(guildId: string, enabled: boolean): boolean {
   const deleted = adminGuardGuildsStore.delete(guildId);
   if (deleted) persistState();
   return deleted;
+}
+
+// --- 1日1回 AI おみくじ ---
+const dailyFortuneStore = new Map<string, DailyFortuneEntry>();
+
+export function getUserDailyFortune(
+  userId: string,
+  dateKey: string,
+): DailyFortuneEntry | undefined {
+  const entry = dailyFortuneStore.get(userId);
+  if (!entry || entry.dateKey !== dateKey) return undefined;
+  return entry;
+}
+
+export function setUserDailyFortune(
+  userId: string,
+  entry: DailyFortuneEntry,
+): void {
+  dailyFortuneStore.set(userId, entry);
+  // 古い日付のエントリは 300 件超え時に掃除
+  if (dailyFortuneStore.size > 300) {
+    for (const [uid, e] of dailyFortuneStore) {
+      if (e.dateKey !== entry.dateKey) {
+        dailyFortuneStore.delete(uid);
+      }
+    }
+  }
+  persistState();
+}
+
+export function deleteUserDailyFortuneForTest(userId: string): void {
+  if (dailyFortuneStore.delete(userId)) {
+    persistState();
+  }
 }
 
 // --- リマインダー ---
@@ -1025,6 +1082,7 @@ function persistState(): void {
       usageNotifies: Object.fromEntries(usageNotifyStore),
       mutedChannels: [...mutedChannelsStore],
       adminGuardGuilds: [...adminGuardGuildsStore],
+      dailyFortunes: Object.fromEntries(dailyFortuneStore),
     };
 
     const json = writeJsonAtomically(STATE_FILE_PATH, payload);
@@ -1110,6 +1168,20 @@ function loadState(): void {
       for (const guildId of parsed.adminGuardGuilds) {
         if (typeof guildId === "string" && guildId.length > 0) {
           adminGuardGuildsStore.add(guildId);
+        }
+      }
+    }
+
+    if (parsed.dailyFortunes && typeof parsed.dailyFortunes === "object") {
+      for (const [uid, f] of Object.entries(parsed.dailyFortunes)) {
+        if (
+          f &&
+          typeof f.dateKey === "string" &&
+          typeof f.rank === "string" &&
+          typeof f.headline === "string" &&
+          typeof f.luckyItem === "string"
+        ) {
+          dailyFortuneStore.set(uid, f);
         }
       }
     }

@@ -20,6 +20,7 @@ import {
   type MessageContextCommand,
 } from "./contextMenus.js";
 import { digestCommand } from "./digest.js";
+import { fortuneCommand } from "./fortune.js";
 import { guardCommand } from "./guard.js";
 import { helpCommand } from "./help.js";
 import { insiderCommand } from "./insider.js";
@@ -96,6 +97,7 @@ const commandList: SlashCommand[] = [
   anisonCommand,
   introCommand,
   leaderboardCommand,
+  fortuneCommand,
   remindCommand,
   digestCommand,
   resetCommand,

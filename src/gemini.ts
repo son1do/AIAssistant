@@ -17,6 +17,8 @@ import {
   recordGeminiError,
   recordGeminiUsage,
   saveHistory,
+  type DailyFortuneEntry,
+  type FortuneRank,
 } from "./state.js";
 
 const ai = new GoogleGenAI({ apiKey: config.geminiApiKey });
@@ -519,6 +521,77 @@ export async function analyzeYouTubeStream(
 
   const replyText = text || "（動画の内容を解析できませんでした）";
   return appendFallbackNotice(replyText, primaryModel, usedModel);
+}
+
+export async function generateDailyFortuneContent(
+  rank: FortuneRank,
+  dateKey: string,
+  userName: string,
+  focus?: string,
+): Promise<Omit<DailyFortuneEntry, "dateKey" | "rank">> {
+  const focusLine = focus
+    ? `ユーザーが気になっているテーマ: 「${focus}」（このテーマに寄り添った内容を含めてください）`
+    : "";
+
+  const prompt = [
+    `今日は ${dateKey}。ユーザー「${userName}」さんが引いたおみくじの結果は【${rank}】でした。`,
+    focusLine,
+    "毎回ユニークでユーモアと温かみのあるおみくじ本文を JSON のみで出力してください（大凶や凶でも最後はクスッと笑える前向きなオチにすること）。",
+    "JSON スキーマ:",
+    "{",
+    '  "headline": "今日の運勢を1文でキャッチーに表す見出し（35文字以内）",',
+    '  "workOrStudy": "仕事・勉強運（45文字以内）",',
+    '  "socialOrLove": "対人・恋愛運（45文字以内）",',
+    '  "moneyOrLuck": "金運・ツキ（45文字以内）",',
+    '  "luckyItem": "ユニークで具体的なラッキーアイテム（20文字以内）",',
+    '  "luckyColor": "ラッキーカラー（15文字以内）",',
+    '  "advice": "AI からのひとこと助言（60文字以内）"',
+    "}",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const { text } = await generateWithRetry(
+    [{ role: "user", parts: [{ text: prompt }] }],
+    {
+      label: `Gemini Fortune (${rank})`,
+      thinkingLevel: ThinkingLevel.LOW,
+      responseMimeType: "application/json",
+    },
+  );
+
+  try {
+    const cleaned = text
+      .trim()
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/\s*```$/, "");
+    const parsed = JSON.parse(cleaned) as Partial<
+      Omit<DailyFortuneEntry, "dateKey" | "rank">
+    >;
+    return {
+      headline: parsed.headline?.trim() || `${rank}の風が吹く一日！`,
+      workOrStudy:
+        parsed.workOrStudy?.trim() || "焦らず一つずつ片付けると好結果に。",
+      socialOrLove:
+        parsed.socialOrLove?.trim() || "ちょっとした挨拶が思わぬ幸運を呼ぶかも。",
+      moneyOrLuck:
+        parsed.moneyOrLuck?.trim() || "衝動買いに気をつければ運気安定。",
+      luckyItem: parsed.luckyItem?.trim() || "あたたかい飲み物",
+      luckyColor: parsed.luckyColor?.trim() || "スカイブルー",
+      advice:
+        parsed.advice?.trim() || "深呼吸して自分のペースで進めば大丈夫！",
+    };
+  } catch {
+    return {
+      headline: `${rank}！今日は思いがけない発見がありそう`,
+      workOrStudy: "コツコツ進めるほど調子が上がります。",
+      socialOrLove: "笑顔とひと声の気遣いが吉。",
+      moneyOrLuck: "小さなご褒美がモチベーションを高めます。",
+      luckyItem: "お気に入りのマグカップ",
+      luckyColor: "ゴールド",
+      advice: "まずは一番小さなタスクから始めると流れに乗れます！",
+    };
+  }
 }
 
 export async function translateText(

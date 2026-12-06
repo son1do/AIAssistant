@@ -48,7 +48,9 @@ import { handleReactionTranslate } from "./handlers/reaction.js";
 import { acquireSingleInstanceLockOrExit } from "./singleInstance.js";
 import { runWithUsageUser } from "./usageContext.js";
 
-acquireSingleInstanceLockOrExit();
+const releaseSingleInstanceLock = acquireSingleInstanceLockOrExit(undefined, {
+  handleSignals: false,
+});
 
 const client = new Client({
   intents: [
@@ -215,6 +217,40 @@ client.on(Events.MessageReactionAdd, async (reaction, user) => {
   await runWithUsageUser(usageUser, async () => {
     await handleReactionTranslate(reaction, user);
   });
+});
+
+let shuttingDown = false;
+
+async function gracefulShutdown(signal: string): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(
+    `[Shutdown] ${signal} を受信しました。Discord 接続を終了しています...`,
+  );
+
+  const forceTimer = setTimeout(() => {
+    releaseSingleInstanceLock();
+    process.exit(1);
+  }, 3_000);
+  forceTimer.unref();
+
+  try {
+    await client.destroy();
+  } catch (error) {
+    console.error("[Shutdown] client.destroy() エラー:", error);
+  } finally {
+    clearTimeout(forceTimer);
+    releaseSingleInstanceLock();
+    process.exit(0);
+  }
+}
+
+process.on("SIGINT", () => {
+  void gracefulShutdown("SIGINT");
+});
+
+process.on("SIGTERM", () => {
+  void gracefulShutdown("SIGTERM");
 });
 
 client.login(config.discordToken);

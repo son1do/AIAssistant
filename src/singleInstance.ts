@@ -104,7 +104,8 @@ export function tryAcquireSingleInstanceLock(
 
 export function acquireSingleInstanceLockOrExit(
   lockPath = DEFAULT_LOCK_PATH,
-): void {
+  options?: { handleSignals?: boolean },
+): () => void {
   const result = tryAcquireSingleInstanceLock(lockPath, process.pid);
   if (!result.acquired) {
     console.error(
@@ -121,12 +122,16 @@ export function acquireSingleInstanceLockOrExit(
   };
 
   process.on("exit", cleanup);
-  process.on("SIGINT", () => {
-    cleanup();
-    process.exit(0);
-  });
-  process.on("SIGTERM", () => {
-    cleanup();
-    process.exit(0);
-  });
+  if (options?.handleSignals !== false) {
+    process.on("SIGINT", () => {
+      cleanup();
+      process.exit(0);
+    });
+    process.on("SIGTERM", () => {
+      cleanup();
+      process.exit(0);
+    });
+  }
+
+  return cleanup;
 }

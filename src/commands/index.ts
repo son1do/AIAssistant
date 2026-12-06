@@ -18,6 +18,7 @@ import { battleCommand } from "./battle.js";
 import { bluffCommand } from "./bluff.js";
 import { codenamesCommand } from "./codenames.js";
 import { debateCommand } from "./debate.js";
+import { debugCommand } from "./debug.js";
 import {
   messageContextCommands,
   type MessageContextCommand,
@@ -78,6 +79,7 @@ export interface SlashCommand {
 
 const commandList: SlashCommand[] = [
   askCommand,
+  debugCommand,
   searchCommand,
   summarizeCommand,
   urlCommand,

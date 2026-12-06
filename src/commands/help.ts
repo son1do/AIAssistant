@@ -176,6 +176,7 @@ export function buildHelpEmbed(
             "• **`/watch add|list|remove|check`**: YouTube 新着動画・Twitch 配信開始を自動通知",
             "• **`/github add|list|remove|check`**: GitHub リポジトリの最新リリース・新着 PR を自動通知",
             "• **`/weather now|alert-set|alert-status|alert-off`**: 天気・傘予報＆気象庁警報の自動通知",
+            "• **`/quake latest|alert-set|alert-status|alert-off`**: 気象庁／P2P地震情報の最新確認＆震度別リアルタイム速報",
             "• **`/price now|alert-add|alert-list|alert-remove`**: 為替・株価・仮想通貨の価格確認＆到達アラート",
             "• **`/team split|order|pick`**: VC 参加者や指定メンバーのチーム分け・順番決め・抽選",
             "• **`/dice [expression] [reason] [secret]`**: 高機能ダイス（`2d6+3` / `4d6kh3` / `1d100<=60`）",

@@ -43,6 +43,7 @@ import {
   logSingleGuildPermissionCheck,
 } from "./discord/permissionCheck.js";
 import { startPriceAlertScheduler } from "./discord/priceAlert.js";
+import { startQuakeAlertScheduler } from "./discord/quakeAlert.js";
 import {
   handleQuickLauncherButton,
   handleQuickLauncherModal,
@@ -129,6 +130,7 @@ client.once(Events.ClientReady, async (readyClient) => {
   startGitHubWatchScheduler(readyClient);
   startWeatherAlertScheduler(readyClient);
   startPriceAlertScheduler(readyClient);
+  startQuakeAlertScheduler(readyClient);
   startEventReminderScheduler(readyClient);
   void cleanupEmptyTempVcsOnStartup(readyClient);
   logGuildPermissionSelfCheck(readyClient);

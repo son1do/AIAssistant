@@ -311,6 +311,15 @@ export interface GuildTempVcConfig {
   updatedAt: number;
 }
 
+export interface QuakeAlertConfig {
+  channelId: string;
+  minScale: number; // P2P震度コード: 10=1, 20=2, 30=3, 40=4, 45=5弱, 50=5強, 55=6弱, 60=6強, 70=7
+  prefectureFilter?: string;
+  mentionRoleId?: string;
+  lastNotifiedId?: string;
+  updatedAt: number;
+}
+
 export interface UsageNotifyConfig {
   id: string;
   targetType: UsageNotifyTargetType;
@@ -352,6 +361,7 @@ interface PersistedState {
   guildAutoMods?: Record<string, GuildAutoModConfig>;
   guildTempVcs?: Record<string, GuildTempVcConfig>;
   tempVcChannels?: string[];
+  quakeAlerts?: Record<string, QuakeAlertConfig>;
 }
 
 // --- 会話履歴 ---
@@ -1533,6 +1543,30 @@ export function getAllTrackedTempVcs(): string[] {
   return [...trackedTempVcChannels];
 }
 
+// --- チャンネル別 地震速報アラート (/quake) ---
+const quakeAlertStore = new Map<string, QuakeAlertConfig>();
+
+export function getChannelQuakeAlert(
+  channelId: string,
+): QuakeAlertConfig | undefined {
+  return quakeAlertStore.get(channelId);
+}
+
+export function setChannelQuakeAlert(cfg: QuakeAlertConfig): void {
+  quakeAlertStore.set(cfg.channelId, cfg);
+  persistState();
+}
+
+export function removeChannelQuakeAlert(channelId: string): boolean {
+  const deleted = quakeAlertStore.delete(channelId);
+  if (deleted) persistState();
+  return deleted;
+}
+
+export function getAllQuakeAlerts(): QuakeAlertConfig[] {
+  return [...quakeAlertStore.values()];
+}
+
 export function getStateStats() {
   let totalMemories = 0;
   for (const list of memoryStore.values()) {
@@ -1585,6 +1619,7 @@ function persistState(): void {
       guildAutoMods: Object.fromEntries(guildAutoModStore),
       guildTempVcs: Object.fromEntries(guildTempVcStore),
       tempVcChannels: [...trackedTempVcChannels],
+      quakeAlerts: Object.fromEntries(quakeAlertStore),
     };
 
     const json = writeJsonAtomically(STATE_FILE_PATH, payload);
@@ -1897,6 +1932,31 @@ function loadState(): void {
       }
     }
 
+    if (parsed.quakeAlerts && typeof parsed.quakeAlerts === "object") {
+      for (const [channelId, cfg] of Object.entries(parsed.quakeAlerts)) {
+        if (cfg && typeof cfg.minScale === "number") {
+          quakeAlertStore.set(channelId, {
+            channelId,
+            minScale: cfg.minScale,
+            prefectureFilter:
+              typeof cfg.prefectureFilter === "string" && cfg.prefectureFilter
+                ? cfg.prefectureFilter
+                : undefined,
+            mentionRoleId:
+              typeof cfg.mentionRoleId === "string" && cfg.mentionRoleId
+                ? cfg.mentionRoleId
+                : undefined,
+            lastNotifiedId:
+              typeof cfg.lastNotifiedId === "string" && cfg.lastNotifiedId
+                ? cfg.lastNotifiedId
+                : undefined,
+            updatedAt:
+              typeof cfg.updatedAt === "number" ? cfg.updatedAt : Date.now(),
+          });
+        }
+      }
+    }
+
     if (parsed.guildAutoMods && typeof parsed.guildAutoMods === "object") {
       for (const [guildId, cfg] of Object.entries(parsed.guildAutoMods)) {
         if (cfg && typeof cfg.blockInvites === "boolean") {
@@ -1952,6 +2012,31 @@ function loadState(): void {
       for (const chId of parsed.tempVcChannels) {
         if (typeof chId === "string" && chId) {
           trackedTempVcChannels.add(chId);
+        }
+      }
+    }
+
+    if (parsed.quakeAlerts && typeof parsed.quakeAlerts === "object") {
+      for (const [channelId, cfg] of Object.entries(parsed.quakeAlerts)) {
+        if (cfg && typeof cfg.minScale === "number") {
+          quakeAlertStore.set(channelId, {
+            channelId,
+            minScale: cfg.minScale,
+            prefectureFilter:
+              typeof cfg.prefectureFilter === "string" && cfg.prefectureFilter
+                ? cfg.prefectureFilter
+                : undefined,
+            mentionRoleId:
+              typeof cfg.mentionRoleId === "string" && cfg.mentionRoleId
+                ? cfg.mentionRoleId
+                : undefined,
+            lastNotifiedId:
+              typeof cfg.lastNotifiedId === "string" && cfg.lastNotifiedId
+                ? cfg.lastNotifiedId
+                : undefined,
+            updatedAt:
+              typeof cfg.updatedAt === "number" ? cfg.updatedAt : Date.now(),
+          });
         }
       }
     }

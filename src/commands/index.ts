@@ -44,6 +44,7 @@ import { ogiriCommand } from "./ogiri.js";
 import { personaCommand } from "./persona.js";
 import { priceCommand } from "./price.js";
 import { profileCommand } from "./profile.js";
+import { quakeCommand } from "./quake.js";
 import { quizCommand } from "./quiz.js";
 import { quoteCommand } from "./quote.js";
 import { rankingCommand } from "./ranking.js";
@@ -131,6 +132,7 @@ const commandList: SlashCommand[] = [
   watchCommand,
   githubCommand,
   weatherCommand,
+  quakeCommand,
   priceCommand,
   resetCommand,
   statusCommand,

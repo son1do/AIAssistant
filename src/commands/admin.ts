@@ -10,6 +10,7 @@ import {
 } from "discord.js";
 import { config } from "../config.js";
 import { resolveBotOwnerIdSync } from "../discord/adminGuard.js";
+import { checkAllGuildPermissions } from "../discord/permissionCheck.js";
 import {
   listLogFiles,
   readRecentLogLines,
@@ -205,9 +206,27 @@ export const adminCommand: SlashCommand = {
     const latestBackup = backups[0] ? path.basename(backups[0]) : "なし";
     const logFiles = listLogFiles();
     const latestLog = readRecentLogLines({ level: "ERROR", limit: 1 });
+    const permResults = checkAllGuildPermissions(interaction.client);
+    const permWarnings = permResults.filter((r) => r.missing.length > 0);
+    const permSummary =
+      permResults.length === 0
+        ? "参加サーバーなし"
+        : permWarnings.length === 0
+          ? `✅ 全 ${permResults.length} サーバーで必要権限 OK`
+          : permWarnings
+              .slice(0, 5)
+              .map(
+                (r) =>
+                  `⚠️ **${r.guildName}**: ${r.missing.map((m) => m.label).join("・")}`,
+              )
+              .join("\n");
 
     const embed = new EmbedBuilder()
-      .setColor(latestLog.errorCount > 0 ? 0xfbbc04 : 0x34a853)
+      .setColor(
+        latestLog.errorCount > 0 || permWarnings.length > 0
+          ? 0xfbbc04
+          : 0x34a853,
+      )
       .setTitle("🩺 Bot オーナー診断レポート")
       .addFields(
         {
@@ -234,6 +253,10 @@ export const adminCommand: SlashCommand = {
             `• **ログファイル数**: ${logFiles.length} 日分（最新: \`${latestLog.fileName ?? "なし"}\`）`,
             `• **最新ログの件数**: ERROR **${latestLog.errorCount}件** / WARN **${latestLog.warnCount}件**`,
           ].join("\n"),
+        },
+        {
+          name: "🔍 サーバー権限セルフチェック",
+          value: permSummary.slice(0, 1020),
         },
         {
           name: "📋 アクティブ登録数",

@@ -27,6 +27,10 @@ import {
 import { handleNazoButton } from "./discord/nazoGame.js";
 import { handleOgiriButton, handleOgiriModal } from "./discord/ogiriGame.js";
 import {
+  logGuildPermissionSelfCheck,
+  logSingleGuildPermissionCheck,
+} from "./discord/permissionCheck.js";
+import {
   handleQuickLauncherButton,
   handleQuickLauncherModal,
 } from "./discord/quickLauncher.js";
@@ -100,6 +104,7 @@ client.once(Events.ClientReady, async (readyClient) => {
   startReminderScheduler(readyClient);
   startDigestScheduler(readyClient);
   startUsageNotifyScheduler(readyClient);
+  logGuildPermissionSelfCheck(readyClient);
   try {
     const joinedGuildIds = [...readyClient.guilds.cache.keys()];
     await registerSlashCommands(readyClient.user.id, joinedGuildIds);
@@ -109,6 +114,7 @@ client.once(Events.ClientReady, async (readyClient) => {
 });
 
 client.on(Events.GuildCreate, async (guild) => {
+  logSingleGuildPermissionCheck(guild);
   if (!client.user || config.discordGuildIds.length > 0) return;
   try {
     await registerSlashCommandsForGuild(client.user.id, guild.id);

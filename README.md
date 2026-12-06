@@ -58,6 +58,7 @@ Discord上で Google Gemini に問い合わせできる Bot です（TypeScript 
 - **設定の自動保存＆バックアップ**: チャンネルごとの設定・戦績・使用量データを `data/state.json` にアトミック保存（`fsync` + `rename`）し、`data/backups/` へ日次自動バックアップ（直近 7 世代）＆破損時の自動復旧に対応
 - **グローバル例外ハンドリング＆オーナー通知**: `unhandledRejection` / `uncaughtException` / Discord 通信エラーを捕捉してプロセス停止を防ぎ、重大エラー発生時はオーナー（`BOT_OWNER_ID` またはアプリ所有者）の DM に自動通知（連投防止レートリミット・秘密情報マスク付き）
 - **日別ファイルログ保存**: 起動ログ・エラー・重要イベントを `logs/YYYY-MM-DD.log` に自動記録（秘密情報マスク付き・直近 14 日分を自動保持）
+- **起動時の権限セルフチェック**: 起動時および新規サーバー参加時に、ファイル添付・スレッド作成・履歴閲覧・リアクション等の必要権限が欠けていないか自動チェックして警告ログ＆`/admin diag` へ表示
 - **長文の自動分割**: Discord の 2000 文字制限に合わせて自動分割して返信
 
 ## セットアップ手順
@@ -72,7 +73,7 @@ Discord上で Google Gemini に問い合わせできる Bot です（TypeScript 
    - 同じく **Bot** ページの **Privileged Gateway Intents** で **MESSAGE CONTENT INTENT** を **ON** にして保存します。
    - 左メニューの **OAuth2 → URL Generator** で以下を選択し、生成された URL からサーバーに招待します。
      - **SCOPES**: `bot`, `applications.commands`
-     - **BOT PERMISSIONS**: `Send Messages`, `Send Messages in Threads`, `Create Public Threads`, `Read Message History`, `View Channels`
+     - **BOT PERMISSIONS**: `View Channels`, `Send Messages`, `Send Messages in Threads`, `Create Public Threads`, `Embed Links`, `Attach Files`, `Read Message History`, `Add Reactions`
 
 ### 2. 環境変数の設定
 

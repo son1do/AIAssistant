@@ -302,6 +302,15 @@ export interface GuildAutoModConfig {
   updatedAt: number;
 }
 
+export interface GuildTempVcConfig {
+  guildId: string;
+  lobbyChannelId: string;
+  categoryId?: string;
+  nameTemplate: string;
+  userLimit?: number;
+  updatedAt: number;
+}
+
 export interface UsageNotifyConfig {
   id: string;
   targetType: UsageNotifyTargetType;
@@ -341,6 +350,8 @@ interface PersistedState {
   guildEvents?: Record<string, GuildEventEntry>;
   guildAuditLogs?: Record<string, GuildAuditLogConfig>;
   guildAutoMods?: Record<string, GuildAutoModConfig>;
+  guildTempVcs?: Record<string, GuildTempVcConfig>;
+  tempVcChannels?: string[];
 }
 
 // --- 会話履歴 ---
@@ -1480,6 +1491,48 @@ export function removeGuildAutoModConfig(guildId: string): boolean {
   return deleted;
 }
 
+// --- サーバー別 一時ボイスチャンネル自動作成 (/tempvc) ---
+const guildTempVcStore = new Map<string, GuildTempVcConfig>();
+const trackedTempVcChannels = new Set<string>();
+
+export function getGuildTempVcConfig(
+  guildId: string,
+): GuildTempVcConfig | undefined {
+  return guildTempVcStore.get(guildId);
+}
+
+export function setGuildTempVcConfig(cfg: GuildTempVcConfig): void {
+  guildTempVcStore.set(cfg.guildId, cfg);
+  persistState();
+}
+
+export function removeGuildTempVcConfig(guildId: string): boolean {
+  const deleted = guildTempVcStore.delete(guildId);
+  if (deleted) persistState();
+  return deleted;
+}
+
+export function addTrackedTempVc(channelId: string): void {
+  if (!trackedTempVcChannels.has(channelId)) {
+    trackedTempVcChannels.add(channelId);
+    persistState();
+  }
+}
+
+export function removeTrackedTempVc(channelId: string): boolean {
+  const deleted = trackedTempVcChannels.delete(channelId);
+  if (deleted) persistState();
+  return deleted;
+}
+
+export function isTrackedTempVc(channelId: string): boolean {
+  return trackedTempVcChannels.has(channelId);
+}
+
+export function getAllTrackedTempVcs(): string[] {
+  return [...trackedTempVcChannels];
+}
+
 export function getStateStats() {
   let totalMemories = 0;
   for (const list of memoryStore.values()) {
@@ -1530,6 +1583,8 @@ function persistState(): void {
       guildEvents: Object.fromEntries(guildEventStore),
       guildAuditLogs: Object.fromEntries(guildAuditLogStore),
       guildAutoMods: Object.fromEntries(guildAutoModStore),
+      guildTempVcs: Object.fromEntries(guildTempVcStore),
+      tempVcChannels: [...trackedTempVcChannels],
     };
 
     const json = writeJsonAtomically(STATE_FILE_PATH, payload);
@@ -1811,6 +1866,37 @@ function loadState(): void {
       }
     }
 
+    if (parsed.guildTempVcs && typeof parsed.guildTempVcs === "object") {
+      for (const [guildId, cfg] of Object.entries(parsed.guildTempVcs)) {
+        if (cfg && typeof cfg.lobbyChannelId === "string") {
+          guildTempVcStore.set(guildId, {
+            guildId,
+            lobbyChannelId: cfg.lobbyChannelId,
+            categoryId:
+              typeof cfg.categoryId === "string" ? cfg.categoryId : undefined,
+            nameTemplate:
+              typeof cfg.nameTemplate === "string" && cfg.nameTemplate.trim()
+                ? cfg.nameTemplate
+                : "{user}の部屋",
+            userLimit:
+              typeof cfg.userLimit === "number" && cfg.userLimit >= 0
+                ? cfg.userLimit
+                : undefined,
+            updatedAt:
+              typeof cfg.updatedAt === "number" ? cfg.updatedAt : Date.now(),
+          });
+        }
+      }
+    }
+
+    if (Array.isArray(parsed.tempVcChannels)) {
+      for (const chId of parsed.tempVcChannels) {
+        if (typeof chId === "string" && chId) {
+          trackedTempVcChannels.add(chId);
+        }
+      }
+    }
+
     if (parsed.guildAutoMods && typeof parsed.guildAutoMods === "object") {
       for (const [guildId, cfg] of Object.entries(parsed.guildAutoMods)) {
         if (cfg && typeof cfg.blockInvites === "boolean") {
@@ -1835,6 +1921,37 @@ function loadState(): void {
             updatedAt:
               typeof cfg.updatedAt === "number" ? cfg.updatedAt : Date.now(),
           });
+        }
+      }
+    }
+
+    if (parsed.guildTempVcs && typeof parsed.guildTempVcs === "object") {
+      for (const [guildId, cfg] of Object.entries(parsed.guildTempVcs)) {
+        if (cfg && typeof cfg.lobbyChannelId === "string") {
+          guildTempVcStore.set(guildId, {
+            guildId,
+            lobbyChannelId: cfg.lobbyChannelId,
+            categoryId:
+              typeof cfg.categoryId === "string" ? cfg.categoryId : undefined,
+            nameTemplate:
+              typeof cfg.nameTemplate === "string" && cfg.nameTemplate.trim()
+                ? cfg.nameTemplate
+                : "{user}の部屋",
+            userLimit:
+              typeof cfg.userLimit === "number" && cfg.userLimit >= 0
+                ? cfg.userLimit
+                : undefined,
+            updatedAt:
+              typeof cfg.updatedAt === "number" ? cfg.updatedAt : Date.now(),
+          });
+        }
+      }
+    }
+
+    if (Array.isArray(parsed.tempVcChannels)) {
+      for (const chId of parsed.tempVcChannels) {
+        if (typeof chId === "string" && chId) {
+          trackedTempVcChannels.add(chId);
         }
       }
     }

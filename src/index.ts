@@ -71,6 +71,10 @@ import {
   handleSynchroModal,
 } from "./discord/synchroGame.js";
 import {
+  cleanupEmptyTempVcsOnStartup,
+  handleTempVcVoiceStateUpdate,
+} from "./discord/tempVc.js";
+import {
   handleTuringButton,
   handleTuringModal,
 } from "./discord/turingGame.js";
@@ -126,6 +130,7 @@ client.once(Events.ClientReady, async (readyClient) => {
   startWeatherAlertScheduler(readyClient);
   startPriceAlertScheduler(readyClient);
   startEventReminderScheduler(readyClient);
+  void cleanupEmptyTempVcsOnStartup(readyClient);
   logGuildPermissionSelfCheck(readyClient);
   try {
     const joinedGuildIds = [...readyClient.guilds.cache.keys()];
@@ -332,6 +337,10 @@ client.on(Events.MessageDelete, async (message) => {
 
 client.on(Events.MessageUpdate, async (oldMessage, newMessage) => {
   await handleMessageUpdateAudit(oldMessage, newMessage);
+});
+
+client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
+  await handleTempVcVoiceStateUpdate(oldState, newState);
 });
 
 let shuttingDown = false;

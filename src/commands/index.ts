@@ -57,6 +57,7 @@ import { summarizeCommand } from "./summarize.js";
 import { survivalCommand } from "./survival.js";
 import { synchroCommand } from "./synchro.js";
 import { teamCommand } from "./team.js";
+import { tempvcCommand } from "./tempvc.js";
 import { thinkingCommand } from "./thinking.js";
 import { threadCommand } from "./thread.js";
 import { translateBridgeCommand } from "./translateBridge.js";
@@ -90,6 +91,7 @@ const commandList: SlashCommand[] = [
   rolepanelCommand,
   auditCommand,
   automodCommand,
+  tempvcCommand,
   translateBridgeCommand,
   threadCommand,
   quizCommand,

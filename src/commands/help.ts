@@ -49,7 +49,7 @@ export const helpCommand: SlashCommand = {
             "• **`/search query`**: Google 検索で最新情報を出典リンク付きで調査",
             "• **`/url url [prompt] [style]`**: Web 記事・ドキュメントを読み込んで要約＆質問",
             "• **`/summarize [count] [focus]`**: 直近 5〜100 件の会話を要約",
-            "• **`/remind add|list|cancel`**: 指定時間（`30m`, `21:00` 等）にメンション通知",
+            "• **`/remind add|list|cancel`**: 単発＆繰り返し（`30m`, `毎日 22:00`, `毎週月曜 09:00`, `毎月25日` 等）のリマインダー通知",
             "• **`/digest set|status|now|off`**: 毎日指定時刻に最新ニュース・天気を自動投稿",
           ].join("\n"),
         },

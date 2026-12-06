@@ -12,12 +12,16 @@ const STATE_FILE_PATH = path.resolve(process.cwd(), "data", "state.json");
 const STATE_BACKUP_DIR = path.resolve(process.cwd(), "data", "backups");
 const MAX_BACKUP_GENERATIONS = 7;
 
+export type ReminderRepeatType = "daily" | "weekly" | "monthly";
+
 export interface ReminderEntry {
   id: string;
   channelId: string;
   userId: string;
   message: string;
   remindAt: number;
+  repeat?: ReminderRepeatType;
+  repeatDayOfMonth?: number;
 }
 
 export interface DigestConfig {
@@ -1091,7 +1095,27 @@ function loadState(): void {
           typeof r.message === "string" &&
           typeof r.remindAt === "number"
         ) {
-          reminderStore.set(r.id, r);
+          const repeat =
+            r.repeat === "daily" ||
+            r.repeat === "weekly" ||
+            r.repeat === "monthly"
+              ? r.repeat
+              : undefined;
+          const repeatDayOfMonth =
+            typeof r.repeatDayOfMonth === "number" &&
+            r.repeatDayOfMonth >= 1 &&
+            r.repeatDayOfMonth <= 31
+              ? r.repeatDayOfMonth
+              : undefined;
+          reminderStore.set(r.id, {
+            id: r.id,
+            channelId: r.channelId,
+            userId: r.userId,
+            message: r.message,
+            remindAt: r.remindAt,
+            repeat,
+            repeatDayOfMonth,
+          });
         }
       }
     }

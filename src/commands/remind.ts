@@ -5,12 +5,16 @@ import {
   type AutocompleteInteraction,
   type ChatInputCommandInteraction,
 } from "discord.js";
-import { parseRemindTime } from "../discord/reminders.js";
+import {
+  formatReminderRepeatLabel,
+  parseRemindSchedule,
+} from "../discord/reminders.js";
 import {
   addReminder,
   getUserReminders,
   removeReminder,
   type ReminderEntry,
+  type ReminderRepeatType,
 } from "../state.js";
 import type { SlashCommand } from "./index.js";
 
@@ -37,7 +41,8 @@ export function buildReminderChoices(
       const hh = String(d.getHours()).padStart(2, "0");
       const mi = String(d.getMinutes()).padStart(2, "0");
       const cleanMsg = r.message.replace(/\s+/g, " ");
-      const label = `[${mm}/${dd} ${hh}:${mi}] ${cleanMsg} (${r.id})`;
+      const repeatPrefix = r.repeat ? "🔁" : "";
+      const label = `${repeatPrefix}[${mm}/${dd} ${hh}:${mi}] ${cleanMsg} (${r.id})`;
       return {
         name: label.length > 100 ? `${label.slice(0, 99)}…` : label,
         value: r.id,
@@ -56,7 +61,9 @@ export const remindCommand: SlashCommand = {
         .addStringOption((option) =>
           option
             .setName("time")
-            .setDescription("いつ通知するか（例: 30m / 1h30m / 10分 / 21:00 / 12/01 09:00）")
+            .setDescription(
+              "通知日時（例: 30m / 21:00 / 12/01 09:00 / 毎日 22:00 / 毎週月曜 09:00 / 毎月25日）",
+            )
             .setRequired(true),
         )
         .addStringOption((option) =>
@@ -65,6 +72,17 @@ export const remindCommand: SlashCommand = {
             .setDescription("通知する内容")
             .setMaxLength(300)
             .setRequired(true),
+        )
+        .addStringOption((option) =>
+          option
+            .setName("repeat")
+            .setDescription("繰り返し頻度（任意・time に「毎日」「毎週〜」「毎月〜」と書いても可）")
+            .addChoices(
+              { name: "毎日", value: "daily" },
+              { name: "毎週", value: "weekly" },
+              { name: "毎月", value: "monthly" },
+            )
+            .setRequired(false),
         ),
     )
     .addSubcommand((sub) =>
@@ -113,30 +131,41 @@ export const remindCommand: SlashCommand = {
 
       const timeInput = interaction.options.getString("time", true);
       const message = interaction.options.getString("message", true).trim();
-      const remindAt = parseRemindTime(timeInput);
+      const repeatOption =
+        (interaction.options.getString("repeat") as ReminderRepeatType | null) ??
+        undefined;
+      const schedule = parseRemindSchedule(timeInput, repeatOption);
 
-      if (!remindAt) {
+      if (!schedule) {
         await interaction.reply({
           content:
-            "時間の形式を認識できませんでした。\n例: `30m` / `1h30m` / `10分` / `21:00` / `12/01 09:00`（未来の日時を指定してください）",
+            "時間の形式を認識できませんでした。\n例: `30m` / `1h30m` / `21:00` / `12/01 09:00` / `毎日 22:00` / `毎週月曜 09:00` / `毎月25日 10:00`",
           ephemeral: true,
         });
         return;
       }
 
       const id = crypto.randomBytes(3).toString("hex");
-      addReminder({
+      const entry: ReminderEntry = {
         id,
         channelId: interaction.channelId,
         userId: interaction.user.id,
         message,
-        remindAt,
-      });
+        remindAt: schedule.remindAt,
+        repeat: schedule.repeat,
+        repeatDayOfMonth: schedule.repeatDayOfMonth,
+      };
+      addReminder(entry);
 
-      const unix = Math.floor(remindAt / 1000);
-      await interaction.reply(
-        `⏰ リマインダーを登録しました！（ID: \`${id}\`）\n• **通知日時**: <t:${unix}:F>（<t:${unix}:R>）\n• **内容**: ${message}`,
-      );
+      const unix = Math.floor(schedule.remindAt / 1000);
+      const repeatLabel = formatReminderRepeatLabel(entry);
+      const lines = [
+        `⏰ リマインダーを登録しました！（ID: \`${id}\`）`,
+        `• **次回通知**: <t:${unix}:F>（<t:${unix}:R>）`,
+        ...(repeatLabel ? [`• **繰り返し**: ${repeatLabel}`] : []),
+        `• **内容**: ${message}`,
+      ];
+      await interaction.reply(lines.join("\n"));
       return;
     }
 
@@ -152,7 +181,9 @@ export const remindCommand: SlashCommand = {
 
       const lines = list.map((r) => {
         const unix = Math.floor(r.remindAt / 1000);
-        return `• \`${r.id}\` — <t:${unix}:f>（<t:${unix}:R>）: ${r.message}`;
+        const repeatLabel = formatReminderRepeatLabel(r);
+        const repeatTag = repeatLabel ? ` [${repeatLabel}]` : "";
+        return `• \`${r.id}\`${repeatTag} — <t:${unix}:f>（<t:${unix}:R>）: ${r.message}`;
       });
 
       await interaction.reply({

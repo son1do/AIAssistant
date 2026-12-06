@@ -6,9 +6,14 @@ import {
 import { createStreamUpdater, formatErrorMessage } from "../discord/stream.js";
 import {
   runMessageActionStream,
+  transcribeAndSummarizeAudioStream,
   type MessageContextAction,
 } from "../gemini.js";
-import { splitMessage } from "../utils.js";
+import {
+  extractAttachments,
+  isAudioAttachment,
+  splitMessage,
+} from "../utils.js";
 
 export interface MessageContextCommand {
   data: Pick<ContextMenuCommandBuilder, "name" | "toJSON">;
@@ -84,4 +89,58 @@ export const messageContextCommands: MessageContextCommand[] = [
     "translate_auto",
     "🌐 **日英自動翻訳**",
   ),
+  {
+    data: new ContextMenuCommandBuilder()
+      .setName("音声を文字起こし＆要約")
+      .setType(ApplicationCommandType.Message),
+
+    async execute(
+      interaction: MessageContextMenuCommandInteraction,
+    ): Promise<void> {
+      const audioFiles = [
+        ...interaction.targetMessage.attachments.values(),
+      ].filter(isAudioAttachment);
+      if (audioFiles.length === 0) {
+        await interaction.reply({
+          content:
+            "このメッセージには対応する音声ファイル（ボイスメッセージ / `.mp3` / `.ogg` / `.wav` / `.m4a` 等）が含まれていません。",
+          ephemeral: true,
+        });
+        return;
+      }
+
+      await interaction.deferReply({ ephemeral: true });
+      const updater = createStreamUpdater((content) =>
+        interaction.editReply(content),
+      );
+
+      try {
+        const attachments = await extractAttachments(audioFiles);
+        if (attachments.length === 0) {
+          await updater.stop();
+          await interaction.editReply(
+            "音声ファイルの読み込みに失敗しました（20MB 上限を超えている可能性があります）。",
+          );
+          return;
+        }
+        const result = await transcribeAndSummarizeAudioStream(
+          interaction.channelId,
+          attachments,
+          undefined,
+          (text) => updater.push(text),
+        );
+        await updater.stop();
+
+        const chunks = splitMessage(result);
+        await interaction.editReply(chunks[0]);
+        for (const chunk of chunks.slice(1)) {
+          await interaction.followUp({ content: chunk, ephemeral: true });
+        }
+      } catch (error) {
+        await updater.stop();
+        console.error("Gemini API error (context: audio transcribe):", error);
+        await interaction.editReply(formatErrorMessage(error));
+      }
+    },
+  },
 ];

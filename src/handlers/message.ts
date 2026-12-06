@@ -1,4 +1,4 @@
-import type { Message } from "discord.js";
+import { MessageFlags, type Message } from "discord.js";
 import { handleAkinatorMessage } from "../discord/akinatorGame.js";
 import { handleInsiderMessage } from "../discord/insiderGame.js";
 import { handleNazoMessage } from "../discord/nazoGame.js";
@@ -10,9 +10,16 @@ import {
 import { handleRpgMessage } from "../discord/rpgGame.js";
 import { createStreamUpdater, formatErrorMessage } from "../discord/stream.js";
 import { handleTurtleMessage } from "../discord/turtleGame.js";
-import { askGeminiStream } from "../gemini.js";
+import {
+  askGeminiStream,
+  transcribeAndSummarizeAudioStream,
+} from "../gemini.js";
 import { isChannelMuted, isRegisteredChatThread } from "../state.js";
-import { extractAttachments, splitMessage } from "../utils.js";
+import {
+  extractAttachments,
+  isAudioAttachment,
+  splitMessage,
+} from "../utils.js";
 
 export async function handleMessage(
   message: Message,
@@ -43,7 +50,15 @@ export async function handleMessage(
     }
   }
 
-  if (!isBotChatThread && !isMentioned && !isReplyToBot) return;
+  const isVoiceMessage = message.flags.has(MessageFlags.IsVoiceMessage);
+  const audioRawAttachments = [...message.attachments.values()].filter(
+    isAudioAttachment,
+  );
+  const hasAudioAttachment = audioRawAttachments.length > 0;
+
+  if (!isBotChatThread && !isMentioned && !isReplyToBot && !(isVoiceMessage && hasAudioAttachment)) {
+    return;
+  }
 
   // Bot宛てのメンション文字列を除去
   const cleanedPrompt = message.content
@@ -61,17 +76,33 @@ export async function handleMessage(
     return;
   }
 
-  const replyMessage = await message.reply("考え中… ▍");
+  const shouldAutoTranscribeAudio =
+    hasAudioAttachment && (isVoiceMessage || cleanedPrompt.length === 0);
+
+  const replyMessage = await message.reply(
+    shouldAutoTranscribeAudio ? "🎙️ 音声を文字起こし＆要約中… ▍" : "考え中… ▍",
+  );
   const updater = createStreamUpdater((content) => replyMessage.edit(content));
 
   try {
-    const attachments = await extractAttachments(message.attachments.values());
-    const answer = await askGeminiStream(
-      message.channelId,
-      cleanedPrompt,
-      attachments,
-      (text) => updater.push(text),
+    const attachments = await extractAttachments(
+      shouldAutoTranscribeAudio
+        ? audioRawAttachments
+        : message.attachments.values(),
     );
+    const answer = shouldAutoTranscribeAudio
+      ? await transcribeAndSummarizeAudioStream(
+          message.channelId,
+          attachments,
+          cleanedPrompt || undefined,
+          (text) => updater.push(text),
+        )
+      : await askGeminiStream(
+          message.channelId,
+          cleanedPrompt,
+          attachments,
+          (text) => updater.push(text),
+        );
     await updater.stop();
 
     const chunks = splitMessage(answer);

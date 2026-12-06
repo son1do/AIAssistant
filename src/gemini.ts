@@ -411,6 +411,42 @@ export async function askGeminiStream(
   return appendFallbackNotice(replyText, primaryModel, usedModel);
 }
 
+export async function transcribeAndSummarizeAudioStream(
+  channelId: string,
+  audioAttachments: AttachmentInput[],
+  userNote?: string,
+  onText?: (accumulatedText: string) => void,
+): Promise<string> {
+  const instruction = [
+    "添付された音声ファイル（またはボイスメッセージ）を正確に文字起こしし、続けて要点をわかりやすく整理してください。",
+    "出力は次の見出し形式にしてください（日本語で回答、英語等の音声の場合は原文文字起こし＋日本語要約）：",
+    "### 📝 要点まとめ",
+    "（箇条書き 2〜5 点。非常に短い音声なら 1 行で簡潔に）",
+    "",
+    "### 🎙️ 文字起こし",
+    "（話された内容を自然な句読点付きで書き起こし。聞き取れない箇所は [聞き取り不可] と明記）",
+    userNote ? `\nユーザーからの追加指示: ${userNote}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const userParts = buildUserParts(instruction, audioAttachments);
+  const contents: Content[] = [{ role: "user", parts: userParts }];
+  const primaryModel = getChannelModel(channelId);
+  const { text, usedModel } = await streamWithRetry(
+    contents,
+    {
+      label: "Gemini Audio Transcribe",
+      model: primaryModel,
+      thinkingLevel: ThinkingLevel.LOW,
+    },
+    onText,
+  );
+
+  const replyText = text || "（音声を文字起こしできませんでした）";
+  return appendFallbackNotice(replyText, primaryModel, usedModel);
+}
+
 export async function translateText(
   text: string,
   targetLanguage: string,

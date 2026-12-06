@@ -349,6 +349,14 @@ export interface GuildBirthdayConfig {
   updatedAt: number;
 }
 
+export interface GuildTicketConfig {
+  guildId: string;
+  supportRoleId?: string;
+  logChannelId?: string;
+  counter: number;
+  updatedAt: number;
+}
+
 export interface UsageNotifyConfig {
   id: string;
   targetType: UsageNotifyTargetType;
@@ -394,6 +402,7 @@ interface PersistedState {
   rssSubscriptions?: RssSubscriptionEntry[];
   guildBirthdays?: Record<string, Record<string, GuildBirthdayEntry>>;
   guildBirthdayConfigs?: Record<string, GuildBirthdayConfig>;
+  guildTicketConfigs?: Record<string, GuildTicketConfig>;
 }
 
 // --- 会話履歴 ---
@@ -1692,6 +1701,40 @@ export function getAllGuildBirthdayConfigs(): GuildBirthdayConfig[] {
   return [...guildBirthdayConfigStore.values()];
 }
 
+// --- サーバー別 問い合わせ・目安箱チケット (/ticket) ---
+const guildTicketConfigStore = new Map<string, GuildTicketConfig>();
+
+export function getGuildTicketConfig(
+  guildId: string,
+): GuildTicketConfig | undefined {
+  return guildTicketConfigStore.get(guildId);
+}
+
+export function setGuildTicketConfig(cfg: GuildTicketConfig): void {
+  guildTicketConfigStore.set(cfg.guildId, cfg);
+  persistState();
+}
+
+export function removeGuildTicketConfig(guildId: string): boolean {
+  const deleted = guildTicketConfigStore.delete(guildId);
+  if (deleted) persistState();
+  return deleted;
+}
+
+export function incrementGuildTicketCounter(guildId: string): number {
+  const prev = guildTicketConfigStore.get(guildId);
+  const nextCounter = (prev?.counter ?? 0) + 1;
+  guildTicketConfigStore.set(guildId, {
+    guildId,
+    supportRoleId: prev?.supportRoleId,
+    logChannelId: prev?.logChannelId,
+    counter: nextCounter,
+    updatedAt: Date.now(),
+  });
+  persistState();
+  return nextCounter;
+}
+
 export function getStateStats() {
   let totalMemories = 0;
   for (const list of memoryStore.values()) {
@@ -1748,6 +1791,7 @@ function persistState(): void {
       rssSubscriptions: [...rssSubscriptionStore.values()],
       guildBirthdays: Object.fromEntries(guildBirthdayStore),
       guildBirthdayConfigs: Object.fromEntries(guildBirthdayConfigStore),
+      guildTicketConfigs: Object.fromEntries(guildTicketConfigStore),
     };
 
     const json = writeJsonAtomically(STATE_FILE_PATH, payload);
@@ -2190,6 +2234,33 @@ function loadState(): void {
               typeof cfg.mentionRoleId === "string"
                 ? cfg.mentionRoleId
                 : undefined,
+            updatedAt:
+              typeof cfg.updatedAt === "number" ? cfg.updatedAt : Date.now(),
+          });
+        }
+      }
+    }
+
+    if (
+      parsed.guildTicketConfigs &&
+      typeof parsed.guildTicketConfigs === "object"
+    ) {
+      for (const [guildId, cfg] of Object.entries(parsed.guildTicketConfigs)) {
+        if (cfg && typeof cfg === "object") {
+          guildTicketConfigStore.set(guildId, {
+            guildId,
+            supportRoleId:
+              typeof cfg.supportRoleId === "string"
+                ? cfg.supportRoleId
+                : undefined,
+            logChannelId:
+              typeof cfg.logChannelId === "string"
+                ? cfg.logChannelId
+                : undefined,
+            counter:
+              typeof cfg.counter === "number" && cfg.counter >= 0
+                ? cfg.counter
+                : 0,
             updatedAt:
               typeof cfg.updatedAt === "number" ? cfg.updatedAt : Date.now(),
           });

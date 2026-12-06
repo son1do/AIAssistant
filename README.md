@@ -22,9 +22,11 @@ Discord上で Google Gemini に問い合わせできる Bot です（TypeScript 
   - `/audit set|status|off` — サーバー内のメッセージ削除・編集履歴を指定の管理チャンネルへメンション通知なしで静かに記録（要 `Manage Server` 権限）
   - `/automod on|status|off` — 短時間の大量連投スパムや外部 Discord 招待リンクを自動検知して警告（自動削除 ON/OFF・しきい値調整・`/audit` 連携対応・要 `Manage Server` 権限）
   - `/tempvc setup|status|off` — 「➕ 部屋を作る」ロビー VC に入室すると一時ボイスチャンネルを自動作成して移動し、全員退出したら自動削除する Join-to-Create 機能（部屋名テンプレート・人数上限・再起動時クリーンアップ対応・要 `Manage Channels` 権限）
+  - `/ticket panel|status` — ボタンを押すと本人と管理者だけが見える専用プライベートスレッドを自動作成し、解決後に「閉じる」ボタンで会話ログ（`.txt`）を自動保存＆ロック・アーカイブする問い合わせ・目安箱機能（担当ロール指定・ログチャンネル／`/audit` 連携対応）
   - `/audit set|status|off` — サーバー内のメッセージ削除・編集履歴を指定の管理チャンネルへメンション通知なしで静かに記録（要 `Manage Server` 権限）
   - `/automod on|status|off` — 短時間の大量連投スパムや外部 Discord 招待リンクを自動検知して警告（自動削除 ON/OFF・しきい値調整・`/audit` 連携対応・要 `Manage Server` 権限）
   - `/tempvc setup|status|off` — 「➕ 部屋を作る」ロビー VC に入室すると一時ボイスチャンネルを自動作成して移動し、全員退出したら自動削除する Join-to-Create 機能（部屋名テンプレート・人数上限・再起動時クリーンアップ対応・要 `Manage Channels` 権限）
+  - `/ticket panel|status` — ボタンを押すと本人と管理者だけが見える専用プライベートスレッドを自動作成し、解決後に「閉じる」ボタンで会話ログ（`.txt`）を自動保存＆ロック・アーカイブする問い合わせ・目安箱機能（担当ロール指定・ログチャンネル／`/audit` 連携対応）
   - `/translate-bridge on|off|status` — 指定チャンネルの投稿をリアクション不要で自動双方向翻訳リプライ（日⇔英 / 日⇔韓 / 日⇔中 / 英⇔韓）
   - `/thread [title:<タイトル>] [prompt:<最初の質問>]` — メンション不要で連続会話できる専用スレッドを作成
   - `/quiz topic:<テーマ> [difficulty:<難易度>] [seconds:<秒数>]` — 複数人参加できるボタン付き 4 択クイズを出題（結果発表・解説付き）

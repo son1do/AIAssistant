@@ -78,6 +78,10 @@ import {
   handleTempVcVoiceStateUpdate,
 } from "./discord/tempVc.js";
 import {
+  handleTicketButton,
+  handleTicketModal,
+} from "./discord/ticketManager.js";
+import {
   handleTuringButton,
   handleTuringModal,
 } from "./discord/turingGame.js";
@@ -272,6 +276,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
         if (await handleScheduleButton(interaction)) return;
         if (await handleEventButton(interaction)) return;
         if (await handleRolePanelButton(interaction)) return;
+        if (await handleTicketButton(interaction)) return;
         await handleIntroButton(interaction);
         return;
       }
@@ -288,6 +293,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
         if (await handleJustOneModal(interaction)) return;
         if (await handleSynchroModal(interaction)) return;
         if (await handleQuickLauncherModal(interaction)) return;
+        if (await handleTicketModal(interaction)) return;
         await handleBluffModal(interaction);
       }
     } catch (error) {

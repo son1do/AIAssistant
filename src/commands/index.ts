@@ -64,6 +64,7 @@ import { teamCommand } from "./team.js";
 import { tempvcCommand } from "./tempvc.js";
 import { thinkingCommand } from "./thinking.js";
 import { threadCommand } from "./thread.js";
+import { ticketCommand } from "./ticket.js";
 import { translateBridgeCommand } from "./translateBridge.js";
 import { turingCommand } from "./turing.js";
 import { turtleCommand } from "./turtle.js";
@@ -97,6 +98,7 @@ const commandList: SlashCommand[] = [
   auditCommand,
   automodCommand,
   tempvcCommand,
+  ticketCommand,
   translateBridgeCommand,
   threadCommand,
   quizCommand,

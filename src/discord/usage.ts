@@ -474,6 +474,22 @@ export function buildUsageReportEmbed(options: {
     footer,
   } = options;
   const costUsd = estimateUsageCostUsd(bucket);
+  const todayCostUsd = todayBucket ? estimateUsageCostUsd(todayBucket) : undefined;
+
+  const requestCardValue =
+    todayBucket && todayLabel
+      ? `**${bucket.requests.toLocaleString("ja-JP")} 回**\n今日 (${todayLabel.slice(5)}): **${todayBucket.requests.toLocaleString("ja-JP")} 回**`
+      : `**${bucket.requests.toLocaleString("ja-JP")} 回**`;
+
+  const tokenCardValue = [
+    `**${bucket.totalTokens.toLocaleString("ja-JP")}**`,
+    `入 ${formatCompactTokens(bucket.promptTokens)} / 出 ${formatCompactTokens(bucket.candidatesTokens)} / 思 ${formatCompactTokens(bucket.thoughtsTokens)}`,
+  ].join("\n");
+
+  const costCardValue =
+    todayCostUsd !== undefined
+      ? `**${formatCostSummary(costUsd)}**\n今日: ${formatCostSummary(todayCostUsd)}`
+      : `**${formatCostSummary(costUsd)}**`;
 
   const embed = new EmbedBuilder()
     .setColor(0x4285f4)
@@ -481,28 +497,31 @@ export function buildUsageReportEmbed(options: {
     .setDescription(
       [
         `📅 **対象期間**: **${periodLabel}**`,
-        `📨 **リクエスト数**: **${bucket.requests.toLocaleString("ja-JP")} 回**`,
-        `🪙 **合計トークン**: **${bucket.totalTokens.toLocaleString("ja-JP")}** tokens`,
-        `　├ 入力 (prompt): ${bucket.promptTokens.toLocaleString("ja-JP")}`,
-        `　├ 出力 (output): ${bucket.candidatesTokens.toLocaleString("ja-JP")}`,
-        `　└ 思考 (thoughts): ${bucket.thoughtsTokens.toLocaleString("ja-JP")}`,
-        `💰 **従量課金換算の目安**: **${formatCostSummary(costUsd)}**`,
-        "_※ 無料枠（Free tier）利用時は実際の課金額は ¥0 です_",
+        "_※ 概算コストは従量課金換算の目安です（無料枠利用時は ¥0）_",
       ].join("\n"),
+    )
+    .addFields(
+      {
+        name: "📨 リクエスト",
+        value: requestCardValue,
+        inline: true,
+      },
+      {
+        name: "🪙 合計トークン",
+        value: tokenCardValue,
+        inline: true,
+      },
+      {
+        name: "💰 概算コスト",
+        value: costCardValue,
+        inline: true,
+      },
     );
 
   if (forecastText) {
     embed.addFields({
       name: "🔮 着地予測 ＆ 前月比",
       value: forecastText.slice(0, 1020),
-    });
-  }
-
-  if (todayBucket && todayLabel) {
-    const todayCost = estimateUsageCostUsd(todayBucket);
-    embed.addFields({
-      name: `📆 本日（${todayLabel}）の使用量`,
-      value: `**${todayBucket.requests.toLocaleString("ja-JP")} 回** / **${todayBucket.totalTokens.toLocaleString("ja-JP")}** tokens（目安 ${formatCostSummary(todayCost)}）`,
     });
   }
 

@@ -1,4 +1,5 @@
 import { EmbedBuilder, type Client } from "discord.js";
+import { generateUsageSummaryComment } from "../gemini.js";
 import {
   getAllUsageNotifies,
   getDailyUsage,
@@ -140,16 +141,56 @@ export function formatTopUsers(bucket: UsageBucket, limit = 5): string {
     .join("\n");
 }
 
+export async function generateUsageAiComment(
+  periodLabel: string,
+  bucket: UsageBucket,
+): Promise<string | undefined> {
+  if (bucket.requests <= 0) return undefined;
+  try {
+    const topFeatures = Object.entries(bucket.byFeature ?? {})
+      .sort(([, a], [, b]) => b.totalTokens - a.totalTokens)
+      .slice(0, 3)
+      .map(([name, c]) => `${name} (${c.requests}回 / ${c.totalTokens} tokens)`)
+      .join(", ");
+    const topUsers = Object.values(bucket.byUser ?? {})
+      .sort((a, b) => b.requests - a.requests || b.totalTokens - a.totalTokens)
+      .slice(0, 3)
+      .map((u) => `${u.name} (${u.requests}回 / ${u.totalTokens} tokens)`)
+      .join(", ");
+
+    const summary = [
+      `合計リクエスト: ${bucket.requests}回`,
+      `合計トークン: ${bucket.totalTokens} tokens`,
+      `人気機能Top3: ${topFeatures || "記録なし"}`,
+      `ヘビーユーザーTop3: ${topUsers || "記録なし"}`,
+    ].join("\n");
+
+    const comment = await generateUsageSummaryComment(periodLabel, summary);
+    return comment || undefined;
+  } catch (error) {
+    console.error("[Usage] AI総評の生成に失敗しました:", error);
+    return undefined;
+  }
+}
+
 export function buildUsageReportEmbed(options: {
   title: string;
   periodLabel: string;
   bucket: UsageBucket;
   todayBucket?: UsageBucket;
   todayLabel?: string;
+  aiComment?: string;
   footer?: string;
 }): EmbedBuilder {
-  const { title, periodLabel, bucket, todayBucket, todayLabel, footer } =
-    options;
+  const {
+    title,
+    periodLabel,
+    bucket,
+    todayBucket,
+    todayLabel,
+    aiComment,
+    footer,
+  } = options;
   const costUsd = estimateUsageCostUsd(bucket);
 
   const embed = new EmbedBuilder()
@@ -191,6 +232,13 @@ export function buildUsageReportEmbed(options: {
     },
   );
 
+  if (aiComment) {
+    embed.addFields({
+      name: "🎙️ AI のひとこと総評",
+      value: aiComment.slice(0, 1020),
+    });
+  }
+
   if (footer) {
     embed.setFooter({ text: footer });
   }
@@ -230,14 +278,20 @@ async function processDueUsageNotifies(client: Client): Promise<void> {
       const bucket = getMonthlyUsage(monthKey);
       const todayBucket = isMonthly ? undefined : getDailyUsage(todayKey);
 
+      const periodLabel = isMonthly
+        ? `${monthKey}（先月確定分）`
+        : `${monthKey}（今月累計）`;
+      const aiComment = await generateUsageAiComment(periodLabel, bucket);
+
       const embed = buildUsageReportEmbed({
         title: isMonthly
           ? `📊 Gemini API 月間使用量レポート（${monthKey}）`
           : `📊 Gemini API 定期使用量レポート（${monthKey}）`,
-        periodLabel: isMonthly ? `${monthKey}（先月確定分）` : `${monthKey}（今月累計）`,
+        periodLabel,
         bucket,
         todayBucket,
         todayLabel: todayKey,
+        aiComment,
         footer: `定期通知: ${USAGE_FREQUENCY_LABELS[cfg.frequency]}（${cfg.time}）｜停止は /usage notify off`,
       });
 

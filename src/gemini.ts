@@ -3439,3 +3439,36 @@ export async function appraiseImage(
       "いい仕事してますねぇ〜！",
   };
 }
+
+export async function generateUsageSummaryComment(
+  periodLabel: string,
+  statsSummary: string,
+): Promise<string> {
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            `Discord Bot の使用量レポート（対象期間: ${periodLabel}）を見て、楽しく盛り上げる「ひとこと総評」を日本語で1〜2文で書いてください。`,
+            "",
+            statsSummary,
+            "",
+            "条件:",
+            "- 一番人気だった機能や、ヘビーユーザー1位の人にユーモラスかつ愛あるコメントで触れてください。",
+            "- 簡潔に1〜2文のみ出力し、前置きは不要です。",
+          ].join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: "Gemini Usage Comment",
+    systemInstruction:
+      "あなたはDiscordサーバーの親しみやすいAIアシスタントです。使用量レポートを楽しく振り返る1〜2文の総評を書いてください。",
+    thinkingLevel: ThinkingLevel.LOW,
+  });
+
+  return text.trim();
+}

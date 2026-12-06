@@ -10,6 +10,7 @@ import {
   USAGE_FREQUENCY_LABELS,
   buildUsageReportEmbed,
   formatMonthKey,
+  generateUsageAiComment,
 } from "../discord/usage.js";
 import {
   getDailyUsage,
@@ -136,18 +137,33 @@ export const usageCommand: SlashCommand = {
       const todayKey = formatLocalDateKey(now);
       const todayBucket =
         monthKey === currentMonth ? getDailyUsage(todayKey) : undefined;
+      const periodLabel =
+        monthKey === currentMonth ? `${monthKey}（今月累計）` : monthKey;
 
-      const embed = buildUsageReportEmbed({
-        title: `📊 Gemini API 使用量レポート（${monthKey}）`,
-        periodLabel:
-          monthKey === currentMonth ? `${monthKey}（今月累計）` : monthKey,
-        bucket,
-        todayBucket,
-        todayLabel: todayKey,
-        footer: "定期通知の設定は /usage notify set で行えます",
-      });
-
-      await interaction.reply({ embeds: [embed], ephemeral: !isPublic });
+      if (bucket.requests > 0) {
+        await interaction.deferReply({ ephemeral: !isPublic });
+        const aiComment = await generateUsageAiComment(periodLabel, bucket);
+        const embed = buildUsageReportEmbed({
+          title: `📊 Gemini API 使用量レポート（${monthKey}）`,
+          periodLabel,
+          bucket,
+          todayBucket,
+          todayLabel: todayKey,
+          aiComment,
+          footer: "定期通知の設定は /usage notify set で行えます",
+        });
+        await interaction.editReply({ embeds: [embed] });
+      } else {
+        const embed = buildUsageReportEmbed({
+          title: `📊 Gemini API 使用量レポート（${monthKey}）`,
+          periodLabel,
+          bucket,
+          todayBucket,
+          todayLabel: todayKey,
+          footer: "定期通知の設定は /usage notify set で行えます",
+        });
+        await interaction.reply({ embeds: [embed], ephemeral: !isPublic });
+      }
       return;
     }
 

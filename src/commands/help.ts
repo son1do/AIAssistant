@@ -86,6 +86,7 @@ export const helpCommand: SlashCommand = {
             "• **`/appraise image [appraiser] [note]`**: AIなんでも鑑定団（写真・スクショ査定）",
             "• **`/leaderboard [user]`**: 大喜利・ランキング・シンクロ横断の総合ゲームランキング",
             "• **`/fortune [focus]`**: 1日1回引ける AI おみくじ（ラッキーアイテム・助言付き）",
+            "• **`/team split|order|pick`** / **`/dice [expression]`**: VCメンバーのチーム分け・順番決め・高機能ダイス",
           ].join("\n"),
         },
         {

@@ -19,6 +19,7 @@ import {
   messageContextCommands,
   type MessageContextCommand,
 } from "./contextMenus.js";
+import { diceCommand } from "./dice.js";
 import { digestCommand } from "./digest.js";
 import { fortuneCommand } from "./fortune.js";
 import { guardCommand } from "./guard.js";
@@ -46,6 +47,7 @@ import { statusCommand } from "./status.js";
 import { summarizeCommand } from "./summarize.js";
 import { survivalCommand } from "./survival.js";
 import { synchroCommand } from "./synchro.js";
+import { teamCommand } from "./team.js";
 import { thinkingCommand } from "./thinking.js";
 import { threadCommand } from "./thread.js";
 import { turingCommand } from "./turing.js";
@@ -98,6 +100,8 @@ const commandList: SlashCommand[] = [
   introCommand,
   leaderboardCommand,
   fortuneCommand,
+  diceCommand,
+  teamCommand,
   remindCommand,
   digestCommand,
   resetCommand,

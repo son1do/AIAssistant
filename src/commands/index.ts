@@ -22,6 +22,7 @@ import {
 } from "./contextMenus.js";
 import { diceCommand } from "./dice.js";
 import { digestCommand } from "./digest.js";
+import { eventCommand } from "./event.js";
 import { fortuneCommand } from "./fortune.js";
 import { githubCommand } from "./github.js";
 import { guardCommand } from "./guard.js";
@@ -114,6 +115,7 @@ const commandList: SlashCommand[] = [
   teamCommand,
   quoteCommand,
   scheduleCommand,
+  eventCommand,
   remindCommand,
   digestCommand,
   watchCommand,

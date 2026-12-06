@@ -262,6 +262,30 @@ export interface PriceAlertEntry {
   createdAt: number;
 }
 
+export type EventRsvpStatus = "join" | "maybe" | "decline";
+
+export interface EventRsvpRecord {
+  name: string;
+  status: EventRsvpStatus;
+  updatedAt: number;
+}
+
+export interface GuildEventEntry {
+  id: string;
+  guildId?: string;
+  channelId: string;
+  creatorId: string;
+  title: string;
+  eventAt: number;
+  description?: string;
+  capacity?: number;
+  rsvps: Record<string, EventRsvpRecord>;
+  reminded24h?: boolean;
+  reminded1h?: boolean;
+  closed?: boolean;
+  createdAt: number;
+}
+
 export interface UsageNotifyConfig {
   id: string;
   targetType: UsageNotifyTargetType;
@@ -298,6 +322,7 @@ interface PersistedState {
   githubWatches?: GitHubWatchEntry[];
   weatherAlerts?: Record<string, WeatherAlertConfig>;
   priceAlerts?: PriceAlertEntry[];
+  guildEvents?: Record<string, GuildEventEntry>;
 }
 
 // --- 会話履歴 ---
@@ -775,6 +800,36 @@ export function removePriceAlert(id: string): PriceAlertEntry | null {
   const existing = priceAlertStore.get(id);
   if (!existing) return null;
   priceAlertStore.delete(id);
+  persistState();
+  return existing;
+}
+
+// --- イベント出欠管理＆前日リマインド ---
+const guildEventStore = new Map<string, GuildEventEntry>();
+const MAX_GUILD_EVENTS = 50;
+
+export function getAllGuildEvents(): GuildEventEntry[] {
+  return [...guildEventStore.values()].sort((a, b) => a.eventAt - b.eventAt);
+}
+
+export function getGuildEvent(id: string): GuildEventEntry | undefined {
+  return guildEventStore.get(id);
+}
+
+export function saveGuildEvent(entry: GuildEventEntry): void {
+  guildEventStore.set(entry.id, entry);
+  while (guildEventStore.size > MAX_GUILD_EVENTS) {
+    const oldestKey = guildEventStore.keys().next().value;
+    if (!oldestKey) break;
+    guildEventStore.delete(oldestKey);
+  }
+  persistState();
+}
+
+export function removeGuildEvent(id: string): GuildEventEntry | null {
+  const existing = guildEventStore.get(id);
+  if (!existing) return null;
+  guildEventStore.delete(id);
   persistState();
   return existing;
 }
@@ -1414,6 +1469,7 @@ function persistState(): void {
       githubWatches: [...githubWatchStore.values()],
       weatherAlerts: Object.fromEntries(weatherAlertStore),
       priceAlerts: [...priceAlertStore.values()],
+      guildEvents: Object.fromEntries(guildEventStore),
     };
 
     const json = writeJsonAtomically(STATE_FILE_PATH, payload);
@@ -1657,6 +1713,26 @@ function loadState(): void {
             displayName: typeof p.displayName === "string" ? p.displayName : p.symbol,
             currency: typeof p.currency === "string" ? p.currency : "",
             createdAt: typeof p.createdAt === "number" ? p.createdAt : Date.now(),
+          });
+        }
+      }
+    }
+
+    if (parsed.guildEvents && typeof parsed.guildEvents === "object") {
+      for (const [id, ev] of Object.entries(parsed.guildEvents)) {
+        if (
+          ev &&
+          typeof ev.id === "string" &&
+          typeof ev.channelId === "string" &&
+          typeof ev.creatorId === "string" &&
+          typeof ev.title === "string" &&
+          typeof ev.eventAt === "number"
+        ) {
+          guildEventStore.set(id, {
+            ...ev,
+            rsvps: ev.rsvps && typeof ev.rsvps === "object" ? ev.rsvps : {},
+            createdAt:
+              typeof ev.createdAt === "number" ? ev.createdAt : Date.now(),
           });
         }
       }

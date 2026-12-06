@@ -18,6 +18,10 @@ import { handleBluffButton, handleBluffModal } from "./discord/bluffGame.js";
 import { handleCodenamesButton } from "./discord/codenamesGame.js";
 import { handleDebateButton } from "./discord/debateGame.js";
 import { startDigestScheduler } from "./discord/digests.js";
+import {
+  handleEventButton,
+  startEventReminderScheduler,
+} from "./discord/eventManager.js";
 import { startGitHubWatchScheduler } from "./discord/githubWatch.js";
 import { installGlobalErrorHandlers } from "./discord/errorHandler.js";
 import { handleInsiderButton } from "./discord/insiderGame.js";
@@ -115,6 +119,7 @@ client.once(Events.ClientReady, async (readyClient) => {
   startGitHubWatchScheduler(readyClient);
   startWeatherAlertScheduler(readyClient);
   startPriceAlertScheduler(readyClient);
+  startEventReminderScheduler(readyClient);
   logGuildPermissionSelfCheck(readyClient);
   try {
     const joinedGuildIds = [...readyClient.guilds.cache.keys()];
@@ -248,6 +253,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
         if (await handleReplyActionButton(interaction)) return;
         if (await handleDebateButton(interaction)) return;
         if (await handleScheduleButton(interaction)) return;
+        if (await handleEventButton(interaction)) return;
         await handleIntroButton(interaction);
         return;
       }

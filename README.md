@@ -104,3 +104,36 @@ npm run start
 ```powershell
 npm run dev
 ```
+
+## 常時稼働・デプロイ手順
+
+### A. Windows 自動起動（タスクスケジューラ）
+
+PC ログオン時に自動起動し、異常終了時も自動再起動するタスクを登録できます：
+
+```powershell
+# ビルド＆自動起動タスク登録
+.\scripts\windows-autostart.ps1 -Install
+
+# 稼働・登録状態の確認
+.\scripts\windows-autostart.ps1 -Status
+
+# 自動起動タスクの解除
+.\scripts\windows-autostart.ps1 -Uninstall
+```
+
+### B. PM2 で常駐運用（Windows / Linux / VPS 共通）
+
+```powershell
+npm run build
+npx pm2 start ecosystem.config.cjs
+npx pm2 save
+```
+
+### C. Docker / Docker Compose で運用（VPS・クラウド移行向け）
+
+`data/` と `logs/` をホスト側へマウントして永続化します：
+
+```powershell
+docker compose up -d --build
+```

@@ -51,8 +51,13 @@ import {
 import { handleWordWolfButton } from "./discord/wordwolfGame.js";
 import { handleMessage } from "./handlers/message.js";
 import { handleReactionTranslate } from "./handlers/reaction.js";
+import { installFileLogger } from "./logger.js";
 import { acquireSingleInstanceLockOrExit } from "./singleInstance.js";
 import { runWithUsageUser } from "./usageContext.js";
+
+installFileLogger({
+  secrets: [config.discordToken, config.geminiApiKey],
+});
 
 const releaseSingleInstanceLock = acquireSingleInstanceLockOrExit(undefined, {
   handleSignals: false,

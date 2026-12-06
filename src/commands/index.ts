@@ -24,6 +24,7 @@ import { insiderCommand } from "./insider.js";
 import { introCommand } from "./intro.js";
 import { itoCommand } from "./ito.js";
 import { justoneCommand } from "./justone.js";
+import { leaderboardCommand } from "./leaderboard.js";
 import { lovestoryCommand } from "./lovestory.js";
 import { memoryCommand } from "./memory.js";
 import { modelCommand } from "./model.js";
@@ -91,6 +92,7 @@ const commandList: SlashCommand[] = [
   codenamesCommand,
   anisonCommand,
   introCommand,
+  leaderboardCommand,
   remindCommand,
   digestCommand,
   resetCommand,

@@ -44,6 +44,7 @@ import { rankingCommand } from "./ranking.js";
 import { remindCommand } from "./remind.js";
 import { resetCommand } from "./reset.js";
 import { rpgCommand } from "./rpg.js";
+import { scheduleCommand } from "./schedule.js";
 import { searchCommand } from "./search.js";
 import { statusCommand } from "./status.js";
 import { summarizeCommand } from "./summarize.js";
@@ -108,6 +109,7 @@ const commandList: SlashCommand[] = [
   diceCommand,
   teamCommand,
   quoteCommand,
+  scheduleCommand,
   remindCommand,
   digestCommand,
   resetCommand,

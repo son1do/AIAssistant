@@ -192,6 +192,26 @@ export interface TranslateBridgeConfig {
   pair: TranslateBridgePair;
 }
 
+export type ScheduleMark = "ok" | "maybe" | "ng";
+
+export interface ScheduleUserResponse {
+  name: string;
+  marks: Record<string, ScheduleMark>;
+}
+
+export interface SchedulePollEntry {
+  id: string;
+  guildId?: string;
+  channelId: string;
+  creatorId: string;
+  title: string;
+  note?: string;
+  candidates: string[];
+  responses: Record<string, ScheduleUserResponse>;
+  closed: boolean;
+  createdAt: number;
+}
+
 export interface UsageNotifyConfig {
   id: string;
   targetType: UsageNotifyTargetType;
@@ -223,6 +243,7 @@ interface PersistedState {
   guildQuotes?: Record<string, GuildQuoteEntry[]>;
   guildQuoteConfigs?: Record<string, GuildQuoteConfig>;
   translateBridges?: Record<string, TranslateBridgeConfig>;
+  schedulePolls?: Record<string, SchedulePollEntry>;
 }
 
 // --- 会話履歴 ---
@@ -576,6 +597,30 @@ export function removeChannelTranslateBridge(channelId: string): boolean {
   const deleted = translateBridgeStore.delete(channelId);
   if (deleted) persistState();
   return deleted;
+}
+
+// --- 調整さん風・日程調整 ---
+const schedulePollStore = new Map<string, SchedulePollEntry>();
+const MAX_SCHEDULE_POLLS = 50;
+
+export function getSchedulePoll(id: string): SchedulePollEntry | undefined {
+  return schedulePollStore.get(id);
+}
+
+export function saveSchedulePoll(entry: SchedulePollEntry): void {
+  schedulePollStore.set(entry.id, entry);
+  while (schedulePollStore.size > MAX_SCHEDULE_POLLS) {
+    const oldestKey = schedulePollStore.keys().next().value;
+    if (!oldestKey) break;
+    schedulePollStore.delete(oldestKey);
+  }
+  persistState();
+}
+
+export function deleteSchedulePollForTest(id: string): void {
+  if (schedulePollStore.delete(id)) {
+    persistState();
+  }
 }
 
 // --- リマインダー ---
@@ -1208,6 +1253,7 @@ function persistState(): void {
       guildQuotes: Object.fromEntries(guildQuotesStore),
       guildQuoteConfigs: Object.fromEntries(guildQuoteConfigStore),
       translateBridges: Object.fromEntries(translateBridgeStore),
+      schedulePolls: Object.fromEntries(schedulePollStore),
     };
 
     const json = writeJsonAtomically(STATE_FILE_PATH, payload);
@@ -1355,6 +1401,29 @@ function loadState(): void {
             tb.pair === "en-ko")
         ) {
           translateBridgeStore.set(channelId, { channelId, pair: tb.pair });
+        }
+      }
+    }
+
+    if (parsed.schedulePolls && typeof parsed.schedulePolls === "object") {
+      for (const [id, p] of Object.entries(parsed.schedulePolls)) {
+        if (
+          p &&
+          typeof p.id === "string" &&
+          typeof p.channelId === "string" &&
+          typeof p.creatorId === "string" &&
+          typeof p.title === "string" &&
+          Array.isArray(p.candidates)
+        ) {
+          schedulePollStore.set(id, {
+            ...p,
+            responses:
+              p.responses && typeof p.responses === "object"
+                ? p.responses
+                : {},
+            closed: Boolean(p.closed),
+            createdAt: typeof p.createdAt === "number" ? p.createdAt : Date.now(),
+          });
         }
       }
     }

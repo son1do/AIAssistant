@@ -39,6 +39,7 @@ Discord上で Google Gemini に問い合わせできる Bot です（TypeScript 
   - `/team split|order|pick` — ボイスチャンネル参加者や指定メンバーのランダムチーム分け・順番決め・抽選
   - `/dice [expression] [reason] [secret]` — 高機能ダイスロール（`2d6+3` / `4d6kh3` / `1d100<=60`・クリティカル/ファンブル判定・シークレットダイス対応）
   - `/quote random|list|remove|config` — ⭐ リアクションで自動クリップされたサーバー名言集のランダム表示・検索・管理
+  - `/schedule title:<イベント名> candidates:<候補日> [note]` — 調整さん風の日程調整（候補日ごとの ○△× ボタン集計・全員 OK／おすすめ最適日の自動ハイライト・再起動後も保持）
   - `/bluff start|cancel` — たほいや（嘘の辞書当てゲーム）：マイナー単語に嘘の意味を投稿し、本物と混ぜて当て＆騙し合いスコア勝負
   - `/insider start|cancel` — インサイダーゲーム（専用スレッド・AI がマスター役で全員が庶民/インサイダーとして参加）
   - `/remind add|list|cancel` — 単発（`30m`, `21:00`, `12/01 09:00` 等）および繰り返し（`毎日 22:00`, `毎週月曜 09:00`, `毎月25日` または `repeat` オプション）でメンション通知

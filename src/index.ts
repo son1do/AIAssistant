@@ -43,6 +43,7 @@ import {
 import { startReminderScheduler } from "./discord/reminders.js";
 import { handleReplyActionButton } from "./discord/replyActions.js";
 import { handleRpgButton } from "./discord/rpgGame.js";
+import { handleScheduleButton } from "./discord/schedulePoll.js";
 import {
   handleUsageButton,
   startUsageNotifyScheduler,
@@ -238,6 +239,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
         if (await handleQuickLauncherButton(interaction)) return;
         if (await handleReplyActionButton(interaction)) return;
         if (await handleDebateButton(interaction)) return;
+        if (await handleScheduleButton(interaction)) return;
         await handleIntroButton(interaction);
         return;
       }

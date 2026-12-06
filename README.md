@@ -124,6 +124,22 @@ PC ログオン時に自動起動し、異常終了時も自動再起動する�
 .\scripts\windows-autostart.ps1 -Uninstall
 ```
 
+別 PC で GitHub への `git push` を自動検知し、`git pull` →（必要時 `npm ci`）→ ビルド → Bot 再起動まで自動化したい場合（デフォルト 3 分おき）：
+
+```powershell
+# 自動更新タスク登録（間隔変更例: -IntervalMinutes 5）
+.\scripts\windows-autoupdate.ps1 -Install
+
+# 登録状況＆最新更新ログの確認
+.\scripts\windows-autoupdate.ps1 -Status
+
+# 今すぐ 1 回だけ手動チェック
+.\scripts\windows-autoupdate.ps1 -RunOnce
+
+# 自動更新タスクの解除
+.\scripts\windows-autoupdate.ps1 -Uninstall
+```
+
 ### B. PM2 で常駐運用（Windows / Linux / VPS 共通）
 
 ```powershell

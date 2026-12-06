@@ -6,6 +6,7 @@ import {
   registerSlashCommands,
   registerSlashCommandsForGuild,
 } from "./commands/index.js";
+import { handleHelpSelectMenu } from "./commands/help.js";
 import { config } from "./config.js";
 import {
   hasAdminOrOwnerPermission,
@@ -236,6 +237,10 @@ client.on(Events.InteractionCreate, async (interaction) => {
         if (await handleQuickLauncherButton(interaction)) return;
         if (await handleReplyActionButton(interaction)) return;
         await handleIntroButton(interaction);
+        return;
+      }
+      if (interaction.isStringSelectMenu()) {
+        if (await handleHelpSelectMenu(interaction)) return;
         return;
       }
       if (interaction.isModalSubmit()) {

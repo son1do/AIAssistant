@@ -1,8 +1,12 @@
 import {
-  MessageFlags,
+  ActionRowBuilder,
   EmbedBuilder,
+  MessageFlags,
   SlashCommandBuilder,
+  StringSelectMenuBuilder,
+  StringSelectMenuOptionBuilder,
   type ChatInputCommandInteraction,
+  type StringSelectMenuInteraction,
 } from "discord.js";
 import {
   THINKING_LEVEL_LABELS,
@@ -12,51 +16,115 @@ import {
 } from "../state.js";
 import type { SlashCommand } from "./index.js";
 
-export const helpCommand: SlashCommand = {
-  data: new SlashCommandBuilder()
-    .setName("help")
-    .setDescription("このBotでできることやコマンド一覧を表示します")
-    .addBooleanOption((option) =>
-      option
-        .setName("public")
-        .setDescription("チャンネル全員に見えるように表示する（省略時は自分のみ表示）")
-        .setRequired(false),
-    ),
+export type HelpCategory = "overview" | "chat" | "games" | "tools" | "admin";
 
-  async execute(interaction: ChatInputCommandInteraction): Promise<void> {
-    const isPublic = interaction.options.getBoolean("public") ?? false;
-    const model = getChannelModel(interaction.channelId);
-    const persona = getChannelPersona(interaction.channelId);
-    const thinkingKey = getChannelThinkingLevelKey(interaction.channelId);
+export const HELP_SELECT_CUSTOM_ID = "help_category_select";
 
-    const embed = new EmbedBuilder()
+const HELP_CATEGORY_OPTIONS: Array<{
+  value: HelpCategory;
+  label: string;
+  description: string;
+  emoji: string;
+}> = [
+  {
+    value: "overview",
+    label: "総合トップ",
+    description: "Bot の概要・おすすめ機能・現在設定",
+    emoji: "✨",
+  },
+  {
+    value: "chat",
+    label: "会話・調査・要約",
+    description: "@メンション・/ask・/search・/url・/yt・/summarize",
+    emoji: "💬",
+  },
+  {
+    value: "games",
+    label: "AI ゲーム・エンタメ",
+    description: "大喜利・ランキング・ワードウルフ・TRPG・おみくじ等",
+    emoji: "🎮",
+  },
+  {
+    value: "tools",
+    label: "便利ツール・通知・翻訳",
+    description: "リマインダー・チーム分け・ダイス・名言集・音声文字起こし",
+    emoji: "🛠️",
+  },
+  {
+    value: "admin",
+    label: "設定・使用量・管理",
+    description: "キャラ/モデル切替・記憶・ミュート・権限ガード・/usage・/admin",
+    emoji: "⚙️",
+  },
+];
+
+export function isHelpCategory(value: string): value is HelpCategory {
+  return HELP_CATEGORY_OPTIONS.some((o) => o.value === value);
+}
+
+export function buildHelpSelectMenu(
+  selected: HelpCategory,
+): ActionRowBuilder<StringSelectMenuBuilder>[] {
+  const menu = new StringSelectMenuBuilder()
+    .setCustomId(HELP_SELECT_CUSTOM_ID)
+    .setPlaceholder("表示するカテゴリを選択してください")
+    .addOptions(
+      HELP_CATEGORY_OPTIONS.map((opt) =>
+        new StringSelectMenuOptionBuilder()
+          .setValue(opt.value)
+          .setLabel(opt.label)
+          .setDescription(opt.description)
+          .setEmoji(opt.emoji)
+          .setDefault(opt.value === selected),
+      ),
+    );
+
+  return [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu)];
+}
+
+export function buildHelpEmbed(
+  category: HelpCategory,
+  channelId: string,
+): EmbedBuilder {
+  const model = getChannelModel(channelId);
+  const persona = getChannelPersona(channelId);
+  const thinkingKey = getChannelThinkingLevelKey(channelId);
+  const currentSettingText = `モデル: \`${model}\` / キャラ: **${persona.label}** / 思考: **${THINKING_LEVEL_LABELS[thinkingKey]}**`;
+
+  if (category === "chat") {
+    return new EmbedBuilder()
       .setColor(0x4285f4)
-      .setTitle("🤖 AI Assistant ヘルプ")
-      .setDescription(
-        "Google Gemini を使って会話・検索・要約・翻訳・ゲームができる Bot です。",
-      )
+      .setTitle("💬 ヘルプ：会話・調査・要約")
       .addFields(
         {
           name: "💬 会話・ファイル解析",
           value: [
-            "• **`@メンション` / リプライ**: そのまま話しかけて連続会話",
-            "• **`/ask prompt [file]`**: 質問＆ファイル解析（画像 / PDF / テキスト / コード）",
+            "• **`@メンション` / リプライ**: そのまま話しかけて連続会話（返信下のボタンで再生成・要約・翻訳・削除）",
+            "• **`@メンション` のみ（空メンション）**: クイックランチャーを表示",
+            "• **`/ask prompt [file]`**: 質問＆ファイル解析（画像 / PDF / 音声 / テキスト / コード）",
             "• **`/thread [title] [prompt]`**: メンション不要で会話できる専用スレッドを作成",
           ].join("\n"),
         },
         {
-          name: "🔍 調査・要約・通知",
+          name: "🔍 調査・要約",
           value: [
             "• **`/search query`**: Google 検索で最新情報を出典リンク付きで調査",
             "• **`/url url [prompt] [style]`**: Web 記事・ドキュメント（YouTube も自動対応）を読み込んで要約＆質問",
             "• **`/yt url [style] [prompt]`**: YouTube 動画の要点まとめ＆クリック可能なタイムスタンプ一覧を抽出",
             "• **`/summarize [count] [focus]`**: 直近 5〜100 件の会話を要約",
-            "• **`/remind add|list|cancel`**: 単発＆繰り返し（`30m`, `毎日 22:00`, `毎週月曜 09:00`, `毎月25日` 等）のリマインダー通知",
-            "• **`/digest set|status|now|off`**: 毎日指定時刻に最新ニュース・天気を自動投稿",
           ].join("\n"),
         },
+      )
+      .setFooter({ text: "下のメニューから他のカテゴリへ切り替えられます" });
+  }
+
+  if (category === "games") {
+    return new EmbedBuilder()
+      .setColor(0x34a853)
+      .setTitle("🎮 ヘルプ：AI ゲーム・エンタメ")
+      .addFields(
         {
-          name: "🎮 AI ゲーム（パーティー・協力）",
+          name: "🎉 パーティー・協力ゲーム",
           value: [
             "• **`/ogiri start|stats|cancel`**: AI 審査員の大喜利バトル（テキスト・写真で一言）",
             "• **`/ranking start|stats|cancel`**: みんなでランキング（メンバー／項目／親当て）",
@@ -72,7 +140,7 @@ export const helpCommand: SlashCommand = {
           ].join("\n"),
         },
         {
-          name: "🕵️ AI ゲーム（推理・バトル・創作）",
+          name: "🕵️ 推理・バトル・創作・お楽しみ",
           value: [
             "• **`/wordwolf start|cancel`**: ボタン式ワードウルフ（3〜10人）",
             "• **`/insider start|cancel`**: インサイダーゲーム（お題推理＋黒幕当て）",
@@ -87,38 +155,153 @@ export const helpCommand: SlashCommand = {
             "• **`/appraise image [appraiser] [note]`**: AIなんでも鑑定団（写真・スクショ査定）",
             "• **`/leaderboard [user]`**: 大喜利・ランキング・シンクロ横断の総合ゲームランキング",
             "• **`/fortune [focus]`**: 1日1回引ける AI おみくじ（ラッキーアイテム・助言付き）",
-            "• **`/team split|order|pick`** / **`/dice [expression]`**: VCメンバーのチーム分け・順番決め・高機能ダイス",
+          ].join("\n"),
+        },
+      )
+      .setFooter({ text: "下のメニューから他のカテゴリへ切り替えられます" });
+  }
+
+  if (category === "tools") {
+    return new EmbedBuilder()
+      .setColor(0xfbbc04)
+      .setTitle("🛠️ ヘルプ：便利ツール・通知・翻訳")
+      .addFields(
+        {
+          name: "⏰ 通知・パーティーツール・名言集",
+          value: [
+            "• **`/remind add|list|cancel`**: 単発＆繰り返し（`30m`, `毎日 22:00`, `毎週月曜 09:00`, `毎月25日` 等）のリマインダー通知",
+            "• **`/digest set|status|now|off`**: 毎日指定時刻に最新ニュース・天気を自動投稿",
+            "• **`/team split|order|pick`**: VC 参加者や指定メンバーのチーム分け・順番決め・抽選",
+            "• **`/dice [expression] [reason] [secret]`**: 高機能ダイス（`2d6+3` / `4d6kh3` / `1d100<=60`）",
+            "• **`/quote random|list|remove|config`**: ⭐ リアクションで保存されたサーバー名言集",
           ].join("\n"),
         },
         {
-          name: "⚙️ 設定・管理",
+          name: "🎙️ 音声・翻訳・右クリックメニュー",
+          value: [
+            "• **🎙️ ボイスメッセージ自動文字起こし**: ボイスメッセージ投稿や音声ファイル（`.mp3`/`.ogg`/`.wav`/`.m4a`）へのメンションで自動文字起こし＆要点まとめ",
+            "• **`/translate-bridge on|off|status`**: チャンネル投稿を自動で双方向翻訳リプライ",
+            "• **国旗リアクション**: 🇯🇵 🇺🇸 🇬🇧 🇰🇷 🇨🇳 🇹🇼 🇫🇷 🇩🇪 🇪🇸 🇮🇹 🇵🇹 🇧🇷 🇷🇺 で自動翻訳",
+            "• **右クリック →「アプリ」**: 「要約する」「分かりやすく解説」「日英自動翻訳」「音声を文字起こし＆要約」",
+          ].join("\n"),
+        },
+      )
+      .setFooter({ text: "下のメニューから他のカテゴリへ切り替えられます" });
+  }
+
+  if (category === "admin") {
+    return new EmbedBuilder()
+      .setColor(0x5865f2)
+      .setTitle("⚙️ ヘルプ：設定・使用量・管理")
+      .addFields(
+        {
+          name: "🎛️ チャンネル設定・記憶",
           value: [
             "• **`/persona [preset] [custom]`**: キャラ・役割を切り替え",
             "• **`/thinking [level]`**: 思考レベル（Low / Medium / High）を切り替え",
             "• **`/model [preset] [custom]`**: 使用する Gemini モデルを切り替え",
             "• **`/memory add|list|remove|clear`**: チャンネルの前提知識・メモを記憶",
-            "• **`/mute on|off|list`**: お知らせチャンネル等での Bot 反応をミュート／解除",
-            "• **`/guard on|off|status`**: 設定系コマンドをサーバー管理者・オーナー限定に切替",
-            "• **`/translate-bridge on|off|status`**: チャンネル投稿を自動で双方向翻訳リプライ",
-            "• **`/admin logs|diag`**: Bot オーナー専用のログ確認＆稼働診断（ephemeral）",
-            "• **`/reset`**: 会話履歴リセット / **`/status`**: 稼働状況＆使用量 / **`/usage now|notify`**: 使用量レポート＆定期通知 / **`/help`**: ヘルプ",
+            "• **`/reset`**: このチャンネルの会話履歴をリセット",
           ].join("\n"),
         },
         {
-          name: "🖱️ 右クリックメニュー & 🌐 リアクション翻訳",
+          name: "🛡️ 管理・使用量・診断",
           value: [
-            "• **右クリック →「アプリ」**: 「要約する」「分かりやすく解説」「日英自動翻訳」「音声を文字起こし＆要約」（自分のみ表示）",
-            "• **🎙️ ボイスメッセージ自動文字起こし**: ボイスメッセージ投稿や音声ファイル（`.mp3`/`.ogg`/`.wav`/`.m4a`）へのメンションで自動文字起こし＆要点まとめ",
-            "• **国旗リアクション**: 🇯🇵 🇺🇸 🇬🇧 🇰🇷 🇨🇳 🇹🇼 🇫🇷 🇩🇪 🇪🇸 🇮🇹 🇵🇹 🇧🇷 🇷🇺 で自動翻訳",
-            "• **⭐ 名言クリップ（`/quote random|list|config`）**: ⭐ リアクションが一定数つくとサーバー名言集に自動保存",
+            "• **`/mute on|off|list`**: お知らせチャンネル等での Bot 反応をミュート／解除",
+            "• **`/guard on|off|status`**: 設定系コマンドをサーバー管理者・オーナー限定に切替",
+            "• **`/status`**: 稼働状況・Ping・メモリ・今日/今月の使用量を表示",
+            "• **`/usage now|export|notify`**: 使用量レポート・CSV 出力・定期通知を管理",
+            "• **`/admin logs|diag`**: Bot オーナー専用のログ確認＆稼働診断（ephemeral）",
           ].join("\n"),
         },
         {
           name: "📌 このチャンネルの現在設定",
-          value: `モデル: \`${model}\` / キャラ: **${persona.label}** / 思考: **${THINKING_LEVEL_LABELS[thinkingKey]}**`,
+          value: currentSettingText,
         },
-      );
+      )
+      .setFooter({ text: "下のメニューから他のカテゴリへ切り替えられます" });
+  }
 
-    await interaction.reply({ embeds: [embed], flags: isPublic ? undefined : MessageFlags.Ephemeral });
+  // overview (デフォルト)
+  return new EmbedBuilder()
+    .setColor(0x4285f4)
+    .setTitle("🤖 AI Assistant ヘルプ（総合トップ）")
+    .setDescription(
+      "Google Gemini を使って会話・検索・要約・翻訳・音声文字起こし・20種以上の AI ゲームが遊べる Bot です。\n下のドロップダウンメニューから見たいカテゴリを選んでください！",
+    )
+    .addFields(
+      {
+        name: "✨ まずはここから",
+        value: [
+          "• **`@メンション + メッセージ`** — そのまま AI と会話（空メンションでクイックランチャー）",
+          "• **`/ask`** / **`/search`** / **`/yt`** — 質問・Google 検索・YouTube 動画要約",
+          "• **`/ogiri start`** / **`/ranking start`** / **`/fortune`** — 人気ゲーム＆おみくじ",
+          "• **🎙️ ボイスメッセージ** / **⭐ 名言クリップ** / **🇯🇵🇺🇸 国旗翻訳** — 貼るだけ・押すだけで自動反応",
+        ].join("\n"),
+      },
+      {
+        name: "📚 カテゴリ一覧（下のメニューで切替）",
+        value: HELP_CATEGORY_OPTIONS.slice(1)
+          .map((o) => `• ${o.emoji} **${o.label}** — ${o.description}`)
+          .join("\n"),
+      },
+      {
+        name: "📌 このチャンネルの現在設定",
+        value: currentSettingText,
+      },
+    )
+    .setFooter({ text: "下のドロップダウンでカテゴリを切り替えられます" });
+}
+
+export async function handleHelpSelectMenu(
+  interaction: StringSelectMenuInteraction,
+): Promise<boolean> {
+  if (interaction.customId !== HELP_SELECT_CUSTOM_ID) return false;
+  const selected = interaction.values[0];
+  const category: HelpCategory = isHelpCategory(selected)
+    ? selected
+    : "overview";
+
+  await interaction.update({
+    embeds: [buildHelpEmbed(category, interaction.channelId)],
+    components: buildHelpSelectMenu(category),
+  });
+  return true;
+}
+
+export const helpCommand: SlashCommand = {
+  data: new SlashCommandBuilder()
+    .setName("help")
+    .setDescription("このBotでできることやコマンド一覧をカテゴリ別に表示します")
+    .addStringOption((option) =>
+      option
+        .setName("category")
+        .setDescription("最初に開くカテゴリ（省略時は総合トップ）")
+        .addChoices(
+          { name: "✨ 総合トップ", value: "overview" },
+          { name: "💬 会話・調査・要約", value: "chat" },
+          { name: "🎮 AI ゲーム・エンタメ", value: "games" },
+          { name: "🛠️ 便利ツール・通知・翻訳", value: "tools" },
+          { name: "⚙️ 設定・使用量・管理", value: "admin" },
+        )
+        .setRequired(false),
+    )
+    .addBooleanOption((option) =>
+      option
+        .setName("public")
+        .setDescription("チャンネル全員に見えるように表示する（省略時は自分のみ表示）")
+        .setRequired(false),
+    ),
+
+  async execute(interaction: ChatInputCommandInteraction): Promise<void> {
+    const isPublic = interaction.options.getBoolean("public") ?? false;
+    const rawCat = interaction.options.getString("category") ?? "overview";
+    const category: HelpCategory = isHelpCategory(rawCat) ? rawCat : "overview";
+
+    await interaction.reply({
+      embeds: [buildHelpEmbed(category, interaction.channelId)],
+      components: buildHelpSelectMenu(category),
+      flags: isPublic ? undefined : MessageFlags.Ephemeral,
+    });
   },
 };

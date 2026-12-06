@@ -49,7 +49,7 @@ function Stop-RunningBotProcess {
         }
       }
     } catch {
-      # ロック読み取り失敗は無視
+      # Ignore lock read failure
     }
     Remove-Item -Path $BotLockFile -Force -ErrorAction SilentlyContinue
   }
@@ -59,26 +59,26 @@ function Start-BotProcess {
   $botTask = Get-ScheduledTask -TaskName $BotTaskName -ErrorAction SilentlyContinue
   if ($botTask) {
     Start-ScheduledTask -TaskName $BotTaskName
-    Write-UpdateLog "INFO" "タスク '$BotTaskName' を再起動しました。"
+    Write-UpdateLog "INFO" "Restarted scheduled task '$BotTaskName'."
     return
   }
 
   $nodeCmd = Get-Command node -ErrorAction SilentlyContinue
   if (-not $nodeCmd) {
-    throw "node コマンドが見つかりません。"
+    throw "node command not found."
   }
   Start-Process -FilePath $nodeCmd.Source -ArgumentList "`"$DistEntry`"" -WorkingDirectory $ProjectRoot -WindowStyle Hidden
-  Write-UpdateLog "INFO" "Bot プロセスをバックグラウンドで再起動しました。"
+  Write-UpdateLog "INFO" "Restarted Bot process in background."
 }
 
 if ($Uninstall) {
   $existing = Get-ScheduledTask -TaskName $UpdateTaskName -ErrorAction SilentlyContinue
   if ($existing) {
     Stop-ScheduledTask -TaskName $UpdateTaskName -ErrorAction SilentlyContinue
-    Unregister-ScheduledTask -TaskName $UpdateTaskName -Confirm:$false
-    Write-Host "[STOP] 自動更新タスク '$UpdateTaskName' を解除しました。"
+    Unregister-ScheduledTask -TaskName $UpdateTaskName -Confirm:$false -ErrorAction Stop
+    Write-Host "[STOP] Unregistered scheduled task '$UpdateTaskName'."
   } else {
-    Write-Host "タスク '$UpdateTaskName' は登録されていません。"
+    Write-Host "[INFO] Scheduled task '$UpdateTaskName' is not registered."
   }
   exit 0
 }
@@ -86,18 +86,18 @@ if ($Uninstall) {
 if ($Status) {
   $existing = Get-ScheduledTask -TaskName $UpdateTaskName -ErrorAction SilentlyContinue
   if (-not $existing) {
-    Write-Host "未登録: タスク '$UpdateTaskName' は登録されていません。"
+    Write-Host "[INFO] Scheduled task '$UpdateTaskName' is not registered."
   } else {
     $info = Get-ScheduledTaskInfo -TaskName $UpdateTaskName
-    Write-Host "タスク名: $UpdateTaskName"
-    Write-Host "状態: $($existing.State)"
-    Write-Host "最終実行: $($info.LastRunTime)"
-    Write-Host "次回実行: $($info.NextRunTime)"
-    Write-Host "最終結果コード: $($info.LastTaskResult)"
+    Write-Host "TaskName: $UpdateTaskName"
+    Write-Host "State: $($existing.State)"
+    Write-Host "LastRunTime: $($info.LastRunTime)"
+    Write-Host "NextRunTime: $($info.NextRunTime)"
+    Write-Host "LastTaskResult: $($info.LastTaskResult)"
   }
   if (Test-Path $LogFile) {
     Write-Host ""
-    Write-Host "--- 最新ログ ($LogFile) ---"
+    Write-Host "--- Recent Log ($LogFile) ---"
     Get-Content -Path $LogFile -Tail 10 -Encoding UTF8
   }
   exit 0
@@ -105,7 +105,7 @@ if ($Status) {
 
 if ($Install) {
   if ($IntervalMinutes -lt 1 -or $IntervalMinutes -gt 1440) {
-    throw "IntervalMinutes は 1〜1440 の範囲で指定してください。"
+    throw "IntervalMinutes must be between 1 and 1440."
   }
 
   $psExe = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
@@ -143,11 +143,12 @@ if ($Install) {
     -Action $action `
     -Trigger @($trigger, $logonTrigger) `
     -Settings $settings `
-    -Description "GitHub ($Branch) の新しいコミットを定期検知し、自動 pull・ビルド・Bot 再起動を行います" `
-    -Force | Out-Null
+    -Description "Poll GitHub ($Branch) for new commits, pull, build, and restart Discord Gemini Bot" `
+    -Force `
+    -ErrorAction Stop | Out-Null
 
-  Write-Host "[OK] 自動更新タスク '$UpdateTaskName' を登録しました（$IntervalMinutes 分おきに origin/$Branch を確認）。"
-  Write-Host "今すぐ1回テスト実行する場合: .\scripts\windows-autoupdate.ps1 -RunOnce"
+  Write-Host "[OK] Registered auto-update task '$UpdateTaskName' (checks origin/$Branch every $IntervalMinutes min)."
+  Write-Host "To run once now: .\scripts\windows-autoupdate.ps1 -RunOnce"
   exit 0
 }
 
@@ -157,7 +158,6 @@ if ($RunOnce) {
     New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
   }
 
-  # 多重実行ガード
   if (Test-Path $LockFile) {
     $lockAge = (Get-Date) - (Get-Item $LockFile).LastWriteTime
     if ($lockAge.TotalMinutes -lt 10) {
@@ -171,7 +171,7 @@ if ($RunOnce) {
   try {
     git fetch origin $Branch --quiet
     if ($LASTEXITCODE -ne 0) {
-      Write-UpdateLog "ERROR" "git fetch origin $Branch に失敗しました。"
+      Write-UpdateLog "ERROR" "git fetch origin $Branch failed."
       exit 1
     }
 
@@ -183,36 +183,36 @@ if ($RunOnce) {
 
     $shortOld = $localHead.Substring(0, [Math]::Min(7, $localHead.Length))
     $shortNew = $remoteHead.Substring(0, [Math]::Min(7, $remoteHead.Length))
-    Write-UpdateLog "INFO" "新しいコミットを検知しました ($shortOld -> $shortNew)。更新を開始します..."
+    Write-UpdateLog "INFO" "New commit detected ($shortOld -> $shortNew). Updating..."
 
     $changedFiles = git diff --name-only $localHead $remoteHead
     $needsNpmInstall = ($changedFiles -contains "package-lock.json") -or ($changedFiles -contains "package.json")
 
     git pull --ff-only origin $Branch
     if ($LASTEXITCODE -ne 0) {
-      Write-UpdateLog "ERROR" "git pull --ff-only に失敗しました（ローカル未コミット変更の可能性があります）。"
+      Write-UpdateLog "ERROR" "git pull --ff-only failed (possible local uncommitted changes)."
       exit 1
     }
 
     if ($needsNpmInstall) {
-      Write-UpdateLog "INFO" "package.json / package-lock.json の変更を検知したため npm ci を実行します..."
+      Write-UpdateLog "INFO" "package.json or package-lock.json changed. Running npm ci..."
       npm ci
       if ($LASTEXITCODE -ne 0) {
-        Write-UpdateLog "ERROR" "npm ci に失敗したため再起動を中止しました。"
+        Write-UpdateLog "ERROR" "npm ci failed. Aborting restart."
         exit 1
       }
     }
 
-    Write-UpdateLog "INFO" "npm run build を実行します..."
+    Write-UpdateLog "INFO" "Running npm run build..."
     npm run build
     if ($LASTEXITCODE -ne 0) {
-      Write-UpdateLog "ERROR" "npm run build に失敗したため再起動を中止しました。"
+      Write-UpdateLog "ERROR" "npm run build failed. Aborting restart."
       exit 1
     }
 
     Stop-RunningBotProcess
     Start-BotProcess
-    Write-UpdateLog "INFO" "更新完了 ($shortNew)！"
+    Write-UpdateLog "INFO" "Update completed ($shortNew)."
   } finally {
     Pop-Location
     Remove-Item -Path $LockFile -Force -ErrorAction SilentlyContinue
@@ -220,8 +220,8 @@ if ($RunOnce) {
   exit 0
 }
 
-Write-Host "使い方:"
-Write-Host "  登録: .\scripts\windows-autoupdate.ps1 -Install [-IntervalMinutes 3]"
-Write-Host "  確認: .\scripts\windows-autoupdate.ps1 -Status"
-Write-Host "  手動1回実行: .\scripts\windows-autoupdate.ps1 -RunOnce"
-Write-Host "  解除: .\scripts\windows-autoupdate.ps1 -Uninstall"
+Write-Host "Usage:"
+Write-Host "  Install:   .\scripts\windows-autoupdate.ps1 -Install [-IntervalMinutes 3]"
+Write-Host "  Status:    .\scripts\windows-autoupdate.ps1 -Status"
+Write-Host "  RunOnce:   .\scripts\windows-autoupdate.ps1 -RunOnce"
+Write-Host "  Uninstall: .\scripts\windows-autoupdate.ps1 -Uninstall"

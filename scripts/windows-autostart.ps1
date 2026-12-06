@@ -12,7 +12,7 @@ $DistEntry = Join-Path $ProjectRoot "dist\index.js"
 function Resolve-NodePath {
   $cmd = Get-Command node -ErrorAction SilentlyContinue
   if (-not $cmd) {
-    throw "node コマンドが見つかりません。Node.js をインストールしてください。"
+    throw "node command not found. Please install Node.js."
   }
   return $cmd.Source
 }
@@ -21,10 +21,10 @@ if ($Uninstall) {
   $existing = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
   if ($existing) {
     Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
-    Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
-    Write-Host "[STOP] 自動起動タスク '$TaskName' を解除しました。"
+    Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction Stop
+    Write-Host "[STOP] Unregistered scheduled task '$TaskName'."
   } else {
-    Write-Host "タスク '$TaskName' は登録されていません。"
+    Write-Host "[INFO] Scheduled task '$TaskName' is not registered."
   }
   exit 0
 }
@@ -32,33 +32,33 @@ if ($Uninstall) {
 if ($Status) {
   $existing = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
   if (-not $existing) {
-    Write-Host "未登録: タスク '$TaskName' は登録されていません。"
+    Write-Host "[INFO] Scheduled task '$TaskName' is not registered."
     exit 0
   }
   $info = Get-ScheduledTaskInfo -TaskName $TaskName
-  Write-Host "タスク名: $TaskName"
-  Write-Host "状態: $($existing.State)"
-  Write-Host "最終実行: $($info.LastRunTime)"
-  Write-Host "最終結果コード: $($info.LastTaskResult)"
+  Write-Host "TaskName: $TaskName"
+  Write-Host "State: $($existing.State)"
+  Write-Host "LastRunTime: $($info.LastRunTime)"
+  Write-Host "LastTaskResult: $($info.LastTaskResult)"
   exit 0
 }
 
 if ($Install) {
   $nodePath = Resolve-NodePath
 
-  Write-Host "[BUILD] TypeScript をビルドしています..."
+  Write-Host "[BUILD] Running npm run build..."
   Push-Location $ProjectRoot
   try {
     npm run build
     if ($LASTEXITCODE -ne 0) {
-      throw "npm run build に失敗しました。"
+      throw "npm run build failed."
     }
   } finally {
     Pop-Location
   }
 
   if (-not (Test-Path $DistEntry)) {
-    throw "ビルド成果物が見つかりません: $DistEntry"
+    throw "Build output not found: $DistEntry"
   }
 
   $action = New-ScheduledTaskAction `
@@ -81,15 +81,16 @@ if ($Install) {
     -Action $action `
     -Trigger $trigger `
     -Settings $settings `
-    -Description "Discord Gemini Bot を Windows ログオン時に自動起動・常駐させます" `
-    -Force | Out-Null
+    -Description "Auto-start Discord Gemini Bot on Windows logon" `
+    -Force `
+    -ErrorAction Stop | Out-Null
 
-  Write-Host "[OK] 自動起動タスク '$TaskName' を登録しました（ログオン時に自動起動・異常終了時は自動再起動）。"
-  Write-Host "今すぐ開始する場合: Start-ScheduledTask -TaskName $TaskName"
+  Write-Host "[OK] Registered scheduled task '$TaskName' (auto-start on logon & restart on failure)."
+  Write-Host "To start now: Start-ScheduledTask -TaskName $TaskName"
   exit 0
 }
 
-Write-Host "使い方:"
-Write-Host "  登録: .\scripts\windows-autostart.ps1 -Install"
-Write-Host "  確認: .\scripts\windows-autostart.ps1 -Status"
-Write-Host "  解除: .\scripts\windows-autostart.ps1 -Uninstall"
+Write-Host "Usage:"
+Write-Host "  Install:   .\scripts\windows-autostart.ps1 -Install"
+Write-Host "  Status:    .\scripts\windows-autostart.ps1 -Status"
+Write-Host "  Uninstall: .\scripts\windows-autostart.ps1 -Uninstall"

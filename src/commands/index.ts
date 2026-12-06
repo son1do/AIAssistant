@@ -46,6 +46,7 @@ import { quoteCommand } from "./quote.js";
 import { rankingCommand } from "./ranking.js";
 import { remindCommand } from "./remind.js";
 import { resetCommand } from "./reset.js";
+import { rolepanelCommand } from "./rolepanel.js";
 import { rpgCommand } from "./rpg.js";
 import { scheduleCommand } from "./schedule.js";
 import { searchCommand } from "./search.js";
@@ -84,6 +85,7 @@ const commandList: SlashCommand[] = [
   memoryCommand,
   muteCommand,
   guardCommand,
+  rolepanelCommand,
   translateBridgeCommand,
   threadCommand,
   quizCommand,

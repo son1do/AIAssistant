@@ -17,6 +17,7 @@ Discord上で Google Gemini に問い合わせできる Bot です（TypeScript 
   - `/memory add|list|remove|clear` — このチャンネルの前提知識・共通メモを記憶し、普段の会話や `/ask` に自動反映
   - `/mute on|off|list` — 指定チャンネルでの Bot 反応（会話・リアクション翻訳・スラッシュコマンド）をミュート／解除（チャンネル管理権限）
   - `/guard on|off|status` — 設定系コマンド（`/usage`・`/model`・`/persona`・`/thinking`・`/digest set|off`・`/memory clear`・`/reset`）をサーバー管理者または Bot オーナー限定に切り替え
+  - `/rolepanel create title:<タイトル> role1:<ロール> [role2..5] [description]` — ボタン 1 つでメンバー自身がロールを付け外しできるロール付与パネルを作成（管理者権限ロールや Bot より上位ロールの誤設定防止チェック付き・要 `Manage Roles` 権限）
   - `/translate-bridge on|off|status` — 指定チャンネルの投稿をリアクション不要で自動双方向翻訳リプライ（日⇔英 / 日⇔韓 / 日⇔中 / 英⇔韓）
   - `/thread [title:<タイトル>] [prompt:<最初の質問>]` — メンション不要で連続会話できる専用スレッドを作成
   - `/quiz topic:<テーマ> [difficulty:<難易度>] [seconds:<秒数>]` — 複数人参加できるボタン付き 4 択クイズを出題（結果発表・解説付き）

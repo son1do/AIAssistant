@@ -48,6 +48,7 @@ import {
 } from "./discord/rankingGame.js";
 import { startReminderScheduler } from "./discord/reminders.js";
 import { handleReplyActionButton } from "./discord/replyActions.js";
+import { handleRolePanelButton } from "./discord/rolePanel.js";
 import { handleRpgButton } from "./discord/rpgGame.js";
 import { handleScheduleButton } from "./discord/schedulePoll.js";
 import {
@@ -254,6 +255,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
         if (await handleDebateButton(interaction)) return;
         if (await handleScheduleButton(interaction)) return;
         if (await handleEventButton(interaction)) return;
+        if (await handleRolePanelButton(interaction)) return;
         await handleIntroButton(interaction);
         return;
       }

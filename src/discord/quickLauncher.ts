@@ -19,6 +19,10 @@ import {
   getHistory,
 } from "../state.js";
 import { splitMessage } from "../utils.js";
+import {
+  buildReplyActionComponents,
+  registerReplyActionContext,
+} from "./replyActions.js";
 import { formatErrorMessage } from "./stream.js";
 
 export const LAUNCHER_BTN_ASK = "launcher_ask";
@@ -241,10 +245,25 @@ export async function handleQuickLauncherModal(
     const answer = await askGeminiStream(channelId, prompt, []);
     const header = `> 💬 **${interaction.user.displayName}**: ${prompt.length > 100 ? `${prompt.slice(0, 100)}…` : prompt}\n\n`;
     const chunks = splitMessage(`${header}${answer}`);
-    await interaction.editReply(chunks[0]);
-    for (const chunk of chunks.slice(1)) {
-      await interaction.followUp(chunk);
+    const components = buildReplyActionComponents(interaction.user.id);
+    const firstMsg = await interaction.editReply({
+      content: chunks[0],
+      components: chunks.length === 1 ? components : [],
+    });
+    let actionTargetId = firstMsg.id;
+    for (let i = 1; i < chunks.length; i++) {
+      const isLast = i === chunks.length - 1;
+      const sent = await interaction.followUp({
+        content: chunks[i],
+        components: isLast ? components : [],
+      });
+      if (isLast) actionTargetId = sent.id;
     }
+    registerReplyActionContext(actionTargetId, {
+      userId: interaction.user.id,
+      channelId,
+      prompt,
+    });
   } catch (error) {
     console.error("Gemini API error (quickLauncher modal):", error);
     await interaction.editReply(formatErrorMessage(error));

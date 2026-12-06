@@ -2,6 +2,10 @@ import {
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
 } from "discord.js";
+import {
+  buildReplyActionComponents,
+  registerReplyActionContext,
+} from "../discord/replyActions.js";
 import { createStreamUpdater, formatErrorMessage } from "../discord/stream.js";
 import { askGeminiStream } from "../gemini.js";
 import { extractAttachments, splitMessage } from "../utils.js";
@@ -50,10 +54,25 @@ export const askCommand: SlashCommand = {
       await updater.stop();
 
       const chunks = splitMessage(answer);
-      await interaction.editReply(chunks[0]);
-      for (const chunk of chunks.slice(1)) {
-        await interaction.followUp(chunk);
+      const components = buildReplyActionComponents(interaction.user.id);
+      const firstMsg = await interaction.editReply({
+        content: chunks[0],
+        components: chunks.length === 1 ? components : [],
+      });
+      let actionTargetId = firstMsg.id;
+      for (let i = 1; i < chunks.length; i++) {
+        const isLast = i === chunks.length - 1;
+        const sent = await interaction.followUp({
+          content: chunks[i],
+          components: isLast ? components : [],
+        });
+        if (isLast) actionTargetId = sent.id;
       }
+      registerReplyActionContext(actionTargetId, {
+        userId: interaction.user.id,
+        channelId: interaction.channelId,
+        prompt,
+      });
       console.log(`[/ask] 返信完了 (${answer.length}文字)`);
     } catch (error) {
       await updater.stop();

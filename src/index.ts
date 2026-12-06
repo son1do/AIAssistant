@@ -29,6 +29,7 @@ import {
   handleRankingModal,
 } from "./discord/rankingGame.js";
 import { startReminderScheduler } from "./discord/reminders.js";
+import { handleReplyActionButton } from "./discord/replyActions.js";
 import { handleRpgButton } from "./discord/rpgGame.js";
 import {
   handleUsageButton,
@@ -166,6 +167,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
         if (await handleAnisonButton(interaction)) return;
         if (await handleUsageButton(interaction)) return;
         if (await handleQuickLauncherButton(interaction)) return;
+        if (await handleReplyActionButton(interaction)) return;
         await handleIntroButton(interaction);
         return;
       }

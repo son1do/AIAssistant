@@ -3,6 +3,10 @@ import { handleAkinatorMessage } from "../discord/akinatorGame.js";
 import { handleInsiderMessage } from "../discord/insiderGame.js";
 import { handleNazoMessage } from "../discord/nazoGame.js";
 import { buildQuickLauncherPayload } from "../discord/quickLauncher.js";
+import {
+  buildReplyActionComponents,
+  registerReplyActionContext,
+} from "../discord/replyActions.js";
 import { handleRpgMessage } from "../discord/rpgGame.js";
 import { createStreamUpdater, formatErrorMessage } from "../discord/stream.js";
 import { handleTurtleMessage } from "../discord/turtleGame.js";
@@ -70,11 +74,28 @@ export async function handleMessage(
     await updater.stop();
 
     const chunks = splitMessage(answer);
-    await replyMessage.edit(chunks[0]);
-    for (const chunk of chunks.slice(1)) {
+    const components = buildReplyActionComponents(message.author.id);
+    await replyMessage.edit({
+      content: chunks[0],
+      components: chunks.length === 1 ? components : [],
+    });
+    let actionTargetId = replyMessage.id;
+    for (let i = 1; i < chunks.length; i++) {
+      const isLast = i === chunks.length - 1;
       if ("send" in message.channel) {
-        await message.channel.send(chunk);
+        const sent = await message.channel.send({
+          content: chunks[i],
+          components: isLast ? components : [],
+        });
+        if (isLast) actionTargetId = sent.id;
       }
+    }
+    if (cleanedPrompt.length > 0) {
+      registerReplyActionContext(actionTargetId, {
+        userId: message.author.id,
+        channelId: message.channelId,
+        prompt: cleanedPrompt,
+      });
     }
   } catch (error) {
     await updater.stop();

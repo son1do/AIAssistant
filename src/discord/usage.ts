@@ -815,6 +815,103 @@ export function isUsageNotifyDue(
   return false;
 }
 
+export function shouldSkipEmptyUsageNotify(
+  cfg: UsageNotifyConfig,
+  options: {
+    monthBucket: UsageBucket;
+    todayBucket?: UsageBucket;
+  },
+): boolean {
+  if (!cfg.skipIfEmpty) return false;
+  if (cfg.frequency === "daily") {
+    return (options.todayBucket?.requests ?? 0) <= 0;
+  }
+  return options.monthBucket.requests <= 0;
+}
+
+export async function sendUsageNotifyReport(
+  client: Client,
+  cfg: UsageNotifyConfig,
+  options?: { isTest?: boolean; now?: Date },
+): Promise<"sent" | "skipped"> {
+  const now = options?.now ?? new Date();
+  const isTest = options?.isTest ?? false;
+  const todayKey = formatLocalDateKey(now);
+  const isMonthly = cfg.frequency === "monthly";
+  const monthKey = isMonthly
+    ? getPreviousMonthKey(now)
+    : formatMonthKey(now);
+  const bucket = getMonthlyUsage(monthKey);
+  const todayBucket = isMonthly ? undefined : getDailyUsage(todayKey);
+
+  if (
+    !isTest &&
+    shouldSkipEmptyUsageNotify(cfg, { monthBucket: bucket, todayBucket })
+  ) {
+    return "skipped";
+  }
+
+  const periodLabel = isMonthly
+    ? `${monthKey}（先月確定分）`
+    : `${monthKey}（今月累計）`;
+  const prevMonthKey = getPreviousMonthKeyFromStr(monthKey);
+  const forecastText = formatForecastAndComparison({
+    bucket,
+    previousMonthBucket: getMonthlyUsage(prevMonthKey),
+    previousMonthKey: prevMonthKey,
+    isCurrentMonth: !isMonthly,
+    now,
+  });
+  const aiComment = await generateUsageAiComment(periodLabel, bucket);
+
+  const baseTitle = isMonthly
+    ? `📊 Gemini API 月間使用量レポート（${monthKey}）`
+    : `📊 Gemini API 定期使用量レポート（${monthKey}）`;
+  const title = isTest ? `🧪 [テスト] ${baseTitle}` : baseTitle;
+
+  const embed = buildUsageReportEmbed({
+    title,
+    periodLabel,
+    bucket,
+    todayBucket,
+    todayLabel: todayKey,
+    forecastText,
+    recentDailyChart: isMonthly ? undefined : formatLast7DaysChart(now),
+    aiComment,
+    footer: `定期通知: ${USAGE_FREQUENCY_LABELS[cfg.frequency]}（${cfg.time}）｜停止は /usage notify off`,
+  });
+
+  const components = buildUsageReportComponents(monthKey, now);
+  const csvAttachment = isMonthly
+    ? buildMonthUsageCsvAttachments(monthKey, { monthBucket: bucket })
+    : undefined;
+  const sendPayload = {
+    content:
+      csvAttachment && csvAttachment.files.length > 0
+        ? `📎 **${monthKey}** の月次バックアップ CSV（${csvAttachment.summaryParts.join("・")}）を自動添付しました。`
+        : undefined,
+    embeds: [embed],
+    components,
+    files:
+      csvAttachment && csvAttachment.files.length > 0
+        ? csvAttachment.files
+        : undefined,
+  };
+
+  if (cfg.targetType === "dm") {
+    const user = await client.users.fetch(cfg.targetId);
+    await user.send(sendPayload);
+  } else {
+    const channel = await client.channels.fetch(cfg.targetId);
+    if (!channel || !channel.isTextBased() || !("send" in channel)) {
+      throw new Error("通知先チャンネルにメッセージを送信できません。");
+    }
+    await channel.send(sendPayload);
+  }
+
+  return "sent";
+}
+
 async function processDueUsageNotifies(client: Client): Promise<void> {
   const now = new Date();
   const todayKey = formatLocalDateKey(now);
@@ -826,68 +923,11 @@ async function processDueUsageNotifies(client: Client): Promise<void> {
     markUsageNotifySent(cfg.id, todayKey);
 
     try {
-      const isMonthly = cfg.frequency === "monthly";
-      const monthKey = isMonthly
-        ? getPreviousMonthKey(now)
-        : formatMonthKey(now);
-      const bucket = getMonthlyUsage(monthKey);
-      const todayBucket = isMonthly ? undefined : getDailyUsage(todayKey);
-
-      const periodLabel = isMonthly
-        ? `${monthKey}（先月確定分）`
-        : `${monthKey}（今月累計）`;
-      const prevMonthKey = getPreviousMonthKeyFromStr(monthKey);
-      const forecastText = formatForecastAndComparison({
-        bucket,
-        previousMonthBucket: getMonthlyUsage(prevMonthKey),
-        previousMonthKey: prevMonthKey,
-        isCurrentMonth: !isMonthly,
-        now,
-      });
-      const aiComment = await generateUsageAiComment(periodLabel, bucket);
-
-      const embed = buildUsageReportEmbed({
-        title: isMonthly
-          ? `📊 Gemini API 月間使用量レポート（${monthKey}）`
-          : `📊 Gemini API 定期使用量レポート（${monthKey}）`,
-        periodLabel,
-        bucket,
-        todayBucket,
-        todayLabel: todayKey,
-        forecastText,
-        recentDailyChart: isMonthly ? undefined : formatLast7DaysChart(now),
-        aiComment,
-        footer: `定期通知: ${USAGE_FREQUENCY_LABELS[cfg.frequency]}（${cfg.time}）｜停止は /usage notify off`,
-      });
-
-      const components = buildUsageReportComponents(monthKey, now);
-      const csvAttachment = isMonthly
-        ? buildMonthUsageCsvAttachments(monthKey, { monthBucket: bucket })
-        : undefined;
-      const sendPayload = {
-        content:
-          csvAttachment && csvAttachment.files.length > 0
-            ? `📎 **${monthKey}** の月次バックアップ CSV（${csvAttachment.summaryParts.join("・")}）を自動添付しました。`
-            : undefined,
-        embeds: [embed],
-        components,
-        files:
-          csvAttachment && csvAttachment.files.length > 0
-            ? csvAttachment.files
-            : undefined,
-      };
-
-      if (cfg.targetType === "dm") {
-        const user = await client.users.fetch(cfg.targetId);
-        await user.send(sendPayload);
-      } else {
-        const channel = await client.channels.fetch(cfg.targetId);
-        if (channel && channel.isTextBased() && "send" in channel) {
-          await channel.send(sendPayload);
-        }
-      }
+      const outcome = await sendUsageNotifyReport(client, cfg, { now });
       console.log(
-        `[UsageNotify] 定期通知完了: id=${cfg.id} freq=${cfg.frequency}`,
+        outcome === "skipped"
+          ? `[UsageNotify] 利用0件のためスキップ: id=${cfg.id} freq=${cfg.frequency}`
+          : `[UsageNotify] 定期通知完了: id=${cfg.id} freq=${cfg.frequency}`,
       );
     } catch (error) {
       console.error(`[UsageNotify] 定期通知エラー (id=${cfg.id}):`, error);

@@ -15,6 +15,7 @@ import {
   getNextMonthKeyFromStr,
   getPreviousMonthKey,
   isUsageNotifyDue,
+  shouldSkipEmptyUsageNotify,
 } from "../src/discord/usage.js";
 import type { UsageBucket, UsageNotifyConfig } from "../src/state.js";
 
@@ -358,5 +359,64 @@ describe("usage helpers", () => {
     });
     assert.equal(empty.files.length, 0);
     assert.deepEqual(empty.summaryParts, []);
+  });
+
+  it("利用0件スキップ（skipIfEmpty）を頻度ごとに正しく判定できる", () => {
+    const empty: UsageBucket = {
+      requests: 0,
+      promptTokens: 0,
+      candidatesTokens: 0,
+      thoughtsTokens: 0,
+      totalTokens: 0,
+      byModel: {},
+    };
+    const active: UsageBucket = {
+      ...empty,
+      requests: 3,
+      totalTokens: 1500,
+    };
+    const dailyCfg: UsageNotifyConfig = {
+      id: "ch1",
+      targetType: "channel",
+      targetId: "ch1",
+      frequency: "daily",
+      time: "09:00",
+      skipIfEmpty: true,
+    };
+    assert.equal(
+      shouldSkipEmptyUsageNotify(dailyCfg, {
+        monthBucket: active,
+        todayBucket: empty,
+      }),
+      true,
+    );
+    assert.equal(
+      shouldSkipEmptyUsageNotify(dailyCfg, {
+        monthBucket: active,
+        todayBucket: active,
+      }),
+      false,
+    );
+    assert.equal(
+      shouldSkipEmptyUsageNotify(
+        { ...dailyCfg, skipIfEmpty: false },
+        { monthBucket: empty, todayBucket: empty },
+      ),
+      false,
+    );
+
+    const monthlyCfg: UsageNotifyConfig = {
+      ...dailyCfg,
+      frequency: "monthly",
+      skipIfEmpty: true,
+    };
+    assert.equal(
+      shouldSkipEmptyUsageNotify(monthlyCfg, { monthBucket: empty }),
+      true,
+    );
+    assert.equal(
+      shouldSkipEmptyUsageNotify(monthlyCfg, { monthBucket: active }),
+      false,
+    );
   });
 });

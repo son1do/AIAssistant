@@ -17,6 +17,7 @@ import {
   formatMonthKey,
   generateUsageAiComment,
   getPreviousMonthKeyFromStr,
+  sendUsageNotifyReport,
   type UsageExportType,
 } from "../discord/usage.js";
 import {
@@ -126,6 +127,31 @@ export const usageCommand: SlashCommand = {
                 .addChoices(
                   { name: "このチャンネルに通知", value: "channel" },
                   { name: "自分のDMに通知（非公開）", value: "dm" },
+                )
+                .setRequired(false),
+            )
+            .addBooleanOption((option) =>
+              option
+                .setName("skip_if_empty")
+                .setDescription(
+                  "利用が 0 回のときは通知をスキップする（省略時はオフ）",
+                )
+                .setRequired(false),
+            ),
+        )
+        .addSubcommand((sub) =>
+          sub
+            .setName("test")
+            .setDescription(
+              "設定済みの通知先へ本番と同じ形式でテスト通知を 1 通送信します",
+            )
+            .addStringOption((option) =>
+              option
+                .setName("target")
+                .setDescription("テスト送信する通知先（省略時はこのチャンネル）")
+                .addChoices(
+                  { name: "このチャンネルへテスト送信", value: "channel" },
+                  { name: "自分のDMへテスト送信", value: "dm" },
                 )
                 .setRequired(false),
             ),
@@ -290,6 +316,8 @@ export const usageCommand: SlashCommand = {
 
         const targetType: UsageNotifyTargetType =
           interaction.options.getString("target") === "dm" ? "dm" : "channel";
+        const skipIfEmpty =
+          interaction.options.getBoolean("skip_if_empty") ?? false;
         const targetId =
           targetType === "dm" ? interaction.user.id : interaction.channelId;
         const id = getNotifyId(
@@ -304,6 +332,7 @@ export const usageCommand: SlashCommand = {
           targetId,
           frequency,
           time: normalizedTime,
+          skipIfEmpty,
         });
 
         const destLabel =
@@ -314,9 +343,52 @@ export const usageCommand: SlashCommand = {
             `• **通知先**: ${destLabel}`,
             `• **頻度**: ${USAGE_FREQUENCY_LABELS[frequency]}`,
             `• **時刻**: 毎日/指定日の **${normalizedTime}**`,
+            `• **利用 0 件スキップ**: ${skipIfEmpty ? "ON（利用なしなら通知しない）" : "OFF"}`,
+            `💡 見た目の確認は \`/usage notify test\` で今すぐ試せます。`,
           ].join("\n"),
           ephemeral: true,
         });
+        return;
+      }
+
+      if (sub === "test") {
+        const targetType: UsageNotifyTargetType =
+          interaction.options.getString("target") === "dm" ? "dm" : "channel";
+        const id = getNotifyId(
+          targetType,
+          interaction.channelId,
+          interaction.user.id,
+        );
+        const destLabel =
+          targetType === "dm" ? "あなたの DM" : "このチャンネル";
+        const cfg = getUsageNotify(id);
+
+        if (!cfg) {
+          await interaction.reply({
+            content: `${destLabel} には定期通知が設定されていません。先に \`/usage notify set\` で設定してください。`,
+            ephemeral: true,
+          });
+          return;
+        }
+
+        await interaction.deferReply({ ephemeral: true });
+        try {
+          await sendUsageNotifyReport(interaction.client, cfg, {
+            isTest: true,
+          });
+          await interaction.editReply({
+            content: `🧪 ${destLabel} へ本番と同じ形式でテスト通知を送信しました！（頻度設定: ${USAGE_FREQUENCY_LABELS[cfg.frequency]}）`,
+          });
+        } catch (error) {
+          console.error(`[UsageNotify] テスト送信エラー (id=${id}):`, error);
+          const hint =
+            targetType === "dm"
+              ? "DM の受信許可設定（プライバシー設定）を確認してください。"
+              : "Bot にこのチャンネルへの送信権限があるか確認してください。";
+          await interaction.editReply({
+            content: `❌ ${destLabel} へのテスト送信に失敗しました。${hint}`,
+          });
+        }
         return;
       }
 
@@ -327,14 +399,14 @@ export const usageCommand: SlashCommand = {
         const lines: string[] = [];
         if (chCfg) {
           lines.push(
-            `• **このチャンネル**: ${USAGE_FREQUENCY_LABELS[chCfg.frequency]} / **${chCfg.time}**（最終送信: ${chCfg.lastSentDate ?? "まだなし"}）`,
+            `• **このチャンネル**: ${USAGE_FREQUENCY_LABELS[chCfg.frequency]} / **${chCfg.time}** / 0件スキップ: **${chCfg.skipIfEmpty ? "ON" : "OFF"}**（最終送信: ${chCfg.lastSentDate ?? "まだなし"}）`,
           );
         } else {
           lines.push("• **このチャンネル**: 未設定");
         }
         if (dmCfg) {
           lines.push(
-            `• **あなたの DM**: ${USAGE_FREQUENCY_LABELS[dmCfg.frequency]} / **${dmCfg.time}**（最終送信: ${dmCfg.lastSentDate ?? "まだなし"}）`,
+            `• **あなたの DM**: ${USAGE_FREQUENCY_LABELS[dmCfg.frequency]} / **${dmCfg.time}** / 0件スキップ: **${dmCfg.skipIfEmpty ? "ON" : "OFF"}**（最終送信: ${dmCfg.lastSentDate ?? "まだなし"}）`,
           );
         } else {
           lines.push("• **あなたの DM**: 未設定");

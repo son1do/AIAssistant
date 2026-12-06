@@ -143,6 +143,7 @@ export interface UsageNotifyConfig {
   frequency: UsageNotifyFrequency;
   time: string; // "HH:MM"
   lastSentDate?: string; // "YYYY-MM-DD"
+  skipIfEmpty?: boolean;
 }
 
 interface PersistedState {
@@ -1386,6 +1387,8 @@ function loadState(): void {
             time: n.time,
             lastSentDate:
               typeof n.lastSentDate === "string" ? n.lastSentDate : undefined,
+            skipIfEmpty:
+              typeof n.skipIfEmpty === "boolean" ? n.skipIfEmpty : undefined,
           });
         }
       }

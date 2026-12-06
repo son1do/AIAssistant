@@ -19,6 +19,7 @@ import {
   handleMessageUpdateAudit,
 } from "./discord/auditLog.js";
 import { handleAutoModMessage } from "./discord/autoMod.js";
+import { startBirthdayScheduler } from "./discord/birthdayManager.js";
 import { handleBluffButton, handleBluffModal } from "./discord/bluffGame.js";
 import { handleCodenamesButton } from "./discord/codenamesGame.js";
 import { handleDebateButton } from "./discord/debateGame.js";
@@ -134,6 +135,7 @@ client.once(Events.ClientReady, async (readyClient) => {
   startPriceAlertScheduler(readyClient);
   startQuakeAlertScheduler(readyClient);
   startEventReminderScheduler(readyClient);
+  startBirthdayScheduler(readyClient);
   void cleanupEmptyTempVcsOnStartup(readyClient);
   logGuildPermissionSelfCheck(readyClient);
   try {

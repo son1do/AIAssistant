@@ -169,7 +169,7 @@ export function buildHelpEmbed(
       .setTitle("🛠️ ヘルプ：便利ツール・通知・翻訳")
       .addFields(
         {
-          name: "⏰ 通知・パーティーツール・名言集",
+          name: "⏰ 自動通知・監視・アラート",
           value: [
             "• **`/remind add|list|cancel`**: 単発＆繰り返し（`30m`, `毎日 22:00`, `毎週月曜 09:00`, `毎月25日` 等）のリマインダー通知",
             "• **`/digest set|status|now|off`**: 毎日指定時刻に最新ニュース・天気を自動投稿",
@@ -179,11 +179,17 @@ export function buildHelpEmbed(
             "• **`/weather now|alert-set|alert-status|alert-off`**: 天気・傘予報＆気象庁警報の自動通知",
             "• **`/quake latest|alert-set|alert-status|alert-off`**: 気象庁／P2P地震情報の最新確認＆震度別リアルタイム速報",
             "• **`/price now|alert-add|alert-list|alert-remove`**: 為替・株価・仮想通貨の価格確認＆到達アラート",
+          ].join("\n"),
+        },
+        {
+          name: "🛠️ 日程・パーティー・誕生日・名言集",
+          value: [
+            "• **`/schedule title candidates [note]`**: 調整さん風・候補日の ○△× 日程調整＆最適日ハイライト",
+            "• **`/event create|list|cancel`**: 参加 / 未定 / 欠席ボタン付きイベント募集＆前日・1時間前自動リマインド",
+            "• **`/birthday set|remove|list|config|off`**: 誕生日登録＆当日の朝に AI お祝いメッセージを自動投稿",
             "• **`/team split|order|pick`**: VC 参加者や指定メンバーのチーム分け・順番決め・抽選",
             "• **`/dice [expression] [reason] [secret]`**: 高機能ダイス（`2d6+3` / `4d6kh3` / `1d100<=60`）",
             "• **`/quote random|list|remove|config`**: ⭐ リアクションで保存されたサーバー名言集",
-            "• **`/schedule title candidates [note]`**: 調整さん風・候補日の ○△× 日程調整＆最適日ハイライト",
-            "• **`/event create|list|cancel`**: 参加 / 未定 / 欠席ボタン付きイベント募集＆前日・1時間前自動リマインド",
           ].join("\n"),
         },
         {

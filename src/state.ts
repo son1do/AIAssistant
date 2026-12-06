@@ -331,6 +331,24 @@ export interface RssSubscriptionEntry {
   createdAt: number;
 }
 
+export interface GuildBirthdayEntry {
+  userId: string;
+  userName: string;
+  month: number;
+  day: number;
+  note?: string;
+  lastCelebratedYear?: number;
+  updatedAt: number;
+}
+
+export interface GuildBirthdayConfig {
+  guildId: string;
+  channelId: string;
+  hour: number; // 0-23 (既定: 8)
+  mentionRoleId?: string;
+  updatedAt: number;
+}
+
 export interface UsageNotifyConfig {
   id: string;
   targetType: UsageNotifyTargetType;
@@ -374,6 +392,8 @@ interface PersistedState {
   tempVcChannels?: string[];
   quakeAlerts?: Record<string, QuakeAlertConfig>;
   rssSubscriptions?: RssSubscriptionEntry[];
+  guildBirthdays?: Record<string, Record<string, GuildBirthdayEntry>>;
+  guildBirthdayConfigs?: Record<string, GuildBirthdayConfig>;
 }
 
 // --- 会話履歴 ---
@@ -1617,6 +1637,61 @@ export function removeRssSubscription(
   return existing;
 }
 
+// --- サーバー別 誕生日登録＆当日お祝い (/birthday) ---
+const guildBirthdayStore = new Map<string, Record<string, GuildBirthdayEntry>>();
+const guildBirthdayConfigStore = new Map<string, GuildBirthdayConfig>();
+
+export function getGuildBirthdays(guildId: string): GuildBirthdayEntry[] {
+  const map = guildBirthdayStore.get(guildId);
+  if (!map) return [];
+  return Object.values(map);
+}
+
+export function setGuildBirthday(
+  guildId: string,
+  entry: GuildBirthdayEntry,
+): void {
+  const map = { ...(guildBirthdayStore.get(guildId) ?? {}) };
+  map[entry.userId] = entry;
+  guildBirthdayStore.set(guildId, map);
+  persistState();
+}
+
+export function removeGuildBirthday(guildId: string, userId: string): boolean {
+  const map = guildBirthdayStore.get(guildId);
+  if (!map || !map[userId]) return false;
+  const next = { ...map };
+  delete next[userId];
+  if (Object.keys(next).length === 0) {
+    guildBirthdayStore.delete(guildId);
+  } else {
+    guildBirthdayStore.set(guildId, next);
+  }
+  persistState();
+  return true;
+}
+
+export function getGuildBirthdayConfig(
+  guildId: string,
+): GuildBirthdayConfig | undefined {
+  return guildBirthdayConfigStore.get(guildId);
+}
+
+export function setGuildBirthdayConfig(cfg: GuildBirthdayConfig): void {
+  guildBirthdayConfigStore.set(cfg.guildId, cfg);
+  persistState();
+}
+
+export function removeGuildBirthdayConfig(guildId: string): boolean {
+  const deleted = guildBirthdayConfigStore.delete(guildId);
+  if (deleted) persistState();
+  return deleted;
+}
+
+export function getAllGuildBirthdayConfigs(): GuildBirthdayConfig[] {
+  return [...guildBirthdayConfigStore.values()];
+}
+
 export function getStateStats() {
   let totalMemories = 0;
   for (const list of memoryStore.values()) {
@@ -1671,6 +1746,8 @@ function persistState(): void {
       tempVcChannels: [...trackedTempVcChannels],
       quakeAlerts: Object.fromEntries(quakeAlertStore),
       rssSubscriptions: [...rssSubscriptionStore.values()],
+      guildBirthdays: Object.fromEntries(guildBirthdayStore),
+      guildBirthdayConfigs: Object.fromEntries(guildBirthdayConfigStore),
     };
 
     const json = writeJsonAtomically(STATE_FILE_PATH, payload);
@@ -2057,6 +2134,64 @@ function loadState(): void {
               typeof r.lastItemId === "string" ? r.lastItemId : undefined,
             createdAt:
               typeof r.createdAt === "number" ? r.createdAt : Date.now(),
+          });
+        }
+      }
+    }
+
+    if (parsed.guildBirthdays && typeof parsed.guildBirthdays === "object") {
+      for (const [guildId, users] of Object.entries(parsed.guildBirthdays)) {
+        if (!users || typeof users !== "object") continue;
+        const validMap: Record<string, GuildBirthdayEntry> = {};
+        for (const [userId, b] of Object.entries(users)) {
+          if (
+            b &&
+            typeof b.userName === "string" &&
+            typeof b.month === "number" &&
+            typeof b.day === "number"
+          ) {
+            validMap[userId] = {
+              userId,
+              userName: b.userName,
+              month: b.month,
+              day: b.day,
+              note: typeof b.note === "string" ? b.note : undefined,
+              lastCelebratedYear:
+                typeof b.lastCelebratedYear === "number"
+                  ? b.lastCelebratedYear
+                  : undefined,
+              updatedAt:
+                typeof b.updatedAt === "number" ? b.updatedAt : Date.now(),
+            };
+          }
+        }
+        if (Object.keys(validMap).length > 0) {
+          guildBirthdayStore.set(guildId, validMap);
+        }
+      }
+    }
+
+    if (
+      parsed.guildBirthdayConfigs &&
+      typeof parsed.guildBirthdayConfigs === "object"
+    ) {
+      for (const [guildId, cfg] of Object.entries(
+        parsed.guildBirthdayConfigs,
+      )) {
+        if (cfg && typeof cfg.channelId === "string") {
+          guildBirthdayConfigStore.set(guildId, {
+            guildId,
+            channelId: cfg.channelId,
+            hour:
+              typeof cfg.hour === "number" && cfg.hour >= 0 && cfg.hour <= 23
+                ? cfg.hour
+                : 8,
+            mentionRoleId:
+              typeof cfg.mentionRoleId === "string"
+                ? cfg.mentionRoleId
+                : undefined,
+            updatedAt:
+              typeof cfg.updatedAt === "number" ? cfg.updatedAt : Date.now(),
           });
         }
       }

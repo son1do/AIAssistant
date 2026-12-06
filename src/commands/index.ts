@@ -15,6 +15,7 @@ import { askCommand } from "./ask.js";
 import { auditCommand } from "./audit.js";
 import { automodCommand } from "./automod.js";
 import { battleCommand } from "./battle.js";
+import { birthdayCommand } from "./birthday.js";
 import { bluffCommand } from "./bluff.js";
 import { codenamesCommand } from "./codenames.js";
 import { debateCommand } from "./debate.js";
@@ -128,6 +129,7 @@ const commandList: SlashCommand[] = [
   quoteCommand,
   scheduleCommand,
   eventCommand,
+  birthdayCommand,
   remindCommand,
   digestCommand,
   watchCommand,

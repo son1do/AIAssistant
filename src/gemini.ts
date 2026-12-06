@@ -3804,3 +3804,38 @@ export async function summarizeRssArticle(
 
   return text.trim().slice(0, 900);
 }
+
+export async function generateBirthdayMessage(
+  userName: string,
+  note?: string,
+): Promise<string> {
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            `Discord サーバーのメンバー「${userName}」さんが今日お誕生日です！`,
+            note ? `本人のメモ（好きなもの・ひとこと）: ${note}` : "",
+            "温かくて盛り上がる誕生日お祝いメッセージを日本語で 2〜3 文で書いてください。",
+            "条件:",
+            "- 絵文字をほどよく使って明るくお祝いすること。",
+            "- メモがある場合は、その内容に自然に触れること。",
+            "- 前置きやメタ発言は書かず、お祝いメッセージ本文のみ出力すること。",
+          ]
+            .filter(Boolean)
+            .join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: "Gemini Birthday Message",
+    systemInstruction:
+      "あなたはDiscordサーバーの親しみやすいAIアシスタントです。メンバーの誕生日を心からお祝いする温かいメッセージを書きます。",
+    thinkingLevel: ThinkingLevel.LOW,
+  });
+
+  return text.trim().slice(0, 600);
+}

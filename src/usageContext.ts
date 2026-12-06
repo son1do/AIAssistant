@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 export interface UsageUserContext {
   userId: string;
   userName: string;
+  feature?: string;
 }
 
 const usageUserStorage = new AsyncLocalStorage<UsageUserContext>();

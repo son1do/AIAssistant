@@ -130,7 +130,7 @@ async function generateWithRetry(
             abortSignal: controller.signal,
           },
         });
-        recordGeminiUsage(model, response.usageMetadata);
+        recordGeminiUsage(model, response.usageMetadata, options.label);
         return { text: response.text?.trim() || "", usedModel: model };
       } catch (error) {
         lastError = error;
@@ -239,7 +239,7 @@ async function streamWithRetry(
           }
         }
 
-        recordGeminiUsage(model, lastUsage);
+        recordGeminiUsage(model, lastUsage, options.label);
         return {
           text: accumulated.trim(),
           usedModel: model,

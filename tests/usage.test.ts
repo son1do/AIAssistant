@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   estimateUsageCostUsd,
+  formatFeatureBreakdown,
   formatTopUsers,
   getPreviousMonthKey,
   isUsageNotifyDue,
@@ -94,5 +95,35 @@ describe("usage helpers", () => {
     const formatted = formatTopUsers(bucket, 5);
     assert.match(formatted, /👑 \*\*花子\*\*: \*\*10回\*\*/);
     assert.match(formatted, /🥈 \*\*太郎\*\*: \*\*5回\*\*/);
+  });
+
+  it("機能別内訳を割合と棒グラフ付きで整形できる", () => {
+    const bucket: UsageBucket = {
+      requests: 10,
+      promptTokens: 5000,
+      candidatesTokens: 3000,
+      thoughtsTokens: 2000,
+      totalTokens: 10000,
+      byModel: {},
+      byFeature: {
+        "/ogiri": {
+          requests: 6,
+          promptTokens: 3000,
+          candidatesTokens: 2000,
+          thoughtsTokens: 1000,
+          totalTokens: 6000,
+        },
+        "通常会話": {
+          requests: 4,
+          promptTokens: 2000,
+          candidatesTokens: 1000,
+          thoughtsTokens: 1000,
+          totalTokens: 4000,
+        },
+      },
+    };
+    const formatted = formatFeatureBreakdown(bucket, 6);
+    assert.match(formatted, /\*\*\/ogiri\*\* `███░░` \*\*60%\*\*/);
+    assert.match(formatted, /\*\*通常会話\*\* `██░░░` \*\*40%\*\*/);
   });
 });

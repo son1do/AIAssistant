@@ -74,10 +74,37 @@ client.once(Events.ClientReady, async (readyClient) => {
   }
 });
 
+function resolveInteractionFeature(
+  interaction: Parameters<Client["emit"]>[1] & {
+    isChatInputCommand?: () => boolean;
+    isMessageContextMenuCommand?: () => boolean;
+    isButton?: () => boolean;
+    isModalSubmit?: () => boolean;
+    commandName?: string;
+    customId?: string;
+  },
+): string {
+  if (interaction.isChatInputCommand?.() && interaction.commandName) {
+    return `/${interaction.commandName}`;
+  }
+  if (interaction.isMessageContextMenuCommand?.()) {
+    return "右クリックメニュー";
+  }
+  if (
+    (interaction.isButton?.() || interaction.isModalSubmit?.()) &&
+    interaction.customId
+  ) {
+    const prefix = interaction.customId.split("_")[0];
+    if (prefix) return `/${prefix}`;
+  }
+  return "その他";
+}
+
 client.on(Events.InteractionCreate, async (interaction) => {
   const usageUser = {
     userId: interaction.user.id,
     userName: interaction.user.displayName || interaction.user.username,
+    feature: resolveInteractionFeature(interaction),
   };
   await runWithUsageUser(usageUser, async () => {
     try {
@@ -139,6 +166,7 @@ client.on(Events.MessageCreate, async (message) => {
       message.member?.displayName ||
       message.author.displayName ||
       message.author.username,
+    feature: "通常会話",
   };
   await runWithUsageUser(usageUser, async () => {
     if (!client.user) return;
@@ -150,6 +178,7 @@ client.on(Events.MessageReactionAdd, async (reaction, user) => {
   const usageUser = {
     userId: user.id,
     userName: ("displayName" in user && user.displayName) || user.username || user.id,
+    feature: "リアクション翻訳",
   };
   await runWithUsageUser(usageUser, async () => {
     await handleReactionTranslate(reaction, user);

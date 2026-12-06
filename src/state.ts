@@ -120,6 +120,7 @@ export interface UsageUserCounter extends UsageCounter {
 export interface UsageBucket extends UsageCounter {
   byModel: Record<string, UsageCounter>;
   byUser?: Record<string, UsageUserCounter>;
+  byFeature?: Record<string, UsageCounter>;
 }
 
 export type UsageNotifyFrequency = "monthly" | "weekly" | "daily";
@@ -666,6 +667,7 @@ function createEmptyUsageBucket(): UsageBucket {
     ...createEmptyCounter(),
     byModel: {},
     byUser: {},
+    byFeature: {},
   };
 }
 
@@ -683,6 +685,7 @@ function addToUsageBucket(
   model: string,
   delta: UsageCounter,
   user?: { userId: string; userName: string },
+  feature?: string,
 ): void {
   const bucket = store.get(key) ?? createEmptyUsageBucket();
   addToCounter(bucket, delta);
@@ -701,6 +704,13 @@ function addToUsageBucket(
     bucket.byUser[user.userId] = userCounter;
   }
 
+  if (feature) {
+    if (!bucket.byFeature) bucket.byFeature = {};
+    const featureCounter = bucket.byFeature[feature] ?? createEmptyCounter();
+    addToCounter(featureCounter, delta);
+    bucket.byFeature[feature] = featureCounter;
+  }
+
   store.set(key, bucket);
 }
 
@@ -717,6 +727,25 @@ function formatMonthKeyLocal(date: Date): string {
   return `${y}-${m}`;
 }
 
+function normalizeFeatureFromLabel(label?: string): string {
+  if (!label) return "その他";
+  const lower = label.toLowerCase();
+  if (lower.includes("ogiri")) return "/ogiri";
+  if (lower.includes("ranking") || lower.includes("tierlist")) return "/ranking";
+  if (lower.includes("synchro")) return "/synchro";
+  if (lower.includes("codenames")) return "/codenames";
+  if (lower.includes("anison")) return "/anison";
+  if (lower.includes("intro")) return "/intro";
+  if (lower.includes("profile")) return "/profile";
+  if (lower.includes("appraise")) return "/appraise";
+  if (lower.includes("lovestory")) return "/lovestory";
+  if (lower.includes("search")) return "/search・ダイジェスト";
+  if (lower.includes("summarize")) return "/summarize";
+  if (lower.includes("url")) return "/url";
+  if (lower.includes("translate")) return "翻訳";
+  return label;
+}
+
 export function recordGeminiUsage(
   model: string,
   usage?: {
@@ -725,6 +754,7 @@ export function recordGeminiUsage(
     thoughtsTokenCount?: number;
     totalTokenCount?: number;
   },
+  fallbackLabel?: string,
   now = new Date(),
 ): void {
   const promptTokens =
@@ -755,12 +785,15 @@ export function recordGeminiUsage(
   };
 
   const activeUser = getCurrentUsageUser();
+  const feature =
+    activeUser?.feature || normalizeFeatureFromLabel(fallbackLabel);
   addToUsageBucket(
     usageDailyStore,
     formatDateKeyLocal(now),
     model,
     delta,
     activeUser,
+    feature,
   );
   addToUsageBucket(
     usageMonthlyStore,
@@ -768,6 +801,7 @@ export function recordGeminiUsage(
     model,
     delta,
     activeUser,
+    feature,
   );
 
   // 日別履歴は直近90日分のみ保持
@@ -1151,6 +1185,26 @@ function loadState(): void {
           }
         }
       }
+      const byFeature: Record<string, UsageCounter> = {};
+      if (b.byFeature && typeof b.byFeature === "object") {
+        for (const [fName, fc] of Object.entries(b.byFeature)) {
+          if (fc && typeof fc.requests === "number") {
+            byFeature[fName] = {
+              requests: fc.requests,
+              promptTokens:
+                typeof fc.promptTokens === "number" ? fc.promptTokens : 0,
+              candidatesTokens:
+                typeof fc.candidatesTokens === "number"
+                  ? fc.candidatesTokens
+                  : 0,
+              thoughtsTokens:
+                typeof fc.thoughtsTokens === "number" ? fc.thoughtsTokens : 0,
+              totalTokens:
+                typeof fc.totalTokens === "number" ? fc.totalTokens : 0,
+            };
+          }
+        }
+      }
       return {
         requests: b.requests,
         promptTokens: typeof b.promptTokens === "number" ? b.promptTokens : 0,
@@ -1161,6 +1215,7 @@ function loadState(): void {
         totalTokens: typeof b.totalTokens === "number" ? b.totalTokens : 0,
         byModel,
         byUser,
+        byFeature,
       };
     };
 

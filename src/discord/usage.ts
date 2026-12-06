@@ -97,6 +97,34 @@ export function formatModelBreakdown(
     .join("\n");
 }
 
+export function formatFeatureBreakdown(
+  bucket: UsageBucket,
+  limit = 6,
+): string {
+  const entries = Object.entries(bucket.byFeature ?? {}).sort(
+    ([, a], [, b]) => b.totalTokens - a.totalTokens || b.requests - a.requests,
+  );
+  if (entries.length === 0) return "記録なし";
+  const totalTokens = entries.reduce((sum, [, c]) => sum + c.totalTokens, 0);
+  const totalRequests = entries.reduce((sum, [, c]) => sum + c.requests, 0);
+
+  return entries
+    .slice(0, limit)
+    .map(([feature, c]) => {
+      const ratio =
+        totalTokens > 0
+          ? c.totalTokens / totalTokens
+          : totalRequests > 0
+            ? c.requests / totalRequests
+            : 0;
+      const pct = Math.round(ratio * 100);
+      const filled = Math.max(ratio > 0 ? 1 : 0, Math.min(5, Math.round(ratio * 5)));
+      const bar = `${"█".repeat(filled)}${"░".repeat(5 - filled)}`;
+      return `• **${feature}** \`${bar}\` **${pct}%**（${c.requests.toLocaleString("ja-JP")}回 / ${c.totalTokens.toLocaleString("ja-JP")} tokens）`;
+    })
+    .join("\n");
+}
+
 export function formatTopUsers(bucket: UsageBucket, limit = 5): string {
   const entries = Object.values(bucket.byUser ?? {}).sort(
     (a, b) => b.requests - a.requests || b.totalTokens - a.totalTokens,
@@ -149,6 +177,10 @@ export function buildUsageReportEmbed(options: {
   }
 
   embed.addFields(
+    {
+      name: "📊 機能別内訳（Top 6）",
+      value: formatFeatureBreakdown(bucket, 6).slice(0, 1020),
+    },
     {
       name: "🤖 モデル別内訳",
       value: formatModelBreakdown(bucket).slice(0, 1020),

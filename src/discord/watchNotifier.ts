@@ -65,7 +65,7 @@ export function parseWatchInput(
     if (/^UC[A-Za-z0-9_-]{22}$/.test(trimmed)) {
       return { normalized: trimmed, kind: "channel_id" };
     }
-    if (/^@[A-Za-z0-9_.-]{2,40}$/.test(trimmed)) {
+    if (/^@[^\s/?#]{2,60}$/.test(trimmed)) {
       return { normalized: trimmed, kind: "handle" };
     }
     try {
@@ -173,6 +173,41 @@ export function parseTwitchLiveHtml(
   };
 }
 
+export function extractYouTubeChannelIdFromHtml(html: string): string | null {
+  // 1. <link rel="canonical" href="https://www.youtube.com/channel/UC...">
+  const canonicalTags = html.match(/<link\b[^>]*rel=["']canonical["'][^>]*>/gi) ?? [];
+  for (const tag of canonicalTags) {
+    const m = /href=["']https?:\/\/(?:www\.)?youtube\.com\/channel\/(UC[A-Za-z0-9_-]{22})["']/i.exec(tag);
+    if (m) return m[1];
+  }
+
+  // 2. <link rel="alternate" type="application/rss+xml" href="...channel_id=UC...">
+  const rssTags = html.match(/<link\b[^>]*type=["']application\/rss\+xml["'][^>]*>/gi) ?? [];
+  for (const tag of rssTags) {
+    const m = /channel_id=(UC[A-Za-z0-9_-]{22})/i.exec(tag);
+    if (m) return m[1];
+  }
+
+  // 3. <meta itemprop="identifier" content="UC..."> or itemprop="channelId"
+  const metaTags = html.match(/<meta\b[^>]*itemprop=["'](?:identifier|channelId)["'][^>]*>/gi) ?? [];
+  for (const tag of metaTags) {
+    const m = /content=["'](UC[A-Za-z0-9_-]{22})["']/i.exec(tag);
+    if (m) return m[1];
+  }
+
+  // 4. ytInitialData の channelMetadataRenderer.externalId / microformatDataRenderer.urlCanonical
+  const metadataMatch =
+    /"channelMetadataRenderer"\s*:\s*\{[\s\S]{0,800}?"externalId"\s*:\s*"(UC[A-Za-z0-9_-]{22})"/.exec(html) ??
+    /"microformatDataRenderer"\s*:\s*\{[\s\S]{0,800}?"urlCanonical"\s*:\s*"https?:\/\/(?:www\.)?youtube\.com\/channel\/(UC[A-Za-z0-9_-]{22})"/.exec(html);
+  if (metadataMatch) return metadataMatch[1];
+
+  // 5. ページ本体にのみ付与される externalId（他チャンネルの埋め込み動画の channelId 誤爆を避ける）
+  const externalIdMatch = /"externalId"\s*:\s*"(UC[A-Za-z0-9_-]{22})"/.exec(html);
+  if (externalIdMatch) return externalIdMatch[1];
+
+  return null;
+}
+
 export async function resolveWatchTarget(
   platform: WatchPlatform,
   rawInput: string,
@@ -197,18 +232,16 @@ export async function resolveWatchTarget(
     if (!channelId) {
       const pageUrl =
         parsed.kind === "handle"
-          ? `https://www.youtube.com/${parsed.normalized}`
+          ? `https://www.youtube.com/${encodeURI(parsed.normalized)}`
           : parsed.normalized;
       const html = await fetchTextWithTimeout(pageUrl);
-      const idMatch =
-        /"channelId"\s*:\s*"(UC[A-Za-z0-9_-]{22})"/.exec(html) ??
-        /youtube\.com\/channel\/(UC[A-Za-z0-9_-]{22})/.exec(html);
-      if (!idMatch) {
+      const resolvedId = extractYouTubeChannelIdFromHtml(html);
+      if (!resolvedId) {
         throw new Error(
           "YouTube チャンネル ID を自動取得できませんでした。チャンネル URL または `UC...` ID を指定してください。",
         );
       }
-      channelId = idMatch[1];
+      channelId = resolvedId;
     }
 
     const feedXml = await fetchTextWithTimeout(

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { buildWatchChoices } from "../src/commands/watch.js";
 import {
+  extractYouTubeChannelIdFromHtml,
   parseTwitchLiveHtml,
   parseWatchInput,
   parseYouTubeAtomFeed,
@@ -45,6 +46,39 @@ describe("watchNotifier", () => {
       kind: "twitch_login",
     });
     assert.equal(parseWatchInput("twitch", "a"), null);
+  });
+
+  it("YouTube ページ HTML から別チャンネルの channelId に誤爆せず本人の UC ID を抽出できる", () => {
+    const htmlWithOtherChannelFirst = `<html><head>
+      <script>var nav = {"channelId":"UCaaaaaaaaaaaaaaaaaaaaaa"};</script>
+      <link rel="canonical" href="https://www.youtube.com/channel/UCbbbbbbbbbbbbbbbbbbbbbb">
+    </head><body></body></html>`;
+    assert.equal(
+      extractYouTubeChannelIdFromHtml(htmlWithOtherChannelFirst),
+      "UCbbbbbbbbbbbbbbbbbbbbbb",
+    );
+
+    const htmlWithRssAndMeta = `<html><head>
+      <script>var featured = {"channelId":"UCaaaaaaaaaaaaaaaaaaaaaa"};</script>
+      <link rel="alternate" type="application/rss+xml" title="RSS" href="https://www.youtube.com/feeds/videos.xml?channel_id=UCcccccccccccccccccccccc">
+    </head></html>`;
+    assert.equal(
+      extractYouTubeChannelIdFromHtml(htmlWithRssAndMeta),
+      "UCcccccccccccccccccccccc",
+    );
+
+    const htmlWithMetadataRenderer = `<html><body>
+      {"channelId":"UCaaaaaaaaaaaaaaaaaaaaaa"}
+      "channelMetadataRenderer":{"title":"本人","externalId":"UCdddddddddddddddddddddd"}
+    </body></html>`;
+    assert.equal(
+      extractYouTubeChannelIdFromHtml(htmlWithMetadataRenderer),
+      "UCdddddddddddddddddddddd",
+    );
+
+    // 汎用 channelId しか含まない場合は誤登録を防ぐため null を返す
+    const htmlOnlyGenericChannelId = `<html><body>{"channelId":"UCaaaaaaaaaaaaaaaaaaaaaa"}</body></html>`;
+    assert.equal(extractYouTubeChannelIdFromHtml(htmlOnlyGenericChannelId), null);
   });
 
   it("YouTube Atom フィード XML から最新動画の情報を抽出できる", () => {

@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { buildWeatherAreaChoices } from "../src/commands/weather.js";
 import {
   describeWeatherCode,
+  evaluateDailyUmbrellaForecast,
   evaluateUpcomingRain,
   extractActiveJmaWarnings,
   findWeatherArea,
@@ -78,6 +79,41 @@ describe("weatherAlert", () => {
     );
     assert.equal(clear.shouldAlert, false);
     assert.equal(clear.maxProbability, 30);
+  });
+
+  it("朝〜夜の1日傘予報を時間帯別に集計し3段階で判定できる", () => {
+    const times = [
+      "2026-12-07T03:00", // 深夜は対象外
+      "2026-12-07T08:00",
+      "2026-12-07T14:00",
+      "2026-12-07T20:00",
+    ];
+
+    const nightRain = evaluateDailyUmbrellaForecast(
+      times,
+      [90, 10, 40, 80],
+      [5.0, 0.0, 0.3, 2.0],
+    );
+    assert.equal(nightRain.umbrellaLevel, "needed");
+    assert.equal(nightRain.firstRainHourLabel, "20:00");
+    assert.deepEqual(
+      nightRain.slots.map((s) => s.maxProbability),
+      [10, 40, 80],
+    );
+
+    const folding = evaluateDailyUmbrellaForecast(
+      times,
+      [0, 10, 35, 20],
+      [0, 0, 0.1, 0],
+    );
+    assert.equal(folding.umbrellaLevel, "folding");
+
+    const sunny = evaluateDailyUmbrellaForecast(
+      times,
+      [0, 10, 20, 10],
+      [0, 0, 0, 0],
+    );
+    assert.equal(sunny.umbrellaLevel, "none");
   });
 
   it("天気アラート設定の永続化と解除が正しく動く", () => {

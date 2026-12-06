@@ -154,6 +154,82 @@ export function evaluateUpcomingRain(
   };
 }
 
+export interface DailyRainSlot {
+  label: string;
+  maxProbability: number;
+  maxPrecipitationMm: number;
+}
+
+export interface DailyUmbrellaForecast {
+  umbrellaLevel: "needed" | "folding" | "none";
+  maxProbability: number;
+  maxPrecipitationMm: number;
+  firstRainHourLabel?: string;
+  slots: DailyRainSlot[];
+}
+
+export function evaluateDailyUmbrellaForecast(
+  hourlyTimes: string[],
+  probabilities: number[],
+  precipitations: number[],
+): DailyUmbrellaForecast {
+  const slotDefs = [
+    { label: "朝(6-12時)", start: 6, end: 12 },
+    { label: "昼(12-18時)", start: 12, end: 18 },
+    { label: "夜(18-24時)", start: 18, end: 24 },
+  ];
+  const slots: DailyRainSlot[] = slotDefs.map((s) => ({
+    label: s.label,
+    maxProbability: 0,
+    maxPrecipitationMm: 0,
+  }));
+
+  let maxProbability = 0;
+  let maxPrecipitationMm = 0;
+  let firstRainHourLabel: string | undefined;
+
+  for (let i = 0; i < hourlyTimes.length; i++) {
+    const raw = hourlyTimes[i];
+    if (!raw || raw.length < 13) continue;
+    const hour = Number(raw.slice(11, 13));
+    if (!Number.isFinite(hour) || hour < 6 || hour >= 24) continue;
+
+    const prob = probabilities[i] ?? 0;
+    const prec = precipitations[i] ?? 0;
+
+    if (prob > maxProbability) maxProbability = prob;
+    if (prec > maxPrecipitationMm) maxPrecipitationMm = prec;
+    if (!firstRainHourLabel && (prob >= 50 || prec >= 0.5)) {
+      firstRainHourLabel = raw.slice(11, 16) || `${String(hour).padStart(2, "0")}:00`;
+    }
+
+    const slotIdx = slotDefs.findIndex((s) => hour >= s.start && hour < s.end);
+    if (slotIdx >= 0) {
+      if (prob > slots[slotIdx].maxProbability) {
+        slots[slotIdx].maxProbability = prob;
+      }
+      if (prec > slots[slotIdx].maxPrecipitationMm) {
+        slots[slotIdx].maxPrecipitationMm = prec;
+      }
+    }
+  }
+
+  let umbrellaLevel: DailyUmbrellaForecast["umbrellaLevel"] = "none";
+  if (maxProbability >= 60 || maxPrecipitationMm >= 1.0) {
+    umbrellaLevel = "needed";
+  } else if (maxProbability >= 30 || maxPrecipitationMm >= 0.2) {
+    umbrellaLevel = "folding";
+  }
+
+  return {
+    umbrellaLevel,
+    maxProbability,
+    maxPrecipitationMm,
+    firstRainHourLabel,
+    slots,
+  };
+}
+
 async function fetchJsonWithTimeout<T>(url: string): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
@@ -172,16 +248,19 @@ async function fetchJsonWithTimeout<T>(url: string): Promise<T> {
 export interface AreaWeatherSnapshot {
   area: WeatherAreaSpec;
   temperatureC?: number;
+  tempMaxC?: number;
+  tempMinC?: number;
   currentPrecipitationMm?: number;
   weatherLabel: string;
   rainSummary: UpcomingRainSummary;
+  dailyUmbrella: DailyUmbrellaForecast;
   activeWarnings: string[];
 }
 
 export async function fetchAreaWeatherSnapshot(
   area: WeatherAreaSpec,
 ): Promise<AreaWeatherSnapshot> {
-  const openMeteoUrl = `https://api.open-meteo.com/v1/forecast?latitude=${area.lat}&longitude=${area.lon}&current=temperature_2m,precipitation,weather_code&hourly=precipitation_probability,precipitation&forecast_days=1&timezone=Asia%2FTokyo`;
+  const openMeteoUrl = `https://api.open-meteo.com/v1/forecast?latitude=${area.lat}&longitude=${area.lon}&current=temperature_2m,precipitation,weather_code&hourly=precipitation_probability,precipitation&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&timezone=Asia%2FTokyo`;
   const jmaUrl = `https://www.jma.go.jp/bosai/warning/data/warning/${area.jmaCode}.json`;
 
   const [meteo, jma] = await Promise.all([
@@ -196,25 +275,37 @@ export async function fetchAreaWeatherSnapshot(
         precipitation_probability?: number[];
         precipitation?: number[];
       };
+      daily?: {
+        temperature_2m_max?: number[];
+        temperature_2m_min?: number[];
+      };
     }>(openMeteoUrl),
     fetchJsonWithTimeout<unknown>(jmaUrl).catch(() => null),
   ]);
 
-  const rainSummary = evaluateUpcomingRain(
-    meteo.hourly?.time ?? [],
-    meteo.hourly?.precipitation_probability ?? [],
-    meteo.hourly?.precipitation ?? [],
+  const hourlyTimes = meteo.hourly?.time ?? [];
+  const hourlyProbs = meteo.hourly?.precipitation_probability ?? [];
+  const hourlyPrecs = meteo.hourly?.precipitation ?? [];
+
+  const rainSummary = evaluateUpcomingRain(hourlyTimes, hourlyProbs, hourlyPrecs);
+  const dailyUmbrella = evaluateDailyUmbrellaForecast(
+    hourlyTimes,
+    hourlyProbs,
+    hourlyPrecs,
   );
 
   return {
     area,
     temperatureC: meteo.current?.temperature_2m,
+    tempMaxC: meteo.daily?.temperature_2m_max?.[0],
+    tempMinC: meteo.daily?.temperature_2m_min?.[0],
     currentPrecipitationMm: meteo.current?.precipitation,
     weatherLabel:
       meteo.current?.weather_code !== undefined
         ? describeWeatherCode(meteo.current.weather_code)
         : "不明",
     rainSummary,
+    dailyUmbrella,
     activeWarnings: extractActiveJmaWarnings(jma),
   };
 }
@@ -222,28 +313,64 @@ export async function fetchAreaWeatherSnapshot(
 export function buildWeatherNowEmbed(
   snapshot: AreaWeatherSnapshot,
 ): EmbedBuilder {
-  const { area, temperatureC, weatherLabel, rainSummary, activeWarnings } =
-    snapshot;
+  const {
+    area,
+    temperatureC,
+    tempMaxC,
+    tempMinC,
+    weatherLabel,
+    rainSummary,
+    dailyUmbrella,
+    activeWarnings,
+  } = snapshot;
   const hasWarning = activeWarnings.length > 0;
   const color = hasWarning
     ? 0xe53935
-    : rainSummary.shouldAlert
+    : rainSummary.shouldAlert || dailyUmbrella.umbrellaLevel === "needed"
       ? 0x1e88e5
-      : 0x34a853;
+      : dailyUmbrella.umbrellaLevel === "folding"
+        ? 0xfbbc04
+        : 0x34a853;
+
+  const tempRange =
+    tempMaxC !== undefined && tempMinC !== undefined
+      ? `\n（最高 ${tempMaxC.toFixed(1)}℃ / 最低 ${tempMinC.toFixed(1)}℃）`
+      : "";
+
+  const dailyHeadline =
+    dailyUmbrella.umbrellaLevel === "needed"
+      ? `☔ **今日は傘が必要です！**（${dailyUmbrella.firstRainHourLabel ? `${dailyUmbrella.firstRainHourLabel}頃から雨予報 / ` : ""}最大 **${dailyUmbrella.maxProbability}%**）`
+      : dailyUmbrella.umbrellaLevel === "folding"
+        ? `🌂 **折りたたみ傘があると安心です**（最大降水確率 **${dailyUmbrella.maxProbability}%**）`
+        : `☀️ **1日を通して傘は不要そうです**（最大降水確率 **${dailyUmbrella.maxProbability}%**）`;
+
+  const slotLine = dailyUmbrella.slots
+    .map((s) => {
+      const mark =
+        s.maxProbability >= 60 || s.maxPrecipitationMm >= 1.0
+          ? " ☔"
+          : s.maxProbability >= 30 || s.maxPrecipitationMm >= 0.2
+            ? " 🌂"
+            : "";
+      return `${s.label} **${s.maxProbability}%**${mark}`;
+    })
+    .join(" ｜ ");
 
   const umbrellaAdvice = rainSummary.shouldAlert
-    ? `☔ **傘が必要です！**（${rainSummary.firstRainHourLabel ?? "まもなく"}頃から降水確率最大 **${rainSummary.maxProbability}%** / 最大 **${rainSummary.maxPrecipitationMm.toFixed(1)}mm/h**）`
-    : `🌂 直近 3 時間は大きな雨の心配はなさそうです（最大降水確率 **${rainSummary.maxProbability}%**）`;
+    ? `☔ **まもなく雨が降りそうです**（${rainSummary.firstRainHourLabel ?? "まもなく"}頃から最大 **${rainSummary.maxProbability}%** / **${rainSummary.maxPrecipitationMm.toFixed(1)}mm/h**）`
+    : `✅ 直近 3 時間は大きな雨の心配はなさそうです（最大 **${rainSummary.maxProbability}%**）`;
 
   return new EmbedBuilder()
     .setColor(color)
-    .setTitle(`🌦️ 現在の天気・防災情報（${area.name}）`)
+    .setTitle(`🌦️ 今日の天気・傘予報・防災情報（${area.name}）`)
     .addFields(
       { name: "現在の天気", value: weatherLabel, inline: true },
       {
         name: "気温",
         value:
-          temperatureC !== undefined ? `**${temperatureC.toFixed(1)} ℃**` : "-",
+          temperatureC !== undefined
+            ? `**${temperatureC.toFixed(1)} ℃**${tempRange}`
+            : "-",
         inline: true,
       },
       {
@@ -253,7 +380,11 @@ export function buildWeatherNowEmbed(
           : "✅ 特別警報・警報は発表されていません",
       },
       {
-        name: "☔ 直近 3 時間の雨雲・傘予報",
+        name: "📅 今日の 1 日傘予報（朝〜夜）",
+        value: `${dailyHeadline}\n${slotLine}`,
+      },
+      {
+        name: "☔ 直近 3 時間の雨雲接近",
         value: umbrellaAdvice,
       },
     )

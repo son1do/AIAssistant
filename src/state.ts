@@ -168,6 +168,23 @@ export interface DailyFortuneEntry {
   advice: string;
 }
 
+export interface GuildQuoteEntry {
+  id: string;
+  messageId: string;
+  channelId: string;
+  authorId: string;
+  authorName: string;
+  content: string;
+  messageUrl: string;
+  stars: number;
+  savedAt: number;
+  imageUrl?: string;
+}
+
+export interface GuildQuoteConfig {
+  threshold: number;
+}
+
 export interface UsageNotifyConfig {
   id: string;
   targetType: UsageNotifyTargetType;
@@ -196,6 +213,8 @@ interface PersistedState {
   mutedChannels?: string[];
   adminGuardGuilds?: string[];
   dailyFortunes?: Record<string, DailyFortuneEntry>;
+  guildQuotes?: Record<string, GuildQuoteEntry[]>;
+  guildQuoteConfigs?: Record<string, GuildQuoteConfig>;
 }
 
 // --- 会話履歴 ---
@@ -454,6 +473,76 @@ export function deleteUserDailyFortuneForTest(userId: string): void {
   if (dailyFortuneStore.delete(userId)) {
     persistState();
   }
+}
+
+// --- サーバー名言集（⭐ リアクションクリップ） ---
+const guildQuotesStore = new Map<string, GuildQuoteEntry[]>();
+const guildQuoteConfigStore = new Map<string, GuildQuoteConfig>();
+const DEFAULT_QUOTE_THRESHOLD = 2;
+const MAX_QUOTES_PER_GUILD = 100;
+
+export function getGuildQuoteThreshold(scopeId: string): number {
+  return guildQuoteConfigStore.get(scopeId)?.threshold ?? DEFAULT_QUOTE_THRESHOLD;
+}
+
+export function setGuildQuoteThreshold(scopeId: string, threshold: number): void {
+  const clamped = Math.max(1, Math.min(20, Math.floor(threshold)));
+  guildQuoteConfigStore.set(scopeId, { threshold: clamped });
+  persistState();
+}
+
+export function getGuildQuotes(scopeId: string): GuildQuoteEntry[] {
+  return [...(guildQuotesStore.get(scopeId) ?? [])];
+}
+
+export function upsertGuildQuote(
+  scopeId: string,
+  entry: GuildQuoteEntry,
+): { added: boolean; entry: GuildQuoteEntry } {
+  const list = [...(guildQuotesStore.get(scopeId) ?? [])];
+  const existingIdx = list.findIndex((q) => q.messageId === entry.messageId);
+  if (existingIdx >= 0) {
+    const updated: GuildQuoteEntry = {
+      ...list[existingIdx],
+      stars: Math.max(list[existingIdx].stars, entry.stars),
+    };
+    list[existingIdx] = updated;
+    guildQuotesStore.set(scopeId, list);
+    persistState();
+    return { added: false, entry: updated };
+  }
+
+  list.unshift(entry);
+  if (list.length > MAX_QUOTES_PER_GUILD) {
+    list.length = MAX_QUOTES_PER_GUILD;
+  }
+  guildQuotesStore.set(scopeId, list);
+  persistState();
+  return { added: true, entry };
+}
+
+export function removeGuildQuote(
+  scopeId: string,
+  id: string,
+): GuildQuoteEntry | null {
+  const list = guildQuotesStore.get(scopeId);
+  if (!list) return null;
+  const idx = list.findIndex((q) => q.id === id);
+  if (idx === -1) return null;
+  const [removed] = list.splice(idx, 1);
+  if (list.length === 0) {
+    guildQuotesStore.delete(scopeId);
+  } else {
+    guildQuotesStore.set(scopeId, list);
+  }
+  persistState();
+  return removed;
+}
+
+export function clearGuildQuotesForTest(scopeId: string): void {
+  const changed =
+    guildQuotesStore.delete(scopeId) || guildQuoteConfigStore.delete(scopeId);
+  if (changed) persistState();
 }
 
 // --- リマインダー ---
@@ -1083,6 +1172,8 @@ function persistState(): void {
       mutedChannels: [...mutedChannelsStore],
       adminGuardGuilds: [...adminGuardGuildsStore],
       dailyFortunes: Object.fromEntries(dailyFortuneStore),
+      guildQuotes: Object.fromEntries(guildQuotesStore),
+      guildQuoteConfigs: Object.fromEntries(guildQuoteConfigStore),
     };
 
     const json = writeJsonAtomically(STATE_FILE_PATH, payload);
@@ -1182,6 +1273,37 @@ function loadState(): void {
           typeof f.luckyItem === "string"
         ) {
           dailyFortuneStore.set(uid, f);
+        }
+      }
+    }
+
+    if (parsed.guildQuotes && typeof parsed.guildQuotes === "object") {
+      for (const [scopeId, list] of Object.entries(parsed.guildQuotes)) {
+        if (!Array.isArray(list)) continue;
+        const valid = list.filter(
+          (q): q is GuildQuoteEntry =>
+            Boolean(q) &&
+            typeof q.id === "string" &&
+            typeof q.messageId === "string" &&
+            typeof q.channelId === "string" &&
+            typeof q.authorId === "string" &&
+            typeof q.authorName === "string" &&
+            typeof q.content === "string" &&
+            typeof q.messageUrl === "string" &&
+            typeof q.stars === "number" &&
+            typeof q.savedAt === "number",
+        );
+        if (valid.length > 0) guildQuotesStore.set(scopeId, valid);
+      }
+    }
+
+    if (
+      parsed.guildQuoteConfigs &&
+      typeof parsed.guildQuoteConfigs === "object"
+    ) {
+      for (const [scopeId, c] of Object.entries(parsed.guildQuoteConfigs)) {
+        if (c && typeof c.threshold === "number" && c.threshold >= 1) {
+          guildQuoteConfigStore.set(scopeId, { threshold: c.threshold });
         }
       }
     }

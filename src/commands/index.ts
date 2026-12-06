@@ -38,6 +38,7 @@ import { ogiriCommand } from "./ogiri.js";
 import { personaCommand } from "./persona.js";
 import { profileCommand } from "./profile.js";
 import { quizCommand } from "./quiz.js";
+import { quoteCommand } from "./quote.js";
 import { rankingCommand } from "./ranking.js";
 import { remindCommand } from "./remind.js";
 import { resetCommand } from "./reset.js";
@@ -102,6 +103,7 @@ const commandList: SlashCommand[] = [
   fortuneCommand,
   diceCommand,
   teamCommand,
+  quoteCommand,
   remindCommand,
   digestCommand,
   resetCommand,

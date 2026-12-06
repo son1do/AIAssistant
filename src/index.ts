@@ -55,6 +55,7 @@ import {
 } from "./discord/turingGame.js";
 import { handleWordWolfButton } from "./discord/wordwolfGame.js";
 import { handleMessage } from "./handlers/message.js";
+import { handleQuoteReaction } from "./handlers/quoteReaction.js";
 import { handleReactionTranslate } from "./handlers/reaction.js";
 import { installFileLogger } from "./logger.js";
 import { acquireSingleInstanceLockOrExit } from "./singleInstance.js";
@@ -284,6 +285,7 @@ client.on(Events.MessageReactionAdd, async (reaction, user) => {
   };
   await runWithUsageUser(usageUser, async () => {
     await handleReactionTranslate(reaction, user);
+    await handleQuoteReaction(reaction, user);
   });
 });
 

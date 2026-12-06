@@ -56,6 +56,93 @@ export function pruneOldLogFiles(
   return removed;
 }
 
+export function listLogFiles(logDir = DEFAULT_LOG_DIR): string[] {
+  if (!fs.existsSync(logDir)) return [];
+  return fs
+    .readdirSync(logDir)
+    .filter((name) => LOG_FILE_PATTERN.test(name))
+    .sort()
+    .reverse();
+}
+
+export type LogFilterLevel = "ALL" | "WARN" | "ERROR";
+
+export function readRecentLogLines(options?: {
+  logDir?: string;
+  dateKey?: string;
+  level?: LogFilterLevel;
+  limit?: number;
+}): {
+  fileName: string | null;
+  lines: string[];
+  totalMatched: number;
+  errorCount: number;
+  warnCount: number;
+} {
+  const logDir = options?.logDir ?? DEFAULT_LOG_DIR;
+  const level = options?.level ?? "ERROR";
+  const limit = Math.max(1, Math.min(50, options?.limit ?? 20));
+
+  const files = listLogFiles(logDir);
+  if (files.length === 0) {
+    return {
+      fileName: null,
+      lines: [],
+      totalMatched: 0,
+      errorCount: 0,
+      warnCount: 0,
+    };
+  }
+
+  const requestedFile = options?.dateKey ? `${options.dateKey}.log` : undefined;
+  const targetFile =
+    requestedFile && files.includes(requestedFile)
+      ? requestedFile
+      : requestedFile
+        ? null
+        : files[0];
+
+  if (!targetFile) {
+    return {
+      fileName: null,
+      lines: [],
+      totalMatched: 0,
+      errorCount: 0,
+      warnCount: 0,
+    };
+  }
+
+  const raw = fs.readFileSync(path.join(logDir, targetFile), "utf-8");
+  const allLines = raw
+    .split(/\r?\n/)
+    .filter((line) => line.trim().length > 0);
+
+  let errorCount = 0;
+  let warnCount = 0;
+  for (const line of allLines) {
+    if (line.includes("] [ERROR] ")) errorCount += 1;
+    else if (line.includes("] [WARN] ")) warnCount += 1;
+  }
+
+  const matched =
+    level === "ALL"
+      ? allLines
+      : level === "ERROR"
+        ? allLines.filter((line) => line.includes("] [ERROR] "))
+        : allLines.filter(
+            (line) =>
+              line.includes("] [ERROR] ") || line.includes("] [WARN] "),
+          );
+
+  return {
+    fileName: targetFile,
+    lines: matched.slice(-limit),
+    totalMatched: matched.length,
+    errorCount,
+    warnCount,
+  };
+}
+
 export function appendLogLine(
   logDir: string,
   level: LogLevel,

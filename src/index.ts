@@ -162,6 +162,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
         if (
           interaction.commandName !== "mute" &&
           interaction.commandName !== "guard" &&
+          interaction.commandName !== "admin" &&
           isChannelMuted(interaction.channelId)
         ) {
           await interaction.reply({

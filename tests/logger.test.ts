@@ -3,7 +3,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { appendLogLine, pruneOldLogFiles } from "../src/logger.js";
+import {
+  appendLogLine,
+  listLogFiles,
+  pruneOldLogFiles,
+  readRecentLogLines,
+} from "../src/logger.js";
 
 describe("daily file logger", () => {
   it("日別ファイル logs/YYYY-MM-DD.log にタイムスタンプ付き・秘密情報マスク済みで追記できる", () => {
@@ -49,6 +54,47 @@ describe("daily file logger", () => {
         "2026-12-06.log",
         "notes.txt",
       ]);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("最新ログからレベル別（ERROR / WARN / ALL）かつ行数上限付きで読み取れる", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bot-logger-read-"));
+    try {
+      const d = new Date(2026, 11, 6, 21, 0, 0);
+      appendLogLine(tmpDir, "INFO", "boot ok", { now: d });
+      appendLogLine(tmpDir, "WARN", "rate limit soon", { now: d });
+      appendLogLine(tmpDir, "ERROR", "first error", { now: d });
+      appendLogLine(tmpDir, "ERROR", "second error", { now: d });
+
+      assert.deepEqual(listLogFiles(tmpDir), ["2026-12-06.log"]);
+
+      const errOnly = readRecentLogLines({
+        logDir: tmpDir,
+        level: "ERROR",
+        limit: 1,
+      });
+      assert.equal(errOnly.fileName, "2026-12-06.log");
+      assert.equal(errOnly.totalMatched, 2);
+      assert.equal(errOnly.errorCount, 2);
+      assert.equal(errOnly.warnCount, 1);
+      assert.equal(errOnly.lines.length, 1);
+      assert.match(errOnly.lines[0], /second error/);
+
+      const warnUp = readRecentLogLines({
+        logDir: tmpDir,
+        level: "WARN",
+        limit: 10,
+      });
+      assert.equal(warnUp.lines.length, 3);
+
+      const all = readRecentLogLines({
+        logDir: tmpDir,
+        level: "ALL",
+        limit: 10,
+      });
+      assert.equal(all.lines.length, 4);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

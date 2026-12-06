@@ -7,6 +7,7 @@ import {
   type SlashCommandOptionsOnlyBuilder,
 } from "discord.js";
 import { config } from "../config.js";
+import { adminCommand } from "./admin.js";
 import { akinatorCommand } from "./akinator.js";
 import { anisonCommand } from "./anison.js";
 import { appraiseCommand } from "./appraise.js";
@@ -100,6 +101,7 @@ const commandList: SlashCommand[] = [
   resetCommand,
   statusCommand,
   usageCommand,
+  adminCommand,
   helpCommand,
 ];
 

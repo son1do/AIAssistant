@@ -1,0 +1,253 @@
+import fs from "node:fs";
+import path from "node:path";
+import {
+  EmbedBuilder,
+  PermissionFlagsBits,
+  SlashCommandBuilder,
+  Team,
+  type AutocompleteInteraction,
+  type ChatInputCommandInteraction,
+} from "discord.js";
+import { config } from "../config.js";
+import { resolveBotOwnerIdSync } from "../discord/adminGuard.js";
+import {
+  listLogFiles,
+  readRecentLogLines,
+  type LogFilterLevel,
+} from "../logger.js";
+import {
+  getAllDigests,
+  getAllReminders,
+  getAllUsageNotifies,
+  getMutedChannels,
+} from "../state.js";
+import { listStateBackups } from "../statePersistence.js";
+import type { SlashCommand } from "./index.js";
+
+async function resolveOwnerId(
+  interaction: ChatInputCommandInteraction,
+): Promise<string | undefined> {
+  const cached = resolveBotOwnerIdSync(interaction.client);
+  if (cached) return cached;
+  try {
+    const app = await interaction.client.application?.fetch();
+    if (!app?.owner) return undefined;
+    if (app.owner instanceof Team) {
+      return app.owner.ownerId ?? undefined;
+    }
+    return app.owner.id;
+  } catch {
+    return undefined;
+  }
+}
+
+function formatUptime(seconds: number): string {
+  const s = Math.floor(seconds);
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rem = s % 60;
+  const parts: string[] = [];
+  if (d > 0) parts.push(`${d}日`);
+  if (h > 0 || d > 0) parts.push(`${h}時間`);
+  if (m > 0 || h > 0 || d > 0) parts.push(`${m}分`);
+  parts.push(`${rem}秒`);
+  return parts.join(" ");
+}
+
+function fitLinesInCodeBlock(lines: string[], maxChars = 1750): string {
+  const kept: string[] = [];
+  let totalLen = 0;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i].replace(/```/g, "'''");
+    const addLen = line.length + 1;
+    if (kept.length > 0 && totalLen + addLen > maxChars) break;
+    kept.unshift(line);
+    totalLen += addLen;
+  }
+  const body = kept.join("\n").slice(-maxChars);
+  return `\`\`\`text\n${body}\n\`\`\``;
+}
+
+export const adminCommand: SlashCommand = {
+  data: new SlashCommandBuilder()
+    .setName("admin")
+    .setDescription("Bot オーナー専用の診断・ログ確認コマンド")
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .addSubcommand((sub) =>
+      sub
+        .setName("logs")
+        .setDescription("logs/YYYY-MM-DD.log の最新ログ・エラー行を確認します（自分のみ表示）")
+        .addStringOption((option) =>
+          option
+            .setName("level")
+            .setDescription("表示するログレベル（省略時は ERROR のみ）")
+            .addChoices(
+              { name: "ERROR のみ（デフォルト）", value: "ERROR" },
+              { name: "WARN 以上（ERROR + WARN）", value: "WARN" },
+              { name: "すべて（INFO 含む）", value: "ALL" },
+            )
+            .setRequired(false),
+        )
+        .addIntegerOption((option) =>
+          option
+            .setName("lines")
+            .setDescription("表示する行数（5〜50・省略時は 20）")
+            .setMinValue(5)
+            .setMaxValue(50)
+            .setRequired(false),
+        )
+        .addStringOption((option) =>
+          option
+            .setName("date")
+            .setDescription("確認する日付（YYYY-MM-DD・省略時は最新ログ）")
+            .setMaxLength(10)
+            .setAutocomplete(true)
+            .setRequired(false),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("diag")
+        .setDescription("稼働状態・メモリ・ロック・バックアップ・エラー件数を診断します"),
+    ),
+
+  async autocomplete(interaction: AutocompleteInteraction): Promise<void> {
+    const focused = interaction.options.getFocused(true);
+    if (focused.name !== "date") {
+      await interaction.respond([]);
+      return;
+    }
+    const query = focused.value.trim().toLowerCase();
+    const choices = listLogFiles()
+      .map((fileName) => fileName.replace(/\.log$/, ""))
+      .filter((dateKey) => !query || dateKey.includes(query))
+      .slice(0, 25)
+      .map((dateKey) => ({ name: `${dateKey}.log`, value: dateKey }));
+    await interaction.respond(choices);
+  },
+
+  async execute(interaction: ChatInputCommandInteraction): Promise<void> {
+    const ownerId = await resolveOwnerId(interaction);
+    if (!ownerId || interaction.user.id !== ownerId) {
+      await interaction.reply({
+        content: "🔐 `/admin` は Bot オーナーのみ実行できます。",
+        ephemeral: true,
+      });
+      return;
+    }
+
+    const sub = interaction.options.getSubcommand();
+
+    if (sub === "logs") {
+      const level =
+        (interaction.options.getString("level") as LogFilterLevel | null) ??
+        "ERROR";
+      const limit = interaction.options.getInteger("lines") ?? 20;
+      const dateInput = interaction.options.getString("date")?.trim() || undefined;
+
+      if (dateInput && !/^\d{4}-\d{2}-\d{2}$/.test(dateInput)) {
+        await interaction.reply({
+          content:
+            "日付の形式が正しくありません。`YYYY-MM-DD`（例: `2026-12-06`）で指定してください。",
+          ephemeral: true,
+        });
+        return;
+      }
+
+      const result = readRecentLogLines({
+        dateKey: dateInput,
+        level,
+        limit,
+      });
+
+      if (!result.fileName) {
+        await interaction.reply({
+          content: dateInput
+            ? `ログファイル \`logs/${dateInput}.log\` は見つかりませんでした。`
+            : "まだログファイルが作成されていません。",
+          ephemeral: true,
+        });
+        return;
+      }
+
+      const header = `🪵 **ログ確認**: \`logs/${result.fileName}\`（レベル: **${level}** / 該当 **${result.totalMatched}件**｜当日 ERROR **${result.errorCount}**・WARN **${result.warnCount}**）`;
+      if (result.lines.length === 0) {
+        await interaction.reply({
+          content: `${header}\n✅ 該当するログ行はありません。`,
+          ephemeral: true,
+        });
+        return;
+      }
+
+      const block = fitLinesInCodeBlock(result.lines);
+      await interaction.reply({
+        content: `${header}\n${block}`,
+        ephemeral: true,
+      });
+      return;
+    }
+
+    // sub === "diag"
+    const mem = process.memoryUsage();
+    const rssMb = (mem.rss / 1024 / 1024).toFixed(1);
+    const heapMb = (mem.heapUsed / 1024 / 1024).toFixed(1);
+    const dataDir = path.resolve(process.cwd(), "data");
+    const statePath = path.join(dataDir, "state.json");
+    const lockPath = path.join(dataDir, "bot.lock");
+    const backupDir = path.join(dataDir, "backups");
+
+    const stateSizeKb = fs.existsSync(statePath)
+      ? `${(fs.statSync(statePath).size / 1024).toFixed(1)} KB`
+      : "未作成";
+    const lockExists = fs.existsSync(lockPath);
+    const backups = listStateBackups(backupDir);
+    const latestBackup = backups[0] ? path.basename(backups[0]) : "なし";
+    const logFiles = listLogFiles();
+    const latestLog = readRecentLogLines({ level: "ERROR", limit: 1 });
+
+    const embed = new EmbedBuilder()
+      .setColor(latestLog.errorCount > 0 ? 0xfbbc04 : 0x34a853)
+      .setTitle("🩺 Bot オーナー診断レポート")
+      .addFields(
+        {
+          name: "🖥️ プロセス・環境",
+          value: [
+            `• **PID**: \`${process.pid}\` / **Node.js**: \`${process.version}\``,
+            `• **稼働時間**: ${formatUptime(process.uptime())}`,
+            `• **メモリ**: RSS ${rssMb} MB / Heap ${heapMb} MB`,
+            `• **Discord Ping**: ${interaction.client.ws.ping} ms / **参加サーバー**: ${interaction.client.guilds.cache.size}`,
+          ].join("\n"),
+        },
+        {
+          name: "💾 永続化・バックアップ・ロック",
+          value: [
+            `• **state.json**: ${stateSizeKb}`,
+            `• **日次バックアップ**: ${backups.length} 世代（最新: \`${latestBackup}\`）`,
+            `• **二重起動ロック**: ${lockExists ? "✅ 有効 (`data/bot.lock`)" : "⚠️ なし"}`,
+            `• **モデル設定**: \`${config.geminiModel}\`（予備: \`${config.geminiFallbackModels.join(", ") || "なし"}\`）`,
+          ].join("\n"),
+        },
+        {
+          name: "🪵 ログ・エラー状況",
+          value: [
+            `• **ログファイル数**: ${logFiles.length} 日分（最新: \`${latestLog.fileName ?? "なし"}\`）`,
+            `• **最新ログの件数**: ERROR **${latestLog.errorCount}件** / WARN **${latestLog.warnCount}件**`,
+          ].join("\n"),
+        },
+        {
+          name: "📋 アクティブ登録数",
+          value: [
+            `• リマインダー: **${getAllReminders().length}件**`,
+            `• デイリーダイジェスト: **${getAllDigests().length}件**`,
+            `• 使用量定期通知: **${getAllUsageNotifies().length}件**`,
+            `• ミュート中チャンネル: **${getMutedChannels().length}件**`,
+          ].join(" / "),
+        },
+      )
+      .setFooter({ text: "詳細ログは /admin logs で確認できます" })
+      .setTimestamp();
+
+    await interaction.reply({ embeds: [embed], ephemeral: true });
+  },
+};

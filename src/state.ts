@@ -286,6 +286,12 @@ export interface GuildEventEntry {
   createdAt: number;
 }
 
+export interface GuildAuditLogConfig {
+  guildId: string;
+  logChannelId: string;
+  updatedAt: number;
+}
+
 export interface UsageNotifyConfig {
   id: string;
   targetType: UsageNotifyTargetType;
@@ -323,6 +329,7 @@ interface PersistedState {
   weatherAlerts?: Record<string, WeatherAlertConfig>;
   priceAlerts?: PriceAlertEntry[];
   guildEvents?: Record<string, GuildEventEntry>;
+  guildAuditLogs?: Record<string, GuildAuditLogConfig>;
 }
 
 // --- 会話履歴 ---
@@ -1422,6 +1429,26 @@ export function markUsageNotifySent(id: string, dateKey: string): void {
   persistState();
 }
 
+// --- サーバー別メッセージ監査ログ (/audit) ---
+const guildAuditLogStore = new Map<string, GuildAuditLogConfig>();
+
+export function getGuildAuditLogConfig(
+  guildId: string,
+): GuildAuditLogConfig | undefined {
+  return guildAuditLogStore.get(guildId);
+}
+
+export function setGuildAuditLogConfig(cfg: GuildAuditLogConfig): void {
+  guildAuditLogStore.set(cfg.guildId, cfg);
+  persistState();
+}
+
+export function removeGuildAuditLogConfig(guildId: string): boolean {
+  const deleted = guildAuditLogStore.delete(guildId);
+  if (deleted) persistState();
+  return deleted;
+}
+
 export function getStateStats() {
   let totalMemories = 0;
   for (const list of memoryStore.values()) {
@@ -1470,6 +1497,7 @@ function persistState(): void {
       weatherAlerts: Object.fromEntries(weatherAlertStore),
       priceAlerts: [...priceAlertStore.values()],
       guildEvents: Object.fromEntries(guildEventStore),
+      guildAuditLogs: Object.fromEntries(guildAuditLogStore),
     };
 
     const json = writeJsonAtomically(STATE_FILE_PATH, payload);
@@ -1733,6 +1761,19 @@ function loadState(): void {
             rsvps: ev.rsvps && typeof ev.rsvps === "object" ? ev.rsvps : {},
             createdAt:
               typeof ev.createdAt === "number" ? ev.createdAt : Date.now(),
+          });
+        }
+      }
+    }
+
+    if (parsed.guildAuditLogs && typeof parsed.guildAuditLogs === "object") {
+      for (const [guildId, cfg] of Object.entries(parsed.guildAuditLogs)) {
+        if (cfg && typeof cfg.logChannelId === "string") {
+          guildAuditLogStore.set(guildId, {
+            guildId,
+            logChannelId: cfg.logChannelId,
+            updatedAt:
+              typeof cfg.updatedAt === "number" ? cfg.updatedAt : Date.now(),
           });
         }
       }

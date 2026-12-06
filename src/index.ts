@@ -14,6 +14,10 @@ import {
   isAdminGuardedCommand,
 } from "./discord/adminGuard.js";
 import { handleAnisonButton } from "./discord/anisonGame.js";
+import {
+  handleMessageDeleteAudit,
+  handleMessageUpdateAudit,
+} from "./discord/auditLog.js";
 import { handleBluffButton, handleBluffModal } from "./discord/bluffGame.js";
 import { handleCodenamesButton } from "./discord/codenamesGame.js";
 import { handleDebateButton } from "./discord/debateGame.js";
@@ -318,6 +322,14 @@ client.on(Events.MessageReactionAdd, async (reaction, user) => {
     await handleReactionTranslate(reaction, user);
     await handleQuoteReaction(reaction, user);
   });
+});
+
+client.on(Events.MessageDelete, async (message) => {
+  await handleMessageDeleteAudit(message);
+});
+
+client.on(Events.MessageUpdate, async (oldMessage, newMessage) => {
+  await handleMessageUpdateAudit(oldMessage, newMessage);
 });
 
 let shuttingDown = false;

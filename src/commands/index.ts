@@ -12,6 +12,7 @@ import { akinatorCommand } from "./akinator.js";
 import { anisonCommand } from "./anison.js";
 import { appraiseCommand } from "./appraise.js";
 import { askCommand } from "./ask.js";
+import { auditCommand } from "./audit.js";
 import { battleCommand } from "./battle.js";
 import { bluffCommand } from "./bluff.js";
 import { codenamesCommand } from "./codenames.js";
@@ -86,6 +87,7 @@ const commandList: SlashCommand[] = [
   muteCommand,
   guardCommand,
   rolepanelCommand,
+  auditCommand,
   translateBridgeCommand,
   threadCommand,
   quizCommand,

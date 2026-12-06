@@ -1,6 +1,8 @@
 import {
   AttachmentBuilder,
   SlashCommandBuilder,
+  type ApplicationCommandOptionChoiceData,
+  type AutocompleteInteraction,
   type ChatInputCommandInteraction,
 } from "discord.js";
 import {
@@ -28,6 +30,7 @@ import {
   getUsageNotify,
   removeUsageNotify,
   setUsageNotify,
+  type UsageBucket,
   type UsageNotifyFrequency,
   type UsageNotifyTargetType,
 } from "../state.js";
@@ -43,6 +46,39 @@ function getNotifyId(
   return targetType === "dm" ? `dm:${userId}` : channelId;
 }
 
+export function buildUsageMonthChoices(
+  focusedValue: string,
+  monthlyEntries: Array<[string, UsageBucket]>,
+  now = new Date(),
+): ApplicationCommandOptionChoiceData<string>[] {
+  const currentMonth = formatMonthKey(now);
+  const map = new Map<string, UsageBucket>(monthlyEntries);
+  if (!map.has(currentMonth)) {
+    map.set(currentMonth, {
+      requests: 0,
+      promptTokens: 0,
+      candidatesTokens: 0,
+      thoughtsTokens: 0,
+      totalTokens: 0,
+      byModel: {},
+    });
+  }
+
+  const query = focusedValue.trim().toLowerCase();
+  return [...map.entries()]
+    .sort(([a], [b]) => b.localeCompare(a))
+    .filter(([monthKey]) => !query || monthKey.toLowerCase().includes(query))
+    .slice(0, 25)
+    .map(([monthKey, bucket]) => {
+      const currentTag = monthKey === currentMonth ? "今月 / " : "";
+      const name = `${monthKey}（${currentTag}${bucket.requests.toLocaleString("ja-JP")}回・${bucket.totalTokens.toLocaleString("ja-JP")} tokens）`.slice(
+        0,
+        100,
+      );
+      return { name, value: monthKey };
+    });
+}
+
 export const usageCommand: SlashCommand = {
   data: new SlashCommandBuilder()
     .setName("usage")
@@ -56,6 +92,7 @@ export const usageCommand: SlashCommand = {
             .setName("month")
             .setDescription("確認したい月（YYYY-MM形式・省略時は今月）")
             .setMaxLength(7)
+            .setAutocomplete(true)
             .setRequired(false),
         )
         .addBooleanOption((option) =>
@@ -85,6 +122,7 @@ export const usageCommand: SlashCommand = {
             .setName("month")
             .setDescription("対象月で絞り込む場合（YYYY-MM形式・任意）")
             .setMaxLength(7)
+            .setAutocomplete(true)
             .setRequired(false),
         )
         .addBooleanOption((option) =>
@@ -177,6 +215,20 @@ export const usageCommand: SlashCommand = {
             ),
         ),
     ),
+
+  async autocomplete(interaction: AutocompleteInteraction): Promise<void> {
+    const focused = interaction.options.getFocused(true);
+    if (focused.name !== "month") {
+      await interaction.respond([]);
+      return;
+    }
+    const choices = buildUsageMonthChoices(
+      focused.value,
+      getAllMonthlyUsage(),
+      new Date(),
+    );
+    await interaction.respond(choices);
+  },
 
   async execute(interaction: ChatInputCommandInteraction): Promise<void> {
     const group = interaction.options.getSubcommandGroup(false);

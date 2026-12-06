@@ -1,6 +1,7 @@
 import {
   REST,
   Routes,
+  type AutocompleteInteraction,
   type ChatInputCommandInteraction,
   type MessageContextMenuCommandInteraction,
   type SlashCommandOptionsOnlyBuilder,
@@ -51,6 +52,7 @@ import { wordwolfCommand } from "./wordwolf.js";
 export interface SlashCommand {
   data: Pick<SlashCommandOptionsOnlyBuilder, "name" | "toJSON">;
   execute(interaction: ChatInputCommandInteraction): Promise<void>;
+  autocomplete?(interaction: AutocompleteInteraction): Promise<void>;
 }
 
 const commandList: SlashCommand[] = [
@@ -171,6 +173,17 @@ export async function dispatchSlashCommand(
   const command = commandMap.get(interaction.commandName);
   if (!command) return;
   await command.execute(interaction);
+}
+
+export async function dispatchAutocomplete(
+  interaction: AutocompleteInteraction,
+): Promise<void> {
+  const command = commandMap.get(interaction.commandName);
+  if (!command?.autocomplete) {
+    await interaction.respond([]).catch(() => {});
+    return;
+  }
+  await command.autocomplete(interaction);
 }
 
 export async function dispatchMessageContextMenu(

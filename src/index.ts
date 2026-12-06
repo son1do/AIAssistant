@@ -1,5 +1,6 @@
 import { Client, Events, GatewayIntentBits, Partials } from "discord.js";
 import {
+  dispatchAutocomplete,
   dispatchMessageContextMenu,
   dispatchSlashCommand,
   registerSlashCommands,
@@ -142,6 +143,10 @@ client.on(Events.InteractionCreate, async (interaction) => {
   };
   await runWithUsageUser(usageUser, async () => {
     try {
+      if (interaction.isAutocomplete()) {
+        await dispatchAutocomplete(interaction);
+        return;
+      }
       if (interaction.isChatInputCommand()) {
         await dispatchSlashCommand(interaction);
         return;

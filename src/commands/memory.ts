@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
 import {
   SlashCommandBuilder,
+  type ApplicationCommandOptionChoiceData,
+  type AutocompleteInteraction,
   type ChatInputCommandInteraction,
 } from "discord.js";
 import {
@@ -8,10 +10,34 @@ import {
   clearChannelMemories,
   getChannelMemories,
   removeChannelMemory,
+  type MemoryEntry,
 } from "../state.js";
 import type { SlashCommand } from "./index.js";
 
 const MAX_MEMORIES_PER_CHANNEL = 30;
+
+export function buildMemoryChoices(
+  focusedValue: string,
+  memories: MemoryEntry[],
+): ApplicationCommandOptionChoiceData<string>[] {
+  const query = focusedValue.trim().toLowerCase();
+  return memories
+    .filter(
+      (m) =>
+        !query ||
+        m.id.toLowerCase().includes(query) ||
+        m.text.toLowerCase().includes(query),
+    )
+    .slice(0, 25)
+    .map((m) => {
+      const cleanText = m.text.replace(/\s+/g, " ");
+      const label = `[${m.id}] ${cleanText}`;
+      return {
+        name: label.length > 100 ? `${label.slice(0, 99)}…` : label,
+        value: m.id,
+      };
+    });
+}
 
 export const memoryCommand: SlashCommand = {
   data: new SlashCommandBuilder()
@@ -45,7 +71,8 @@ export const memoryCommand: SlashCommand = {
         .addStringOption((option) =>
           option
             .setName("id")
-            .setDescription("/memory list で確認できるメモID")
+            .setDescription("/memory list で確認できるメモID（候補から選択可）")
+            .setAutocomplete(true)
             .setRequired(true),
         ),
     )
@@ -54,6 +81,19 @@ export const memoryCommand: SlashCommand = {
         .setName("clear")
         .setDescription("このチャンネルのメモをすべて削除します"),
     ),
+
+  async autocomplete(interaction: AutocompleteInteraction): Promise<void> {
+    const focused = interaction.options.getFocused(true);
+    if (focused.name !== "id") {
+      await interaction.respond([]);
+      return;
+    }
+    const choices = buildMemoryChoices(
+      focused.value,
+      getChannelMemories(interaction.channelId),
+    );
+    await interaction.respond(choices);
+  },
 
   async execute(interaction: ChatInputCommandInteraction): Promise<void> {
     const sub = interaction.options.getSubcommand();

@@ -1,13 +1,49 @@
 import crypto from "node:crypto";
 import {
   SlashCommandBuilder,
+  type ApplicationCommandOptionChoiceData,
+  type AutocompleteInteraction,
   type ChatInputCommandInteraction,
 } from "discord.js";
 import { parseRemindTime } from "../discord/reminders.js";
-import { addReminder, getUserReminders, removeReminder } from "../state.js";
+import {
+  addReminder,
+  getUserReminders,
+  removeReminder,
+  type ReminderEntry,
+} from "../state.js";
 import type { SlashCommand } from "./index.js";
 
 const MAX_REMINDERS_PER_USER = 20;
+
+export function buildReminderChoices(
+  focusedValue: string,
+  reminders: ReminderEntry[],
+): ApplicationCommandOptionChoiceData<string>[] {
+  const query = focusedValue.trim().toLowerCase();
+  return [...reminders]
+    .sort((a, b) => a.remindAt - b.remindAt)
+    .filter(
+      (r) =>
+        !query ||
+        r.id.toLowerCase().includes(query) ||
+        r.message.toLowerCase().includes(query),
+    )
+    .slice(0, 25)
+    .map((r) => {
+      const d = new Date(r.remindAt);
+      const mm = String(d.getMonth() + 1).padStart(2, "0");
+      const dd = String(d.getDate()).padStart(2, "0");
+      const hh = String(d.getHours()).padStart(2, "0");
+      const mi = String(d.getMinutes()).padStart(2, "0");
+      const cleanMsg = r.message.replace(/\s+/g, " ");
+      const label = `[${mm}/${dd} ${hh}:${mi}] ${cleanMsg} (${r.id})`;
+      return {
+        name: label.length > 100 ? `${label.slice(0, 99)}…` : label,
+        value: r.id,
+      };
+    });
+}
 
 export const remindCommand: SlashCommand = {
   data: new SlashCommandBuilder()
@@ -43,10 +79,24 @@ export const remindCommand: SlashCommand = {
         .addStringOption((option) =>
           option
             .setName("id")
-            .setDescription("/remind list で確認できるリマインダーID")
+            .setDescription("/remind list で確認できるリマインダーID（候補から選択可）")
+            .setAutocomplete(true)
             .setRequired(true),
         ),
     ),
+
+  async autocomplete(interaction: AutocompleteInteraction): Promise<void> {
+    const focused = interaction.options.getFocused(true);
+    if (focused.name !== "id") {
+      await interaction.respond([]);
+      return;
+    }
+    const choices = buildReminderChoices(
+      focused.value,
+      getUserReminders(interaction.user.id),
+    );
+    await interaction.respond(choices);
+  },
 
   async execute(interaction: ChatInputCommandInteraction): Promise<void> {
     const sub = interaction.options.getSubcommand();

@@ -97,6 +97,21 @@ export function formatModelBreakdown(
     .join("\n");
 }
 
+export function formatTopUsers(bucket: UsageBucket, limit = 5): string {
+  const entries = Object.values(bucket.byUser ?? {}).sort(
+    (a, b) => b.requests - a.requests || b.totalTokens - a.totalTokens,
+  );
+  if (entries.length === 0) return "記録なし";
+  const medals = ["👑", "🥈", "🥉"];
+  return entries
+    .slice(0, limit)
+    .map((u, idx) => {
+      const badge = medals[idx] ?? `${idx + 1}位`;
+      return `${badge} **${u.name}**: **${u.requests.toLocaleString("ja-JP")}回**（${u.totalTokens.toLocaleString("ja-JP")} tokens）`;
+    })
+    .join("\n");
+}
+
 export function buildUsageReportEmbed(options: {
   title: string;
   periodLabel: string;
@@ -133,10 +148,16 @@ export function buildUsageReportEmbed(options: {
     });
   }
 
-  embed.addFields({
-    name: "🤖 モデル別内訳",
-    value: formatModelBreakdown(bucket).slice(0, 1020),
-  });
+  embed.addFields(
+    {
+      name: "🤖 モデル別内訳",
+      value: formatModelBreakdown(bucket).slice(0, 1020),
+    },
+    {
+      name: "👥 ヘビーユーザー Top 5",
+      value: formatTopUsers(bucket, 5).slice(0, 1020),
+    },
+  );
 
   if (footer) {
     embed.setFooter({ text: footer });

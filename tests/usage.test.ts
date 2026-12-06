@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   estimateUsageCostUsd,
+  formatTopUsers,
   getPreviousMonthKey,
   isUsageNotifyDue,
 } from "../src/discord/usage.js";
@@ -61,5 +62,37 @@ describe("usage helpers", () => {
     assert.equal(isUsageNotifyDue(weeklyCfg, new Date(2026, 11, 7, 9, 0)), true);
     // 2026-12-06 は日曜日
     assert.equal(isUsageNotifyDue(weeklyCfg, new Date(2026, 11, 6, 9, 0)), false);
+  });
+
+  it("ヘビーユーザー Top 5 を回数・トークン順で整形できる", () => {
+    const bucket: UsageBucket = {
+      requests: 15,
+      promptTokens: 5000,
+      candidatesTokens: 3000,
+      thoughtsTokens: 2000,
+      totalTokens: 10000,
+      byModel: {},
+      byUser: {
+        u1: {
+          name: "太郎",
+          requests: 5,
+          promptTokens: 1000,
+          candidatesTokens: 500,
+          thoughtsTokens: 500,
+          totalTokens: 2000,
+        },
+        u2: {
+          name: "花子",
+          requests: 10,
+          promptTokens: 4000,
+          candidatesTokens: 2500,
+          thoughtsTokens: 1500,
+          totalTokens: 8000,
+        },
+      },
+    };
+    const formatted = formatTopUsers(bucket, 5);
+    assert.match(formatted, /👑 \*\*花子\*\*: \*\*10回\*\*/);
+    assert.match(formatted, /🥈 \*\*太郎\*\*: \*\*5回\*\*/);
   });
 });

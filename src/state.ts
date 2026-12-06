@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { ThinkingLevel, type Content, type Part } from "@google/genai";
 import { config } from "./config.js";
+import { getCurrentUsageUser } from "./usageContext.js";
 
 const STATE_FILE_PATH = path.resolve(process.cwd(), "data", "state.json");
 
@@ -112,8 +113,13 @@ export interface UsageCounter {
   totalTokens: number;
 }
 
+export interface UsageUserCounter extends UsageCounter {
+  name: string;
+}
+
 export interface UsageBucket extends UsageCounter {
   byModel: Record<string, UsageCounter>;
+  byUser?: Record<string, UsageUserCounter>;
 }
 
 export type UsageNotifyFrequency = "monthly" | "weekly" | "daily";
@@ -659,6 +665,7 @@ function createEmptyUsageBucket(): UsageBucket {
   return {
     ...createEmptyCounter(),
     byModel: {},
+    byUser: {},
   };
 }
 
@@ -675,12 +682,25 @@ function addToUsageBucket(
   key: string,
   model: string,
   delta: UsageCounter,
+  user?: { userId: string; userName: string },
 ): void {
   const bucket = store.get(key) ?? createEmptyUsageBucket();
   addToCounter(bucket, delta);
   const modelCounter = bucket.byModel[model] ?? createEmptyCounter();
   addToCounter(modelCounter, delta);
   bucket.byModel[model] = modelCounter;
+
+  if (user) {
+    if (!bucket.byUser) bucket.byUser = {};
+    const userCounter = bucket.byUser[user.userId] ?? {
+      name: user.userName,
+      ...createEmptyCounter(),
+    };
+    userCounter.name = user.userName;
+    addToCounter(userCounter, delta);
+    bucket.byUser[user.userId] = userCounter;
+  }
+
   store.set(key, bucket);
 }
 
@@ -734,8 +754,21 @@ export function recordGeminiUsage(
     totalTokens,
   };
 
-  addToUsageBucket(usageDailyStore, formatDateKeyLocal(now), model, delta);
-  addToUsageBucket(usageMonthlyStore, formatMonthKeyLocal(now), model, delta);
+  const activeUser = getCurrentUsageUser();
+  addToUsageBucket(
+    usageDailyStore,
+    formatDateKeyLocal(now),
+    model,
+    delta,
+    activeUser,
+  );
+  addToUsageBucket(
+    usageMonthlyStore,
+    formatMonthKeyLocal(now),
+    model,
+    delta,
+    activeUser,
+  );
 
   // 日別履歴は直近90日分のみ保持
   if (usageDailyStore.size > MAX_DAILY_USAGE_DAYS) {
@@ -1097,6 +1130,27 @@ function loadState(): void {
           }
         }
       }
+      const byUser: Record<string, UsageUserCounter> = {};
+      if (b.byUser && typeof b.byUser === "object") {
+        for (const [uid, uc] of Object.entries(b.byUser)) {
+          if (uc && typeof uc.name === "string" && typeof uc.requests === "number") {
+            byUser[uid] = {
+              name: uc.name,
+              requests: uc.requests,
+              promptTokens:
+                typeof uc.promptTokens === "number" ? uc.promptTokens : 0,
+              candidatesTokens:
+                typeof uc.candidatesTokens === "number"
+                  ? uc.candidatesTokens
+                  : 0,
+              thoughtsTokens:
+                typeof uc.thoughtsTokens === "number" ? uc.thoughtsTokens : 0,
+              totalTokens:
+                typeof uc.totalTokens === "number" ? uc.totalTokens : 0,
+            };
+          }
+        }
+      }
       return {
         requests: b.requests,
         promptTokens: typeof b.promptTokens === "number" ? b.promptTokens : 0,
@@ -1106,6 +1160,7 @@ function loadState(): void {
           typeof b.thoughtsTokens === "number" ? b.thoughtsTokens : 0,
         totalTokens: typeof b.totalTokens === "number" ? b.totalTokens : 0,
         byModel,
+        byUser,
       };
     };
 

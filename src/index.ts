@@ -40,6 +40,7 @@ import {
 import { handleWordWolfButton } from "./discord/wordwolfGame.js";
 import { handleMessage } from "./handlers/message.js";
 import { handleReactionTranslate } from "./handlers/reaction.js";
+import { runWithUsageUser } from "./usageContext.js";
 
 const client = new Client({
   intents: [
@@ -74,63 +75,85 @@ client.once(Events.ClientReady, async (readyClient) => {
 });
 
 client.on(Events.InteractionCreate, async (interaction) => {
-  try {
-    if (interaction.isChatInputCommand()) {
-      await dispatchSlashCommand(interaction);
-      return;
-    }
-    if (interaction.isMessageContextMenuCommand()) {
-      await dispatchMessageContextMenu(interaction);
-      return;
-    }
-    if (interaction.isButton()) {
-      if (await handleRpgButton(interaction)) return;
-      if (await handleWordWolfButton(interaction)) return;
-      if (await handleOgiriButton(interaction)) return;
-      if (await handleNazoButton(interaction)) return;
-      if (await handleSurvivalButton(interaction)) return;
-      if (await handleRankingButton(interaction)) return;
-      if (await handleTuringButton(interaction)) return;
-      if (await handleItoButton(interaction)) return;
-      if (await handleJustOneButton(interaction)) return;
-      if (await handleSynchroButton(interaction)) return;
-      if (await handleBluffButton(interaction)) return;
-      if (await handleInsiderButton(interaction)) return;
-      if (await handleCodenamesButton(interaction)) return;
-      if (await handleAnisonButton(interaction)) return;
-      await handleIntroButton(interaction);
-      return;
-    }
-    if (interaction.isModalSubmit()) {
-      if (await handleOgiriModal(interaction)) return;
-      if (await handleSurvivalModal(interaction)) return;
-      if (await handleRankingModal(interaction)) return;
-      if (await handleTuringModal(interaction)) return;
-      if (await handleItoModal(interaction)) return;
-      if (await handleJustOneModal(interaction)) return;
-      if (await handleSynchroModal(interaction)) return;
-      await handleBluffModal(interaction);
-    }
-  } catch (error) {
-    console.error("[InteractionCreate] 未処理エラー:", error);
-    if (interaction.isRepliable()) {
-      const msg = "コマンドの実行中にエラーが発生しました。";
-      if (interaction.deferred || interaction.replied) {
-        await interaction.editReply(msg).catch(() => {});
-      } else {
-        await interaction.reply({ content: msg, ephemeral: true }).catch(() => {});
+  const usageUser = {
+    userId: interaction.user.id,
+    userName: interaction.user.displayName || interaction.user.username,
+  };
+  await runWithUsageUser(usageUser, async () => {
+    try {
+      if (interaction.isChatInputCommand()) {
+        await dispatchSlashCommand(interaction);
+        return;
+      }
+      if (interaction.isMessageContextMenuCommand()) {
+        await dispatchMessageContextMenu(interaction);
+        return;
+      }
+      if (interaction.isButton()) {
+        if (await handleRpgButton(interaction)) return;
+        if (await handleWordWolfButton(interaction)) return;
+        if (await handleOgiriButton(interaction)) return;
+        if (await handleNazoButton(interaction)) return;
+        if (await handleSurvivalButton(interaction)) return;
+        if (await handleRankingButton(interaction)) return;
+        if (await handleTuringButton(interaction)) return;
+        if (await handleItoButton(interaction)) return;
+        if (await handleJustOneButton(interaction)) return;
+        if (await handleSynchroButton(interaction)) return;
+        if (await handleBluffButton(interaction)) return;
+        if (await handleInsiderButton(interaction)) return;
+        if (await handleCodenamesButton(interaction)) return;
+        if (await handleAnisonButton(interaction)) return;
+        await handleIntroButton(interaction);
+        return;
+      }
+      if (interaction.isModalSubmit()) {
+        if (await handleOgiriModal(interaction)) return;
+        if (await handleSurvivalModal(interaction)) return;
+        if (await handleRankingModal(interaction)) return;
+        if (await handleTuringModal(interaction)) return;
+        if (await handleItoModal(interaction)) return;
+        if (await handleJustOneModal(interaction)) return;
+        if (await handleSynchroModal(interaction)) return;
+        await handleBluffModal(interaction);
+      }
+    } catch (error) {
+      console.error("[InteractionCreate] 未処理エラー:", error);
+      if (interaction.isRepliable()) {
+        const msg = "コマンドの実行中にエラーが発生しました。";
+        if (interaction.deferred || interaction.replied) {
+          await interaction.editReply(msg).catch(() => {});
+        } else {
+          await interaction.reply({ content: msg, ephemeral: true }).catch(() => {});
+        }
       }
     }
-  }
+  });
 });
 
 client.on(Events.MessageCreate, async (message) => {
   if (!client.user) return;
-  await handleMessage(message, client.user.id);
+  const usageUser = {
+    userId: message.author.id,
+    userName:
+      message.member?.displayName ||
+      message.author.displayName ||
+      message.author.username,
+  };
+  await runWithUsageUser(usageUser, async () => {
+    if (!client.user) return;
+    await handleMessage(message, client.user.id);
+  });
 });
 
 client.on(Events.MessageReactionAdd, async (reaction, user) => {
-  await handleReactionTranslate(reaction, user);
+  const usageUser = {
+    userId: user.id,
+    userName: ("displayName" in user && user.displayName) || user.username || user.id,
+  };
+  await runWithUsageUser(usageUser, async () => {
+    await handleReactionTranslate(reaction, user);
+  });
 });
 
 client.login(config.discordToken);

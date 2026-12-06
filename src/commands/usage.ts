@@ -1,4 +1,5 @@
 import {
+  AttachmentBuilder,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
 } from "discord.js";
@@ -8,11 +9,15 @@ import {
 } from "../discord/digestTime.js";
 import {
   USAGE_FREQUENCY_LABELS,
+  buildUsageCsv,
   buildUsageReportEmbed,
   formatMonthKey,
   generateUsageAiComment,
+  type UsageExportType,
 } from "../discord/usage.js";
 import {
+  getAllDailyUsage,
+  getAllMonthlyUsage,
   getDailyUsage,
   getMonthlyUsage,
   getUsageNotify,
@@ -52,6 +57,35 @@ export const usageCommand: SlashCommand = {
           option
             .setName("public")
             .setDescription("チャンネル全員に公開表示する（省略時は自分のみ表示）")
+            .setRequired(false),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("export")
+        .setDescription("使用量データを CSV ファイルで出力します（Excel 対応 UTF-8 BOM）")
+        .addStringOption((option) =>
+          option
+            .setName("type")
+            .setDescription("出力するデータ種別（省略時は日別推移）")
+            .addChoices(
+              { name: "日別推移（直近90日）", value: "daily" },
+              { name: "月別推移", value: "monthly" },
+              { name: "機能別内訳（今月または指定月）", value: "feature" },
+            )
+            .setRequired(false),
+        )
+        .addStringOption((option) =>
+          option
+            .setName("month")
+            .setDescription("対象月で絞り込む場合（YYYY-MM形式・任意）")
+            .setMaxLength(7)
+            .setRequired(false),
+        )
+        .addBooleanOption((option) =>
+          option
+            .setName("public")
+            .setDescription("チャンネル全員に公開する（省略時は自分のみ表示）")
             .setRequired(false),
         ),
     )
@@ -164,6 +198,53 @@ export const usageCommand: SlashCommand = {
         });
         await interaction.reply({ embeds: [embed], ephemeral: !isPublic });
       }
+      return;
+    }
+
+    if (!group && sub === "export") {
+      const now = new Date();
+      const currentMonth = formatMonthKey(now);
+      const exportType =
+        (interaction.options.getString("type") as UsageExportType | null) ??
+        "daily";
+      const monthInput = interaction.options.getString("month")?.trim();
+      const isPublic = interaction.options.getBoolean("public") ?? false;
+
+      if (monthInput && !/^\d{4}-(0[1-9]|1[0-2])$/.test(monthInput)) {
+        await interaction.reply({
+          content:
+            "月の形式が正しくありません。`YYYY-MM`（例: `2026-12`）で指定してください。",
+          ephemeral: true,
+        });
+        return;
+      }
+
+      const targetMonth = monthInput || currentMonth;
+      const result = buildUsageCsv(exportType, {
+        daily: exportType === "daily" ? getAllDailyUsage() : undefined,
+        monthly: exportType === "monthly" ? getAllMonthlyUsage() : undefined,
+        monthKey:
+          exportType === "feature" ? targetMonth : monthInput || undefined,
+        monthBucket:
+          exportType === "feature" ? getMonthlyUsage(targetMonth) : undefined,
+      });
+
+      if (result.rowCount === 0) {
+        await interaction.reply({
+          content: "出力対象の使用量データがまだありません。",
+          ephemeral: true,
+        });
+        return;
+      }
+
+      const file = new AttachmentBuilder(Buffer.from(result.csv, "utf-8"), {
+        name: result.filename,
+      });
+      await interaction.reply({
+        content: `📁 使用量データ（**${result.rowCount} 行**）を CSV で出力しました（Excel でそのまま開けます）。`,
+        files: [file],
+        ephemeral: !isPublic,
+      });
       return;
     }
 

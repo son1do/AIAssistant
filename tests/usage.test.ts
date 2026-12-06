@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  buildUsageCsv,
   estimateUsageCostUsd,
   formatFeatureBreakdown,
   formatTopUsers,
@@ -125,5 +126,39 @@ describe("usage helpers", () => {
     const formatted = formatFeatureBreakdown(bucket, 6);
     assert.match(formatted, /\*\*\/ogiri\*\* `███░░` \*\*60%\*\*/);
     assert.match(formatted, /\*\*通常会話\*\* `██░░░` \*\*40%\*\*/);
+  });
+
+  it("日別・機能別の CSV を UTF-8 BOM 付きで正しく生成できる", () => {
+    const bucket: UsageBucket = {
+      requests: 3,
+      promptTokens: 1000,
+      candidatesTokens: 500,
+      thoughtsTokens: 500,
+      totalTokens: 2000,
+      byModel: {},
+      byFeature: {
+        "/ogiri": {
+          requests: 3,
+          promptTokens: 1000,
+          candidatesTokens: 500,
+          thoughtsTokens: 500,
+          totalTokens: 2000,
+        },
+      },
+    };
+    const dailyCsv = buildUsageCsv("daily", {
+      daily: [["2026-12-06", bucket]],
+    });
+    assert.equal(dailyCsv.rowCount, 1);
+    assert.ok(dailyCsv.csv.startsWith("\uFEFFdate,requests,"));
+    assert.match(dailyCsv.csv, /2026-12-06,3,1000,500,500,2000,/);
+
+    const featureCsv = buildUsageCsv("feature", {
+      monthKey: "2026-12",
+      monthBucket: bucket,
+    });
+    assert.equal(featureCsv.rowCount, 1);
+    assert.equal(featureCsv.filename, "usage_feature_2026-12.csv");
+    assert.match(featureCsv.csv, /2026-12,\/ogiri,3,1000,500,500,2000,100\.0/);
   });
 });

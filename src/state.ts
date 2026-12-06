@@ -824,6 +824,16 @@ export function getMonthlyUsage(monthKey: string): UsageBucket {
   return usageMonthlyStore.get(monthKey) ?? createEmptyUsageBucket();
 }
 
+export function getAllDailyUsage(): Array<[string, UsageBucket]> {
+  return [...usageDailyStore.entries()].sort(([a], [b]) => a.localeCompare(b));
+}
+
+export function getAllMonthlyUsage(): Array<[string, UsageBucket]> {
+  return [...usageMonthlyStore.entries()].sort(([a], [b]) =>
+    a.localeCompare(b),
+  );
+}
+
 export function setUsageNotify(cfg: UsageNotifyConfig): void {
   usageNotifyStore.set(cfg.id, cfg);
   persistState();

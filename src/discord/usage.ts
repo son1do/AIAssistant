@@ -70,6 +70,117 @@ export function formatCostSummary(usd: number): string {
   return `$${usd.toFixed(4)}（約 ¥${jpy.toLocaleString("ja-JP")}）`;
 }
 
+export type UsageExportType = "daily" | "monthly" | "feature";
+
+function escapeCsvCell(value: string | number): string {
+  const str = String(value);
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+export function buildUsageCsv(
+  type: UsageExportType,
+  options: {
+    daily?: Array<[string, UsageBucket]>;
+    monthly?: Array<[string, UsageBucket]>;
+    monthKey?: string;
+    monthBucket?: UsageBucket;
+  },
+): { filename: string; csv: string; rowCount: number } {
+  const lines: string[] = [];
+  let filename = "usage.csv";
+  let rowCount = 0;
+
+  if (type === "daily") {
+    const filtered = options.monthKey
+      ? (options.daily ?? []).filter(([dateKey]) =>
+          dateKey.startsWith(`${options.monthKey}-`),
+        )
+      : (options.daily ?? []);
+    filename = options.monthKey
+      ? `usage_daily_${options.monthKey}.csv`
+      : "usage_daily.csv";
+    lines.push(
+      "date,requests,prompt_tokens,candidates_tokens,thoughts_tokens,total_tokens,estimated_cost_usd",
+    );
+    for (const [dateKey, b] of filtered) {
+      lines.push(
+        [
+          dateKey,
+          b.requests,
+          b.promptTokens,
+          b.candidatesTokens,
+          b.thoughtsTokens,
+          b.totalTokens,
+          estimateUsageCostUsd(b).toFixed(6),
+        ]
+          .map(escapeCsvCell)
+          .join(","),
+      );
+      rowCount += 1;
+    }
+  } else if (type === "monthly") {
+    filename = "usage_monthly.csv";
+    lines.push(
+      "month,requests,prompt_tokens,candidates_tokens,thoughts_tokens,total_tokens,estimated_cost_usd",
+    );
+    for (const [mKey, b] of options.monthly ?? []) {
+      lines.push(
+        [
+          mKey,
+          b.requests,
+          b.promptTokens,
+          b.candidatesTokens,
+          b.thoughtsTokens,
+          b.totalTokens,
+          estimateUsageCostUsd(b).toFixed(6),
+        ]
+          .map(escapeCsvCell)
+          .join(","),
+      );
+      rowCount += 1;
+    }
+  } else {
+    const monthKey = options.monthKey ?? "unknown";
+    filename = `usage_feature_${monthKey}.csv`;
+    lines.push(
+      "month,feature,requests,prompt_tokens,candidates_tokens,thoughts_tokens,total_tokens,share_percent",
+    );
+    const entries = Object.entries(options.monthBucket?.byFeature ?? {}).sort(
+      ([, a], [, b]) => b.totalTokens - a.totalTokens || b.requests - a.requests,
+    );
+    const totalTokens = entries.reduce((sum, [, c]) => sum + c.totalTokens, 0);
+    for (const [feature, c] of entries) {
+      const sharePct =
+        totalTokens > 0 ? ((c.totalTokens / totalTokens) * 100).toFixed(1) : "0.0";
+      lines.push(
+        [
+          monthKey,
+          feature,
+          c.requests,
+          c.promptTokens,
+          c.candidatesTokens,
+          c.thoughtsTokens,
+          c.totalTokens,
+          sharePct,
+        ]
+          .map(escapeCsvCell)
+          .join(","),
+      );
+      rowCount += 1;
+    }
+  }
+
+  // Excel で日本語が文字化けしないよう UTF-8 BOM を先頭に付与
+  return {
+    filename,
+    csv: `\uFEFF${lines.join("\r\n")}\r\n`,
+    rowCount,
+  };
+}
+
 export function formatMonthKey(date: Date): string {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, "0");

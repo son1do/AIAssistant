@@ -174,6 +174,7 @@ export function buildHelpEmbed(
             "• **`/digest set|status|now|off`**: 毎日指定時刻に最新ニュース・天気を自動投稿",
             "• **`/watch add|list|remove|check`**: YouTube 新着動画・Twitch 配信開始を自動通知",
             "• **`/github add|list|remove|check`**: GitHub リポジトリの最新リリース・新着 PR を自動通知",
+            "• **`/weather now|alert-set|alert-status|alert-off`**: 天気・傘予報＆気象庁警報の自動通知",
             "• **`/team split|order|pick`**: VC 参加者や指定メンバーのチーム分け・順番決め・抽選",
             "• **`/dice [expression] [reason] [secret]`**: 高機能ダイス（`2d6+3` / `4d6kh3` / `1d100<=60`）",
             "• **`/quote random|list|remove|config`**: ⭐ リアクションで保存されたサーバー名言集",

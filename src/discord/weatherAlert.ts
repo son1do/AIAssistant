@@ -1,0 +1,357 @@
+import { EmbedBuilder, type Client } from "discord.js";
+import {
+  getAllWeatherAlerts,
+  setChannelWeatherAlert,
+  type WeatherAlertConfig,
+} from "../state.js";
+
+const CHECK_INTERVAL_MS = 15 * 60 * 1000; // 15分おき
+const RAIN_ALERT_COOLDOWN_MS = 3 * 60 * 60 * 1000; // 雨雲通知は3時間クールダウン
+const FETCH_TIMEOUT_MS = 12_000;
+
+export interface WeatherAreaSpec {
+  key: string;
+  name: string;
+  jmaCode: string;
+  lat: number;
+  lon: number;
+}
+
+export const WEATHER_AREAS: readonly WeatherAreaSpec[] = [
+  { key: "sapporo", name: "北海道（札幌）", jmaCode: "016000", lat: 43.0618, lon: 141.3545 },
+  { key: "sendai", name: "宮城県（仙台）", jmaCode: "040000", lat: 38.2682, lon: 140.8694 },
+  { key: "niigata", name: "新潟県（新潟）", jmaCode: "150000", lat: 37.9162, lon: 139.0364 },
+  { key: "tokyo", name: "東京都（東京）", jmaCode: "130000", lat: 35.6762, lon: 139.6503 },
+  { key: "yokohama", name: "神奈川県（横浜）", jmaCode: "140000", lat: 35.4437, lon: 139.6380 },
+  { key: "saitama", name: "埼玉県（さいたま）", jmaCode: "110000", lat: 35.8617, lon: 139.6455 },
+  { key: "chiba", name: "千葉県（千葉）", jmaCode: "120000", lat: 35.6074, lon: 140.1065 },
+  { key: "shizuoka", name: "静岡県（静岡）", jmaCode: "220000", lat: 34.9756, lon: 138.3828 },
+  { key: "nagoya", name: "愛知県（名古屋）", jmaCode: "230000", lat: 35.1815, lon: 136.9066 },
+  { key: "kanazawa", name: "石川県（金沢）", jmaCode: "170000", lat: 36.5613, lon: 136.6562 },
+  { key: "kyoto", name: "京都府（京都）", jmaCode: "260000", lat: 35.0116, lon: 135.7681 },
+  { key: "osaka", name: "大阪府（大阪）", jmaCode: "270000", lat: 34.6937, lon: 135.5023 },
+  { key: "kobe", name: "兵庫県（神戸）", jmaCode: "280000", lat: 34.6901, lon: 135.1955 },
+  { key: "hiroshima", name: "広島県（広島）", jmaCode: "340000", lat: 34.3853, lon: 132.4553 },
+  { key: "takamatsu", name: "香川県（高松）", jmaCode: "370000", lat: 34.3428, lon: 134.0466 },
+  { key: "fukuoka", name: "福岡県（福岡）", jmaCode: "400000", lat: 33.5902, lon: 130.4017 },
+  { key: "naha", name: "沖縄県（那覇）", jmaCode: "471000", lat: 26.2124, lon: 127.6809 },
+];
+
+// 気象庁 特別警報・警報コード（注意報より重大なものを通知対象にする）
+const JMA_MAJOR_WARNING_CODES: Record<string, string> = {
+  "02": "暴風雪警報",
+  "03": "大雨警報",
+  "04": "洪水警報",
+  "05": "暴風警報",
+  "06": "大雪警報",
+  "07": "波浪警報",
+  "08": "高潮警報",
+  "32": "暴風雪特別警報",
+  "33": "大雨特別警報",
+  "35": "暴風特別警報",
+  "36": "大雪特別警報",
+  "37": "波浪特別警報",
+  "38": "高潮特別警報",
+};
+
+export function findWeatherArea(input: string): WeatherAreaSpec | undefined {
+  const q = input.trim().toLowerCase();
+  if (!q) return undefined;
+  return WEATHER_AREAS.find(
+    (a) =>
+      a.key === q ||
+      a.name.toLowerCase().includes(q) ||
+      a.key.includes(q),
+  );
+}
+
+export function describeWeatherCode(code: number): string {
+  if (code === 0) return "☀️ 快晴";
+  if (code === 1 || code === 2) return "🌤️ 晴れ時々曇り";
+  if (code === 3) return "☁️ 曇り";
+  if (code === 45 || code === 48) return "🌫️ 霧";
+  if (code >= 51 && code <= 57) return "🌦️ 霧雨";
+  if (code >= 61 && code <= 67) return "🌧️ 雨";
+  if (code >= 71 && code <= 77) return "❄️ 雪";
+  if (code >= 80 && code <= 82) return "☔ にわか雨";
+  if (code === 85 || code === 86) return "🌨️ にわか雪";
+  if (code >= 95) return "⛈️ 雷雨";
+  return `🌡️ 天気コード(${code})`;
+}
+
+export function extractActiveJmaWarnings(jmaJson: unknown): string[] {
+  const found = new Set<string>();
+  if (!jmaJson || typeof jmaJson !== "object") return [];
+  const areaTypes = (jmaJson as { areaTypes?: unknown }).areaTypes;
+  if (!Array.isArray(areaTypes)) return [];
+
+  for (const areaType of areaTypes) {
+    const areas = (areaType as { areas?: unknown })?.areas;
+    if (!Array.isArray(areas)) continue;
+    for (const area of areas) {
+      const warnings = (area as { warnings?: unknown })?.warnings;
+      if (!Array.isArray(warnings)) continue;
+      for (const w of warnings) {
+        const code = (w as { code?: string })?.code;
+        const status = (w as { status?: string })?.status;
+        if (
+          code &&
+          JMA_MAJOR_WARNING_CODES[code] &&
+          status !== "解除" &&
+          status !== "発表警報・注意報はなし"
+        ) {
+          found.add(JMA_MAJOR_WARNING_CODES[code]);
+        }
+      }
+    }
+  }
+
+  return [...found];
+}
+
+export interface UpcomingRainSummary {
+  shouldAlert: boolean;
+  maxProbability: number;
+  maxPrecipitationMm: number;
+  firstRainHourLabel?: string;
+}
+
+export function evaluateUpcomingRain(
+  hourlyTimes: string[],
+  probabilities: number[],
+  precipitations: number[],
+  now = new Date(),
+): UpcomingRainSummary {
+  const nowMs = now.getTime();
+  const horizonMs = nowMs + 3 * 60 * 60 * 1000;
+
+  let maxProbability = 0;
+  let maxPrecipitationMm = 0;
+  let firstRainHourLabel: string | undefined;
+
+  for (let i = 0; i < hourlyTimes.length; i++) {
+    const tMs = Date.parse(hourlyTimes[i]);
+    if (Number.isNaN(tMs)) continue;
+    if (tMs < nowMs - 30 * 60 * 1000 || tMs > horizonMs) continue;
+
+    const prob = probabilities[i] ?? 0;
+    const prec = precipitations[i] ?? 0;
+    if (prob > maxProbability) maxProbability = prob;
+    if (prec > maxPrecipitationMm) maxPrecipitationMm = prec;
+
+    if (!firstRainHourLabel && (prob >= 60 || prec >= 1.0)) {
+      const hhmm = hourlyTimes[i].slice(11, 16);
+      firstRainHourLabel = hhmm || hourlyTimes[i];
+    }
+  }
+
+  const shouldAlert = maxProbability >= 60 || maxPrecipitationMm >= 1.0;
+  return {
+    shouldAlert,
+    maxProbability,
+    maxPrecipitationMm,
+    firstRainHourLabel,
+  };
+}
+
+async function fetchJsonWithTimeout<T>(url: string): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: { "User-Agent": "DiscordGeminiBot/1.0" },
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return (await res.json()) as T;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export interface AreaWeatherSnapshot {
+  area: WeatherAreaSpec;
+  temperatureC?: number;
+  currentPrecipitationMm?: number;
+  weatherLabel: string;
+  rainSummary: UpcomingRainSummary;
+  activeWarnings: string[];
+}
+
+export async function fetchAreaWeatherSnapshot(
+  area: WeatherAreaSpec,
+): Promise<AreaWeatherSnapshot> {
+  const openMeteoUrl = `https://api.open-meteo.com/v1/forecast?latitude=${area.lat}&longitude=${area.lon}&current=temperature_2m,precipitation,weather_code&hourly=precipitation_probability,precipitation&forecast_days=1&timezone=Asia%2FTokyo`;
+  const jmaUrl = `https://www.jma.go.jp/bosai/warning/data/warning/${area.jmaCode}.json`;
+
+  const [meteo, jma] = await Promise.all([
+    fetchJsonWithTimeout<{
+      current?: {
+        temperature_2m?: number;
+        precipitation?: number;
+        weather_code?: number;
+      };
+      hourly?: {
+        time?: string[];
+        precipitation_probability?: number[];
+        precipitation?: number[];
+      };
+    }>(openMeteoUrl),
+    fetchJsonWithTimeout<unknown>(jmaUrl).catch(() => null),
+  ]);
+
+  const rainSummary = evaluateUpcomingRain(
+    meteo.hourly?.time ?? [],
+    meteo.hourly?.precipitation_probability ?? [],
+    meteo.hourly?.precipitation ?? [],
+  );
+
+  return {
+    area,
+    temperatureC: meteo.current?.temperature_2m,
+    currentPrecipitationMm: meteo.current?.precipitation,
+    weatherLabel:
+      meteo.current?.weather_code !== undefined
+        ? describeWeatherCode(meteo.current.weather_code)
+        : "不明",
+    rainSummary,
+    activeWarnings: extractActiveJmaWarnings(jma),
+  };
+}
+
+export function buildWeatherNowEmbed(
+  snapshot: AreaWeatherSnapshot,
+): EmbedBuilder {
+  const { area, temperatureC, weatherLabel, rainSummary, activeWarnings } =
+    snapshot;
+  const hasWarning = activeWarnings.length > 0;
+  const color = hasWarning
+    ? 0xe53935
+    : rainSummary.shouldAlert
+      ? 0x1e88e5
+      : 0x34a853;
+
+  const umbrellaAdvice = rainSummary.shouldAlert
+    ? `☔ **傘が必要です！**（${rainSummary.firstRainHourLabel ?? "まもなく"}頃から降水確率最大 **${rainSummary.maxProbability}%** / 最大 **${rainSummary.maxPrecipitationMm.toFixed(1)}mm/h**）`
+    : `🌂 直近 3 時間は大きな雨の心配はなさそうです（最大降水確率 **${rainSummary.maxProbability}%**）`;
+
+  return new EmbedBuilder()
+    .setColor(color)
+    .setTitle(`🌦️ 現在の天気・防災情報（${area.name}）`)
+    .addFields(
+      { name: "現在の天気", value: weatherLabel, inline: true },
+      {
+        name: "気温",
+        value:
+          temperatureC !== undefined ? `**${temperatureC.toFixed(1)} ℃**` : "-",
+        inline: true,
+      },
+      {
+        name: "🚨 気象庁 発表中の警報",
+        value: hasWarning
+          ? activeWarnings.map((w) => `⚠️ **${w}**`).join(" / ")
+          : "✅ 特別警報・警報は発表されていません",
+      },
+      {
+        name: "☔ 直近 3 時間の雨雲・傘予報",
+        value: umbrellaAdvice,
+      },
+    )
+    .setFooter({ text: "出典: 気象庁 防災情報 / Open-Meteo" })
+    .setTimestamp();
+}
+
+async function processWeatherAlerts(client: Client): Promise<void> {
+  const alerts = getAllWeatherAlerts();
+  if (alerts.length === 0) return;
+  const nowMs = Date.now();
+
+  for (const cfg of alerts) {
+    const area = findWeatherArea(cfg.areaKey);
+    if (!area) continue;
+
+    try {
+      const snapshot = await fetchAreaWeatherSnapshot(area);
+      const updatedCfg: WeatherAlertConfig = { ...cfg };
+      let cfgChanged = false;
+
+      const warningSig = [...snapshot.activeWarnings].sort().join(",");
+      const shouldNotifyWarning =
+        snapshot.activeWarnings.length > 0 &&
+        warningSig !== (cfg.lastWarningSignature ?? "");
+
+      if (warningSig !== (cfg.lastWarningSignature ?? "")) {
+        updatedCfg.lastWarningSignature = warningSig;
+        cfgChanged = true;
+      }
+
+      const canNotifyRain =
+        snapshot.rainSummary.shouldAlert &&
+        (!cfg.lastRainAlertAt ||
+          nowMs - cfg.lastRainAlertAt >= RAIN_ALERT_COOLDOWN_MS);
+
+      if (canNotifyRain) {
+        updatedCfg.lastRainAlertAt = nowMs;
+        cfgChanged = true;
+      }
+
+      if (cfgChanged) {
+        setChannelWeatherAlert(updatedCfg);
+      }
+
+      if (!shouldNotifyWarning && !canNotifyRain) continue;
+
+      const channel = await client.channels.fetch(cfg.channelId);
+      if (!channel || !channel.isTextBased() || !("send" in channel)) continue;
+
+      const mention = cfg.mentionRoleId ? `<@&${cfg.mentionRoleId}> ` : "";
+      if (shouldNotifyWarning) {
+        const embed = new EmbedBuilder()
+          .setColor(0xe53935)
+          .setTitle(`🚨 防災・気象警報アラート（${area.name}）`)
+          .setDescription(
+            snapshot.activeWarnings.map((w) => `⚠️ **${w}**`).join("\n"),
+          )
+          .setFooter({ text: "出典: 気象庁 防災情報｜解除は /weather alert-off" })
+          .setTimestamp();
+
+        await channel.send({
+          content: `${mention}🚨 **${area.name}** に気象警報が発表されました！安全に気をつけてください。`,
+          embeds: [embed],
+        });
+      }
+
+      if (canNotifyRain) {
+        const r = snapshot.rainSummary;
+        const embed = new EmbedBuilder()
+          .setColor(0x1e88e5)
+          .setTitle(`☔ 雨雲接近・傘アラート（${area.name}）`)
+          .setDescription(
+            [
+              `**${r.firstRainHourLabel ?? "まもなく"}** 頃から雨が降る予報です。お出かけの際は傘をお持ちください！`,
+              `• 最大降水確率: **${r.maxProbability}%**`,
+              `• 予想最大降水量: **${r.maxPrecipitationMm.toFixed(1)} mm/h**`,
+            ].join("\n"),
+          )
+          .setFooter({ text: "出典: Open-Meteo｜解除は /weather alert-off" })
+          .setTimestamp();
+
+        await channel.send({
+          content: `${mention}☔ **${area.name}** でまもなく雨の予報です！`,
+          embeds: [embed],
+        });
+      }
+    } catch (error) {
+      console.error(
+        `[WeatherAlert] チェックエラー (ch=${cfg.channelId}, area=${cfg.areaKey}):`,
+        error,
+      );
+    }
+  }
+}
+
+export function startWeatherAlertScheduler(client: Client): void {
+  setInterval(() => {
+    void processWeatherAlerts(client);
+  }, CHECK_INTERVAL_MS);
+}

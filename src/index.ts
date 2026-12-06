@@ -50,6 +50,7 @@ import {
   startUsageNotifyScheduler,
 } from "./discord/usage.js";
 import { startWatchNotifierScheduler } from "./discord/watchNotifier.js";
+import { startWeatherAlertScheduler } from "./discord/weatherAlert.js";
 import {
   handleSurvivalButton,
   handleSurvivalModal,
@@ -111,6 +112,7 @@ client.once(Events.ClientReady, async (readyClient) => {
   startUsageNotifyScheduler(readyClient);
   startWatchNotifierScheduler(readyClient);
   startGitHubWatchScheduler(readyClient);
+  startWeatherAlertScheduler(readyClient);
   logGuildPermissionSelfCheck(readyClient);
   try {
     const joinedGuildIds = [...readyClient.guilds.cache.keys()];

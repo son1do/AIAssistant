@@ -239,6 +239,15 @@ export interface GitHubWatchEntry {
   createdAt: number;
 }
 
+export interface WeatherAlertConfig {
+  channelId: string;
+  areaKey: string;
+  areaName: string;
+  mentionRoleId?: string;
+  lastWarningSignature?: string;
+  lastRainAlertAt?: number;
+}
+
 export interface UsageNotifyConfig {
   id: string;
   targetType: UsageNotifyTargetType;
@@ -273,6 +282,7 @@ interface PersistedState {
   schedulePolls?: Record<string, SchedulePollEntry>;
   watchSubscriptions?: WatchSubscription[];
   githubWatches?: GitHubWatchEntry[];
+  weatherAlerts?: Record<string, WeatherAlertConfig>;
 }
 
 // --- 会話履歴 ---
@@ -704,6 +714,30 @@ export function removeGitHubWatch(id: string): GitHubWatchEntry | null {
   githubWatchStore.delete(id);
   persistState();
   return existing;
+}
+
+// --- 天気急変・雨雲・防災アラート ---
+const weatherAlertStore = new Map<string, WeatherAlertConfig>();
+
+export function getAllWeatherAlerts(): WeatherAlertConfig[] {
+  return [...weatherAlertStore.values()];
+}
+
+export function getChannelWeatherAlert(
+  channelId: string,
+): WeatherAlertConfig | undefined {
+  return weatherAlertStore.get(channelId);
+}
+
+export function setChannelWeatherAlert(entry: WeatherAlertConfig): void {
+  weatherAlertStore.set(entry.channelId, entry);
+  persistState();
+}
+
+export function removeChannelWeatherAlert(channelId: string): boolean {
+  const deleted = weatherAlertStore.delete(channelId);
+  if (deleted) persistState();
+  return deleted;
 }
 
 // --- リマインダー ---
@@ -1339,6 +1373,7 @@ function persistState(): void {
       schedulePolls: Object.fromEntries(schedulePollStore),
       watchSubscriptions: [...watchSubscriptionStore.values()],
       githubWatches: [...githubWatchStore.values()],
+      weatherAlerts: Object.fromEntries(weatherAlertStore),
     };
 
     const json = writeJsonAtomically(STATE_FILE_PATH, payload);
@@ -1546,6 +1581,21 @@ function loadState(): void {
             ...g,
             createdAt:
               typeof g.createdAt === "number" ? g.createdAt : Date.now(),
+          });
+        }
+      }
+    }
+
+    if (parsed.weatherAlerts && typeof parsed.weatherAlerts === "object") {
+      for (const [channelId, wa] of Object.entries(parsed.weatherAlerts)) {
+        if (
+          wa &&
+          typeof wa.areaKey === "string" &&
+          typeof wa.areaName === "string"
+        ) {
+          weatherAlertStore.set(channelId, {
+            ...wa,
+            channelId,
           });
         }
       }

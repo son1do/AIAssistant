@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
 } from "discord.js";
@@ -62,7 +63,7 @@ export const modelCommand: SlashCommand = {
 
     await interaction.reply({
       content: `🔄 現在のこのチャンネルのモデル: \`${current}\`\n（フォールバック候補: ${fallbacks}）`,
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   },
 };

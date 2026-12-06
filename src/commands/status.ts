@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   EmbedBuilder,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
@@ -120,6 +121,6 @@ export const statusCommand: SlashCommand = {
       })
       .setTimestamp();
 
-    await interaction.reply({ embeds: [embed], ephemeral: true });
+    await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
   },
 };

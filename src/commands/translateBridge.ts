@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   PermissionFlagsBits,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
@@ -71,7 +72,7 @@ export const translateBridgeCommand: SlashCommand = {
         content: removed
           ? "🛑 このチャンネルの自動翻訳ブリッジを **OFF** にしました。"
           : "このチャンネルでは自動翻訳ブリッジは設定されていません。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -81,7 +82,7 @@ export const translateBridgeCommand: SlashCommand = {
       content: current
         ? `🌍 **自動翻訳ブリッジ**: **ON**（${TRANSLATE_BRIDGE_LABELS[current.pair]}）`
         : "🌍 **自動翻訳ブリッジ**: **OFF**（`/translate-bridge on` で有効化できます）",
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   },
 };

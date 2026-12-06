@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   ChannelType,
   EmbedBuilder,
   GuildMember,
@@ -156,7 +157,7 @@ export const teamCommand: SlashCommand = {
       await interaction.reply({
         content:
           "対象メンバーが見つかりませんでした。ボイスチャンネルに参加した状態で実行するか、`voice` または `members` オプションでメンバーを指定してください。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -166,7 +167,7 @@ export const teamCommand: SlashCommand = {
       if (members.length < teamCount) {
         await interaction.reply({
           content: `メンバー数（${members.length}人）がチーム数（${teamCount}）より少ないため分けられません。`,
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }

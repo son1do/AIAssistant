@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   ChannelType,
   SlashCommandBuilder,
   ThreadAutoArchiveDuration,
@@ -62,7 +63,7 @@ export const insiderCommand: SlashCommand = {
         await interaction.reply({
           content:
             "このチャンネルではすでにインサイダーゲームが進行中です！中止するには `/insider cancel` を実行してください。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -138,7 +139,7 @@ export const insiderCommand: SlashCommand = {
         content: ended
           ? "🛑 進行中のインサイダーゲームを中止しました。"
           : "このチャンネルで進行中のインサイダーゲームはありません。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     }
   },

@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   ChannelType,
   EmbedBuilder,
   PermissionFlagsBits,
@@ -52,7 +53,7 @@ export const profileCommand: SlashCommand = {
     if (!interaction.guild) {
       await interaction.reply({
         content: "このコマンドはサーバー内のチャンネルで実行してください。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -61,7 +62,7 @@ export const profileCommand: SlashCommand = {
     if (targetUser.bot) {
       await interaction.reply({
         content: "Bot 以外のメンバーを指定してください！",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }

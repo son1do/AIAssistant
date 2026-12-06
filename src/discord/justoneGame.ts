@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
@@ -288,7 +289,7 @@ export async function handleJustOneButton(
     await interaction.reply({
       content:
         "このジャストワンはすでに終了しています（`/justone start` で新しく始められます）。",
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }
@@ -301,7 +302,7 @@ export async function handleJustOneButton(
     if (session.phase !== "lobby") {
       await interaction.reply({
         content: "すでにゲームが始まっています！",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -312,7 +313,7 @@ export async function handleJustOneButton(
       if (session.players.size >= MAX_PLAYERS) {
         await interaction.reply({
           content: `定員（${MAX_PLAYERS}人）に達しています。`,
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return true;
       }
@@ -331,7 +332,7 @@ export async function handleJustOneButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "中止できるのは主催者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -349,7 +350,7 @@ export async function handleJustOneButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "開始できるのは主催者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -360,7 +361,7 @@ export async function handleJustOneButton(
     if (session.players.size < MIN_PLAYERS) {
       await interaction.reply({
         content: `開始するには最低 ${MIN_PLAYERS} 人の参加者が必要です。`,
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -386,7 +387,7 @@ export async function handleJustOneButton(
       console.error("Gemini API error (/justone begin):", error);
       await interaction.followUp({
         content: formatErrorMessage(error),
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     } finally {
       session.busy = false;
@@ -399,21 +400,21 @@ export async function handleJustOneButton(
     if (!session.players.has(userId)) {
       await interaction.reply({
         content: "この回の参加者ではないためお題は見られません。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
     if (userId === session.guesserId) {
       await interaction.reply({
         content: "🚫 あなたは **回答者** なのでお題は見られません！ヒントが揃うのを待ってください！",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
 
     await interaction.reply({
       content: `🤫 **今回のお題**: **「${session.secret?.word}」**\n他のヒント役とかぶらない **単語 1 つ** を考えて提出してください！`,
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }
@@ -423,14 +424,14 @@ export async function handleJustOneButton(
     if (session.phase !== "clues") {
       await interaction.reply({
         content: "ヒント受付は終了しています。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
     if (!session.players.has(userId) || userId === session.guesserId) {
       await interaction.reply({
         content: "ヒントを提出できるのはヒント役の参加者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -463,7 +464,7 @@ export async function handleJustOneButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "締切できるのは主催者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -480,14 +481,14 @@ export async function handleJustOneButton(
     if (session.phase !== "guessing") {
       await interaction.reply({
         content: "現在は回答受付中ではありません。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
     if (userId !== session.guesserId) {
       await interaction.reply({
         content: "回答できるのは今回の **回答者** のみです！",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -515,7 +516,7 @@ export async function handleJustOneButton(
     if (userId !== session.guesserId && userId !== session.hostId) {
       await interaction.reply({
         content: "パスできるのは回答者または主催者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -542,7 +543,7 @@ export async function handleJustOneModal(
   if (!session) {
     await interaction.reply({
       content: "このジャストワンはすでに終了しています！",
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }
@@ -552,7 +553,7 @@ export async function handleJustOneModal(
     if (session.phase !== "clues") {
       await interaction.reply({
         content: "すでにヒント受付は終了しています！",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -562,7 +563,7 @@ export async function handleJustOneModal(
     if (!word || !normalized) {
       await interaction.reply({
         content: "有効な単語を入力してください。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -577,7 +578,7 @@ export async function handleJustOneModal(
 
     await interaction.reply({
       content: `✏️ ヒント **「${word}」** を受け付けました！（全員揃うまで他の人には見えません）`,
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
 
     const hintGivers = getHintGivers(session);
@@ -607,7 +608,7 @@ export async function handleJustOneModal(
     if (session.phase !== "guessing") {
       await interaction.reply({
         content: "すでに終了しています！",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -615,7 +616,7 @@ export async function handleJustOneModal(
     const guess = interaction.fields.getTextInputValue("jo_guess_input").trim();
     await interaction.reply({
       content: `🎯 **「${guess}」** で回答しました！結果を発表します…`,
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     await revealFinalResult(session, guess);
     return true;

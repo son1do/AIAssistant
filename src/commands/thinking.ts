@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
 } from "discord.js";
@@ -42,7 +43,7 @@ export const thinkingCommand: SlashCommand = {
     const current = getChannelThinkingLevelKey(interaction.channelId);
     await interaction.reply({
       content: `🧠 現在のこのチャンネルの思考レベル: **${THINKING_LEVEL_LABELS[current]}**`,
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   },
 };

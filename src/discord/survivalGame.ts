@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import {
+  MessageFlags,
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
@@ -81,7 +82,7 @@ export async function handleSurvivalButton(
     await interaction.reply({
       content:
         "このサバイバルお題の有効期限が切れました（`/survival` で新しいお題を出してください）。",
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }
@@ -135,7 +136,7 @@ export async function handleSurvivalModal(
     await interaction.reply({
       content:
         "このサバイバルお題の有効期限が切れました（`/survival` で新しいお題を出してください）。",
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }

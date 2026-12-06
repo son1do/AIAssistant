@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
 } from "discord.js";
@@ -73,7 +74,7 @@ export const anisonCommand: SlashCommand = {
         await interaction.reply({
           content:
             "このチャンネルではすでにアニソン当てクイズが進行中です！中止するには `/anison cancel` を実行してください。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -135,7 +136,7 @@ export const anisonCommand: SlashCommand = {
         content: ended
           ? "🛑 進行中のアニソン当てクイズを中止しました。"
           : "このチャンネルで進行中のアニソン当てクイズはありません。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     }
   },

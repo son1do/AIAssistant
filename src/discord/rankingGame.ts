@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
@@ -974,7 +975,7 @@ export async function handleRankingButton(
     await interaction.reply({
       content:
         "このランキングはすでに終了しています（`/ranking start` で新しく始められます）。",
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }
@@ -987,7 +988,7 @@ export async function handleRankingButton(
     if (session.phase !== "lobby") {
       await interaction.reply({
         content: "すでに順位付けフェーズに入っています！",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -998,7 +999,7 @@ export async function handleRankingButton(
       if (session.members.size >= MAX_PARTICIPANTS) {
         await interaction.reply({
           content: `定員（${MAX_PARTICIPANTS}人）に達しています。`,
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return true;
       }
@@ -1017,7 +1018,7 @@ export async function handleRankingButton(
     if (session.phase !== "lobby" || session.targetMode !== "potluck_items") {
       await interaction.reply({
         content: "現在は持ち寄り項目の受付中ではありません。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -1026,7 +1027,7 @@ export async function handleRankingButton(
     if (currentCount >= MAX_PARTICIPANTS) {
       await interaction.reply({
         content: `持ち寄り項目は上限（${MAX_PARTICIPANTS}個）に達しています！`,
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -1055,7 +1056,7 @@ export async function handleRankingButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "項目をクリアできるのは主催者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -1077,7 +1078,7 @@ export async function handleRankingButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "中止できるのは主催者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -1095,14 +1096,14 @@ export async function handleRankingButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "開始できるのは主催者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
     if (session.members.size < MIN_PARTICIPANTS) {
       await interaction.reply({
         content: `開始するには最低 ${MIN_PARTICIPANTS} 人の参加者が必要です。`,
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -1112,7 +1113,7 @@ export async function handleRankingButton(
     ) {
       await interaction.reply({
         content: `開始するには持ち寄り項目が最低 ${MIN_PARTICIPANTS} 個必要です！「➕ 項目を追加する」から追加してください。`,
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -1135,14 +1136,14 @@ export async function handleRankingButton(
     if (session.phase !== "voting") {
       await interaction.reply({
         content: "現在は回答受付中ではありません。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
     if (!session.members.has(userId)) {
       await interaction.reply({
         content: "この回の参加者のみ回答できます。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -1157,7 +1158,7 @@ export async function handleRankingButton(
 
     await interaction.reply({
       ...buildPersonalEditorContent(session, userId),
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }
@@ -1167,7 +1168,7 @@ export async function handleRankingButton(
     if (session.phase !== "voting") {
       await interaction.reply({
         content: "すでに締切が終了しています。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -1252,7 +1253,7 @@ export async function handleRankingButton(
           session.targetMode === "members"
             ? "全員の順位を選んでから提出してください！"
             : "すべての項目の順位を選んでから提出してください！",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -1287,7 +1288,7 @@ export async function handleRankingButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "一斉開示できるのは主催者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -1301,7 +1302,7 @@ export async function handleRankingButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "お題を変更できるのは主催者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -1364,7 +1365,7 @@ export async function handleRankingButton(
       console.error("Gemini API error (/ranking reroll):", error);
       await interaction.followUp({
         content: formatErrorMessage(error),
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     } finally {
       session.finalizing = false;
@@ -1377,7 +1378,7 @@ export async function handleRankingButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "モードを変更できるのは主催者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -1438,7 +1439,7 @@ export async function handleRankingButton(
       console.error("Gemini API error (/ranking toggle_mode):", error);
       await interaction.followUp({
         content: formatErrorMessage(error),
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     } finally {
       session.finalizing = false;
@@ -1456,14 +1457,14 @@ export async function handleRankingButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "次ラウンドのモードを変更できるのは主催者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
     if (session.phase !== "revealed") {
       await interaction.reply({
         content: "モード選択はラウンド間の結果画面でのみ変更できます。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -1525,14 +1526,14 @@ export async function handleRankingButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "ルールを変更できるのは主催者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
     if (session.phase !== "revealed") {
       await interaction.reply({
         content: "ルール切替はラウンド間の結果画面でのみ変更できます。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -1550,7 +1551,7 @@ export async function handleRankingButton(
     if (session.phase !== "revealed") {
       await interaction.reply({
         content: "途中参加・離脱はラウンド間の結果画面でのみ変更できます。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -1563,7 +1564,7 @@ export async function handleRankingButton(
       if (session.members.size >= MAX_PARTICIPANTS) {
         await interaction.reply({
           content: `定員（${MAX_PARTICIPANTS}人）に達しているため参加できません。`,
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return true;
       }
@@ -1571,7 +1572,7 @@ export async function handleRankingButton(
       replyText = `🙋 **${displayName}** さんが次ラウンドから途中参加します！（現在の次ラウンド予定: **${session.members.size}人**）`;
     }
 
-    await interaction.reply({ content: replyText, ephemeral: true });
+    await interaction.reply({ content: replyText, flags: MessageFlags.Ephemeral });
     if (session.boardMessage) {
       await session.boardMessage
         .edit({
@@ -1670,7 +1671,7 @@ export async function handleRankingButton(
       console.error("Gemini API error (/ranking next):", error);
       await interaction.followUp({
         content: formatErrorMessage(error),
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     } finally {
       session.finalizing = false;
@@ -1683,7 +1684,7 @@ export async function handleRankingButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "終了できるのは主催者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -1834,7 +1835,7 @@ export async function handleRankingModal(
     if (!session || session.phase !== "lobby" || session.targetMode !== "potluck_items") {
       await interaction.reply({
         content: "現在は持ち寄り項目の受付中ではありません。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -1854,7 +1855,7 @@ export async function handleRankingModal(
     if (candidates.length === 0) {
       await interaction.reply({
         content: "項目を1つ以上入力してください。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -1865,7 +1866,7 @@ export async function handleRankingModal(
     if (remainingSlots <= 0) {
       await interaction.reply({
         content: `持ち寄り項目はすでに上限（${MAX_PARTICIPANTS}個）に達しています！`,
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -1888,7 +1889,7 @@ export async function handleRankingModal(
     if (added.length === 0) {
       await interaction.reply({
         content: "入力された項目はすでに登録されています！別の項目を追加してみてください。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -1916,7 +1917,7 @@ export async function handleRankingModal(
 
     await interaction.reply({
       content: `🧺 持ち寄り項目を追加しました: **${added.join("**, **")}**（現在 ${targets.length}/${MAX_PARTICIPANTS}個）`,
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }
@@ -1925,14 +1926,14 @@ export async function handleRankingModal(
     if (!session || session.phase !== "revealed") {
       await interaction.reply({
         content: "カスタム項目の設定はラウンド間の結果画面でのみ行えます。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
     if (interaction.user.id !== session.hostId) {
       await interaction.reply({
         content: "次ラウンドのモードを変更できるのは主催者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -1956,7 +1957,7 @@ export async function handleRankingModal(
     if (unique.length < MIN_PARTICIPANTS || unique.length > MAX_PARTICIPANTS) {
       await interaction.reply({
         content: `項目は重複なしで **${MIN_PARTICIPANTS}〜${MAX_PARTICIPANTS} 個** 指定してください（例: \`ラーメン, 寿司, カレー, 焼肉, ピザ\`）。`,
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -1978,7 +1979,7 @@ export async function handleRankingModal(
         customTopic ? `📝 お題: **${customTopic}**` : "📝 お題: AI が自動生成します",
         "準備ができたら **「➡️ 次のラウンドへ！」** を押してください。",
       ].join("\n"),
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }
@@ -1986,7 +1987,7 @@ export async function handleRankingModal(
   if (!session || session.phase !== "voting") {
     await interaction.reply({
       content: "すでに締切が終了しています！",
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }
@@ -2009,7 +2010,7 @@ export async function handleRankingModal(
       content: comment
         ? `💬 一言コメントを設定しました: 「${comment}」`
         : "💬 一言コメントを削除しました。",
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   }
 

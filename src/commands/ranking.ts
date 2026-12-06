@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   EmbedBuilder,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
@@ -108,7 +109,7 @@ export const rankingCommand: SlashCommand = {
         await interaction.reply({
           content:
             "このチャンネルではすでにランキングが進行中です！中止するには `/ranking cancel` を実行してください。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -133,7 +134,7 @@ export const rankingCommand: SlashCommand = {
         if (unique.length < MIN_CUSTOM_ITEMS || unique.length > MAX_CUSTOM_ITEMS) {
           await interaction.reply({
             content: `項目（\`items\`）は重複なしで **${MIN_CUSTOM_ITEMS}〜${MAX_CUSTOM_ITEMS} 個** 指定してください（例: \`ラーメン, 寿司, カレー, 焼肉, ピザ\`）。`,
-            ephemeral: true,
+            flags: MessageFlags.Ephemeral,
           });
           return;
         }
@@ -218,7 +219,7 @@ export const rankingCommand: SlashCommand = {
         await interaction.reply({
           content:
             "まだ戦績データがありません！`/ranking start` で遊んで「🏁 ゲーム終了」すると記録されます。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -228,7 +229,7 @@ export const rankingCommand: SlashCommand = {
         if (idx === -1) {
           await interaction.reply({
             content: `**${targetUser.displayName || targetUser.username}** さんの戦績はまだありません。`,
-            ephemeral: true,
+            flags: MessageFlags.Ephemeral,
           });
           return;
         }
@@ -298,7 +299,7 @@ export const rankingCommand: SlashCommand = {
         content: ended
           ? "🛑 進行中のランキングを中止しました。"
           : "このチャンネルで進行中のランキングはありません。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     }
   },

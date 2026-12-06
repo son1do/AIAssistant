@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
 } from "discord.js";
@@ -63,7 +64,7 @@ export const digestCommand: SlashCommand = {
         await interaction.reply({
           content:
             "時刻は `08:00` や `21:30` のように 24 時間表記（HH:MM）で指定してください。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -86,14 +87,14 @@ export const digestCommand: SlashCommand = {
         await interaction.reply({
           content:
             "このチャンネルにはデイリーダイジェストが設定されていません（`/digest set` で設定できます）。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
 
       await interaction.reply({
         content: `📰 **このチャンネルのデイリーダイジェスト設定**\n• **毎日投稿時刻**: ${current.time}\n• **内容**: ${current.topic}\n• **最終配信日**: ${current.lastSentDate ?? "まだ未配信"}`,
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -104,7 +105,7 @@ export const digestCommand: SlashCommand = {
         content: removed
           ? "🛑 このチャンネルのデイリーダイジェストを停止しました。"
           : "このチャンネルには設定中のデイリーダイジェストはありませんでした。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -115,7 +116,7 @@ export const digestCommand: SlashCommand = {
         await interaction.reply({
           content:
             "先に `/digest set` で配信内容を設定してから `/digest now` を実行してください。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }

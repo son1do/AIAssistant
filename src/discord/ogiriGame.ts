@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   ActionRowBuilder,
   AttachmentBuilder,
   ButtonBuilder,
@@ -420,7 +421,7 @@ export async function handleOgiriButton(
     await interaction.reply({
       content:
         "この大喜利バトルはすでに終了しています（`/ogiri start` で新しく始められます）。",
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }
@@ -431,7 +432,7 @@ export async function handleOgiriButton(
     if (session.phase !== "collecting") {
       await interaction.reply({
         content: "すでに締切が終了しています！",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -463,7 +464,7 @@ export async function handleOgiriButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "お題を変更できるのは主催者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -514,7 +515,7 @@ export async function handleOgiriButton(
       console.error("Gemini API error (/ogiri reroll):", error);
       await interaction.followUp({
         content: formatErrorMessage(error),
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     } finally {
       session.judging = false;
@@ -526,7 +527,7 @@ export async function handleOgiriButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "締切ボタンは主催者のみ押せます。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -539,7 +540,7 @@ export async function handleOgiriButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "審査員を変更できるのは主催者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -566,7 +567,7 @@ export async function handleOgiriButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "モードを変更できるのは主催者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -640,7 +641,7 @@ export async function handleOgiriButton(
       console.error("Gemini API error (/ogiri next):", error);
       await interaction.followUp({
         content: formatErrorMessage(error),
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     } finally {
       session.judging = false;
@@ -652,7 +653,7 @@ export async function handleOgiriButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "終了できるのは主催者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -711,7 +712,7 @@ export async function handleOgiriModal(
   if (!session || session.phase !== "collecting" || session.judging) {
     await interaction.reply({
       content: "すでに締切が終了しています！",
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }
@@ -720,7 +721,7 @@ export async function handleOgiriModal(
   if (!answer) {
     await interaction.reply({
       content: "ボケを入力してください。",
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }
@@ -737,7 +738,7 @@ export async function handleOgiriModal(
     content: isUpdate
       ? `🎤 ボケを更新しました！\n> 「${answer}」`
       : `🎤 ボケを受け付けました！（結果発表まで他の人には見えません）\n> 「${answer}」`,
-    ephemeral: true,
+    flags: MessageFlags.Ephemeral,
   });
 
   if (session.boardMessage) {

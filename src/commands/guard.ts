@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   PermissionFlagsBits,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
@@ -44,7 +45,7 @@ export const guardCommand: SlashCommand = {
     if (!interaction.guildId) {
       await interaction.reply({
         content: "このコマンドはサーバー内でのみ実行できます。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -53,7 +54,7 @@ export const guardCommand: SlashCommand = {
       await interaction.reply({
         content:
           "🔐 `/guard` はサーバー管理者（サーバー管理権限）または Bot オーナーのみ操作できます。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -71,7 +72,7 @@ export const guardCommand: SlashCommand = {
           "**管理者 / Bot オーナー限定となるコマンド:**",
           ...ADMIN_GUARDED_COMMAND_LIST.map((line) => `• ${line}`),
         ].join("\n"),
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -82,7 +83,7 @@ export const guardCommand: SlashCommand = {
         content: changed
           ? "🔓 このサーバーの設定系コマンド権限ガードを **OFF** にしました（全メンバーが実行できます）。"
           : "🔓 このサーバーの権限ガードはすでに **OFF** です。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -95,7 +96,7 @@ export const guardCommand: SlashCommand = {
         "**ガード対象コマンド:**",
         ...ADMIN_GUARDED_COMMAND_LIST.map((line) => `• ${line}`),
       ].join("\n"),
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   },
 };

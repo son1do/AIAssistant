@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   AttachmentBuilder,
   EmbedBuilder,
   SlashCommandBuilder,
@@ -51,7 +52,7 @@ export const appraiseCommand: SlashCommand = {
       await interaction.reply({
         content:
           "画像ファイル（PNG / JPEG / WebP / GIF）を添付して実行してください！",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }

@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
 } from "discord.js";
@@ -51,7 +52,7 @@ export const itoCommand: SlashCommand = {
         await interaction.reply({
           content:
             "このチャンネルではすでに ito が進行中です！中止するには `/ito cancel` を実行してください。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -104,7 +105,7 @@ export const itoCommand: SlashCommand = {
         content: ended
           ? "🛑 進行中の ito を中止しました。"
           : "このチャンネルで進行中の ito はありません。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     }
   },

@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
@@ -199,7 +200,7 @@ export async function handleQuickLauncherButton(
   if (interaction.customId === LAUNCHER_BTN_GAMES) {
     await interaction.reply({
       embeds: [buildQuickLauncherGamesEmbed()],
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }
@@ -207,7 +208,7 @@ export async function handleQuickLauncherButton(
   if (interaction.customId === LAUNCHER_BTN_SETTINGS) {
     await interaction.reply({
       embeds: [buildQuickLauncherSettingsEmbed(interaction.channelId)],
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }
@@ -215,7 +216,7 @@ export async function handleQuickLauncherButton(
   if (interaction.customId === LAUNCHER_BTN_HELP) {
     await interaction.reply({
       embeds: [buildQuickLauncherHelpEmbed()],
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }
@@ -234,7 +235,7 @@ export async function handleQuickLauncherModal(
   if (!prompt) {
     await interaction.reply({
       content: "質問内容を入力してください。",
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }

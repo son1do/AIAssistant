@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   EmbedBuilder,
   PermissionFlagsBits,
   SlashCommandBuilder,
@@ -157,7 +158,7 @@ export const quoteCommand: SlashCommand = {
           content: author
             ? `**${author.displayName || author.username}** の名言はまだクリップされていません。`
             : `まだサーバー名言が登録されていません。名言に ⭐ を **${threshold}個** 以上付けると自動保存されます！`,
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -185,7 +186,7 @@ export const quoteCommand: SlashCommand = {
       if (list.length === 0) {
         await interaction.reply({
           content: "該当する名言が見つかりませんでした。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -204,7 +205,7 @@ export const quoteCommand: SlashCommand = {
           text: `自動クリップ条件: ⭐ ${getGuildQuoteThreshold(scopeId)}件以上｜ランダム表示は /quote random`,
         });
 
-      await interaction.reply({ embeds: [embed], ephemeral: true });
+      await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
       return;
     }
 
@@ -214,7 +215,7 @@ export const quoteCommand: SlashCommand = {
       if (!target) {
         await interaction.reply({
           content: `ID \`${id}\` の名言が見つかりませんでした。`,
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -228,7 +229,7 @@ export const quoteCommand: SlashCommand = {
         await interaction.reply({
           content:
             "名言の削除は発言者本人またはメッセージ管理権限者のみ実行できます。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -236,7 +237,7 @@ export const quoteCommand: SlashCommand = {
       removeGuildQuote(scopeId, id);
       await interaction.reply({
         content: `🗑️ 名言 \`${id}\`（**${target.authorName}**）を削除しました。`,
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -247,7 +248,7 @@ export const quoteCommand: SlashCommand = {
       const current = getGuildQuoteThreshold(scopeId);
       await interaction.reply({
         content: `⭐ 現在の自動名言クリップ条件: **⭐ ${current} 件以上**（変更は \`/quote config threshold:<数>\`）`,
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -258,7 +259,7 @@ export const quoteCommand: SlashCommand = {
     ) {
       await interaction.reply({
         content: "しきい値の変更はサーバー管理権限者のみ実行できます。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -266,7 +267,7 @@ export const quoteCommand: SlashCommand = {
     setGuildQuoteThreshold(scopeId, threshold);
     await interaction.reply({
       content: `✅ 自動名言クリップの必要 ⭐ 数を **${threshold} 件以上** に設定しました！`,
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   },
 };

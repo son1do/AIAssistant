@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
 } from "discord.js";
@@ -46,7 +47,7 @@ export const codenamesCommand: SlashCommand = {
         await interaction.reply({
           content:
             "このチャンネルではすでにコードネームが進行中です！中止するには `/codenames cancel` を実行してください。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -79,7 +80,7 @@ export const codenamesCommand: SlashCommand = {
         content: ended
           ? "🛑 進行中のコードネームを中止しました。"
           : "このチャンネルで進行中のコードネームはありません。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     }
   },

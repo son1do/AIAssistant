@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   ChannelType,
   EmbedBuilder,
   SlashCommandBuilder,
@@ -59,7 +60,7 @@ export const akinatorCommand: SlashCommand = {
         await interaction.reply({
           content:
             "このチャンネルではすでにゲームが進行中です！終了したい場合は `/akinator giveup` を実行してください。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -167,7 +168,7 @@ export const akinatorCommand: SlashCommand = {
         await interaction.reply({
           content:
             "このチャンネルで進行中のゲームはありません（`/akinator start` で始められます）。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -175,7 +176,7 @@ export const akinatorCommand: SlashCommand = {
       if (session.hintUsedCount >= session.hints.length) {
         await interaction.reply({
           content: "ヒントは3つすべて出し切りました！",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -194,7 +195,7 @@ export const akinatorCommand: SlashCommand = {
       if (!ended) {
         await interaction.reply({
           content: "このチャンネルで進行中のゲームはありません。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }

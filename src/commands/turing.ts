@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
 } from "discord.js";
@@ -66,7 +67,7 @@ export const turingCommand: SlashCommand = {
         await interaction.reply({
           content:
             "このチャンネルではすでにAIなりすまし当てゲームが進行中です！中止するには `/turing cancel` を実行してください。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -83,7 +84,7 @@ export const turingCommand: SlashCommand = {
         await interaction.reply({
           content:
             "時間の形式を認識できませんでした。\n例: `60s` / `10m` / `3h` / `21:00`",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -92,7 +93,7 @@ export const turingCommand: SlashCommand = {
       if (durationMs < MIN_DURATION_MS || durationMs > MAX_DURATION_MS) {
         await interaction.reply({
           content: "受付時間は **20秒〜7日以内** で指定してください。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -138,7 +139,7 @@ export const turingCommand: SlashCommand = {
         content: ended
           ? "🛑 進行中の AI なりすまし当てゲームを中止しました。"
           : "このチャンネルで進行中のゲームはありません。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     }
   },

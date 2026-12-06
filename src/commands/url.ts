@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
 } from "discord.js";
@@ -63,7 +64,7 @@ export const urlCommand: SlashCommand = {
       await interaction.reply({
         content:
           "有効な URL（`http://` または `https://` で始まる形式）を指定してください。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }

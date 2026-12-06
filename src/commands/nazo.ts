@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
 } from "discord.js";
@@ -54,7 +55,7 @@ export const nazoCommand: SlashCommand = {
         await interaction.reply({
           content:
             "このチャンネルではすでに謎解きが出題中です！中止するには `/nazo cancel` を実行してください。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -93,7 +94,7 @@ export const nazoCommand: SlashCommand = {
         content: ended
           ? `🛑 出題中の謎解きを中止しました（正解は **${ended.puzzle.answer}** でした）。`
           : "このチャンネルで出題中の謎解きはありません。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     }
   },

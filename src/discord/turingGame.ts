@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
@@ -297,7 +298,7 @@ export async function handleTuringButton(
     await interaction.reply({
       content:
         "このゲームはすでに終了しています（`/turing start` で新しく始められます）。",
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }
@@ -308,7 +309,7 @@ export async function handleTuringButton(
     if (session.phase !== "collecting") {
       await interaction.reply({
         content: "すでに回答受付は終了しています！",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -317,7 +318,7 @@ export async function handleTuringButton(
     if (!existing && session.humanEntries.size >= MAX_HUMAN_ANSWERS) {
       await interaction.reply({
         content: `定員（${MAX_HUMAN_ANSWERS}人）に達しています。`,
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -348,7 +349,7 @@ export async function handleTuringButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "締切ボタンは主催者のみ押せます。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -361,7 +362,7 @@ export async function handleTuringButton(
     if (session.phase !== "voting") {
       await interaction.reply({
         content: "現在は投票受付中ではありません。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -374,7 +375,7 @@ export async function handleTuringButton(
     session.votes.set(userId, idx);
     await interaction.reply({
       content: `🗳️ **${idx + 1}番** を AI だと予想して投票しました！（結果発表まで変更できます）`,
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
 
     // 回答者全員が投票し終わったら自動開示
@@ -398,7 +399,7 @@ export async function handleTuringButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "結果発表できるのは主催者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -420,7 +421,7 @@ export async function handleTuringModal(
   if (!session || session.phase !== "collecting") {
     await interaction.reply({
       content: "すでに回答受付は終了しています！",
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }
@@ -429,7 +430,7 @@ export async function handleTuringModal(
   if (!answer) {
     await interaction.reply({
       content: "回答を入力してください。",
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }
@@ -446,7 +447,7 @@ export async function handleTuringModal(
     content: isUpdate
       ? `✏️ 回答を更新しました！\n> 「${answer}」`
       : `✏️ 匿名回答を受け付けました！（シャッフル公開まで他の人には見えません）\n> 「${answer}」`,
-    ephemeral: true,
+    flags: MessageFlags.Ephemeral,
   });
 
   if (session.boardMessage) {

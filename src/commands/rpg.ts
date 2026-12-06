@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   ChannelType,
   EmbedBuilder,
   SlashCommandBuilder,
@@ -64,7 +65,7 @@ export const rpgCommand: SlashCommand = {
         await interaction.reply({
           content:
             "このチャンネルではすでに冒険が進行中です！終了するには `/rpg end` を実行してください。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -151,7 +152,7 @@ export const rpgCommand: SlashCommand = {
         await interaction.reply({
           content:
             "このチャンネルで進行中の冒険はありません（`/rpg start` で始められます）。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -174,7 +175,7 @@ export const rpgCommand: SlashCommand = {
           { name: "🎯 目標", value: session.goal },
         );
 
-      await interaction.reply({ embeds: [embed], ephemeral: true });
+      await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
       return;
     }
 
@@ -183,7 +184,7 @@ export const rpgCommand: SlashCommand = {
       if (!ended) {
         await interaction.reply({
           content: "このチャンネルで進行中の冒険はありません。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }

@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   EmbedBuilder,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
@@ -113,7 +114,7 @@ export const ogiriCommand: SlashCommand = {
         await interaction.reply({
           content:
             "このチャンネルではすでに大喜利バトルが進行中です！中止するには `/ogiri cancel` を実行してください。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -135,7 +136,7 @@ export const ogiriCommand: SlashCommand = {
       ) {
         await interaction.reply({
           content: "添付ファイルは画像（PNG / JPEG / WebP / GIF）を指定してください。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -149,7 +150,7 @@ export const ogiriCommand: SlashCommand = {
         await interaction.reply({
           content:
             "時間の形式を認識できませんでした。\n例: `60s` / `30m` / `3h` / `24h` / `21:00` / `12/01 21:00`",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -158,7 +159,7 @@ export const ogiriCommand: SlashCommand = {
       if (durationMs < MIN_DURATION_MS || durationMs > MAX_DURATION_MS) {
         await interaction.reply({
           content: "受付時間は **20秒〜7日以内** で指定してください。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -243,7 +244,7 @@ export const ogiriCommand: SlashCommand = {
         await interaction.reply({
           content:
             "まだ大喜利の戦績データがありません！`/ogiri start` で遊ぶと自動で記録されます。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -253,7 +254,7 @@ export const ogiriCommand: SlashCommand = {
         if (idx === -1) {
           await interaction.reply({
             content: `**${targetUser.displayName || targetUser.username}** さんの大喜利戦績はまだありません。`,
-            ephemeral: true,
+            flags: MessageFlags.Ephemeral,
           });
           return;
         }
@@ -339,7 +340,7 @@ export const ogiriCommand: SlashCommand = {
         content: ended
           ? "🛑 進行中の大喜利バトルを中止しました。"
           : "このチャンネルで進行中の大喜利バトルはありません。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     }
   },

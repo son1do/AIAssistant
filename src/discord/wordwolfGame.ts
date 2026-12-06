@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
@@ -295,7 +296,7 @@ export async function handleWordWolfButton(
     await interaction.reply({
       content:
         "このワードウルフはすでに終了しています（`/wordwolf start` で新しく始められます）。",
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }
@@ -308,7 +309,7 @@ export async function handleWordWolfButton(
     if (session.phase !== "lobby") {
       await interaction.reply({
         content: "すでにゲームが始まっています。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -319,7 +320,7 @@ export async function handleWordWolfButton(
       if (session.players.size >= MAX_PLAYERS) {
         await interaction.reply({
           content: `定員（${MAX_PLAYERS}人）に達しています。`,
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return true;
       }
@@ -338,7 +339,7 @@ export async function handleWordWolfButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "中止できるのは主催者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -356,7 +357,7 @@ export async function handleWordWolfButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "ゲームを開始できるのは主催者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -367,7 +368,7 @@ export async function handleWordWolfButton(
     if (session.players.size < MIN_PLAYERS) {
       await interaction.reply({
         content: `開始するには最低 ${MIN_PLAYERS} 人の参加者が必要です。`,
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -402,7 +403,7 @@ export async function handleWordWolfButton(
       console.error("Gemini API error (/wordwolf begin):", error);
       await interaction.followUp({
         content: formatErrorMessage(error),
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     } finally {
       session.busy = false;
@@ -415,7 +416,7 @@ export async function handleWordWolfButton(
     if (!session.players.has(userId)) {
       await interaction.reply({
         content: "この回の参加者ではないため、お題は確認できません。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -424,7 +425,7 @@ export async function handleWordWolfButton(
       : session.majorityWord;
     await interaction.reply({
       content: `🤫 **あなたのお題**: **「${word}」**\n（※自分が市民かウルフかは分かりません！）`,
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }
@@ -434,7 +435,7 @@ export async function handleWordWolfButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "投票へ進められるのは主催者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -448,14 +449,14 @@ export async function handleWordWolfButton(
     if (session.phase !== "voting") {
       await interaction.reply({
         content: "現在は投票受付中ではありません。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
     if (!session.players.has(userId)) {
       await interaction.reply({
         content: "この回の参加者のみ投票できます。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -467,7 +468,7 @@ export async function handleWordWolfButton(
     session.votes.set(userId, targetId);
     await interaction.reply({
       content: `🗳️ **${targetPlayer.displayName}** さんに投票しました！（結果発表まで変更できます）`,
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
 
     if (session.votes.size >= session.players.size) {
@@ -488,7 +489,7 @@ export async function handleWordWolfButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "結果発表できるのは主催者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }

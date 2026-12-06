@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
 } from "discord.js";
@@ -60,7 +61,7 @@ export const personaCommand: SlashCommand = {
     const current = getChannelPersona(interaction.channelId);
     await interaction.reply({
       content: `🎭 現在のこのチャンネルのキャラ: **${current.label}**\n> ${current.instruction}`,
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   },
 };

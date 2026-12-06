@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
@@ -294,7 +295,7 @@ export async function handleSynchroButton(
     await interaction.reply({
       content:
         "この全員一致チャレンジはすでに終了しています（`/synchro start` で新しく始められます）。",
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }
@@ -306,7 +307,7 @@ export async function handleSynchroButton(
     if (session.phase !== "collecting") {
       await interaction.reply({
         content: "このお題の受付は終了しています！",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -361,7 +362,7 @@ export async function handleSynchroButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "お題を変更できるのは主催者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -392,7 +393,7 @@ export async function handleSynchroButton(
       console.error("Gemini API error (/synchro reroll):", error);
       await interaction.followUp({
         content: formatErrorMessage(error),
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     } finally {
       session.busy = false;
@@ -405,7 +406,7 @@ export async function handleSynchroButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "一斉オープンできるのは主催者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -416,7 +417,7 @@ export async function handleSynchroButton(
     if (session.entries.size < 2) {
       await interaction.reply({
         content: "オープンするには最低 2 人の回答が必要です。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -577,7 +578,7 @@ export async function handleSynchroButton(
       console.error("Gemini API error (/synchro reveal):", error);
       await interaction.followUp({
         content: formatErrorMessage(error),
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     } finally {
       session.busy = false;
@@ -590,7 +591,7 @@ export async function handleSynchroButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "モードを切り替えられるのは主催者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -611,7 +612,7 @@ export async function handleSynchroButton(
     if (session.phase !== "revealed" || session.busy) {
       await interaction.reply({
         content: "現在は次のお題を入力できるタイミングではありません。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -676,7 +677,7 @@ export async function handleSynchroButton(
       console.error("Gemini API error (/synchro next):", error);
       await interaction.followUp({
         content: formatErrorMessage(error),
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     } finally {
       session.busy = false;
@@ -689,7 +690,7 @@ export async function handleSynchroButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "終了できるのは主催者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -741,7 +742,7 @@ export async function handleSynchroModal(
     if (!session || session.phase !== "revealed" || session.busy) {
       await interaction.reply({
         content: "現在は次のお題を設定できるタイミングではありません。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -752,7 +753,7 @@ export async function handleSynchroModal(
     if (!customTopic) {
       await interaction.reply({
         content: "お題を入力してください。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -779,7 +780,7 @@ export async function handleSynchroModal(
 
       await interaction.reply({
         content: `📝 お題 **「${customTopic}」** で Round ${session.round} を開始しました！`,
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     } finally {
       session.busy = false;
@@ -790,7 +791,7 @@ export async function handleSynchroModal(
   if (!session || session.phase !== "collecting") {
     await interaction.reply({
       content: "このお題の回答受付は終了しています！",
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }
@@ -801,7 +802,7 @@ export async function handleSynchroModal(
   if (!answer) {
     await interaction.reply({
       content: "回答を入力してください。",
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }
@@ -820,7 +821,7 @@ export async function handleSynchroModal(
     content: isUpdate
       ? `✏️ 回答を **「${answer}」** に変更しました！${reasonSuffix}`
       : `✏️ **「${answer}」** で回答を受け付けました！（オープンまで他の人には見えません）${reasonSuffix}`,
-    ephemeral: true,
+    flags: MessageFlags.Ephemeral,
   });
 
   if (session.boardMessage) {

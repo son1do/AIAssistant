@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   ActionRowBuilder,
   AttachmentBuilder,
   ButtonBuilder,
@@ -260,7 +261,7 @@ export async function handleAnisonButton(
     await interaction.reply({
       content:
         "このアニソン当てクイズはすでに終了しています（`/anison start` で新しく始められます）。",
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }
@@ -273,7 +274,7 @@ export async function handleAnisonButton(
     if (session.phase !== "answering") {
       await interaction.reply({
         content: "すでにこの問題の締切は終了しています！",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -294,7 +295,7 @@ export async function handleAnisonButton(
       content: isUpdate
         ? `🎧 回答を **${LABELS[idx]}. ${session.choices[idx]}** に変更しました！`
         : `🎧 **${LABELS[idx]}. ${session.choices[idx]}** を選択しました！（締切まで変更OK）`,
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
 
     if (session.boardMessage) {
@@ -313,7 +314,7 @@ export async function handleAnisonButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "締切ボタンは主催者のみ押せます。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -371,7 +372,7 @@ export async function handleAnisonButton(
       console.error("Anison next error:", error);
       await interaction.followUp({
         content: formatErrorMessage(error),
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     } finally {
       session.busy = false;
@@ -384,7 +385,7 @@ export async function handleAnisonButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "終了できるのは主催者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }

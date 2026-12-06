@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   ChannelType,
   EmbedBuilder,
   SlashCommandBuilder,
@@ -58,7 +59,7 @@ export const turtleCommand: SlashCommand = {
         await interaction.reply({
           content:
             "このチャンネルではすでにウミガメのスープが進行中です！終了するには `/turtle giveup` を実行してください。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -141,7 +142,7 @@ export const turtleCommand: SlashCommand = {
         await interaction.reply({
           content:
             "このチャンネルで進行中のウミガメのスープはありません（`/turtle start` で始められます）。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -149,7 +150,7 @@ export const turtleCommand: SlashCommand = {
       if (session.hintUsedCount >= session.hints.length) {
         await interaction.reply({
           content: "ヒントは3つすべて出し切りました！",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -168,7 +169,7 @@ export const turtleCommand: SlashCommand = {
       if (!ended) {
         await interaction.reply({
           content: "このチャンネルで進行中のウミガメのスープはありません。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }

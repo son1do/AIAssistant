@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
@@ -396,7 +397,7 @@ export async function handleBluffButton(
     await interaction.reply({
       content:
         "このたほいやはすでに終了しています（`/bluff start` で新しく始められます）。",
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }
@@ -407,7 +408,7 @@ export async function handleBluffButton(
     if (session.phase !== "collecting") {
       await interaction.reply({
         content: "すでに回答受付は終了しています！",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -416,7 +417,7 @@ export async function handleBluffButton(
     if (!existing && session.entries.size >= MAX_HUMAN_BLUFFS) {
       await interaction.reply({
         content: `定員（${MAX_HUMAN_BLUFFS}人）に達しています。`,
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -448,7 +449,7 @@ export async function handleBluffButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "締切ボタンは主催者のみ押せます。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -461,7 +462,7 @@ export async function handleBluffButton(
     if (session.phase !== "voting") {
       await interaction.reply({
         content: "現在は投票受付中ではありません。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -474,7 +475,7 @@ export async function handleBluffButton(
       await interaction.reply({
         content:
           "🚫 自分が書いた嘘の意味には投票できません！他の番号を選んでください。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -482,7 +483,7 @@ export async function handleBluffButton(
     session.votes.set(userId, idx);
     await interaction.reply({
       content: `🗳️ **${idx + 1}番** を本物の意味だと予想して投票しました！（結果発表まで変更できます）`,
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
 
     const allSubmittersVoted = [...session.entries.keys()].every((id) =>
@@ -505,7 +506,7 @@ export async function handleBluffButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "結果発表できるのは主催者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -556,7 +557,7 @@ export async function handleBluffButton(
       console.error("Gemini API error (/bluff next):", error);
       await interaction.followUp({
         content: formatErrorMessage(error),
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     } finally {
       session.busy = false;
@@ -568,7 +569,7 @@ export async function handleBluffButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "終了できるのは主催者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -609,7 +610,7 @@ export async function handleBluffModal(
   if (!session || session.phase !== "collecting") {
     await interaction.reply({
       content: "すでに回答受付は終了しています！",
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }
@@ -618,7 +619,7 @@ export async function handleBluffModal(
   if (!meaning) {
     await interaction.reply({
       content: "意味を入力してください。",
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }
@@ -635,7 +636,7 @@ export async function handleBluffModal(
     content: isUpdate
       ? `🤥 嘘の意味を更新しました！\n> ${meaning}`
       : `🤥 嘘の意味を受け付けました！（公開まで他の人には見えません）\n> ${meaning}`,
-    ephemeral: true,
+    flags: MessageFlags.Ephemeral,
   });
 
   if (session.boardMessage) {

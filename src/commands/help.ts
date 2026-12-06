@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   EmbedBuilder,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
@@ -118,6 +119,6 @@ export const helpCommand: SlashCommand = {
         },
       );
 
-    await interaction.reply({ embeds: [embed], ephemeral: !isPublic });
+    await interaction.reply({ embeds: [embed], flags: isPublic ? undefined : MessageFlags.Ephemeral });
   },
 };

@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
@@ -193,7 +194,7 @@ export async function handleNazoButton(
     await interaction.reply({
       content:
         "この謎解きはすでに終了しています（`/nazo start` で新しく出題できます）。",
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }
@@ -202,7 +203,7 @@ export async function handleNazoButton(
     if (session.hintUsedCount >= session.puzzle.hints.length) {
       await interaction.reply({
         content: "ヒントはすべて公開済みです！",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }

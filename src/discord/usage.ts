@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   ActionRowBuilder,
   AttachmentBuilder,
   ButtonBuilder,
@@ -785,7 +786,7 @@ export async function handleUsageButton(
     if (files.length === 0) {
       await interaction.reply({
         content: `**${monthKey}** の出力対象データはまだありません。`,
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -793,7 +794,7 @@ export async function handleUsageButton(
     await interaction.reply({
       content: `📁 **${monthKey}** の使用量 CSV（${summaryParts.join("・")}）を出力しました（Excel でそのまま開けます）。`,
       files,
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }

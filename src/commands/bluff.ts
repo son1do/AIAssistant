@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
 } from "discord.js";
@@ -59,7 +60,7 @@ export const bluffCommand: SlashCommand = {
         await interaction.reply({
           content:
             "このチャンネルではすでにたほいやが進行中です！中止するには `/bluff cancel` を実行してください。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -74,7 +75,7 @@ export const bluffCommand: SlashCommand = {
         await interaction.reply({
           content:
             "時間の形式を認識できませんでした。\n例: `60s` / `10m` / `3h` / `21:00`",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -83,7 +84,7 @@ export const bluffCommand: SlashCommand = {
       if (durationMs < MIN_DURATION_MS || durationMs > MAX_DURATION_MS) {
         await interaction.reply({
           content: "受付時間は **20秒〜7日以内** で指定してください。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -134,7 +135,7 @@ export const bluffCommand: SlashCommand = {
         content: ended
           ? `🛑 たほいやを中止しました（**${ended.word.word}** の本物の意味: ${ended.word.realMeaning}）。`
           : "このチャンネルで進行中のたほいやはありません。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     }
   },

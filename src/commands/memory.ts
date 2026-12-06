@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import {
+  MessageFlags,
   SlashCommandBuilder,
   type ApplicationCommandOptionChoiceData,
   type AutocompleteInteraction,
@@ -103,7 +104,7 @@ export const memoryCommand: SlashCommand = {
       if (existing.length >= MAX_MEMORIES_PER_CHANNEL) {
         await interaction.reply({
           content: `1チャンネルに登録できるメモは最大 ${MAX_MEMORIES_PER_CHANNEL} 件までです。不要なものを \`/memory remove\` で削除してください。`,
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -129,7 +130,7 @@ export const memoryCommand: SlashCommand = {
         await interaction.reply({
           content:
             "このチャンネルに登録されているメモはありません（`/memory add` で登録できます）。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -137,7 +138,7 @@ export const memoryCommand: SlashCommand = {
       const lines = list.map((m) => `• \`${m.id}\` — ${m.text}`);
       await interaction.reply({
         content: `🧠 **このチャンネルの記憶メモ（${list.length}件）**\n${lines.join("\n")}`,
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -148,14 +149,14 @@ export const memoryCommand: SlashCommand = {
       if (!removed) {
         await interaction.reply({
           content: `ID \`${id}\` のメモが見つかりませんでした（\`/memory list\` で確認できます）。`,
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
 
       await interaction.reply({
         content: `🗑️ メモ \`${removed.id}\`（「${removed.text}」）を削除しました。`,
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -167,7 +168,7 @@ export const memoryCommand: SlashCommand = {
           count > 0
             ? `🗑️ このチャンネルのメモをすべて削除しました（${count}件）。`
             : "削除するメモはありませんでした。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     }
   },

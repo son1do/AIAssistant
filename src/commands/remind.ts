@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import {
+  MessageFlags,
   SlashCommandBuilder,
   type ApplicationCommandOptionChoiceData,
   type AutocompleteInteraction,
@@ -124,7 +125,7 @@ export const remindCommand: SlashCommand = {
       if (existing.length >= MAX_REMINDERS_PER_USER) {
         await interaction.reply({
           content: `登録できるリマインダーは1人あたり最大 ${MAX_REMINDERS_PER_USER} 件までです。不要なものを \`/remind cancel\` で削除してください。`,
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -140,7 +141,7 @@ export const remindCommand: SlashCommand = {
         await interaction.reply({
           content:
             "時間の形式を認識できませんでした。\n例: `30m` / `1h30m` / `21:00` / `12/01 09:00` / `毎日 22:00` / `毎週月曜 09:00` / `毎月25日 10:00`",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -174,7 +175,7 @@ export const remindCommand: SlashCommand = {
       if (list.length === 0) {
         await interaction.reply({
           content: "現在登録中のリマインダーはありません。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -188,7 +189,7 @@ export const remindCommand: SlashCommand = {
 
       await interaction.reply({
         content: `⏰ **登録中のリマインダー（${list.length}件）**\n${lines.join("\n")}`,
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -202,7 +203,7 @@ export const remindCommand: SlashCommand = {
       if (!target) {
         await interaction.reply({
           content: `ID \`${id}\` のリマインダーが見つかりませんでした（\`/remind list\` で確認できます）。`,
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -210,7 +211,7 @@ export const remindCommand: SlashCommand = {
       removeReminder(target.id);
       await interaction.reply({
         content: `🗑️ リマインダー \`${target.id}\`（「${target.message}」）をキャンセルしました。`,
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     }
   },

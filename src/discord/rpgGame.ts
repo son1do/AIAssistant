@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
@@ -237,7 +238,7 @@ export async function handleRpgButton(
   if (!session) {
     await interaction.reply({
       content: "この冒険はすでに終了しています（`/rpg start` で新しく始められます）。",
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }
@@ -245,7 +246,7 @@ export async function handleRpgButton(
   if (session.busy) {
     await interaction.reply({
       content: "前の行動を処理中です。少しだけ待ってください！",
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }

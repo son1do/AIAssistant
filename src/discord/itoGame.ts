@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
@@ -238,7 +239,7 @@ export async function handleItoButton(
     await interaction.reply({
       content:
         "この ito はすでに終了しています（`/ito start` で新しく始められます）。",
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }
@@ -251,7 +252,7 @@ export async function handleItoButton(
     if (session.phase !== "lobby") {
       await interaction.reply({
         content: "すでにゲームが始まっています！",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -262,7 +263,7 @@ export async function handleItoButton(
       if (session.players.size >= MAX_PLAYERS) {
         await interaction.reply({
           content: `定員（${MAX_PLAYERS}人）に達しています。`,
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return true;
       }
@@ -281,7 +282,7 @@ export async function handleItoButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "中止できるのは主催者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -299,14 +300,14 @@ export async function handleItoButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "開始できるのは主催者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
     if (session.players.size < MIN_PLAYERS) {
       await interaction.reply({
         content: `開始するには最低 ${MIN_PLAYERS} 人の参加者が必要です。`,
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -336,13 +337,13 @@ export async function handleItoButton(
     if (!player) {
       await interaction.reply({
         content: "この回の参加者ではないため数字はありません。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
     await interaction.reply({
       content: `🤫 **あなたの数字**: **【${player.number}】**（1〜100）\nお題「${session.topic.topic}」に合わせて、数字を言わずに例えを考えてください！`,
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }
@@ -353,14 +354,14 @@ export async function handleItoButton(
     if (!player) {
       await interaction.reply({
         content: "この回の参加者のみ宣言できます。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
     if (session.playedOrder.includes(userId)) {
       await interaction.reply({
         content: "すでにカードを出しているため変更できません。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -394,14 +395,14 @@ export async function handleItoButton(
     if (!player) {
       await interaction.reply({
         content: "この回の参加者のみカードを出せます。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
     if (session.playedOrder.includes(userId)) {
       await interaction.reply({
         content: "あなたはすでにカードを出しています！",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -433,7 +434,7 @@ export async function handleItoModal(
   if (!session || session.phase !== "playing") {
     await interaction.reply({
       content: "すでにゲームは終了しています！",
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }
@@ -448,7 +449,7 @@ export async function handleItoModal(
 
   await interaction.reply({
     content: `💬 例えを **「${clue}」** に設定しました！ボードに反映しました。`,
-    ephemeral: true,
+    flags: MessageFlags.Ephemeral,
   });
 
   if (session.boardMessage) {

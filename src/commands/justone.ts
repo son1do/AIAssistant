@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
 } from "discord.js";
@@ -44,7 +45,7 @@ export const justoneCommand: SlashCommand = {
         await interaction.reply({
           content:
             "このチャンネルではすでにジャストワンが進行中です！中止するには `/justone cancel` を実行してください。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -83,7 +84,7 @@ export const justoneCommand: SlashCommand = {
         content: ended
           ? "🛑 進行中のジャストワンを中止しました。"
           : "このチャンネルで進行中のジャストワンはありません。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     }
   },

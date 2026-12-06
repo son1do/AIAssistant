@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   EmbedBuilder,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
@@ -98,7 +99,7 @@ export const synchroCommand: SlashCommand = {
         await interaction.reply({
           content:
             "このチャンネルではすでに全員一致チャレンジが進行中です！終了するには `/synchro cancel` を実行してください。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -161,7 +162,7 @@ export const synchroCommand: SlashCommand = {
         await interaction.reply({
           content:
             "まだ全員一致チャレンジの記録がありません！`/synchro start` で遊んで「🏁 ゲーム終了」すると記録されます。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -248,7 +249,7 @@ export const synchroCommand: SlashCommand = {
         content: ended
           ? "🛑 進行中の全員一致チャレンジを終了しました。"
           : "このチャンネルで進行中の全員一致チャレンジはありません。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     }
   },

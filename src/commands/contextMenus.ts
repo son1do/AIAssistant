@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   ApplicationCommandType,
   ContextMenuCommandBuilder,
   type MessageContextMenuCommandInteraction,
@@ -38,7 +39,7 @@ function createMessageActionCommand(
         await interaction.reply({
           content:
             "このメッセージには処理できるテキストが含まれていません（画像のみのメッセージ等は対象外です）。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -46,7 +47,7 @@ function createMessageActionCommand(
       console.log(
         `[Context: ${name}] 受信: ${interaction.user.tag} -> "${sourceText.slice(0, 40)}"`,
       );
-      await interaction.deferReply({ ephemeral: true });
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
       const updater = createStreamUpdater((content) =>
         interaction.editReply(content),
@@ -65,7 +66,7 @@ function createMessageActionCommand(
         const chunks = splitMessage(fullOutput);
         await interaction.editReply(chunks[0]);
         for (const chunk of chunks.slice(1)) {
-          await interaction.followUp({ content: chunk, ephemeral: true });
+          await interaction.followUp({ content: chunk, flags: MessageFlags.Ephemeral });
         }
         console.log(`[Context: ${name}] 返信完了 (${result.length}文字)`);
       } catch (error) {
@@ -104,12 +105,12 @@ export const messageContextCommands: MessageContextCommand[] = [
         await interaction.reply({
           content:
             "このメッセージには対応する音声ファイル（ボイスメッセージ / `.mp3` / `.ogg` / `.wav` / `.m4a` 等）が含まれていません。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
 
-      await interaction.deferReply({ ephemeral: true });
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       const updater = createStreamUpdater((content) =>
         interaction.editReply(content),
       );
@@ -134,7 +135,7 @@ export const messageContextCommands: MessageContextCommand[] = [
         const chunks = splitMessage(result);
         await interaction.editReply(chunks[0]);
         for (const chunk of chunks.slice(1)) {
-          await interaction.followUp({ content: chunk, ephemeral: true });
+          await interaction.followUp({ content: chunk, flags: MessageFlags.Ephemeral });
         }
       } catch (error) {
         await updater.stop();

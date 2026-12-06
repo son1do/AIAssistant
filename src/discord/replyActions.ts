@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
@@ -117,7 +118,7 @@ export async function handleReplyActionButton(
     if (!isOwner && !isAdmin) {
       await interaction.reply({
         content: "この返信は質問した本人（またはメッセージ管理権限者）のみ削除できます。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -128,13 +129,13 @@ export async function handleReplyActionButton(
       if (!interaction.replied && !interaction.deferred) {
         await interaction.reply({
           content: "🗑️ 返信を削除しました。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
       }
     } catch {
       await interaction.reply({
         content: "返信の削除に失敗しました（すでに削除済みの可能性があります）。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     }
     return true;
@@ -145,12 +146,12 @@ export async function handleReplyActionButton(
     if (!sourceText) {
       await interaction.reply({
         content: "このメッセージには処理できるテキストが含まれていません。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
 
-    await interaction.deferReply({ ephemeral: true });
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const updater = createStreamUpdater((content) =>
       interaction.editReply(content),
     );
@@ -169,7 +170,7 @@ export async function handleReplyActionButton(
       const chunks = splitMessage(`${header}\n\n${result}`);
       await interaction.editReply(chunks[0]);
       for (const chunk of chunks.slice(1)) {
-        await interaction.followUp({ content: chunk, ephemeral: true });
+        await interaction.followUp({ content: chunk, flags: MessageFlags.Ephemeral });
       }
     } catch (error) {
       await updater.stop();
@@ -183,7 +184,7 @@ export async function handleReplyActionButton(
   if (interaction.user.id !== ownerUserId) {
     await interaction.reply({
       content: "回答の再生成は質問した本人のみ実行できます。",
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }
@@ -193,7 +194,7 @@ export async function handleReplyActionButton(
     await interaction.reply({
       content:
         "再起動または有効期限切れ（6時間）のため再生成できません。もう一度質問してください。",
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }
@@ -237,7 +238,7 @@ export async function handleReplyActionButton(
     console.error("Gemini API error (replyAction:regen):", error);
     await interaction.followUp({
       content: formatErrorMessage(error),
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   }
   return true;

@@ -1,4 +1,4 @@
-import { Client, Events, GatewayIntentBits, Partials } from "discord.js";
+import { MessageFlags, Client, Events, GatewayIntentBits, Partials } from "discord.js";
 import {
   dispatchAutocomplete,
   dispatchMessageContextMenu,
@@ -176,7 +176,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
           await interaction.reply({
             content:
               "🔕 このチャンネルは現在 Bot ミュート中です（解除するには `/mute off` を実行してください）。",
-            ephemeral: true,
+            flags: MessageFlags.Ephemeral,
           });
           return;
         }
@@ -192,7 +192,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
             await interaction.reply({
               content:
                 "🔐 このサーバーでは設定系コマンドの権限ガードが有効です（サーバー管理者または Bot オーナーのみ実行できます）。",
-              ephemeral: true,
+              flags: MessageFlags.Ephemeral,
             });
             return;
           }
@@ -214,7 +214,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
           await interaction.reply({
             content:
               "🔐 この操作はサーバー管理者または Bot オーナーのみ実行できます。",
-            ephemeral: true,
+            flags: MessageFlags.Ephemeral,
           });
           return;
         }
@@ -256,7 +256,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
         if (interaction.deferred || interaction.replied) {
           await interaction.editReply(msg).catch(() => {});
         } else {
-          await interaction.reply({ content: msg, ephemeral: true }).catch(() => {});
+          await interaction.reply({ content: msg, flags: MessageFlags.Ephemeral }).catch(() => {});
         }
       }
     }

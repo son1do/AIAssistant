@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   AttachmentBuilder,
   SlashCommandBuilder,
   type ApplicationCommandOptionChoiceData,
@@ -243,7 +244,7 @@ export const usageCommand: SlashCommand = {
       if (monthInput && !/^\d{4}-(0[1-9]|1[0-2])$/.test(monthInput)) {
         await interaction.reply({
           content: "月の形式が正しくありません。`YYYY-MM`（例: `2026-12`）で指定してください。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -268,7 +269,7 @@ export const usageCommand: SlashCommand = {
       const components = buildUsageReportComponents(monthKey, now);
 
       if (bucket.requests > 0) {
-        await interaction.deferReply({ ephemeral: !isPublic });
+        await interaction.deferReply({ flags: isPublic ? undefined : MessageFlags.Ephemeral });
         const aiComment = await generateUsageAiComment(periodLabel, bucket);
         const embed = buildUsageReportEmbed({
           title: `📊 Gemini API 使用量レポート（${monthKey}）`,
@@ -296,7 +297,7 @@ export const usageCommand: SlashCommand = {
         await interaction.reply({
           embeds: [embed],
           components,
-          ephemeral: !isPublic,
+          flags: isPublic ? undefined : MessageFlags.Ephemeral,
         });
       }
       return;
@@ -315,7 +316,7 @@ export const usageCommand: SlashCommand = {
         await interaction.reply({
           content:
             "月の形式が正しくありません。`YYYY-MM`（例: `2026-12`）で指定してください。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -333,7 +334,7 @@ export const usageCommand: SlashCommand = {
       if (result.rowCount === 0) {
         await interaction.reply({
           content: "出力対象の使用量データがまだありません。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -344,7 +345,7 @@ export const usageCommand: SlashCommand = {
       await interaction.reply({
         content: `📁 使用量データ（**${result.rowCount} 行**）を CSV で出力しました（Excel でそのまま開けます）。`,
         files: [file],
-        ephemeral: !isPublic,
+        flags: isPublic ? undefined : MessageFlags.Ephemeral,
       });
       return;
     }
@@ -361,7 +362,7 @@ export const usageCommand: SlashCommand = {
           await interaction.reply({
             content:
               "時刻の形式が正しくありません。`HH:MM`（例: `09:00` や `21:30`）で指定してください。",
-            ephemeral: true,
+            flags: MessageFlags.Ephemeral,
           });
           return;
         }
@@ -398,7 +399,7 @@ export const usageCommand: SlashCommand = {
             `• **利用 0 件スキップ**: ${skipIfEmpty ? "ON（利用なしなら通知しない）" : "OFF"}`,
             `💡 見た目の確認は \`/usage notify test\` で今すぐ試せます。`,
           ].join("\n"),
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -418,12 +419,12 @@ export const usageCommand: SlashCommand = {
         if (!cfg) {
           await interaction.reply({
             content: `${destLabel} には定期通知が設定されていません。先に \`/usage notify set\` で設定してください。`,
-            ephemeral: true,
+            flags: MessageFlags.Ephemeral,
           });
           return;
         }
 
-        await interaction.deferReply({ ephemeral: true });
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
         try {
           await sendUsageNotifyReport(interaction.client, cfg, {
             isTest: true,
@@ -466,7 +467,7 @@ export const usageCommand: SlashCommand = {
 
         await interaction.reply({
           content: `📊 **使用量レポート定期通知の設定状況**\n${lines.join("\n")}`,
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -487,7 +488,7 @@ export const usageCommand: SlashCommand = {
           content: removed
             ? `🛑 ${destLabel} の使用量レポート定期通知を解除しました。`
             : `${destLabel} には使用量レポートの定期通知は設定されていません。`,
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
       }
     }

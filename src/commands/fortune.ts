@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
 } from "discord.js";
@@ -42,11 +43,11 @@ export const fortuneCommand: SlashCommand = {
     const existing = getUserDailyFortune(interaction.user.id, dateKey);
     if (existing) {
       const embed = buildFortuneEmbed(userName, existing, true);
-      await interaction.reply({ embeds: [embed], ephemeral: !isPublic });
+      await interaction.reply({ embeds: [embed], flags: isPublic ? undefined : MessageFlags.Ephemeral });
       return;
     }
 
-    await interaction.deferReply({ ephemeral: !isPublic });
+    await interaction.deferReply({ flags: isPublic ? undefined : MessageFlags.Ephemeral });
     try {
       const rank = rollFortuneRank();
       const generated = await generateDailyFortuneContent(

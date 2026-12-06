@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
 } from "discord.js";
@@ -52,7 +53,7 @@ export const wordwolfCommand: SlashCommand = {
         await interaction.reply({
           content:
             "このチャンネルではすでにワードウルフが進行中です！終了するには `/wordwolf cancel` を実行してください。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -94,7 +95,7 @@ export const wordwolfCommand: SlashCommand = {
         content: ended
           ? "🛑 進行中のワードウルフを終了しました。"
           : "このチャンネルで進行中のワードウルフはありません。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     }
   },

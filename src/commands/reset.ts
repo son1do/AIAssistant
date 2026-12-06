@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
 } from "discord.js";
@@ -16,7 +17,7 @@ export const resetCommand: SlashCommand = {
       content: cleared
         ? "このチャンネルの会話履歴をリセットしました。"
         : "リセットする会話履歴はありませんでした。",
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   },
 };

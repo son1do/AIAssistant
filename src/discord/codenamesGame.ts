@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
@@ -293,7 +294,7 @@ export async function handleCodenamesButton(
     await interaction.reply({
       content:
         "このコードネームはすでに終了しています（`/codenames start` で新しく始められます）。",
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }
@@ -328,7 +329,7 @@ export async function handleCodenamesButton(
       console.error("Gemini API error (/codenames rematch):", error);
       await interaction.followUp({
         content: formatErrorMessage(error),
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     }
     return true;
@@ -339,7 +340,7 @@ export async function handleCodenamesButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "降参できるのは主催者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -380,7 +381,7 @@ export async function handleCodenamesButton(
       console.error("Gemini API error (/codenames pass):", error);
       await interaction.followUp({
         content: formatErrorMessage(error),
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     } finally {
       session.busy = false;
@@ -445,7 +446,7 @@ export async function handleCodenamesButton(
       console.error("Gemini API error (/codenames pick):", error);
       await interaction.followUp({
         content: formatErrorMessage(error),
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     } finally {
       session.busy = false;

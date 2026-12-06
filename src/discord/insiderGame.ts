@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
@@ -368,7 +369,7 @@ export async function handleInsiderButton(
     await interaction.reply({
       content:
         "このインサイダーゲームはすでに終了しています（`/insider start` で新しく始められます）。",
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return true;
   }
@@ -380,7 +381,7 @@ export async function handleInsiderButton(
     if (session.phase !== "lobby") {
       await interaction.reply({
         content: "すでにゲームが始まっています！",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -391,7 +392,7 @@ export async function handleInsiderButton(
       if (session.players.size >= MAX_PLAYERS) {
         await interaction.reply({
           content: `定員（${MAX_PLAYERS}人）に達しています。`,
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return true;
       }
@@ -409,7 +410,7 @@ export async function handleInsiderButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "中止できるのは主催者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -426,7 +427,7 @@ export async function handleInsiderButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "開始できるのは主催者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -437,7 +438,7 @@ export async function handleInsiderButton(
     if (session.players.size < MIN_PLAYERS) {
       await interaction.reply({
         content: `開始するには最低 ${MIN_PLAYERS} 人の参加者が必要です。`,
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -468,7 +469,7 @@ export async function handleInsiderButton(
       console.error("Gemini API error (/insider begin):", error);
       await interaction.followUp({
         content: formatErrorMessage(error),
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     } finally {
       session.busy = false;
@@ -480,20 +481,20 @@ export async function handleInsiderButton(
     if (!session.players.has(userId)) {
       await interaction.reply({
         content: "この回の参加者ではないため確認できません。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
     if (userId === session.insiderId) {
       await interaction.reply({
         content: `🕵️ あなたは **インサイダー** です！\n🔑 正解のお題: **「${session.secretAnswer}」**\n\n時間内にみんなが正解できるよう、怪しまれずに質問で誘導してください！`,
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     } else {
       await interaction.reply({
         content:
           "👤 あなたは **庶民** です！\nAI に「はい/いいえ」で答えられる質問をして、制限時間内にお題を当ててください！（そして怪しい動きをするインサイダーを見抜こう！）",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     }
     return true;
@@ -503,7 +504,7 @@ export async function handleInsiderButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "ギブアップできるのは主催者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -516,14 +517,14 @@ export async function handleInsiderButton(
     if (session.phase !== "voting") {
       await interaction.reply({
         content: "現在は投票受付中ではありません。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
     if (!session.players.has(userId)) {
       await interaction.reply({
         content: "この回の参加者のみ投票できます。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }
@@ -535,7 +536,7 @@ export async function handleInsiderButton(
     session.votes.set(userId, targetId);
     await interaction.reply({
       content: `🗳️ **${target.name}** さんをインサイダーだと予想して投票しました！`,
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
 
     if (session.votes.size >= session.players.size) {
@@ -558,7 +559,7 @@ export async function handleInsiderButton(
     if (userId !== session.hostId) {
       await interaction.reply({
         content: "結果発表できるのは主催者のみです。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return true;
     }

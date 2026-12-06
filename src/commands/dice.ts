@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   EmbedBuilder,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
@@ -46,7 +47,7 @@ export const diceCommand: SlashCommand = {
       await interaction.reply({
         content:
           "ダイス式を認識できませんでした。\n例: `1d100` / `2d6+3` / `1d20` / `4d6kh3` / `1d100<=60`（個数 1〜100・面数 2〜1000）",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -96,6 +97,6 @@ export const diceCommand: SlashCommand = {
       )
       .setTimestamp();
 
-    await interaction.reply({ embeds: [embed], ephemeral: isSecret });
+    await interaction.reply({ embeds: [embed], flags: isSecret ? MessageFlags.Ephemeral : undefined });
   },
 };

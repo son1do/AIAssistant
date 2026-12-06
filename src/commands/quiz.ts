@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
@@ -139,7 +140,7 @@ export const quizCommand: SlashCommand = {
           if (btnInteraction.user.id !== hostId) {
             await btnInteraction.reply({
               content: "締切ボタンはクイズを出題した人だけが押せます。",
-              ephemeral: true,
+              flags: MessageFlags.Ephemeral,
             });
             return;
           }
@@ -164,7 +165,7 @@ export const quizCommand: SlashCommand = {
           content: alreadyAnswered
             ? `回答を **${LABELS[selectedIndex]}** に変更しました！（締切まで変更できます）`
             : `**${LABELS[selectedIndex]}** で回答を受け付けました！（結果発表まで他の人には見えません）`,
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
 
         await interaction

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
+  MessageFlags,
   EmbedBuilder,
   PermissionFlagsBits,
   SlashCommandBuilder,
@@ -133,7 +134,7 @@ export const adminCommand: SlashCommand = {
     if (!ownerId || interaction.user.id !== ownerId) {
       await interaction.reply({
         content: "🔐 `/admin` は Bot オーナーのみ実行できます。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -151,7 +152,7 @@ export const adminCommand: SlashCommand = {
         await interaction.reply({
           content:
             "日付の形式が正しくありません。`YYYY-MM-DD`（例: `2026-12-06`）で指定してください。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -167,7 +168,7 @@ export const adminCommand: SlashCommand = {
           content: dateInput
             ? `ログファイル \`logs/${dateInput}.log\` は見つかりませんでした。`
             : "まだログファイルが作成されていません。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -176,7 +177,7 @@ export const adminCommand: SlashCommand = {
       if (result.lines.length === 0) {
         await interaction.reply({
           content: `${header}\n✅ 該当するログ行はありません。`,
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -184,7 +185,7 @@ export const adminCommand: SlashCommand = {
       const block = fitLinesInCodeBlock(result.lines);
       await interaction.reply({
         content: `${header}\n${block}`,
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -271,6 +272,6 @@ export const adminCommand: SlashCommand = {
       .setFooter({ text: "詳細ログは /admin logs で確認できます" })
       .setTimestamp();
 
-    await interaction.reply({ embeds: [embed], ephemeral: true });
+    await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
   },
 };

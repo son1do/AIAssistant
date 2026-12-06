@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
 } from "discord.js";
@@ -89,7 +90,7 @@ export const introCommand: SlashCommand = {
         await interaction.reply({
           content:
             "このチャンネルではすでにイントロクイズが進行中です！中止するには `/intro cancel` を実行してください。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -160,7 +161,7 @@ export const introCommand: SlashCommand = {
         content: ended
           ? "🛑 進行中のイントロクイズを中止しました。"
           : "このチャンネルで進行中のイントロクイズはありません。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     }
   },

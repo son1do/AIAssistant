@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   ChannelType,
   PermissionFlagsBits,
   SlashCommandBuilder,
@@ -65,7 +66,7 @@ export const muteCommand: SlashCommand = {
         content: added
           ? `🔕 <#${channelId}> を Bot ミュートにしました（メンション・リアクション翻訳・スラッシュコマンドを停止）。解除は \`/mute off\` で行えます。`
           : `🔕 <#${channelId}> はすでに Bot ミュート中です。`,
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -78,7 +79,7 @@ export const muteCommand: SlashCommand = {
         content: removed
           ? `🔔 <#${channelId}> の Bot ミュートを解除しました。再び反応するようになります。`
           : `<#${channelId}> はミュートされていません。`,
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -92,7 +93,7 @@ export const muteCommand: SlashCommand = {
       if (visibleMuted.length === 0) {
         await interaction.reply({
           content: "🔔 現在ミュート中のチャンネルはありません。",
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -100,7 +101,7 @@ export const muteCommand: SlashCommand = {
       const lines = visibleMuted.map((id) => `• <#${id}> (\`${id}\`)`);
       await interaction.reply({
         content: `🔕 **ミュート中のチャンネル（${visibleMuted.length}件）**\n${lines.join("\n")}\n\n解除するには \`/mute off\` を実行してください。`,
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
     }
   },

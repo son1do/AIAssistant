@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
 } from "discord.js";
@@ -54,6 +55,6 @@ export const leaderboardCommand: SlashCommand = {
         )
       : buildLeaderboardEmbed(scopeName, entries, 10);
 
-    await interaction.reply({ embeds: [embed], ephemeral: !isPublic });
+    await interaction.reply({ embeds: [embed], flags: isPublic ? undefined : MessageFlags.Ephemeral });
   },
 };

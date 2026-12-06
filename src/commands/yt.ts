@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
 } from "discord.js";
@@ -58,7 +59,7 @@ export const ytCommand: SlashCommand = {
       await interaction.reply({
         content:
           "有効な YouTube 動画 URL を指定してください（例: `https://www.youtube.com/watch?v=...` / `https://youtu.be/...` / Shorts URL）。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }

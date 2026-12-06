@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   ChannelType,
   SlashCommandBuilder,
   ThreadAutoArchiveDuration,
@@ -40,7 +41,7 @@ export const threadCommand: SlashCommand = {
       await interaction.reply({
         content:
           "`/thread` はサーバーのテキストチャンネル内で実行してください（スレッド内やDMでは作成できません）。",
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }

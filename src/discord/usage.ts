@@ -350,6 +350,29 @@ export function formatLast7DaysChart(
   return `\`\`\`text\n${lines.join("\n")}\n\`\`\``;
 }
 
+export function formatHealthSummary(bucket: UsageBucket): string | undefined {
+  const h = bucket.health;
+  if (!h) return undefined;
+  const totalAttempts = h.successCount + h.errorCount;
+  if (totalAttempts <= 0) return undefined;
+
+  const avgSec =
+    h.successCount > 0
+      ? `${(h.totalLatencyMs / h.successCount / 1000).toFixed(2)}秒`
+      : "-";
+  const fallbackRate =
+    h.successCount > 0
+      ? ((h.fallbackCount / h.successCount) * 100).toFixed(1)
+      : "0.0";
+  const errorRate = ((h.errorCount / totalAttempts) * 100).toFixed(1);
+
+  return [
+    `⚡ **平均応答時間**: **${avgSec}**`,
+    `🔄 **フォールバック**: **${h.fallbackCount}回**（${fallbackRate}%）`,
+    `❌ **エラー**: **${h.errorCount}回**（エラー率 ${errorRate}%）`,
+  ].join("　｜　");
+}
+
 export function formatTopUsers(bucket: UsageBucket, limit = 5): string {
   const entries = Object.values(bucket.byUser ?? {}).sort(
     (a, b) => b.requests - a.requests || b.totalTokens - a.totalTokens,
@@ -473,6 +496,14 @@ export function buildUsageReportEmbed(options: {
       value: formatTopUsers(bucket, 5).slice(0, 1020),
     },
   );
+
+  const healthText = formatHealthSummary(bucket);
+  if (healthText) {
+    embed.addFields({
+      name: "🩺 API 健全性レポート",
+      value: healthText.slice(0, 1020),
+    });
+  }
 
   if (aiComment) {
     embed.addFields({

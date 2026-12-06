@@ -117,10 +117,18 @@ export interface UsageUserCounter extends UsageCounter {
   name: string;
 }
 
+export interface UsageHealthStats {
+  successCount: number;
+  errorCount: number;
+  fallbackCount: number;
+  totalLatencyMs: number;
+}
+
 export interface UsageBucket extends UsageCounter {
   byModel: Record<string, UsageCounter>;
   byUser?: Record<string, UsageUserCounter>;
   byFeature?: Record<string, UsageCounter>;
+  health?: UsageHealthStats;
 }
 
 export type UsageNotifyFrequency = "monthly" | "weekly" | "daily";
@@ -662,12 +670,22 @@ function createEmptyCounter(): UsageCounter {
   };
 }
 
+function createEmptyHealthStats(): UsageHealthStats {
+  return {
+    successCount: 0,
+    errorCount: 0,
+    fallbackCount: 0,
+    totalLatencyMs: 0,
+  };
+}
+
 function createEmptyUsageBucket(): UsageBucket {
   return {
     ...createEmptyCounter(),
     byModel: {},
     byUser: {},
     byFeature: {},
+    health: createEmptyHealthStats(),
   };
 }
 
@@ -686,6 +704,7 @@ function addToUsageBucket(
   delta: UsageCounter,
   user?: { userId: string; userName: string },
   feature?: string,
+  meta?: { latencyMs?: number; didFallback?: boolean },
 ): void {
   const bucket = store.get(key) ?? createEmptyUsageBucket();
   addToCounter(bucket, delta);
@@ -709,6 +728,19 @@ function addToUsageBucket(
     const featureCounter = bucket.byFeature[feature] ?? createEmptyCounter();
     addToCounter(featureCounter, delta);
     bucket.byFeature[feature] = featureCounter;
+  }
+
+  if (!bucket.health) bucket.health = createEmptyHealthStats();
+  bucket.health.successCount += 1;
+  if (meta?.didFallback) {
+    bucket.health.fallbackCount += 1;
+  }
+  if (
+    typeof meta?.latencyMs === "number" &&
+    Number.isFinite(meta.latencyMs) &&
+    meta.latencyMs >= 0
+  ) {
+    bucket.health.totalLatencyMs += Math.round(meta.latencyMs);
   }
 
   store.set(key, bucket);
@@ -755,6 +787,7 @@ export function recordGeminiUsage(
     totalTokenCount?: number;
   },
   fallbackLabel?: string,
+  meta?: { latencyMs?: number; didFallback?: boolean },
   now = new Date(),
 ): void {
   const promptTokens =
@@ -794,6 +827,7 @@ export function recordGeminiUsage(
     delta,
     activeUser,
     feature,
+    meta,
   );
   addToUsageBucket(
     usageMonthlyStore,
@@ -802,6 +836,7 @@ export function recordGeminiUsage(
     delta,
     activeUser,
     feature,
+    meta,
   );
 
   // 日別履歴は直近90日分のみ保持
@@ -813,6 +848,18 @@ export function recordGeminiUsage(
     }
   }
 
+  persistState();
+}
+
+export function recordGeminiError(now = new Date()): void {
+  const addErr = (store: Map<string, UsageBucket>, key: string) => {
+    const bucket = store.get(key) ?? createEmptyUsageBucket();
+    if (!bucket.health) bucket.health = createEmptyHealthStats();
+    bucket.health.errorCount += 1;
+    store.set(key, bucket);
+  };
+  addErr(usageDailyStore, formatDateKeyLocal(now));
+  addErr(usageMonthlyStore, formatMonthKeyLocal(now));
   persistState();
 }
 
@@ -1215,6 +1262,27 @@ function loadState(): void {
           }
         }
       }
+      const health: UsageHealthStats | undefined =
+        b.health && typeof b.health === "object"
+          ? {
+              successCount:
+                typeof b.health.successCount === "number"
+                  ? b.health.successCount
+                  : 0,
+              errorCount:
+                typeof b.health.errorCount === "number"
+                  ? b.health.errorCount
+                  : 0,
+              fallbackCount:
+                typeof b.health.fallbackCount === "number"
+                  ? b.health.fallbackCount
+                  : 0,
+              totalLatencyMs:
+                typeof b.health.totalLatencyMs === "number"
+                  ? b.health.totalLatencyMs
+                  : 0,
+            }
+          : undefined;
       return {
         requests: b.requests,
         promptTokens: typeof b.promptTokens === "number" ? b.promptTokens : 0,
@@ -1226,6 +1294,7 @@ function loadState(): void {
         byModel,
         byUser,
         byFeature,
+        health,
       };
     };
 

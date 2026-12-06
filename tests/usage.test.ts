@@ -5,6 +5,7 @@ import {
   estimateUsageCostUsd,
   formatFeatureBreakdown,
   formatForecastAndComparison,
+  formatHealthSummary,
   formatLast7DaysChart,
   formatTopUsers,
   getPreviousMonthKey,
@@ -206,5 +207,27 @@ describe("usage helpers", () => {
     assert.ok(text);
     assert.match(text, /月末着地予測.*206,667/);
     assert.match(text, /\+3%/);
+  });
+
+  it("API 健全性レポート（平均応答・フォールバック率・エラー率）を正しく整形できる", () => {
+    const bucket: UsageBucket = {
+      requests: 9,
+      promptTokens: 0,
+      candidatesTokens: 0,
+      thoughtsTokens: 0,
+      totalTokens: 0,
+      byModel: {},
+      health: {
+        successCount: 9,
+        errorCount: 1,
+        fallbackCount: 2,
+        totalLatencyMs: 22_500, // 平均 2.50秒
+      },
+    };
+    const summary = formatHealthSummary(bucket);
+    assert.ok(summary);
+    assert.match(summary, /2\.50秒/);
+    assert.match(summary, /2回.*22\.2%/);
+    assert.match(summary, /1回.*10\.0%/);
   });
 });

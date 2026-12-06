@@ -14,6 +14,7 @@ import {
   getChannelThinkingLevel,
   getChannelThinkingLevelKey,
   getHistory,
+  recordGeminiError,
   recordGeminiUsage,
   saveHistory,
 } from "./state.js";
@@ -100,6 +101,7 @@ async function generateWithRetry(
   options: GenerateOptions,
 ): Promise<{ text: string; usedModel: string }> {
   const models = getCandidateModels(options.model);
+  const startedAt = Date.now();
   let lastError: unknown;
 
   for (let mIndex = 0; mIndex < models.length; mIndex++) {
@@ -130,7 +132,10 @@ async function generateWithRetry(
             abortSignal: controller.signal,
           },
         });
-        recordGeminiUsage(model, response.usageMetadata, options.label);
+        recordGeminiUsage(model, response.usageMetadata, options.label, {
+          latencyMs: Date.now() - startedAt,
+          didFallback: mIndex > 0,
+        });
         return { text: response.text?.trim() || "", usedModel: model };
       } catch (error) {
         lastError = error;
@@ -154,6 +159,7 @@ async function generateWithRetry(
           break;
         }
 
+        recordGeminiError();
         throw error;
       } finally {
         clearTimeout(timeout);
@@ -161,6 +167,7 @@ async function generateWithRetry(
     }
   }
 
+  recordGeminiError();
   throw lastError;
 }
 
@@ -175,6 +182,7 @@ async function streamWithRetry(
   onText?: (accumulatedText: string) => void,
 ): Promise<{ text: string; usedModel: string; sources: SearchSource[] }> {
   const models = getCandidateModels(options.model);
+  const startedAt = Date.now();
   let lastError: unknown;
 
   for (let mIndex = 0; mIndex < models.length; mIndex++) {
@@ -239,7 +247,10 @@ async function streamWithRetry(
           }
         }
 
-        recordGeminiUsage(model, lastUsage, options.label);
+        recordGeminiUsage(model, lastUsage, options.label, {
+          latencyMs: Date.now() - startedAt,
+          didFallback: mIndex > 0,
+        });
         return {
           text: accumulated.trim(),
           usedModel: model,
@@ -270,6 +281,7 @@ async function streamWithRetry(
           }
         }
 
+        recordGeminiError();
         throw error;
       } finally {
         clearTimeout(timeout);
@@ -277,6 +289,7 @@ async function streamWithRetry(
     }
   }
 
+  recordGeminiError();
   throw lastError;
 }
 

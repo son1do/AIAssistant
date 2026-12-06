@@ -105,6 +105,8 @@ client.on(Events.InteractionCreate, async (interaction) => {
     userId: interaction.user.id,
     userName: interaction.user.displayName || interaction.user.username,
     feature: resolveInteractionFeature(interaction),
+    guildId: interaction.guildId ?? "dm",
+    guildName: interaction.guild?.name ?? "DM",
   };
   await runWithUsageUser(usageUser, async () => {
     try {
@@ -167,6 +169,8 @@ client.on(Events.MessageCreate, async (message) => {
       message.author.displayName ||
       message.author.username,
     feature: "通常会話",
+    guildId: message.guildId ?? "dm",
+    guildName: message.guild?.name ?? "DM",
   };
   await runWithUsageUser(usageUser, async () => {
     if (!client.user) return;
@@ -179,6 +183,8 @@ client.on(Events.MessageReactionAdd, async (reaction, user) => {
     userId: user.id,
     userName: ("displayName" in user && user.displayName) || user.username || user.id,
     feature: "リアクション翻訳",
+    guildId: reaction.message.guildId ?? "dm",
+    guildName: reaction.message.guild?.name ?? "DM",
   };
   await runWithUsageUser(usageUser, async () => {
     await handleReactionTranslate(reaction, user);

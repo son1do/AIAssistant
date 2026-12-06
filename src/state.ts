@@ -128,6 +128,7 @@ export interface UsageBucket extends UsageCounter {
   byModel: Record<string, UsageCounter>;
   byUser?: Record<string, UsageUserCounter>;
   byFeature?: Record<string, UsageCounter>;
+  byGuild?: Record<string, UsageUserCounter>;
   health?: UsageHealthStats;
 }
 
@@ -685,6 +686,7 @@ function createEmptyUsageBucket(): UsageBucket {
     byModel: {},
     byUser: {},
     byFeature: {},
+    byGuild: {},
     health: createEmptyHealthStats(),
   };
 }
@@ -702,7 +704,7 @@ function addToUsageBucket(
   key: string,
   model: string,
   delta: UsageCounter,
-  user?: { userId: string; userName: string },
+  user?: { userId: string; userName: string; guildId?: string; guildName?: string },
   feature?: string,
   meta?: { latencyMs?: number; didFallback?: boolean },
 ): void {
@@ -721,6 +723,18 @@ function addToUsageBucket(
     userCounter.name = user.userName;
     addToCounter(userCounter, delta);
     bucket.byUser[user.userId] = userCounter;
+
+    if (user.guildId) {
+      if (!bucket.byGuild) bucket.byGuild = {};
+      const guildName = user.guildName || (user.guildId === "dm" ? "DM" : user.guildId);
+      const guildCounter = bucket.byGuild[user.guildId] ?? {
+        name: guildName,
+        ...createEmptyCounter(),
+      };
+      guildCounter.name = guildName;
+      addToCounter(guildCounter, delta);
+      bucket.byGuild[user.guildId] = guildCounter;
+    }
   }
 
   if (feature) {
@@ -1262,6 +1276,27 @@ function loadState(): void {
           }
         }
       }
+      const byGuild: Record<string, UsageUserCounter> = {};
+      if (b.byGuild && typeof b.byGuild === "object") {
+        for (const [gid, gc] of Object.entries(b.byGuild)) {
+          if (gc && typeof gc.name === "string" && typeof gc.requests === "number") {
+            byGuild[gid] = {
+              name: gc.name,
+              requests: gc.requests,
+              promptTokens:
+                typeof gc.promptTokens === "number" ? gc.promptTokens : 0,
+              candidatesTokens:
+                typeof gc.candidatesTokens === "number"
+                  ? gc.candidatesTokens
+                  : 0,
+              thoughtsTokens:
+                typeof gc.thoughtsTokens === "number" ? gc.thoughtsTokens : 0,
+              totalTokens:
+                typeof gc.totalTokens === "number" ? gc.totalTokens : 0,
+            };
+          }
+        }
+      }
       const health: UsageHealthStats | undefined =
         b.health && typeof b.health === "object"
           ? {
@@ -1294,6 +1329,7 @@ function loadState(): void {
         byModel,
         byUser,
         byFeature,
+        byGuild,
         health,
       };
     };

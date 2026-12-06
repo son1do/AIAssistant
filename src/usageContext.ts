@@ -4,6 +4,8 @@ export interface UsageUserContext {
   userId: string;
   userName: string;
   feature?: string;
+  guildId?: string;
+  guildName?: string;
 }
 
 const usageUserStorage = new AsyncLocalStorage<UsageUserContext>();

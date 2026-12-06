@@ -5,6 +5,7 @@ import {
   estimateUsageCostUsd,
   formatFeatureBreakdown,
   formatForecastAndComparison,
+  formatGuildBreakdown,
   formatHealthSummary,
   formatLast7DaysChart,
   formatTopUsers,
@@ -229,5 +230,37 @@ describe("usage helpers", () => {
     assert.match(summary, /2\.50秒/);
     assert.match(summary, /2回.*22\.2%/);
     assert.match(summary, /1回.*10\.0%/);
+  });
+
+  it("サーバー別内訳を割合と棒グラフ付きで整形できる", () => {
+    const bucket: UsageBucket = {
+      requests: 10,
+      promptTokens: 5000,
+      candidatesTokens: 3000,
+      thoughtsTokens: 2000,
+      totalTokens: 10000,
+      byModel: {},
+      byGuild: {
+        g1: {
+          name: "A鯖",
+          requests: 7,
+          promptTokens: 3500,
+          candidatesTokens: 2000,
+          thoughtsTokens: 1500,
+          totalTokens: 7000,
+        },
+        dm: {
+          name: "DM",
+          requests: 3,
+          promptTokens: 1500,
+          candidatesTokens: 1000,
+          thoughtsTokens: 500,
+          totalTokens: 3000,
+        },
+      },
+    };
+    const formatted = formatGuildBreakdown(bucket, 5);
+    assert.match(formatted, /\*\*A鯖\*\* `████░` \*\*70%\*\*/);
+    assert.match(formatted, /\*\*DM\*\* `██░░░` \*\*30%\*\*/);
   });
 });

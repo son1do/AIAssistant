@@ -292,6 +292,16 @@ export interface GuildAuditLogConfig {
   updatedAt: number;
 }
 
+export interface GuildAutoModConfig {
+  guildId: string;
+  blockInvites: boolean;
+  blockSpam: boolean;
+  spamMaxMessages: number;
+  spamWindowSec: number;
+  deleteOffending: boolean;
+  updatedAt: number;
+}
+
 export interface UsageNotifyConfig {
   id: string;
   targetType: UsageNotifyTargetType;
@@ -330,6 +340,7 @@ interface PersistedState {
   priceAlerts?: PriceAlertEntry[];
   guildEvents?: Record<string, GuildEventEntry>;
   guildAuditLogs?: Record<string, GuildAuditLogConfig>;
+  guildAutoMods?: Record<string, GuildAutoModConfig>;
 }
 
 // --- 会話履歴 ---
@@ -1449,6 +1460,26 @@ export function removeGuildAuditLogConfig(guildId: string): boolean {
   return deleted;
 }
 
+// --- サーバー別 簡易 AutoMod (/automod) ---
+const guildAutoModStore = new Map<string, GuildAutoModConfig>();
+
+export function getGuildAutoModConfig(
+  guildId: string,
+): GuildAutoModConfig | undefined {
+  return guildAutoModStore.get(guildId);
+}
+
+export function setGuildAutoModConfig(cfg: GuildAutoModConfig): void {
+  guildAutoModStore.set(cfg.guildId, cfg);
+  persistState();
+}
+
+export function removeGuildAutoModConfig(guildId: string): boolean {
+  const deleted = guildAutoModStore.delete(guildId);
+  if (deleted) persistState();
+  return deleted;
+}
+
 export function getStateStats() {
   let totalMemories = 0;
   for (const list of memoryStore.values()) {
@@ -1498,6 +1529,7 @@ function persistState(): void {
       priceAlerts: [...priceAlertStore.values()],
       guildEvents: Object.fromEntries(guildEventStore),
       guildAuditLogs: Object.fromEntries(guildAuditLogStore),
+      guildAutoMods: Object.fromEntries(guildAutoModStore),
     };
 
     const json = writeJsonAtomically(STATE_FILE_PATH, payload);
@@ -1772,6 +1804,34 @@ function loadState(): void {
           guildAuditLogStore.set(guildId, {
             guildId,
             logChannelId: cfg.logChannelId,
+            updatedAt:
+              typeof cfg.updatedAt === "number" ? cfg.updatedAt : Date.now(),
+          });
+        }
+      }
+    }
+
+    if (parsed.guildAutoMods && typeof parsed.guildAutoMods === "object") {
+      for (const [guildId, cfg] of Object.entries(parsed.guildAutoMods)) {
+        if (cfg && typeof cfg.blockInvites === "boolean") {
+          guildAutoModStore.set(guildId, {
+            guildId,
+            blockInvites: cfg.blockInvites,
+            blockSpam:
+              typeof cfg.blockSpam === "boolean" ? cfg.blockSpam : true,
+            spamMaxMessages:
+              typeof cfg.spamMaxMessages === "number" &&
+              cfg.spamMaxMessages >= 2
+                ? cfg.spamMaxMessages
+                : 5,
+            spamWindowSec:
+              typeof cfg.spamWindowSec === "number" && cfg.spamWindowSec >= 2
+                ? cfg.spamWindowSec
+                : 7,
+            deleteOffending:
+              typeof cfg.deleteOffending === "boolean"
+                ? cfg.deleteOffending
+                : true,
             updatedAt:
               typeof cfg.updatedAt === "number" ? cfg.updatedAt : Date.now(),
           });

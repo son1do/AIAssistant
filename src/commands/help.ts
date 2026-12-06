@@ -218,6 +218,7 @@ export function buildHelpEmbed(
             "• **`/guard on|off|status`**: 設定系コマンドをサーバー管理者・オーナー限定に切替",
             "• **`/rolepanel create`**: ボタン 1 つでロールを付け外しできるパネルを作成（要ロール管理権限）",
             "• **`/audit set|status|off`**: メッセージ削除・編集履歴を指定チャンネルへ静かに記録",
+            "• **`/automod on|status|off`**: 短時間連投スパム・外部 Discord 招待リンクを自動検知＆警告",
             "• **`/status`**: 稼働状況・Ping・メモリ・今日/今月の使用量を表示",
             "• **`/usage now|export|notify`**: 使用量レポート・CSV 出力・定期通知を管理",
             "• **`/admin logs|diag`**: Bot オーナー専用のログ確認＆稼働診断（ephemeral）",

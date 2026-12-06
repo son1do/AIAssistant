@@ -18,6 +18,7 @@ import {
   handleMessageDeleteAudit,
   handleMessageUpdateAudit,
 } from "./discord/auditLog.js";
+import { handleAutoModMessage } from "./discord/autoMod.js";
 import { handleBluffButton, handleBluffModal } from "./discord/bluffGame.js";
 import { handleCodenamesButton } from "./discord/codenamesGame.js";
 import { handleDebateButton } from "./discord/debateGame.js";
@@ -294,6 +295,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
 
 client.on(Events.MessageCreate, async (message) => {
   if (!client.user) return;
+  if (await handleAutoModMessage(message)) return;
   const usageUser = {
     userId: message.author.id,
     userName:

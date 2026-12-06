@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  buildMonthUsageCsvAttachments,
   buildUsageCsv,
   buildUsageReportComponents,
   estimateUsageCostUsd,
@@ -314,5 +315,48 @@ describe("usage helpers", () => {
     assert.equal(pastButtons[1].custom_id, "usage_nav_2026-12");
     assert.equal(pastButtons[1].disabled, false);
     assert.equal(pastButtons[2].custom_id, "usage_csv_2026-11");
+  });
+
+  it("月次バックアップ用の日別・機能別 CSV 添付ファイルをデータ有無に応じて生成できる", () => {
+    const bucket: UsageBucket = {
+      requests: 4,
+      promptTokens: 2000,
+      candidatesTokens: 1000,
+      thoughtsTokens: 500,
+      totalTokens: 3500,
+      byModel: {},
+      byFeature: {
+        "/ask": {
+          requests: 4,
+          promptTokens: 2000,
+          candidatesTokens: 1000,
+          thoughtsTokens: 500,
+          totalTokens: 3500,
+        },
+      },
+    };
+    const both = buildMonthUsageCsvAttachments("2026-11", {
+      daily: [["2026-11-20", bucket]],
+      monthBucket: bucket,
+    });
+    assert.equal(both.files.length, 2);
+    assert.equal(both.files[0].name, "usage_daily_2026-11.csv");
+    assert.equal(both.files[1].name, "usage_feature_2026-11.csv");
+    assert.deepEqual(both.summaryParts, ["日別推移（1行）", "機能別内訳（1行）"]);
+
+    const emptyBucket: UsageBucket = {
+      requests: 0,
+      promptTokens: 0,
+      candidatesTokens: 0,
+      thoughtsTokens: 0,
+      totalTokens: 0,
+      byModel: {},
+    };
+    const empty = buildMonthUsageCsvAttachments("2026-10", {
+      daily: [],
+      monthBucket: emptyBucket,
+    });
+    assert.equal(empty.files.length, 0);
+    assert.deepEqual(empty.summaryParts, []);
   });
 });

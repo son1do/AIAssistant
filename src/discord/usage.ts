@@ -676,6 +676,44 @@ export function buildUsageReportComponents(
   return [row];
 }
 
+export function buildMonthUsageCsvAttachments(
+  monthKey: string,
+  options?: {
+    daily?: Array<[string, UsageBucket]>;
+    monthBucket?: UsageBucket;
+  },
+): { files: AttachmentBuilder[]; summaryParts: string[] } {
+  const dailyCsv = buildUsageCsv("daily", {
+    daily: options?.daily ?? getAllDailyUsage(),
+    monthKey,
+  });
+  const featureCsv = buildUsageCsv("feature", {
+    monthKey,
+    monthBucket: options?.monthBucket ?? getMonthlyUsage(monthKey),
+  });
+
+  const files: AttachmentBuilder[] = [];
+  const summaryParts: string[] = [];
+  if (dailyCsv.rowCount > 0) {
+    files.push(
+      new AttachmentBuilder(Buffer.from(dailyCsv.csv, "utf-8"), {
+        name: dailyCsv.filename,
+      }),
+    );
+    summaryParts.push(`日別推移（${dailyCsv.rowCount}行）`);
+  }
+  if (featureCsv.rowCount > 0) {
+    files.push(
+      new AttachmentBuilder(Buffer.from(featureCsv.csv, "utf-8"), {
+        name: featureCsv.filename,
+      }),
+    );
+    summaryParts.push(`機能別内訳（${featureCsv.rowCount}行）`);
+  }
+
+  return { files, summaryParts };
+}
+
 export async function handleUsageButton(
   interaction: ButtonInteraction,
 ): Promise<boolean> {
@@ -742,33 +780,7 @@ export async function handleUsageButton(
   );
   if (csvMatch) {
     const monthKey = csvMatch[1];
-    const dailyCsv = buildUsageCsv("daily", {
-      daily: getAllDailyUsage(),
-      monthKey,
-    });
-    const featureCsv = buildUsageCsv("feature", {
-      monthKey,
-      monthBucket: getMonthlyUsage(monthKey),
-    });
-
-    const files: AttachmentBuilder[] = [];
-    const summaryParts: string[] = [];
-    if (dailyCsv.rowCount > 0) {
-      files.push(
-        new AttachmentBuilder(Buffer.from(dailyCsv.csv, "utf-8"), {
-          name: dailyCsv.filename,
-        }),
-      );
-      summaryParts.push(`日別推移（${dailyCsv.rowCount}行）`);
-    }
-    if (featureCsv.rowCount > 0) {
-      files.push(
-        new AttachmentBuilder(Buffer.from(featureCsv.csv, "utf-8"), {
-          name: featureCsv.filename,
-        }),
-      );
-      summaryParts.push(`機能別内訳（${featureCsv.rowCount}行）`);
-    }
+    const { files, summaryParts } = buildMonthUsageCsvAttachments(monthKey);
 
     if (files.length === 0) {
       await interaction.reply({
@@ -849,14 +861,29 @@ async function processDueUsageNotifies(client: Client): Promise<void> {
       });
 
       const components = buildUsageReportComponents(monthKey, now);
+      const csvAttachment = isMonthly
+        ? buildMonthUsageCsvAttachments(monthKey, { monthBucket: bucket })
+        : undefined;
+      const sendPayload = {
+        content:
+          csvAttachment && csvAttachment.files.length > 0
+            ? `📎 **${monthKey}** の月次バックアップ CSV（${csvAttachment.summaryParts.join("・")}）を自動添付しました。`
+            : undefined,
+        embeds: [embed],
+        components,
+        files:
+          csvAttachment && csvAttachment.files.length > 0
+            ? csvAttachment.files
+            : undefined,
+      };
 
       if (cfg.targetType === "dm") {
         const user = await client.users.fetch(cfg.targetId);
-        await user.send({ embeds: [embed], components });
+        await user.send(sendPayload);
       } else {
         const channel = await client.channels.fetch(cfg.targetId);
         if (channel && channel.isTextBased() && "send" in channel) {
-          await channel.send({ embeds: [embed], components });
+          await channel.send(sendPayload);
         }
       }
       console.log(

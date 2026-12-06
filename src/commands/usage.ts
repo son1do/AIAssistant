@@ -11,6 +11,7 @@ import {
   USAGE_FREQUENCY_LABELS,
   buildUsageCsv,
   buildUsageReportEmbed,
+  formatLast7DaysChart,
   formatMonthKey,
   generateUsageAiComment,
   type UsageExportType,
@@ -171,6 +172,8 @@ export const usageCommand: SlashCommand = {
       const todayKey = formatLocalDateKey(now);
       const todayBucket =
         monthKey === currentMonth ? getDailyUsage(todayKey) : undefined;
+      const recentDailyChart =
+        monthKey === currentMonth ? formatLast7DaysChart(now) : undefined;
       const periodLabel =
         monthKey === currentMonth ? `${monthKey}（今月累計）` : monthKey;
 
@@ -183,6 +186,7 @@ export const usageCommand: SlashCommand = {
           bucket,
           todayBucket,
           todayLabel: todayKey,
+          recentDailyChart,
           aiComment,
           footer: "定期通知の設定は /usage notify set で行えます",
         });
@@ -194,6 +198,7 @@ export const usageCommand: SlashCommand = {
           bucket,
           todayBucket,
           todayLabel: todayKey,
+          recentDailyChart,
           footer: "定期通知の設定は /usage notify set で行えます",
         });
         await interaction.reply({ embeds: [embed], ephemeral: !isPublic });

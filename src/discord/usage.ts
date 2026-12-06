@@ -237,6 +237,54 @@ export function formatFeatureBreakdown(
     .join("\n");
 }
 
+function formatCompactTokens(tokens: number): string {
+  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`;
+  if (tokens >= 1_000) return `${(tokens / 1_000).toFixed(1)}k`;
+  return String(tokens);
+}
+
+export function formatLast7DaysChart(
+  now = new Date(),
+  lookup: (dateKey: string) => UsageBucket = getDailyUsage,
+): string {
+  const days: Array<{ label: string; requests: number; totalTokens: number }> =
+    [];
+  for (let offset = 6; offset >= 0; offset--) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset);
+    const key = formatLocalDateKey(d);
+    const bucket = lookup(key);
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const dd = String(d.getDate()).padStart(2, "0");
+    days.push({
+      label: `${mm}/${dd}`,
+      requests: bucket.requests,
+      totalTokens: bucket.totalTokens,
+    });
+  }
+
+  const maxTokens = Math.max(...days.map((d) => d.totalTokens), 0);
+  const maxRequests = Math.max(...days.map((d) => d.requests), 0);
+
+  const lines = days.map((d) => {
+    const ratio =
+      maxTokens > 0
+        ? d.totalTokens / maxTokens
+        : maxRequests > 0
+          ? d.requests / maxRequests
+          : 0;
+    const filled = Math.max(
+      ratio > 0 ? 1 : 0,
+      Math.min(8, Math.round(ratio * 8)),
+    );
+    const bar = `${"█".repeat(filled)}${"░".repeat(8 - filled)}`;
+    const tokStr = formatCompactTokens(d.totalTokens).padStart(6, " ");
+    const reqStr = String(d.requests).padStart(3, " ");
+    return `${d.label} ${bar} ${tokStr} (${reqStr}回)`;
+  });
+
+  return `\`\`\`text\n${lines.join("\n")}\n\`\`\``;
+}
+
 export function formatTopUsers(bucket: UsageBucket, limit = 5): string {
   const entries = Object.values(bucket.byUser ?? {}).sort(
     (a, b) => b.requests - a.requests || b.totalTokens - a.totalTokens,
@@ -290,6 +338,7 @@ export function buildUsageReportEmbed(options: {
   bucket: UsageBucket;
   todayBucket?: UsageBucket;
   todayLabel?: string;
+  recentDailyChart?: string;
   aiComment?: string;
   footer?: string;
 }): EmbedBuilder {
@@ -299,6 +348,7 @@ export function buildUsageReportEmbed(options: {
     bucket,
     todayBucket,
     todayLabel,
+    recentDailyChart,
     aiComment,
     footer,
   } = options;
@@ -325,6 +375,13 @@ export function buildUsageReportEmbed(options: {
     embed.addFields({
       name: `📆 本日（${todayLabel}）の使用量`,
       value: `**${todayBucket.requests.toLocaleString("ja-JP")} 回** / **${todayBucket.totalTokens.toLocaleString("ja-JP")}** tokens（目安 ${formatCostSummary(todayCost)}）`,
+    });
+  }
+
+  if (recentDailyChart) {
+    embed.addFields({
+      name: "📈 直近 7 日間の日別推移",
+      value: recentDailyChart.slice(0, 1020),
     });
   }
 
@@ -402,6 +459,7 @@ async function processDueUsageNotifies(client: Client): Promise<void> {
         bucket,
         todayBucket,
         todayLabel: todayKey,
+        recentDailyChart: isMonthly ? undefined : formatLast7DaysChart(now),
         aiComment,
         footer: `定期通知: ${USAGE_FREQUENCY_LABELS[cfg.frequency]}（${cfg.time}）｜停止は /usage notify off`,
       });

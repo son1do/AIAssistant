@@ -4,6 +4,7 @@ import {
   buildUsageCsv,
   estimateUsageCostUsd,
   formatFeatureBreakdown,
+  formatLast7DaysChart,
   formatTopUsers,
   getPreviousMonthKey,
   isUsageNotifyDue,
@@ -160,5 +161,23 @@ describe("usage helpers", () => {
     assert.equal(featureCsv.rowCount, 1);
     assert.equal(featureCsv.filename, "usage_feature_2026-12.csv");
     assert.match(featureCsv.csv, /2026-12,\/ogiri,3,1000,500,500,2000,100\.0/);
+  });
+
+  it("直近7日間の日別推移グラフを7行の棒グラフで生成できる", () => {
+    const empty: UsageBucket = {
+      requests: 0,
+      promptTokens: 0,
+      candidatesTokens: 0,
+      thoughtsTokens: 0,
+      totalTokens: 0,
+      byModel: {},
+    };
+    const chart = formatLast7DaysChart(new Date(2026, 11, 6), (key) =>
+      key === "2026-12-06"
+        ? { ...empty, requests: 18, totalTokens: 42000 }
+        : empty,
+    );
+    assert.match(chart, /11\/30 ░░░░░░░░/);
+    assert.match(chart, /12\/06 ████████  42\.0k \( 18回\)/);
   });
 });

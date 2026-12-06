@@ -40,7 +40,10 @@ import {
 import { handleWordWolfButton } from "./discord/wordwolfGame.js";
 import { handleMessage } from "./handlers/message.js";
 import { handleReactionTranslate } from "./handlers/reaction.js";
+import { acquireSingleInstanceLockOrExit } from "./singleInstance.js";
 import { runWithUsageUser } from "./usageContext.js";
+
+acquireSingleInstanceLockOrExit();
 
 const client = new Client({
   intents: [

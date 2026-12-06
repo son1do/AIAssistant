@@ -15,6 +15,7 @@ import { askCommand } from "./ask.js";
 import { battleCommand } from "./battle.js";
 import { bluffCommand } from "./bluff.js";
 import { codenamesCommand } from "./codenames.js";
+import { debateCommand } from "./debate.js";
 import {
   messageContextCommands,
   type MessageContextCommand,
@@ -85,6 +86,7 @@ const commandList: SlashCommand[] = [
   wordwolfCommand,
   turtleCommand,
   battleCommand,
+  debateCommand,
   lovestoryCommand,
   profileCommand,
   appraiseCommand,

@@ -150,6 +150,7 @@ export function buildHelpEmbed(
             "• **`/rpg start|status|end`**: AI GM のミニ TRPG（1d20 ダイス＆HP管理）",
             "• **`/survival [theme]`**: 極限シチュエーション＋持ち物 3 つ審査",
             "• **`/battle fighter1 fighter2 [stage] [style]`**: 架空バトル実況",
+            "• **`/debate topic [side_a] [side_b] [style]`**: AI 討論バトル＆ボタン勝敗投票",
             "• **`/lovestory person1 person2 [genre] [setting]`**: 2人の創作ラブストーリーを執筆",
             "• **`/profile [user] [style]`**: サーバー内の発言からキャラ紹介カードを自動生成",
             "• **`/appraise image [appraiser] [note]`**: AIなんでも鑑定団（写真・スクショ査定）",

@@ -25,6 +25,7 @@ Discord上で Google Gemini に問い合わせできる Bot です（TypeScript 
   - `/wordwolf start|cancel` — AI お題自動生成のボタン式ワードウルフ（3〜10人・秘密のお題確認＆投票集計）
   - `/turtle start|hint|giveup` — AI 出題のウミガメのスープ（水平思考クイズ・専用スレッド・ジャンル自由入力）
   - `/battle fighter1:<A> fighter2:<B> [stage] [style]` — 好きな 2 体の能力評価・必殺技・3ラウンド実況・勝敗判定
+  - `/debate topic:<テーマ> [side_a] [side_b] [style]` — AI が 2 陣営に分かれて立論→反論→最終主張のディベートを展開し、ユーザーがボタンでリアルタイム勝敗投票
   - `/ogiri start|cancel` — ボタン＆モーダルで秘密投稿し、AI 審査員が採点＆ツッコミ＆MVP を発表する大喜利バトル
   - `/nazo start|cancel` — AI 出題のひらめき謎解き・なぞなぞ早押し（爆速ローカル正誤判定・ヒントボタン付き）
   - `/survival [theme]` — 極限シチュエーションを先に出題し、ボタンから持ち物 3 つを入力して生存日数＆ランク S〜F を審査

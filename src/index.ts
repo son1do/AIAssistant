@@ -16,6 +16,7 @@ import {
 import { handleAnisonButton } from "./discord/anisonGame.js";
 import { handleBluffButton, handleBluffModal } from "./discord/bluffGame.js";
 import { handleCodenamesButton } from "./discord/codenamesGame.js";
+import { handleDebateButton } from "./discord/debateGame.js";
 import { startDigestScheduler } from "./discord/digests.js";
 import { installGlobalErrorHandlers } from "./discord/errorHandler.js";
 import { handleInsiderButton } from "./discord/insiderGame.js";
@@ -236,6 +237,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
         if (await handleUsageButton(interaction)) return;
         if (await handleQuickLauncherButton(interaction)) return;
         if (await handleReplyActionButton(interaction)) return;
+        if (await handleDebateButton(interaction)) return;
         await handleIntroButton(interaction);
         return;
       }

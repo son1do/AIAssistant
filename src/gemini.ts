@@ -594,6 +594,107 @@ export async function generateDailyFortuneContent(
   }
 }
 
+export type DebateStyle = "heated" | "serious" | "funny" | "kansai";
+
+export interface DebateContent {
+  topic: string;
+  sideAName: string;
+  sideBName: string;
+  openingA: string;
+  openingB: string;
+  rebuttalA: string;
+  rebuttalB: string;
+  closingA: string;
+  closingB: string;
+  moderatorNote: string;
+}
+
+const DEBATE_STYLE_PROMPTS: Record<DebateStyle, string> = {
+  heated: "テレビ討論番組のような白熱した熱い口調で、説得力と勢いのある議論にしてください。",
+  serious: "論理的かつデータや具体例を交えた本格的なディベート口調にしてください。",
+  funny: "ユーモアと例えツッコミを交えつつ、妙に説得力のある面白い議論にしてください。",
+  kansai: "両陣営ともテンポの良い関西弁で熱く掛け合いする議論にしてください。",
+};
+
+export async function generateDebateBattle(
+  topic: string,
+  sideA?: string,
+  sideB?: string,
+  style: DebateStyle = "heated",
+): Promise<DebateContent> {
+  const sidesHint =
+    sideA && sideB
+      ? `A陣営の名前は「${sideA}」、B陣営の名前は「${sideB}」に固定してください。`
+      : sideA
+        ? `A陣営の名前は「${sideA}」とし、対立するB陣営の名前をテーマに合わせて設定してください。`
+        : sideB
+          ? `B陣営の名前は「${sideB}」とし、対立するA陣営の名前をテーマに合わせて設定してください。`
+          : "テーマから対立する2つの陣営名（例：「きのこ派」「たけのこ派」や「賛成派」「反対派」）を分かりやすく設定してください。";
+
+  const prompt = [
+    `討論テーマ: 「${topic}」`,
+    sidesHint,
+    `スタイル指示: ${DEBATE_STYLE_PROMPTS[style]}`,
+    "A陣営とB陣営が「立論 → 反論 → 最終主張」の3ターンで戦うディベートを、JSON のみで出力してください。",
+    "各発言は Discord で読みやすいよう 70〜120 文字程度に簡潔にまとめてください。",
+    "JSON スキーマ:",
+    "{",
+    '  "sideAName": "A陣営名（15文字以内）",',
+    '  "sideBName": "B陣営名（15文字以内）",',
+    '  "openingA": "A陣営の立論",',
+    '  "openingB": "B陣営の立論",',
+    '  "rebuttalA": "A陣営からの反論",',
+    '  "rebuttalB": "B陣営からの反論",',
+    '  "closingA": "A陣営の最終主張（決めゼリフ）",',
+    '  "closingB": "B陣営の最終主張（決めゼリフ）",',
+    '  "moderatorNote": "司会者からの投票呼びかけ（40文字以内）"',
+    "}",
+  ].join("\n");
+
+  const { text } = await generateWithRetry(
+    [{ role: "user", parts: [{ text: prompt }] }],
+    {
+      label: `Gemini Debate (${style})`,
+      thinkingLevel: ThinkingLevel.LOW,
+      responseMimeType: "application/json",
+    },
+  );
+
+  try {
+    const cleaned = text
+      .trim()
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/\s*```$/, "");
+    const parsed = JSON.parse(cleaned) as Partial<DebateContent>;
+    return {
+      topic,
+      sideAName: (sideA || parsed.sideAName || "賛成派").trim().slice(0, 20),
+      sideBName: (sideB || parsed.sideBName || "反対派").trim().slice(0, 20),
+      openingA: parsed.openingA?.trim() || "こちら側の優位性は明らかです！",
+      openingB: parsed.openingB?.trim() || "いや、現実を見ればこちらが正解です！",
+      rebuttalA: parsed.rebuttalA?.trim() || "その主張には大きな見落としがあります。",
+      rebuttalB: parsed.rebuttalB?.trim() || "それこそ表面的な見方に過ぎません。",
+      closingA: parsed.closingA?.trim() || "未来を選ぶなら断然こちらに一票を！",
+      closingB: parsed.closingB?.trim() || "納得のいく答えはこちら一択です！",
+      moderatorNote:
+        parsed.moderatorNote?.trim() || "どちらの主張に軍配が上がるか、投票で決着をつけよう！",
+    };
+  } catch {
+    return {
+      topic,
+      sideAName: sideA || "A陣営",
+      sideBName: sideB || "B陣営",
+      openingA: `「${topic}」については断然こちら側が優れています！`,
+      openingB: `いいえ、「${topic}」は反対の視点から見てもこちらが正解です！`,
+      rebuttalA: "相手の意見は理想論に過ぎません。",
+      rebuttalB: "こちらの実績と説得力には敵わないはずです。",
+      closingA: "迷わずこちらに投票をお願いします！",
+      closingB: "最後に笑うのはこちら陣営です！",
+      moderatorNote: "さあ、勝敗はあなたの1票で決まります！",
+    };
+  }
+}
+
 export async function translateText(
   text: string,
   targetLanguage: string,

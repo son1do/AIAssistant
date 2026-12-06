@@ -1,10 +1,16 @@
-import fs from "node:fs";
 import path from "node:path";
 import { ThinkingLevel, type Content, type Part } from "@google/genai";
 import { config } from "./config.js";
+import {
+  ensureDailyBackup,
+  readJsonStateWithRecovery,
+  writeJsonAtomically,
+} from "./statePersistence.js";
 import { getCurrentUsageUser } from "./usageContext.js";
 
 const STATE_FILE_PATH = path.resolve(process.cwd(), "data", "state.json");
+const STATE_BACKUP_DIR = path.resolve(process.cwd(), "data", "backups");
+const MAX_BACKUP_GENERATIONS = 7;
 
 export interface ReminderEntry {
   id: string;
@@ -953,9 +959,6 @@ export function getStateStats() {
 // --- ローカル JSON 永続化 ---
 function persistState(): void {
   try {
-    const dir = path.dirname(STATE_FILE_PATH);
-    fs.mkdirSync(dir, { recursive: true });
-
     const payload: PersistedState = {
       personas: Object.fromEntries(personaStore),
       thinkingLevels: Object.fromEntries(thinkingLevelStore),
@@ -973,20 +976,37 @@ function persistState(): void {
       usageNotifies: Object.fromEntries(usageNotifyStore),
     };
 
-    const tmpPath = `${STATE_FILE_PATH}.tmp`;
-    fs.writeFileSync(tmpPath, JSON.stringify(payload, null, 2), "utf-8");
-    fs.renameSync(tmpPath, STATE_FILE_PATH);
+    const json = writeJsonAtomically(STATE_FILE_PATH, payload);
+    try {
+      ensureDailyBackup(STATE_BACKUP_DIR, json, {
+        maxGenerations: MAX_BACKUP_GENERATIONS,
+      });
+    } catch (backupError) {
+      console.error("[State] 日次バックアップの作成に失敗しました:", backupError);
+    }
   } catch (error) {
     console.error("[State] 設定の保存に失敗しました:", error);
   }
 }
 
 function loadState(): void {
-  if (!fs.existsSync(STATE_FILE_PATH)) return;
-
   try {
-    const raw = fs.readFileSync(STATE_FILE_PATH, "utf-8");
-    const parsed = JSON.parse(raw) as PersistedState;
+    const result = readJsonStateWithRecovery<PersistedState>(
+      STATE_FILE_PATH,
+      STATE_BACKUP_DIR,
+    );
+    if (result.corruptedQuarantinePath) {
+      console.warn(
+        `[State] 破損した state.json を退避しました: ${result.corruptedQuarantinePath}`,
+      );
+    }
+    if (result.recoveredFrom) {
+      console.warn(
+        `[State] バックアップから自動復旧しました: ${result.recoveredFrom}`,
+      );
+    }
+    if (!result.data) return;
+    const parsed = result.data;
 
     if (parsed.personas && typeof parsed.personas === "object") {
       for (const [channelId, persona] of Object.entries(parsed.personas)) {

@@ -1,4 +1,4 @@
-param(
+﻿param(
   [switch]$Install,
   [switch]$Uninstall,
   [switch]$Status
@@ -22,7 +22,7 @@ if ($Uninstall) {
   if ($existing) {
     Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
-    Write-Host "🛑 自動起動タスク '$TaskName' を解除しました。"
+    Write-Host "[STOP] 自動起動タスク '$TaskName' を解除しました。"
   } else {
     Write-Host "タスク '$TaskName' は登録されていません。"
   }
@@ -46,7 +46,7 @@ if ($Status) {
 if ($Install) {
   $nodePath = Resolve-NodePath
 
-  Write-Host "🔨 TypeScript をビルドしています..."
+  Write-Host "[BUILD] TypeScript をビルドしています..."
   Push-Location $ProjectRoot
   try {
     npm run build
@@ -84,7 +84,7 @@ if ($Install) {
     -Description "Discord Gemini Bot を Windows ログオン時に自動起動・常駐させます" `
     -Force | Out-Null
 
-  Write-Host "✅ 自動起動タスク '$TaskName' を登録しました（ログオン時に自動起動・異常終了時は自動再起動）。"
+  Write-Host "[OK] 自動起動タスク '$TaskName' を登録しました（ログオン時に自動起動・異常終了時は自動再起動）。"
   Write-Host "今すぐ開始する場合: Start-ScheduledTask -TaskName $TaskName"
   exit 0
 }

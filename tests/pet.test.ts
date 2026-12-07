@@ -131,20 +131,14 @@ describe("petManager", () => {
 
       const embed = buildPetEmbed(evoRes.pet, evoRes.eventMessage).toJSON();
       assert.ok(embed.title?.includes("たまごっち"));
-      assert.ok(
-        embed.fields?.some(
-          (f) =>
-            f.name.includes("関連コマンド") &&
-            f.value.includes("/pet talk") &&
-            f.value.includes("/pet color") &&
-            f.value.includes("/pet gallery"),
-        ),
-      );
       for (const f of embed.fields ?? []) {
         assert.ok(f.value.length <= 1024);
       }
-      const rows = buildPetComponents();
+      const rows = buildPetComponents(evoRes.pet);
+      assert.equal(rows.length, 3);
       assert.equal(rows[0].components.length, 4);
+      assert.equal(rows[1].components.length, 5);
+      assert.equal(rows[2].components.length, 1);
 
       assert.equal(removeGuildPet(guildId), true);
       assert.equal(getGuildPet(guildId), undefined);
@@ -726,10 +720,10 @@ describe("petManager", () => {
       const decayed = applyPetDecay(pet, t0 + 6 * 60 * 60 * 1000, () => 0);
       assert.equal(decayed.isSick, true);
 
-      // マスク＋冷えピタ＋体温計GIF生成
+      // マスク＋冷えピタ＋体温計GIF生成（風邪時は3行目に「💊 お薬をあげる」ボタンが出現）
       const sickGif = renderPetCardGif(decayed);
       assert.equal(sickGif.subarray(0, 6).toString("ascii"), "GIF89a");
-      assert.equal(buildPetComponents(decayed)[0].components.length, 5);
+      assert.equal(buildPetComponents(decayed)[2].components.length, 2);
 
       // /pet heal で回復＆報酬獲得
       const healed = healGuildPet(decayed, "u1", "Alice", t0 + 6 * 60 * 60 * 1000);

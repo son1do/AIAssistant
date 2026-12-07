@@ -5,7 +5,11 @@ import {
   ButtonStyle,
   EmbedBuilder,
   MessageFlags,
+  ModalBuilder,
+  TextInputBuilder,
+  TextInputStyle,
   type ButtonInteraction,
+  type ModalSubmitInteraction,
 } from "discord.js";
 import { generateWithRetry } from "../gemini.js";
 import {
@@ -32,14 +36,22 @@ import type {
 } from "../state/types.js";
 import { getOrCreateCoinProfile } from "./coinManager.js";
 import { renderPetCardGif, type PetEffectKind } from "./petRenderer.js";
+import { formatErrorMessage } from "./stream.js";
 
 export const PET_BUTTON_PREFIX = "pet:";
+export const PET_TALK_MODAL_ID = "pet:talk_modal_submit";
 export type PetActionType =
   | "feed"
   | "play"
   | "clean"
   | "refresh"
+  | "gift"
+  | "game"
+  | "adv_quick"
   | "claim_adv"
+  | "talk_modal"
+  | "achievements"
+  | "gallery"
   | "heal";
 
 const CARE_COOLDOWN_MS = 30 * 1000;
@@ -1067,15 +1079,6 @@ export function buildPetEmbed(
         name: "🏅 お世話ランキング Top 3",
         value: carerText,
       },
-      {
-        name: "📖 関連コマンド",
-        value: [
-          "• **交流・遊ぶ**: `/pet talk` `/pet game` `/pet gift`",
-          "• **育成・冒険**: `/pet adventure` `/pet treat` `/pet heal` `/pet achievements`",
-          "• **着せ替え**: `/pet room` `/pet color` `/pet frame` `/pet accessory` `/pet decor` `/pet buddy` `/pet season`",
-          "• **記録・管理**: `/pet gallery` `/pet graduate` `/pet rename`",
-        ].join("\n"),
-      },
     )
     .setFooter({
       text: "みんなで交代でお世話しよう！（1人あたり30秒クールダウン）",
@@ -2018,7 +2021,7 @@ export function buildPetAchievementsEmbed(
 export function buildPetComponents(
   pet?: GuildPetState,
 ): ActionRowBuilder<ButtonBuilder>[] {
-  const buttons: ButtonBuilder[] = [
+  const row1 = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`${PET_BUTTON_PREFIX}feed`)
       .setLabel("🍖 餌やり")
@@ -2035,38 +2038,60 @@ export function buildPetComponents(
       .setCustomId(`${PET_BUTTON_PREFIX}refresh`)
       .setLabel("🔄 更新")
       .setStyle(ButtonStyle.Secondary),
-  ];
+  );
 
-  const extraButtons: ButtonBuilder[] = [];
+  const advReady = Boolean(
+    pet?.activeAdventure && Date.now() >= pet.activeAdventure.endsAt,
+  );
+  const advButton = advReady
+    ? new ButtonBuilder()
+        .setCustomId(`${PET_BUTTON_PREFIX}claim_adv`)
+        .setLabel("🎁 帰還受取")
+        .setStyle(ButtonStyle.Success)
+    : new ButtonBuilder()
+        .setCustomId(`${PET_BUTTON_PREFIX}adv_quick`)
+        .setLabel("🎒 冒険へ")
+        .setStyle(ButtonStyle.Primary);
+
+  const row2 = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`${PET_BUTTON_PREFIX}gift`)
+      .setLabel("🎁 毎日ギフト")
+      .setStyle(ButtonStyle.Primary),
+    new ButtonBuilder()
+      .setCustomId(`${PET_BUTTON_PREFIX}game`)
+      .setLabel("🎲 ミニゲーム")
+      .setStyle(ButtonStyle.Primary),
+    advButton,
+    new ButtonBuilder()
+      .setCustomId(`${PET_BUTTON_PREFIX}talk_modal`)
+      .setLabel("💬 おしゃべり")
+      .setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId(`${PET_BUTTON_PREFIX}achievements`)
+      .setLabel("🏅 実績")
+      .setStyle(ButtonStyle.Secondary),
+  );
+
+  const row3Buttons: ButtonBuilder[] = [
+    new ButtonBuilder()
+      .setCustomId(`${PET_BUTTON_PREFIX}gallery`)
+      .setLabel("🏛️ 歴代")
+      .setStyle(ButtonStyle.Secondary),
+  ];
   if (pet?.isSick) {
-    extraButtons.push(
+    row3Buttons.unshift(
       new ButtonBuilder()
         .setCustomId(`${PET_BUTTON_PREFIX}heal`)
         .setLabel("💊 お薬をあげる")
         .setStyle(ButtonStyle.Danger),
     );
   }
-  if (pet?.activeAdventure && Date.now() >= pet.activeAdventure.endsAt) {
-    extraButtons.push(
-      new ButtonBuilder()
-        .setCustomId(`${PET_BUTTON_PREFIX}claim_adv`)
-        .setLabel("🎁 帰還を受け取る")
-        .setStyle(ButtonStyle.Success),
-    );
-  }
+  const row3 = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    ...row3Buttons,
+  );
 
-  if (extraButtons.length === 1) {
-    buttons.push(extraButtons[0]);
-    return [new ActionRowBuilder<ButtonBuilder>().addComponents(...buttons)];
-  }
-  if (extraButtons.length > 1) {
-    return [
-      new ActionRowBuilder<ButtonBuilder>().addComponents(...buttons),
-      new ActionRowBuilder<ButtonBuilder>().addComponents(...extraButtons),
-    ];
-  }
-
-  return [new ActionRowBuilder<ButtonBuilder>().addComponents(...buttons)];
+  return [row1, row2, row3];
 }
 
 export async function handlePetButton(
@@ -2166,6 +2191,131 @@ export async function handlePetButton(
     return true;
   }
 
+  if (action === "gift") {
+    const userName =
+      interaction.member && "displayName" in interaction.member
+        ? interaction.member.displayName
+        : interaction.user.displayName || interaction.user.username;
+    const res = claimDailyPetGift(current, interaction.user.id, userName);
+    if (!res.ok || !res.pet) {
+      await interaction.reply({
+        content: `⏳ ${res.reason}`,
+        flags: MessageFlags.Ephemeral,
+      });
+      return true;
+    }
+    await interaction.update({
+      ...buildPetMessagePayload(
+        res.pet,
+        res.eventMessage,
+        res.evolved ? "evolve" : "feed",
+      ),
+      attachments: [],
+    });
+    return true;
+  }
+
+  if (action === "game") {
+    const decayed = applyPetDecay(current);
+    setGuildPet(decayed);
+    const payload = buildPetMessagePayload(
+      decayed,
+      `🎲 **${decayed.name}** とじゃんけん勝負！出す手を下のボタンから選んでね！（宝探しは \`/pet game mode:treasure\`）`,
+    );
+    await interaction.reply({
+      embeds: payload.embeds,
+      files: payload.files,
+      components: buildPetGameComponents("rps", interaction.user.id),
+    });
+    return true;
+  }
+
+  if (action === "adv_quick") {
+    const userName =
+      interaction.member && "displayName" in interaction.member
+        ? interaction.member.displayName
+        : interaction.user.displayName || interaction.user.username;
+    if (current.activeAdventure && Date.now() >= current.activeAdventure.endsAt) {
+      const claimRes = claimPetAdventure(current, interaction.user.id, userName);
+      if (claimRes.ok && claimRes.pet) {
+        await interaction.update({
+          ...buildPetMessagePayload(
+            claimRes.pet,
+            claimRes.eventMessage,
+            claimRes.evolved ? "evolve" : "play",
+          ),
+          attachments: [],
+        });
+        return true;
+      }
+    }
+    const startRes = startPetAdventure(
+      current,
+      "park",
+      interaction.user.id,
+      userName,
+    );
+    if (!startRes.ok || !startRes.pet || !startRes.course) {
+      await interaction.reply({
+        content: `⏳ ${startRes.reason}`,
+        flags: MessageFlags.Ephemeral,
+      });
+      return true;
+    }
+    const returnUnix = Math.floor(startRes.pet.activeAdventure!.endsAt / 1000);
+    await interaction.update({
+      ...buildPetMessagePayload(
+        startRes.pet,
+        `🎒 **${userName}** さんが **${startRes.pet.name}** を **${startRes.course.emoji} ${startRes.course.name}（${startRes.course.durationLabel}）** へ送り出しました！（帰還予定: <t:${returnUnix}:R>）`,
+        "play",
+      ),
+      attachments: [],
+    });
+    return true;
+  }
+
+  if (action === "talk_modal") {
+    const modal = new ModalBuilder()
+      .setCustomId(PET_TALK_MODAL_ID)
+      .setTitle(`💬 ${current.name} に話しかける`);
+    const input = new TextInputBuilder()
+      .setCustomId("pet_talk_message")
+      .setLabel("話しかける言葉")
+      .setStyle(TextInputStyle.Short)
+      .setPlaceholder("例: 今日も元気？おいしいもの食べたい？")
+      .setMaxLength(300)
+      .setRequired(true);
+    modal.addComponents(
+      new ActionRowBuilder<TextInputBuilder>().addComponents(input),
+    );
+    await interaction.showModal(modal);
+    return true;
+  }
+
+  if (action === "achievements") {
+    const decayed = applyPetDecay(current);
+    setGuildPet(decayed);
+    await interaction.reply({
+      embeds: [buildPetAchievementsEmbed(decayed)],
+      flags: MessageFlags.Ephemeral,
+    });
+    return true;
+  }
+
+  if (action === "gallery") {
+    await interaction.reply({
+      embeds: [
+        buildPetGalleryEmbed(
+          interaction.guild?.name ?? "サーバー",
+          interaction.guildId,
+          current,
+        ),
+      ],
+      flags: MessageFlags.Ephemeral,
+    });
+    return true;
+  }
+
   if (action === "heal") {
     const userName =
       interaction.member && "displayName" in interaction.member
@@ -2257,5 +2407,49 @@ export async function handlePetButton(
     ...buildPetMessagePayload(finalPet, combinedNotice, effect),
     attachments: [],
   });
+  return true;
+}
+
+export async function handlePetModal(
+  interaction: ModalSubmitInteraction,
+): Promise<boolean> {
+  if (interaction.customId !== PET_TALK_MODAL_ID) return false;
+  if (!interaction.guildId) return true;
+
+  const current = getGuildPet(interaction.guildId);
+  if (!current) {
+    await interaction.reply({
+      content: "🐾 まだペットがいません。`/pet adopt` でお迎えしましょう！",
+      flags: MessageFlags.Ephemeral,
+    });
+    return true;
+  }
+
+  const userMessage = interaction.fields
+    .getTextInputValue("pet_talk_message")
+    .trim();
+  const userName =
+    interaction.member && "displayName" in interaction.member
+      ? interaction.member.displayName
+      : interaction.user.displayName || interaction.user.username;
+
+  await interaction.deferReply();
+  try {
+    const res = await talkToGuildPet(
+      current,
+      interaction.user.id,
+      userName,
+      userMessage,
+    );
+    const xpNote = res.gainedXp > 0 ? ` *(+${res.gainedXp} XP / ご機嫌+4)*` : "";
+    const notice = [
+      `🗣️ **${userName}**: 「${userMessage.slice(0, 120)}」`,
+      `💬 **${res.pet.name}**: ${res.replyText}${xpNote}`,
+    ].join("\n");
+    await interaction.editReply(buildPetMessagePayload(res.pet, notice));
+  } catch (error) {
+    console.error("Gemini API error (pet talk modal):", error);
+    await interaction.editReply(formatErrorMessage(error));
+  }
   return true;
 }

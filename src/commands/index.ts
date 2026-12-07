@@ -67,6 +67,7 @@ import { statsCommand } from "./stats.js";
 import { statusCommand } from "./status.js";
 import { steamCommand } from "./steam.js";
 import { stickyCommand } from "./sticky.js";
+import { suggestCommand } from "./suggest.js";
 import { summarizeCommand } from "./summarize.js";
 import { survivalCommand } from "./survival.js";
 import { synchroCommand } from "./synchro.js";
@@ -117,6 +118,7 @@ const commandList: SlashCommand[] = [
   stickyCommand,
   welcomeCommand,
   verifyCommand,
+  suggestCommand,
   translateBridgeCommand,
   threadCommand,
   quizCommand,

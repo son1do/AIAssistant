@@ -15,6 +15,9 @@ import type {
   GuildQuoteEntry,
   GuildRankConfig,
   GuildRecapConfig,
+  GuildSuggestConfig,
+  GuildSuggestionEntry,
+  GuildSuggestStatus,
   GuildTempVcConfig,
   GuildTicketConfig,
   GuildUserXpEntry,
@@ -647,6 +650,84 @@ export function clearGuildCoins(guildId: string): void {
   }
 }
 
+// --- 意見箱・匿名目安箱 (/suggest) ---
+const guildSuggestConfigStore = new Map<string, GuildSuggestConfig>();
+const guildSuggestionStore = new Map<string, GuildSuggestionEntry>();
+
+export function getGuildSuggestConfig(
+  guildId: string,
+): GuildSuggestConfig | undefined {
+  const cfg = guildSuggestConfigStore.get(guildId);
+  return cfg ? { ...cfg } : undefined;
+}
+
+export function setGuildSuggestConfig(cfg: GuildSuggestConfig): void {
+  guildSuggestConfigStore.set(cfg.guildId, { ...cfg });
+  persistState();
+}
+
+export function removeGuildSuggestConfig(guildId: string): boolean {
+  const deleted = guildSuggestConfigStore.delete(guildId);
+  if (deleted) persistState();
+  return deleted;
+}
+
+export function nextGuildSuggestionNumber(guildId: string, channelId: string): number {
+  const existing = guildSuggestConfigStore.get(guildId);
+  const next = (existing?.counter ?? 0) + 1;
+  if (existing) {
+    guildSuggestConfigStore.set(guildId, {
+      ...existing,
+      counter: next,
+      updatedAt: Date.now(),
+    });
+  } else {
+    // 既存提案の最大番号から採番
+    let maxNum = 0;
+    for (const s of guildSuggestionStore.values()) {
+      if (s.guildId === guildId && s.number > maxNum) {
+        maxNum = s.number;
+      }
+    }
+    return Math.max(next, maxNum + 1);
+  }
+  persistState();
+  return next;
+}
+
+function cloneSuggestion(e: GuildSuggestionEntry): GuildSuggestionEntry {
+  return {
+    ...e,
+    upvotes: [...e.upvotes],
+    downvotes: [...e.downvotes],
+  };
+}
+
+export function getGuildSuggestion(id: string): GuildSuggestionEntry | undefined {
+  const e = guildSuggestionStore.get(id);
+  return e ? cloneSuggestion(e) : undefined;
+}
+
+export function getGuildSuggestionsByGuild(
+  guildId: string,
+): GuildSuggestionEntry[] {
+  return [...guildSuggestionStore.values()]
+    .filter((s) => s.guildId === guildId)
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .map(cloneSuggestion);
+}
+
+export function upsertGuildSuggestion(entry: GuildSuggestionEntry): void {
+  guildSuggestionStore.set(entry.id, cloneSuggestion(entry));
+  persistState();
+}
+
+export function removeGuildSuggestion(id: string): boolean {
+  const deleted = guildSuggestionStore.delete(id);
+  if (deleted) persistState();
+  return deleted;
+}
+
 
 registerStateSlice({
   serialize: () => ({
@@ -670,6 +751,8 @@ registerStateSlice({
     guildActivityDaily: Object.fromEntries(guildActivityDailyStore),
     guildPets: Object.fromEntries(guildPetStore),
     guildCoins: Object.fromEntries(guildCoinStore),
+    guildSuggestConfigs: Object.fromEntries(guildSuggestConfigStore),
+    guildSuggestions: Object.fromEntries(guildSuggestionStore),
   }),
   hydrate: (parsed) => {
     if (parsed.guildQuotes && typeof parsed.guildQuotes === "object") {
@@ -1239,6 +1322,80 @@ registerStateSlice({
         }
         if (Object.keys(validMap).length > 0) {
           guildCoinStore.set(guildId, validMap);
+        }
+      }
+    }
+
+    if (
+      parsed.guildSuggestConfigs &&
+      typeof parsed.guildSuggestConfigs === "object"
+    ) {
+      for (const [guildId, cfg] of Object.entries(parsed.guildSuggestConfigs)) {
+        if (cfg && typeof cfg.channelId === "string") {
+          guildSuggestConfigStore.set(guildId, {
+            guildId,
+            channelId: cfg.channelId,
+            counter:
+              typeof cfg.counter === "number" && cfg.counter >= 0
+                ? Math.floor(cfg.counter)
+                : 0,
+            updatedAt:
+              typeof cfg.updatedAt === "number" ? cfg.updatedAt : Date.now(),
+          });
+        }
+      }
+    }
+
+    if (parsed.guildSuggestions && typeof parsed.guildSuggestions === "object") {
+      const validStatuses = new Set<GuildSuggestStatus>([
+        "open",
+        "reviewing",
+        "accepted",
+        "declined",
+      ]);
+      for (const [id, s] of Object.entries(parsed.guildSuggestions)) {
+        if (
+          s &&
+          typeof s === "object" &&
+          typeof s.guildId === "string" &&
+          typeof s.channelId === "string" &&
+          typeof s.title === "string" &&
+          typeof s.body === "string"
+        ) {
+          guildSuggestionStore.set(id, {
+            id,
+            number:
+              typeof s.number === "number" && s.number >= 1
+                ? Math.floor(s.number)
+                : 1,
+            guildId: s.guildId,
+            channelId: s.channelId,
+            messageId:
+              typeof s.messageId === "string" ? s.messageId : undefined,
+            authorId: typeof s.authorId === "string" ? s.authorId : "unknown",
+            authorName:
+              typeof s.authorName === "string" ? s.authorName : "メンバー",
+            anonymous: Boolean(s.anonymous),
+            title: s.title,
+            body: s.body,
+            status:
+              typeof s.status === "string" &&
+              validStatuses.has(s.status as GuildSuggestStatus)
+                ? (s.status as GuildSuggestStatus)
+                : "open",
+            upvotes: Array.isArray(s.upvotes)
+              ? s.upvotes.filter((u): u is string => typeof u === "string")
+              : [],
+            downvotes: Array.isArray(s.downvotes)
+              ? s.downvotes.filter((u): u is string => typeof u === "string")
+              : [],
+            reviewedBy:
+              typeof s.reviewedBy === "string" ? s.reviewedBy : undefined,
+            reviewedAt:
+              typeof s.reviewedAt === "number" ? s.reviewedAt : undefined,
+            createdAt:
+              typeof s.createdAt === "number" ? s.createdAt : Date.now(),
+          });
         }
       }
     }

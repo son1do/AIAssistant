@@ -493,6 +493,34 @@ export interface GuildCoinUserEntry {
   updatedAt: number;
 }
 
+export type GuildSuggestStatus = "open" | "reviewing" | "accepted" | "declined";
+
+export interface GuildSuggestConfig {
+  guildId: string;
+  channelId: string;
+  counter: number;
+  updatedAt: number;
+}
+
+export interface GuildSuggestionEntry {
+  id: string;
+  number: number;
+  guildId: string;
+  channelId: string;
+  messageId?: string;
+  authorId: string;
+  authorName: string;
+  anonymous: boolean;
+  title: string;
+  body: string;
+  status: GuildSuggestStatus;
+  upvotes: string[];
+  downvotes: string[];
+  reviewedBy?: string;
+  reviewedAt?: number;
+  createdAt: number;
+}
+
 export interface UsageNotifyConfig {
   id: string;
   targetType: UsageNotifyTargetType;
@@ -551,4 +579,6 @@ export interface PersistedState {
   guildActivityDaily?: Record<string, Record<string, GuildDailyActivityBucket>>;
   guildPets?: Record<string, GuildPetState>;
   guildCoins?: Record<string, Record<string, GuildCoinUserEntry>>;
+  guildSuggestConfigs?: Record<string, GuildSuggestConfig>;
+  guildSuggestions?: Record<string, GuildSuggestionEntry>;
 }

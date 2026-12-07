@@ -75,6 +75,7 @@ import {
 } from "./discord/statsManager.js";
 import { startSteamWatchScheduler } from "./discord/steamWatcher.js";
 import { handleStickyOnMessage } from "./discord/stickyManager.js";
+import { handleSuggestButton } from "./discord/suggestManager.js";
 import {
   handleUsageButton,
   startUsageNotifyScheduler,
@@ -316,6 +317,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
         if (await handleStatsButton(interaction)) return;
         if (await handlePetButton(interaction)) return;
         if (await handleGachaButton(interaction)) return;
+        if (await handleSuggestButton(interaction)) return;
         await handleIntroButton(interaction);
         return;
       }

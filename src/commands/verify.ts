@@ -3,13 +3,8 @@ import {
   PermissionFlagsBits,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
-  type GuildMember,
-  type Role,
 } from "discord.js";
-import {
-  hasDangerousRolePermissions,
-  validateRoleForPanel,
-} from "../discord/rolePanel.js";
+import { resolveManageableRoleForCommand } from "../discord/roleGuard.js";
 import {
   buildVerifyPanelComponents,
   buildVerifyPanelEmbed,
@@ -72,53 +67,8 @@ export const verifyCommand: SlashCommand = {
       return;
     }
 
-    const me =
-      interaction.guild.members.me ??
-      (await interaction.guild.members.fetchMe().catch(() => null));
-    if (!me || !me.permissions.has(PermissionFlagsBits.ManageRoles)) {
-      await interaction.reply({
-        content:
-          "⚠️ Bot に **「ロールの管理（Manage Roles）」** 権限がありません。サーバー設定から付与してください。",
-        flags: MessageFlags.Ephemeral,
-      });
-      return;
-    }
-
     const rawRole = interaction.options.getRole("role", true);
-    const fullRole: Role | null =
-      interaction.guild.roles.cache.get(rawRole.id) ??
-      (await interaction.guild.roles.fetch(rawRole.id).catch(() => null));
-    if (!fullRole) {
-      await interaction.reply({
-        content: "指定されたロールを取得できませんでした。",
-        flags: MessageFlags.Ephemeral,
-      });
-      return;
-    }
-
-    const actor = (
-      interaction.member &&
-      "roles" in interaction.member &&
-      "highest" in interaction.member.roles
-        ? interaction.member
-        : await interaction.guild.members
-            .fetch(interaction.user.id)
-            .catch(() => null)
-    ) as GuildMember | null;
-
-    const check = validateRoleForPanel(
-      {
-        id: fullRole.id,
-        name: fullRole.name,
-        guildId: interaction.guild.id,
-        managed: fullRole.managed,
-        position: fullRole.position,
-        hasDangerousPermissions: hasDangerousRolePermissions(fullRole),
-      },
-      me.roles.highest.position,
-      actor?.roles.highest.position ?? 0,
-      interaction.guild.ownerId === interaction.user.id,
-    );
+    const check = await resolveManageableRoleForCommand(interaction, rawRole);
     if (!check.ok) {
       await interaction.reply({
         content: `⚠️ ${check.reason}`,
@@ -126,6 +76,7 @@ export const verifyCommand: SlashCommand = {
       });
       return;
     }
+    const fullRole = check.role;
 
     const title = interaction.options.getString("title")?.trim() || undefined;
     const description =

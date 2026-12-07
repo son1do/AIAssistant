@@ -6,9 +6,9 @@ import {
   saveRssSubscription,
   type RssSubscriptionEntry,
 } from "../state.js";
+import { fetchTextWithTimeout as fetchTextShared } from "../utils/http.js";
 
 const CHECK_INTERVAL_MS = 10 * 60 * 1000; // 10分おき
-const FETCH_TIMEOUT_MS = 12_000;
 const MAX_NOTIFY_PER_CYCLE = 3;
 
 export interface RssFeedItem {
@@ -151,23 +151,13 @@ export function parseRssOrAtomFeed(xml: string): ParsedFeed {
   return { feedTitle, items };
 }
 
-async function fetchTextWithTimeout(url: string): Promise<string> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-  try {
-    const res = await fetch(url, {
-      signal: controller.signal,
-      headers: {
-        "User-Agent": "Mozilla/5.0 (compatible; DiscordGeminiBot/1.0)",
-        Accept:
-          "application/rss+xml, application/atom+xml, application/xml, text/xml, text/html;q=0.8",
-      },
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.text();
-  } finally {
-    clearTimeout(timer);
-  }
+function fetchTextWithTimeout(url: string): Promise<string> {
+  return fetchTextShared(url, {
+    headers: {
+      Accept:
+        "application/rss+xml, application/atom+xml, application/xml, text/xml, text/html;q=0.8",
+    },
+  });
 }
 
 export async function resolveRssFeed(

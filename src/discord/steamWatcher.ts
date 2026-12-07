@@ -5,9 +5,9 @@ import {
   saveSteamWatch,
   type SteamWatchEntry,
 } from "../state.js";
+import { fetchJsonWithTimeout as fetchJsonShared } from "../utils/http.js";
 
 const CHECK_INTERVAL_MS = 30 * 60 * 1000; // 30分おき
-const FETCH_TIMEOUT_MS = 12_000;
 
 export interface SteamAppSnapshot {
   appId: string;
@@ -183,22 +183,10 @@ export function buildSteamGameEmbed(
   return embed;
 }
 
-async function fetchJsonWithTimeout<T>(url: string): Promise<T> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-  try {
-    const res = await fetch(url, {
-      signal: controller.signal,
-      headers: {
-        "User-Agent": "Mozilla/5.0 (compatible; DiscordGeminiBot/1.0)",
-        "Accept-Language": "ja,en;q=0.8",
-      },
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return (await res.json()) as T;
-  } finally {
-    clearTimeout(timer);
-  }
+function fetchJsonWithTimeout<T>(url: string): Promise<T> {
+  return fetchJsonShared<T>(url, {
+    headers: { "Accept-Language": "ja,en;q=0.8" },
+  });
 }
 
 export async function fetchSteamAppSnapshot(

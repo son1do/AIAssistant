@@ -5,9 +5,9 @@ import {
   type WatchPlatform,
   type WatchSubscription,
 } from "../state.js";
+import { fetchTextWithTimeout as fetchTextShared } from "../utils/http.js";
 
 const CHECK_INTERVAL_MS = 3 * 60 * 1000; // 3分おき
-const FETCH_TIMEOUT_MS = 12_000;
 
 export interface YouTubeFeedItem {
   videoId: string;
@@ -34,24 +34,10 @@ function decodeXmlEntities(text: string): string {
     .replace(/&#39;/g, "'");
 }
 
-async function fetchTextWithTimeout(url: string): Promise<string> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-  try {
-    const res = await fetch(url, {
-      signal: controller.signal,
-      headers: {
-        "User-Agent": "Mozilla/5.0 (compatible; DiscordGeminiBot/1.0)",
-        "Accept-Language": "ja,en;q=0.8",
-      },
-    });
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
-    }
-    return await res.text();
-  } finally {
-    clearTimeout(timer);
-  }
+function fetchTextWithTimeout(url: string): Promise<string> {
+  return fetchTextShared(url, {
+    headers: { "Accept-Language": "ja,en;q=0.8" },
+  });
 }
 
 export function parseWatchInput(

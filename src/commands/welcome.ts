@@ -4,13 +4,8 @@ import {
   PermissionFlagsBits,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
-  type GuildMember,
-  type Role,
 } from "discord.js";
-import {
-  hasDangerousRolePermissions,
-  validateRoleForPanel,
-} from "../discord/rolePanel.js";
+import { resolveManageableRoleForCommand } from "../discord/roleGuard.js";
 import {
   buildWelcomeEmbed,
   DEFAULT_LEAVE_TEMPLATE,
@@ -181,51 +176,9 @@ export const welcomeCommand: SlashCommand = {
     let validatedAutoRoleId: string | undefined;
 
     if (autoRoleOpt) {
-      const me =
-        interaction.guild.members.me ??
-        (await interaction.guild.members.fetchMe().catch(() => null));
-      if (!me || !me.permissions.has(PermissionFlagsBits.ManageRoles)) {
-        await interaction.reply({
-          content:
-            "⚠️ 初期ロール自動付与を使うには、Bot に **「ロールの管理（Manage Roles）」** 権限が必要です。",
-          flags: MessageFlags.Ephemeral,
-        });
-        return;
-      }
-
-      const fullRole: Role | null =
-        interaction.guild.roles.cache.get(autoRoleOpt.id) ??
-        (await interaction.guild.roles.fetch(autoRoleOpt.id).catch(() => null));
-      if (!fullRole) {
-        await interaction.reply({
-          content: "指定されたロールを取得できませんでした。",
-          flags: MessageFlags.Ephemeral,
-        });
-        return;
-      }
-
-      const actor = (
-        interaction.member &&
-        "roles" in interaction.member &&
-        "highest" in interaction.member.roles
-          ? interaction.member
-          : await interaction.guild.members
-              .fetch(interaction.user.id)
-              .catch(() => null)
-      ) as GuildMember | null;
-
-      const check = validateRoleForPanel(
-        {
-          id: fullRole.id,
-          name: fullRole.name,
-          guildId: interaction.guild.id,
-          managed: fullRole.managed,
-          position: fullRole.position,
-          hasDangerousPermissions: hasDangerousRolePermissions(fullRole),
-        },
-        me.roles.highest.position,
-        actor?.roles.highest.position ?? 0,
-        interaction.guild.ownerId === interaction.user.id,
+      const check = await resolveManageableRoleForCommand(
+        interaction,
+        autoRoleOpt,
       );
       if (!check.ok) {
         await interaction.reply({
@@ -234,7 +187,7 @@ export const welcomeCommand: SlashCommand = {
         });
         return;
       }
-      validatedAutoRoleId = fullRole.id;
+      validatedAutoRoleId = check.role.id;
     }
 
     const prev = getGuildWelcomeConfig(interaction.guildId);

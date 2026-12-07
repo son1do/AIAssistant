@@ -6,9 +6,9 @@ import {
   type GitHubWatchEntry,
   type GitHubWatchMode,
 } from "../state.js";
+import { fetchResponseWithTimeout } from "../utils/http.js";
 
 const CHECK_INTERVAL_MS = 10 * 60 * 1000; // 10分おき
-const FETCH_TIMEOUT_MS = 12_000;
 
 export const GITHUB_MODE_LABELS: Record<GitHubWatchMode, string> = {
   releases: "🏷️ 最新リリース（タグ）",
@@ -56,31 +56,23 @@ async function fetchGitHubJson<T>(
   apiPath: string,
   token = config.githubToken,
 ): Promise<{ status: number; data: T | null }> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-  try {
-    const headers: Record<string, string> = {
-      Accept: "application/vnd.github+json",
-      "User-Agent": "DiscordGeminiBot/1.0",
-    };
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
-    }
-    const res = await fetch(`https://api.github.com${apiPath}`, {
-      signal: controller.signal,
-      headers,
-    });
-    if (res.status === 404) {
-      return { status: 404, data: null };
-    }
-    if (!res.ok) {
-      throw new Error(`GitHub API HTTP ${res.status}`);
-    }
-    const data = (await res.json()) as T;
-    return { status: res.status, data };
-  } finally {
-    clearTimeout(timer);
+  const headers: Record<string, string> = {
+    Accept: "application/vnd.github+json",
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
   }
+  const res = await fetchResponseWithTimeout(`https://api.github.com${apiPath}`, {
+    headers,
+  });
+  if (res.status === 404) {
+    return { status: 404, data: null };
+  }
+  if (!res.ok) {
+    throw new Error(`GitHub API HTTP ${res.status}`);
+  }
+  const data = (await res.json()) as T;
+  return { status: res.status, data };
 }
 
 export async function verifyGitHubRepo(repo: string): Promise<void> {

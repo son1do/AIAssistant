@@ -3,15 +3,12 @@ import {
   PermissionFlagsBits,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
-  type GuildMember,
-  type Role,
 } from "discord.js";
+import { resolveManageableRoleForCommand } from "../discord/roleGuard.js";
 import {
   buildRolePanelComponents,
   buildRolePanelEmbed,
   deduplicateRoleItems,
-  hasDangerousRolePermissions,
-  validateRoleForPanel,
 } from "../discord/rolePanel.js";
 import type { SlashCommand } from "./index.js";
 
@@ -73,27 +70,6 @@ export const rolepanelCommand: SlashCommand = {
       return;
     }
 
-    const me =
-      interaction.guild.members.me ??
-      (await interaction.guild.members.fetchMe().catch(() => null));
-    if (!me || !me.permissions.has(PermissionFlagsBits.ManageRoles)) {
-      await interaction.reply({
-        content:
-          "⚠️ Bot に **「ロールの管理（Manage Roles）」** 権限が付与されていません。サーバー設定から権限を追加してください。",
-        flags: MessageFlags.Ephemeral,
-      });
-      return;
-    }
-
-    const actor = (
-      interaction.member && "roles" in interaction.member && "highest" in interaction.member.roles
-        ? interaction.member
-        : await interaction.guild.members.fetch(interaction.user.id).catch(() => null)
-    ) as GuildMember | null;
-    const isGuildOwner = interaction.guild.ownerId === interaction.user.id;
-    const actorHighestPos = actor?.roles.highest.position ?? 0;
-    const botHighestPos = me.roles.highest.position;
-
     const rawRoles = [
       interaction.options.getRole("role1", true),
       interaction.options.getRole("role2"),
@@ -104,30 +80,7 @@ export const rolepanelCommand: SlashCommand = {
 
     const validatedRoles: Array<{ id: string; name: string }> = [];
     for (const r of rawRoles) {
-      const fullRole: Role | null =
-        interaction.guild.roles.cache.get(r.id) ??
-        (await interaction.guild.roles.fetch(r.id).catch(() => null));
-      if (!fullRole) {
-        await interaction.reply({
-          content: `ロール \`${r.name}\` を取得できませんでした。`,
-          flags: MessageFlags.Ephemeral,
-        });
-        return;
-      }
-
-      const check = validateRoleForPanel(
-        {
-          id: fullRole.id,
-          name: fullRole.name,
-          guildId: interaction.guild.id,
-          managed: fullRole.managed,
-          position: fullRole.position,
-          hasDangerousPermissions: hasDangerousRolePermissions(fullRole),
-        },
-        botHighestPos,
-        actorHighestPos,
-        isGuildOwner,
-      );
+      const check = await resolveManageableRoleForCommand(interaction, r);
       if (!check.ok) {
         await interaction.reply({
           content: `⚠️ ${check.reason}`,
@@ -135,7 +88,7 @@ export const rolepanelCommand: SlashCommand = {
         });
         return;
       }
-      validatedRoles.push({ id: fullRole.id, name: fullRole.name });
+      validatedRoles.push({ id: check.role.id, name: check.role.name });
     }
 
     const uniqueRoles = deduplicateRoleItems(validatedRoles);

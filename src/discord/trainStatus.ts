@@ -5,11 +5,11 @@ import {
   saveTrainAlert,
   type TrainAlertEntry,
 } from "../state.js";
+import { fetchJsonWithTimeout } from "../utils/http.js";
 
 const TETSUDO_DELAY_JSON_URL = "https://tetsudo.rti-giken.jp/free/delay.json";
 const CHECK_INTERVAL_MS = 10 * 60 * 1000; // 10分おき
 const ALERT_COOLDOWN_MS = 2 * 60 * 60 * 1000; // 同一路線の再通知は2時間クールダウン
-const FETCH_TIMEOUT_MS = 10_000;
 
 export const POPULAR_TRAIN_LINES = [
   "山手線",
@@ -178,19 +178,10 @@ export function buildTrainStatusEmbed(
 }
 
 export async function fetchDelayedTrains(): Promise<DelayedTrainItem[]> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-  try {
-    const res = await fetch(TETSUDO_DELAY_JSON_URL, {
-      signal: controller.signal,
-      headers: { "User-Agent": "DiscordGeminiBot/1.0" },
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data: unknown = await res.json();
-    return parseTetsudoDelayJson(data);
-  } finally {
-    clearTimeout(timer);
-  }
+  const data = await fetchJsonWithTimeout<unknown>(TETSUDO_DELAY_JSON_URL, {
+    timeoutMs: 10_000,
+  });
+  return parseTetsudoDelayJson(data);
 }
 
 export function createTrainAlertId(): string {

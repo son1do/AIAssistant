@@ -4,11 +4,11 @@ import {
   setChannelQuakeAlert,
   type QuakeAlertConfig,
 } from "../state.js";
+import { fetchJsonWithTimeout } from "../utils/http.js";
 
 const P2P_QUAKE_API_URL =
   "https://api.p2pquake.net/v2/history?codes=551&limit=5";
 const CHECK_INTERVAL_MS = 30_000; // 30秒おき（登録チャンネル0件なら通信しない）
-const FETCH_TIMEOUT_MS = 10_000;
 
 export interface QuakePoint {
   pref: string;
@@ -209,20 +209,9 @@ export function buildQuakeEmbed(
 }
 
 export async function fetchRecentQuakes(limit = 5): Promise<QuakeInfo[]> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-  try {
-    const url = `https://api.p2pquake.net/v2/history?codes=551&limit=${Math.min(Math.max(limit, 1), 10)}`;
-    const res = await fetch(url, {
-      signal: controller.signal,
-      headers: { "User-Agent": "DiscordGeminiBot/1.0" },
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data: unknown = await res.json();
-    return parseP2PQuakeRecords(data);
-  } finally {
-    clearTimeout(timer);
-  }
+  const url = `https://api.p2pquake.net/v2/history?codes=551&limit=${Math.min(Math.max(limit, 1), 10)}`;
+  const data = await fetchJsonWithTimeout<unknown>(url, { timeoutMs: 10_000 });
+  return parseP2PQuakeRecords(data);
 }
 
 let isPollingQuake = false;
@@ -234,20 +223,10 @@ async function pollQuakeAlerts(client: Client): Promise<void> {
 
   isPollingQuake = true;
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-    let quakes: QuakeInfo[];
-    try {
-      const res = await fetch(P2P_QUAKE_API_URL, {
-        signal: controller.signal,
-        headers: { "User-Agent": "DiscordGeminiBot/1.0" },
-      });
-      if (!res.ok) return;
-      const data: unknown = await res.json();
-      quakes = parseP2PQuakeRecords(data);
-    } finally {
-      clearTimeout(timer);
-    }
+    const data = await fetchJsonWithTimeout<unknown>(P2P_QUAKE_API_URL, {
+      timeoutMs: 10_000,
+    });
+    const quakes = parseP2PQuakeRecords(data);
 
     if (quakes.length === 0) return;
     const latestId = quakes[0].id;

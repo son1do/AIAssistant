@@ -4,10 +4,10 @@ import {
   setChannelWeatherAlert,
   type WeatherAlertConfig,
 } from "../state.js";
+import { fetchJsonWithTimeout } from "../utils/http.js";
 
 const CHECK_INTERVAL_MS = 15 * 60 * 1000; // 15分おき
 const RAIN_ALERT_COOLDOWN_MS = 3 * 60 * 60 * 1000; // 雨雲通知は3時間クールダウン
-const FETCH_TIMEOUT_MS = 12_000;
 
 export interface WeatherAreaSpec {
   key: string;
@@ -228,21 +228,6 @@ export function evaluateDailyUmbrellaForecast(
     firstRainHourLabel,
     slots,
   };
-}
-
-async function fetchJsonWithTimeout<T>(url: string): Promise<T> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-  try {
-    const res = await fetch(url, {
-      signal: controller.signal,
-      headers: { "User-Agent": "DiscordGeminiBot/1.0" },
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return (await res.json()) as T;
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 export interface AreaWeatherSnapshot {

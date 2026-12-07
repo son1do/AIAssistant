@@ -4,9 +4,9 @@ import {
   removePriceAlert,
   type PriceAlertDirection,
 } from "../state.js";
+import { fetchJsonWithTimeout } from "../utils/http.js";
 
 const CHECK_INTERVAL_MS = 5 * 60 * 1000; // 5分おき
-const FETCH_TIMEOUT_MS = 10_000;
 
 export interface PricePreset {
   symbol: string;
@@ -98,68 +98,53 @@ export interface MarketQuote {
 }
 
 export async function fetchMarketQuote(symbol: string): Promise<MarketQuote> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-  try {
-    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1d&range=5d`;
-    const res = await fetch(url, {
-      signal: controller.signal,
-      headers: {
-        "User-Agent": "Mozilla/5.0 (compatible; DiscordGeminiBot/1.0)",
-      },
-    });
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
-    }
-    const json = (await res.json()) as {
-      chart?: {
-        result?: Array<{
-          meta?: {
-            symbol?: string;
-            shortName?: string;
-            longName?: string;
-            regularMarketPrice?: number;
-            chartPreviousClose?: number;
-            previousClose?: number;
-            currency?: string;
-            regularMarketTime?: number;
-          };
-        }>;
-      };
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1d&range=5d`;
+  const json = await fetchJsonWithTimeout<{
+    chart?: {
+      result?: Array<{
+        meta?: {
+          symbol?: string;
+          shortName?: string;
+          longName?: string;
+          regularMarketPrice?: number;
+          chartPreviousClose?: number;
+          previousClose?: number;
+          currency?: string;
+          regularMarketTime?: number;
+        };
+      }>;
     };
+  }>(url, { timeoutMs: 10_000 });
 
-    const meta = json.chart?.result?.[0]?.meta;
-    if (!meta || typeof meta.regularMarketPrice !== "number") {
-      throw new Error(`銘柄 \`${symbol}\` の価格情報を取得できませんでした。`);
-    }
-
-    const price = meta.regularMarketPrice;
-    const prev = meta.previousClose ?? meta.chartPreviousClose;
-    const change = typeof prev === "number" ? price - prev : undefined;
-    const changePercent =
-      typeof prev === "number" && prev !== 0
-        ? ((price - prev) / prev) * 100
-        : undefined;
-
-    const preset = PRICE_PRESETS.find(
-      (p) => p.symbol.toLowerCase() === symbol.toLowerCase(),
-    );
-
-    return {
-      symbol: meta.symbol || symbol,
-      name: preset?.label || meta.shortName || meta.longName || symbol,
-      price,
-      previousClose: prev,
-      change,
-      changePercent,
-      currency: meta.currency || "",
-      marketTime: meta.regularMarketTime
-        ? new Date(meta.regularMarketTime * 1000)
-        : undefined,
-    };
-  } finally {
-    clearTimeout(timer);
+  const meta = json.chart?.result?.[0]?.meta;
+  if (!meta || typeof meta.regularMarketPrice !== "number") {
+    throw new Error(`銘柄 \`${symbol}\` の価格情報を取得できませんでした。`);
   }
+
+  const price = meta.regularMarketPrice;
+  const prev = meta.previousClose ?? meta.chartPreviousClose;
+  const change = typeof prev === "number" ? price - prev : undefined;
+  const changePercent =
+    typeof prev === "number" && prev !== 0
+      ? ((price - prev) / prev) * 100
+      : undefined;
+
+  const preset = PRICE_PRESETS.find(
+    (p) => p.symbol.toLowerCase() === symbol.toLowerCase(),
+  );
+
+  return {
+    symbol: meta.symbol || symbol,
+    name: preset?.label || meta.shortName || meta.longName || symbol,
+    price,
+    previousClose: prev,
+    change,
+    changePercent,
+    currency: meta.currency || "",
+    marketTime: meta.regularMarketTime
+      ? new Date(meta.regularMarketTime * 1000)
+      : undefined,
+  };
 }
 
 export function buildQuoteEmbed(quote: MarketQuote): EmbedBuilder {

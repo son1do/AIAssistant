@@ -63,6 +63,7 @@ import { startRssNotifierScheduler } from "./discord/rssNotifier.js";
 import { handleRpgButton } from "./discord/rpgGame.js";
 import { handleScheduleButton } from "./discord/schedulePoll.js";
 import { startSteamWatchScheduler } from "./discord/steamWatcher.js";
+import { handleStickyOnMessage } from "./discord/stickyManager.js";
 import {
   handleUsageButton,
   startUsageNotifyScheduler,
@@ -324,6 +325,7 @@ client.on(Events.MessageCreate, async (message) => {
   if (!client.user) return;
   if (await handleAutoModMessage(message)) return;
   void awardMessageXp(message);
+  handleStickyOnMessage(message);
   const usageUser = {
     userId: message.author.id,
     userName:

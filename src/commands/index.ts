@@ -62,6 +62,7 @@ import { scheduleCommand } from "./schedule.js";
 import { searchCommand } from "./search.js";
 import { statusCommand } from "./status.js";
 import { steamCommand } from "./steam.js";
+import { stickyCommand } from "./sticky.js";
 import { summarizeCommand } from "./summarize.js";
 import { survivalCommand } from "./survival.js";
 import { synchroCommand } from "./synchro.js";
@@ -106,6 +107,7 @@ const commandList: SlashCommand[] = [
   tempvcCommand,
   ticketCommand,
   purgeCommand,
+  stickyCommand,
   translateBridgeCommand,
   threadCommand,
   quizCommand,

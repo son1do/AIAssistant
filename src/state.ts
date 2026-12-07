@@ -427,6 +427,15 @@ export interface TrainAlertEntry {
   createdAt: number;
 }
 
+export interface ChannelStickyConfig {
+  channelId: string;
+  title?: string;
+  content: string;
+  lastMessageId?: string;
+  cooldownSec: number; // 再掲デバウンス秒数 (既定: 10)
+  updatedAt: number;
+}
+
 export interface UsageNotifyConfig {
   id: string;
   targetType: UsageNotifyTargetType;
@@ -479,6 +488,7 @@ interface PersistedState {
   guildRankConfigs?: Record<string, GuildRankConfig>;
   steamWatches?: SteamWatchEntry[];
   trainAlerts?: TrainAlertEntry[];
+  stickyMessages?: Record<string, ChannelStickyConfig>;
 }
 
 // --- 会話履歴 ---
@@ -1984,6 +1994,28 @@ export function removeTrainAlert(id: string): TrainAlertEntry | undefined {
   return existing;
 }
 
+// --- チャンネル別 スティッキーメッセージ (/sticky) ---
+const stickyMessageStore = new Map<string, ChannelStickyConfig>();
+
+export function getChannelSticky(
+  channelId: string,
+): ChannelStickyConfig | undefined {
+  return stickyMessageStore.get(channelId);
+}
+
+export function setChannelSticky(cfg: ChannelStickyConfig): void {
+  stickyMessageStore.set(cfg.channelId, cfg);
+  persistState();
+}
+
+export function removeChannelSticky(channelId: string): ChannelStickyConfig | undefined {
+  const existing = stickyMessageStore.get(channelId);
+  if (!existing) return undefined;
+  stickyMessageStore.delete(channelId);
+  persistState();
+  return existing;
+}
+
 export function getStateStats() {
   let totalMemories = 0;
   for (const list of memoryStore.values()) {
@@ -2047,6 +2079,7 @@ function persistState(): void {
       guildRankConfigs: Object.fromEntries(guildRankConfigStore),
       steamWatches: [...steamWatchStore.values()],
       trainAlerts: [...trainAlertStore.values()],
+      stickyMessages: Object.fromEntries(stickyMessageStore),
     };
 
     const json = writeJsonAtomically(STATE_FILE_PATH, payload);
@@ -2701,6 +2734,28 @@ function loadState(): void {
                 : undefined,
             createdAt:
               typeof t.createdAt === "number" ? t.createdAt : Date.now(),
+          });
+        }
+      }
+    }
+
+    if (parsed.stickyMessages && typeof parsed.stickyMessages === "object") {
+      for (const [channelId, cfg] of Object.entries(parsed.stickyMessages)) {
+        if (cfg && typeof cfg.content === "string" && cfg.content.trim()) {
+          stickyMessageStore.set(channelId, {
+            channelId,
+            title: typeof cfg.title === "string" ? cfg.title : undefined,
+            content: cfg.content,
+            lastMessageId:
+              typeof cfg.lastMessageId === "string"
+                ? cfg.lastMessageId
+                : undefined,
+            cooldownSec:
+              typeof cfg.cooldownSec === "number" && cfg.cooldownSec >= 3
+                ? cfg.cooldownSec
+                : 10,
+            updatedAt:
+              typeof cfg.updatedAt === "number" ? cfg.updatedAt : Date.now(),
           });
         }
       }

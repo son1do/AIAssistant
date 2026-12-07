@@ -85,6 +85,7 @@ import {
   handleTicketButton,
   handleTicketModal,
 } from "./discord/ticketManager.js";
+import { startTrainAlertScheduler } from "./discord/trainStatus.js";
 import {
   handleTuringButton,
   handleTuringModal,
@@ -143,6 +144,7 @@ client.once(Events.ClientReady, async (readyClient) => {
   startWeatherAlertScheduler(readyClient);
   startPriceAlertScheduler(readyClient);
   startQuakeAlertScheduler(readyClient);
+  startTrainAlertScheduler(readyClient);
   startEventReminderScheduler(readyClient);
   startBirthdayScheduler(readyClient);
   startCountdownScheduler(readyClient);

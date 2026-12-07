@@ -179,6 +179,7 @@ export function buildHelpEmbed(
             "• **`/steam check|watch|list|remove|poll`**: Steam ゲームの価格確認＆セール・最安値・無料配布を自動通知",
             "• **`/weather now|alert-set|alert-status|alert-off`**: 天気・毎朝の 1 日傘予報＆気象庁警報の自動通知",
             "• **`/quake latest|alert-set|alert-status|alert-off`**: 気象庁／P2P地震情報の最新確認＆震度別リアルタイム速報",
+            "• **`/train now|alert-add|alert-list|alert-remove`**: 電車遅延・運行情報の確認＆通勤時間帯の異常時自動通知",
             "• **`/price now|alert-add|alert-list|alert-remove`**: 為替・株価・仮想通貨の価格確認＆到達アラート",
           ].join("\n"),
         },

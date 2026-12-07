@@ -69,6 +69,7 @@ import { tempvcCommand } from "./tempvc.js";
 import { thinkingCommand } from "./thinking.js";
 import { threadCommand } from "./thread.js";
 import { ticketCommand } from "./ticket.js";
+import { trainCommand } from "./train.js";
 import { translateBridgeCommand } from "./translateBridge.js";
 import { turingCommand } from "./turing.js";
 import { turtleCommand } from "./turtle.js";
@@ -147,6 +148,7 @@ const commandList: SlashCommand[] = [
   steamCommand,
   weatherCommand,
   quakeCommand,
+  trainCommand,
   priceCommand,
   resetCommand,
   statusCommand,

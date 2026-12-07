@@ -415,6 +415,18 @@ export interface SteamWatchEntry {
   createdAt: number;
 }
 
+export interface TrainAlertEntry {
+  id: string;
+  channelId: string;
+  userId: string;
+  lineName: string;
+  commuteOnly: boolean; // true: 朝6-10時のみ通知 / false: 終日
+  mentionRoleId?: string;
+  wasDelayed?: boolean;
+  lastNotifiedAt?: number;
+  createdAt: number;
+}
+
 export interface UsageNotifyConfig {
   id: string;
   targetType: UsageNotifyTargetType;
@@ -466,6 +478,7 @@ interface PersistedState {
   guildUserXp?: Record<string, Record<string, GuildUserXpEntry>>;
   guildRankConfigs?: Record<string, GuildRankConfig>;
   steamWatches?: SteamWatchEntry[];
+  trainAlerts?: TrainAlertEntry[];
 }
 
 // --- 会話履歴 ---
@@ -1940,6 +1953,37 @@ export function removeSteamWatch(id: string): SteamWatchEntry | undefined {
   return existing;
 }
 
+// --- チャンネル別 電車遅延・運行情報アラート (/train) ---
+const trainAlertStore = new Map<string, TrainAlertEntry>();
+const MAX_TRAIN_ALERTS = 50;
+
+export function getAllTrainAlerts(): TrainAlertEntry[] {
+  return [...trainAlertStore.values()].sort(
+    (a, b) => a.createdAt - b.createdAt,
+  );
+}
+
+export function getChannelTrainAlerts(channelId: string): TrainAlertEntry[] {
+  return getAllTrainAlerts().filter((t) => t.channelId === channelId);
+}
+
+export function saveTrainAlert(entry: TrainAlertEntry): void {
+  if (!trainAlertStore.has(entry.id) && trainAlertStore.size >= MAX_TRAIN_ALERTS) {
+    const oldest = getAllTrainAlerts()[0];
+    if (oldest) trainAlertStore.delete(oldest.id);
+  }
+  trainAlertStore.set(entry.id, entry);
+  persistState();
+}
+
+export function removeTrainAlert(id: string): TrainAlertEntry | undefined {
+  const existing = trainAlertStore.get(id);
+  if (!existing) return undefined;
+  trainAlertStore.delete(id);
+  persistState();
+  return existing;
+}
+
 export function getStateStats() {
   let totalMemories = 0;
   for (const list of memoryStore.values()) {
@@ -2002,6 +2046,7 @@ function persistState(): void {
       guildUserXp: Object.fromEntries(guildUserXpStore),
       guildRankConfigs: Object.fromEntries(guildRankConfigStore),
       steamWatches: [...steamWatchStore.values()],
+      trainAlerts: [...trainAlertStore.values()],
     };
 
     const json = writeJsonAtomically(STATE_FILE_PATH, payload);
@@ -2625,6 +2670,37 @@ function loadState(): void {
               typeof w.mentionRoleId === "string" ? w.mentionRoleId : undefined,
             createdAt:
               typeof w.createdAt === "number" ? w.createdAt : Date.now(),
+          });
+        }
+      }
+    }
+
+    if (Array.isArray(parsed.trainAlerts)) {
+      for (const t of parsed.trainAlerts) {
+        if (
+          t &&
+          typeof t.id === "string" &&
+          typeof t.channelId === "string" &&
+          typeof t.userId === "string" &&
+          typeof t.lineName === "string"
+        ) {
+          trainAlertStore.set(t.id, {
+            id: t.id,
+            channelId: t.channelId,
+            userId: t.userId,
+            lineName: t.lineName,
+            commuteOnly:
+              typeof t.commuteOnly === "boolean" ? t.commuteOnly : true,
+            mentionRoleId:
+              typeof t.mentionRoleId === "string" ? t.mentionRoleId : undefined,
+            wasDelayed:
+              typeof t.wasDelayed === "boolean" ? t.wasDelayed : undefined,
+            lastNotifiedAt:
+              typeof t.lastNotifiedAt === "number"
+                ? t.lastNotifiedAt
+                : undefined,
+            createdAt:
+              typeof t.createdAt === "number" ? t.createdAt : Date.now(),
           });
         }
       }

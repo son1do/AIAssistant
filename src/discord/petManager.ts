@@ -10,13 +10,14 @@ import {
 import { getGuildPet, setGuildPet } from "../state.js";
 import type {
   GuildPetAccessory,
+  GuildPetBuddy,
   GuildPetDecor,
   GuildPetRoomTheme,
   GuildPetSeason,
   GuildPetSpecies,
   GuildPetState,
 } from "../state/types.js";
-import { renderPetCardPng, type PetEffectKind } from "./petRenderer.js";
+import { renderPetCardGif, type PetEffectKind } from "./petRenderer.js";
 
 export const PET_BUTTON_PREFIX = "pet:";
 export type PetActionType = "feed" | "play" | "clean" | "refresh";
@@ -50,6 +51,20 @@ export const PET_ROOM_LABELS: Record<GuildPetRoomTheme, string> = {
   beach: "🏖️ 南国ビーチ",
   camp: "🏕️ 星空キャンプ",
   cyber: "🌃 サイバーネオン",
+  space: "🚀 宇宙ステーション",
+  library: "🏰 魔法書庫",
+  onsen: "♨️ 温泉旅館（露天風呂）",
+  sky: "☁️ 天空のお城",
+  amusement: "🎪 遊園地",
+};
+
+export const PET_BUDDY_LABELS: Record<GuildPetBuddy, string> = {
+  none: "なし",
+  chick: "🐥 ひよこ",
+  fairy: "🧚 小妖精",
+  ghost: "👻 おばけ",
+  drone: "🛸 ミニドローン",
+  butterfly: "🦋 ちょうちょ",
 };
 
 export const PET_ACCESSORY_LABELS: Record<GuildPetAccessory, string> = {
@@ -218,6 +233,7 @@ export function createInitialGuildPet(
     accessory: "none",
     decor: "none",
     season: "auto",
+    buddy: "none",
     isShiny: rng() < SHINY_SPAWN_RATE,
     careCounts: {},
     createdAt: now,
@@ -410,6 +426,7 @@ export function buildPetEmbed(
   const accLabel = PET_ACCESSORY_LABELS[pet.accessory ?? "none"];
   const decorLabel = PET_DECOR_LABELS[pet.decor ?? "none"];
   const seasonLabel = PET_SEASON_LABELS[pet.season ?? "auto"];
+  const buddyLabel = PET_BUDDY_LABELS[pet.buddy ?? "none"];
 
   return new EmbedBuilder()
     .setColor(color)
@@ -421,7 +438,7 @@ export function buildPetEmbed(
         "",
         `• **種族**: ${PET_SPECIES_LABELS[pet.species]}${shinyBadge} / **Lv.${pet.level}**（${evoText}）`,
         `• **お部屋**: ${roomLabel} / **家具**: ${decorLabel}`,
-        `• **装備**: ${accLabel} / **季節演出**: ${seasonLabel}`,
+        `• **装備**: ${accLabel} / **おともだち**: ${buddyLabel} / **季節**: ${seasonLabel}`,
         `• **成長XP**: \`${buildGauge(xpRatio, 10).slice(0, 10)}\` ${pet.xp} XP（次まであと ${Math.max(0, nextLvXp - pet.xp)} XP）`,
         lastActionLine,
       ]
@@ -447,7 +464,7 @@ export function buildPetEmbed(
     .setFooter({
       text: "みんなで交代でお世話しよう！（1人あたり30秒クールダウン）",
     })
-    .setImage("attachment://pet.png")
+    .setImage("attachment://pet.gif")
     .setTimestamp();
 }
 
@@ -460,8 +477,8 @@ export function buildPetMessagePayload(
   files: AttachmentBuilder[];
   components: ActionRowBuilder<ButtonBuilder>[];
 } {
-  const png = renderPetCardPng(pet, effect);
-  const file = new AttachmentBuilder(png, { name: "pet.png" });
+  const gif = renderPetCardGif(pet, effect);
+  const file = new AttachmentBuilder(gif, { name: "pet.gif" });
   return {
     embeds: [buildPetEmbed(pet, notice)],
     files: [file],

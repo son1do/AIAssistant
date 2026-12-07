@@ -13,8 +13,11 @@ import {
 } from "../src/discord/petManager.js";
 import {
   isPetSleepingTime,
+  PET_GIF_HEIGHT,
+  PET_GIF_WIDTH,
   PET_IMAGE_HEIGHT,
   PET_IMAGE_WIDTH,
+  renderPetCardGif,
   renderPetCardPng,
   resolveEffectiveSeason,
   resolvePetMood,
@@ -23,6 +26,7 @@ import {
 import { getGuildPet, removeGuildPet, setGuildPet } from "../src/state.js";
 import type {
   GuildPetAccessory,
+  GuildPetBuddy,
   GuildPetDecor,
   GuildPetRoomTheme,
   GuildPetSeason,
@@ -257,5 +261,43 @@ describe("petManager", () => {
     };
     const sleepPng = renderPetCardPng(sleepyPet, undefined, new Date(2026, 11, 7, 1, 0));
     assert.equal(sleepPng.subarray(0, 8).equals(pngSig), true);
+  });
+
+  it("全10部屋テーマ・全5おともだちで有効な384x216ループアニメーションGIF89aを生成できる", () => {
+    const themes: GuildPetRoomTheme[] = [
+      "default",
+      "tatami",
+      "beach",
+      "camp",
+      "cyber",
+      "space",
+      "library",
+      "onsen",
+      "sky",
+      "amusement",
+    ];
+    const buddies: GuildPetBuddy[] = [
+      "chick",
+      "fairy",
+      "ghost",
+      "drone",
+      "butterfly",
+    ];
+
+    for (let i = 0; i < themes.length; i++) {
+      const pet = {
+        ...createInitialGuildPet("g-gif", "あにめ", "fox", Date.now(), () => 0.9),
+        level: 10,
+        roomTheme: themes[i],
+        buddy: buddies[i % buddies.length],
+        season: "sakura" as GuildPetSeason,
+      };
+      const gif = renderPetCardGif(pet, i % 2 === 0 ? "play" : undefined);
+      assert.equal(gif.subarray(0, 6).toString("ascii"), "GIF89a");
+      assert.equal(gif.readUInt16LE(6), PET_GIF_WIDTH);
+      assert.equal(gif.readUInt16LE(8), PET_GIF_HEIGHT);
+      assert.equal(gif[gif.length - 1], 0x3b);
+      assert.ok(gif.includes(Buffer.from("NETSCAPE2.0", "ascii")));
+    }
   });
 });

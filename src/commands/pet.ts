@@ -9,6 +9,7 @@ import {
   buildPetMessagePayload,
   createInitialGuildPet,
   PET_ACCESSORY_LABELS,
+  PET_BUDDY_LABELS,
   PET_DECOR_LABELS,
   PET_ROOM_LABELS,
   PET_SEASON_LABELS,
@@ -17,6 +18,7 @@ import {
 import { getGuildPet, removeGuildPet, setGuildPet } from "../state.js";
 import type {
   GuildPetAccessory,
+  GuildPetBuddy,
   GuildPetDecor,
   GuildPetRoomTheme,
   GuildPetSeason,
@@ -79,6 +81,30 @@ export const petCommand: SlashCommand = {
               { name: "🏖️ 南国ビーチ", value: "beach" },
               { name: "🏕️ 星空キャンプ", value: "camp" },
               { name: "🌃 サイバーネオン", value: "cyber" },
+              { name: "🚀 宇宙ステーション", value: "space" },
+              { name: "🏰 魔法書庫", value: "library" },
+              { name: "♨️ 温泉旅館（露天風呂）", value: "onsen" },
+              { name: "☁️ 天空のお城", value: "sky" },
+              { name: "🎪 遊園地", value: "amusement" },
+            )
+            .setRequired(true),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("buddy")
+        .setDescription("ペットの隣に並ぶおともだちミニキャラを選びます")
+        .addStringOption((opt) =>
+          opt
+            .setName("character")
+            .setDescription("おともだちキャラ")
+            .addChoices(
+              { name: "お見送り（なし）", value: "none" },
+              { name: "🐥 ひよこ", value: "chick" },
+              { name: "🧚 小妖精", value: "fairy" },
+              { name: "👻 おばけ", value: "ghost" },
+              { name: "🛸 ミニドローン", value: "drone" },
+              { name: "🦋 ちょうちょ", value: "butterfly" },
             )
             .setRequired(true),
         ),
@@ -239,6 +265,22 @@ export const petCommand: SlashCommand = {
           "clean",
         ),
       );
+      return;
+    }
+
+    if (sub === "buddy") {
+      const buddy = interaction.options.getString(
+        "character",
+        true,
+      ) as GuildPetBuddy;
+      const decayed = applyPetDecay(current);
+      const updated = { ...decayed, buddy };
+      setGuildPet(updated);
+      const note =
+        buddy === "none"
+          ? "おともだちをお見送りしました。"
+          : `🤝 **${PET_BUDDY_LABELS[buddy]}** がおともだちとして遊びに来ました！`;
+      await interaction.reply(buildPetMessagePayload(updated, note));
       return;
     }
 

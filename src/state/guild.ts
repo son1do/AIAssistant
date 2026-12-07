@@ -10,6 +10,7 @@ import type {
   GuildDailyActivityBucket,
   GuildEventEntry,
   GuildPetAccessory,
+  GuildPetBuddy,
   GuildPetDecor,
   GuildPetRoomTheme,
   GuildPetSeason,
@@ -1223,6 +1224,19 @@ registerStateSlice({
         "beach",
         "camp",
         "cyber",
+        "space",
+        "library",
+        "onsen",
+        "sky",
+        "amusement",
+      ]);
+      const validBuddies = new Set<GuildPetBuddy>([
+        "none",
+        "chick",
+        "fairy",
+        "ghost",
+        "drone",
+        "butterfly",
       ]);
       const validAccessories = new Set<GuildPetAccessory>([
         "none",
@@ -1321,6 +1335,11 @@ registerStateSlice({
               validSeasons.has(p.season as GuildPetSeason)
                 ? (p.season as GuildPetSeason)
                 : "auto",
+            buddy:
+              typeof p.buddy === "string" &&
+              validBuddies.has(p.buddy as GuildPetBuddy)
+                ? (p.buddy as GuildPetBuddy)
+                : "none",
             isShiny: Boolean(p.isShiny),
             lastActionBy:
               typeof p.lastActionBy === "string" ? p.lastActionBy : undefined,

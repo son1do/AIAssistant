@@ -477,7 +477,20 @@ export type GuildPetRoomTheme =
   | "tatami"
   | "beach"
   | "camp"
-  | "cyber";
+  | "cyber"
+  | "space"
+  | "library"
+  | "onsen"
+  | "sky"
+  | "amusement";
+
+export type GuildPetBuddy =
+  | "none"
+  | "chick"
+  | "fairy"
+  | "ghost"
+  | "drone"
+  | "butterfly";
 
 export type GuildPetAccessory =
   | "none"
@@ -526,6 +539,7 @@ export interface GuildPetState {
   accessory?: GuildPetAccessory;
   decor?: GuildPetDecor;
   season?: GuildPetSeason;
+  buddy?: GuildPetBuddy;
   isShiny?: boolean;
   lastActionBy?: string;
   lastActionText?: string;

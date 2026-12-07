@@ -2,6 +2,7 @@ import { getCurrentUsageUser } from "../usageContext.js";
 import { persistState, registerStateSlice } from "./persistence.js";
 import type {
   UsageBucket,
+  UsageBudgetConfig,
   UsageCounter,
   UsageErrorKind,
   UsageHealthStats,
@@ -13,6 +14,7 @@ import type {
 const usageDailyStore = new Map<string, UsageBucket>();
 const usageMonthlyStore = new Map<string, UsageBucket>();
 const usageNotifyStore = new Map<string, UsageNotifyConfig>();
+let usageBudgetConfig: UsageBudgetConfig | undefined;
 const MAX_DAILY_USAGE_DAYS = 90;
 const MAX_LATENCY_SAMPLES = 200;
 
@@ -53,6 +55,9 @@ function addToCounter(target: UsageCounter, delta: UsageCounter): void {
   target.candidatesTokens += delta.candidatesTokens;
   target.thoughtsTokens += delta.thoughtsTokens;
   target.totalTokens += delta.totalTokens;
+  if (delta.cachedTokens && delta.cachedTokens > 0) {
+    target.cachedTokens = (target.cachedTokens ?? 0) + delta.cachedTokens;
+  }
 }
 
 function addToUsageBucket(
@@ -191,6 +196,7 @@ export function recordGeminiUsage(
     candidatesTokenCount?: number;
     thoughtsTokenCount?: number;
     totalTokenCount?: number;
+    cachedContentTokenCount?: number;
   },
   fallbackLabel?: string,
   meta?: { latencyMs?: number; didFallback?: boolean; fallbackFromModel?: string },
@@ -210,6 +216,11 @@ export function recordGeminiUsage(
     usage.thoughtsTokenCount > 0
       ? usage.thoughtsTokenCount
       : 0;
+  const cachedTokens =
+    typeof usage?.cachedContentTokenCount === "number" &&
+    usage.cachedContentTokenCount > 0
+      ? usage.cachedContentTokenCount
+      : 0;
   const totalTokens =
     typeof usage?.totalTokenCount === "number" && usage.totalTokenCount > 0
       ? usage.totalTokenCount
@@ -221,6 +232,7 @@ export function recordGeminiUsage(
     candidatesTokens,
     thoughtsTokens,
     totalTokens,
+    ...(cachedTokens > 0 ? { cachedTokens } : {}),
   };
 
   const activeUser = getCurrentUsageUser();
@@ -321,12 +333,44 @@ export function markUsageNotifySent(id: string, dateKey: string): void {
   persistState();
 }
 
+export function getUsageBudgetConfig(): UsageBudgetConfig | undefined {
+  return usageBudgetConfig ? { ...usageBudgetConfig } : undefined;
+}
+
+export function setUsageBudgetConfig(monthlyBudgetJpy: number): UsageBudgetConfig {
+  const safeJpy = Math.max(1, Math.round(monthlyBudgetJpy));
+  usageBudgetConfig = {
+    ...(usageBudgetConfig ?? { monthlyBudgetJpy: safeJpy }),
+    monthlyBudgetJpy: safeJpy,
+  };
+  persistState();
+  return { ...usageBudgetConfig };
+}
+
+export function clearUsageBudgetConfig(): boolean {
+  if (!usageBudgetConfig) return false;
+  usageBudgetConfig = undefined;
+  persistState();
+  return true;
+}
+
+export function markUsageBudgetAlerted(monthKey: string, level: 80 | 100): void {
+  if (!usageBudgetConfig) return;
+  if (level === 100) {
+    usageBudgetConfig.alertedMonth100 = monthKey;
+    usageBudgetConfig.alertedMonth80 = monthKey;
+  } else {
+    usageBudgetConfig.alertedMonth80 = monthKey;
+  }
+  persistState();
+}
 
 registerStateSlice({
   serialize: () => ({
     usageDaily: Object.fromEntries(usageDailyStore),
     usageMonthly: Object.fromEntries(usageMonthlyStore),
     usageNotifies: Object.fromEntries(usageNotifyStore),
+    ...(usageBudgetConfig ? { usageBudget: usageBudgetConfig } : {}),
   }),
   hydrate: (parsed) => {
     const parseUsageBucket = (raw: unknown): UsageBucket | null => {
@@ -485,6 +529,9 @@ registerStateSlice({
         thoughtsTokens:
           typeof b.thoughtsTokens === "number" ? b.thoughtsTokens : 0,
         totalTokens: typeof b.totalTokens === "number" ? b.totalTokens : 0,
+        ...(typeof b.cachedTokens === "number" && b.cachedTokens > 0
+          ? { cachedTokens: b.cachedTokens }
+          : {}),
         byModel,
         byUser,
         byFeature,
@@ -534,5 +581,23 @@ registerStateSlice({
       }
     }
 
+    if (
+      parsed.usageBudget &&
+      typeof parsed.usageBudget === "object" &&
+      typeof parsed.usageBudget.monthlyBudgetJpy === "number" &&
+      parsed.usageBudget.monthlyBudgetJpy > 0
+    ) {
+      usageBudgetConfig = {
+        monthlyBudgetJpy: Math.round(parsed.usageBudget.monthlyBudgetJpy),
+        alertedMonth80:
+          typeof parsed.usageBudget.alertedMonth80 === "string"
+            ? parsed.usageBudget.alertedMonth80
+            : undefined,
+        alertedMonth100:
+          typeof parsed.usageBudget.alertedMonth100 === "string"
+            ? parsed.usageBudget.alertedMonth100
+            : undefined,
+      };
+    }
   },
 });

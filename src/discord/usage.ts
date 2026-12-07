@@ -15,12 +15,16 @@ import {
   getAllUsageNotifies,
   getDailyUsage,
   getMonthlyUsage,
+  getUsageBudgetConfig,
+  markUsageBudgetAlerted,
   markUsageNotifySent,
   type UsageBucket,
+  type UsageBudgetConfig,
   type UsageCounter,
   type UsageNotifyConfig,
   type UsageNotifyFrequency,
 } from "../state.js";
+import { resolveBotOwnerIdSync } from "./adminGuard.js";
 import {
   formatLocalDateKey,
   formatLocalTimeHHMM,
@@ -79,6 +83,112 @@ export function estimateUsageCostUsd(bucket: UsageBucket): number {
 export function formatCostSummary(usd: number): string {
   const jpy = Math.round(usd * USD_TO_JPY);
   return `$${usd.toFixed(4)}（約 ¥${jpy.toLocaleString("ja-JP")}）`;
+}
+
+export function formatBudgetBar(
+  costUsd: number,
+  budget?: UsageBudgetConfig,
+): string | undefined {
+  if (!budget || budget.monthlyBudgetJpy <= 0) return undefined;
+  const jpy = Math.round(costUsd * USD_TO_JPY);
+  const ratio = jpy / budget.monthlyBudgetJpy;
+  const pct = Math.round(ratio * 100);
+  const filled = Math.max(
+    jpy > 0 ? 1 : 0,
+    Math.min(10, Math.round(Math.min(1, ratio) * 10)),
+  );
+  const bar = `${"█".repeat(filled)}${"░".repeat(10 - filled)}`;
+  const statusTag =
+    pct >= 100 ? " 🚨超過" : pct >= 80 ? " ⚠️80%超" : "";
+  return `💴 **月間予算**: **¥${jpy.toLocaleString("ja-JP")}** / ¥${budget.monthlyBudgetJpy.toLocaleString("ja-JP")} \`[${bar} ${pct}%]\`${statusTag}`;
+}
+
+export function formatHeavyFeaturesTop3(bucket: UsageBucket): string | undefined {
+  const entries = Object.entries(bucket.byFeature ?? {})
+    .filter(([, c]) => c.requests > 0 && c.totalTokens > 0)
+    .map(([feature, c]) => ({
+      feature,
+      requests: c.requests,
+      avgTokens: Math.round(c.totalTokens / c.requests),
+      avgCostJpy:
+        (estimateCounterCostUsd("default", c) / c.requests) * USD_TO_JPY,
+    }))
+    .sort((a, b) => b.avgTokens - a.avgTokens)
+    .slice(0, 3);
+
+  if (entries.length === 0) return undefined;
+  return [
+    "🏋️ **1回あたり重い機能 Top 3**:",
+    ...entries.map(
+      (e, i) =>
+        `${i + 1}. **${e.feature}** — 平均 **${e.avgTokens.toLocaleString("ja-JP")}** tokens/回（約 ¥${e.avgCostJpy.toFixed(2)}/回・${e.requests}回）`,
+    ),
+  ].join("\n");
+}
+
+export function formatModelSavingsSimulation(
+  bucket: UsageBucket,
+): string | undefined {
+  if (bucket.requests <= 0 || bucket.totalTokens <= 0) return undefined;
+  const actualUsd = estimateUsageCostUsd(bucket);
+  const flashUsd = estimateCounterCostUsd("flash", bucket);
+  const savingsUsd = actualUsd - flashUsd;
+  if (savingsUsd >= 0.0005) {
+    const savingsJpy = Math.round(savingsUsd * USD_TO_JPY);
+    return `💡 **モデル節約試算**: Flash 系に寄せると今月あと **-$${savingsUsd.toFixed(4)}（約 ¥${savingsJpy.toLocaleString("ja-JP")}）** 節約可能`;
+  }
+  return "✅ **モデル節約試算**: すでに高コスパな Flash / Lite 中心で運用中！";
+}
+
+export function formatTokenRatioAndCache(
+  bucket: UsageBucket,
+): string | undefined {
+  const input = bucket.promptTokens;
+  const output = bucket.candidatesTokens + bucket.thoughtsTokens;
+  const sum = input + output;
+  if (sum <= 0) return undefined;
+
+  const inPct = Math.round((input / sum) * 100);
+  const outPct = 100 - inPct;
+  const filled = Math.max(
+    input > 0 ? 1 : 0,
+    Math.min(10, Math.round((input / sum) * 10)),
+  );
+  const bar = `${"█".repeat(filled)}${"░".repeat(10 - filled)}`;
+  const thoughtPct =
+    output > 0 && bucket.thoughtsTokens > 0
+      ? `（うち思考 ${Math.round((bucket.thoughtsTokens / sum) * 100)}%）`
+      : "";
+
+  const cached = bucket.cachedTokens ?? 0;
+  const cacheRate =
+    input > 0 && cached > 0 ? ((cached / input) * 100).toFixed(1) : "0.0";
+  const cacheLine =
+    cached > 0
+      ? `⚡ **キャッシュヒット率**: **${cacheRate}%**（${formatCompactTokens(cached)} tokens 再利用）`
+      : `⚡ **キャッシュヒット率**: **0.0%**`;
+
+  return [
+    `⚖️ **入出力比率**: 入力 **${inPct}%** \`${bar}\` 出力 **${outPct}%**${thoughtPct}`,
+    cacheLine,
+  ].join("\n");
+}
+
+export function evaluateUsageBudgetAlert(
+  monthKey: string,
+  bucket: UsageBucket,
+  budget?: UsageBudgetConfig,
+): { level: 80 | 100; currentJpy: number; budgetJpy: number; pct: number } | null {
+  if (!budget || budget.monthlyBudgetJpy <= 0) return null;
+  const currentJpy = Math.round(estimateUsageCostUsd(bucket) * USD_TO_JPY);
+  const pct = Math.round((currentJpy / budget.monthlyBudgetJpy) * 100);
+  if (pct >= 100 && budget.alertedMonth100 !== monthKey) {
+    return { level: 100, currentJpy, budgetJpy: budget.monthlyBudgetJpy, pct };
+  }
+  if (pct >= 80 && budget.alertedMonth80 !== monthKey) {
+    return { level: 80, currentJpy, budgetJpy: budget.monthlyBudgetJpy, pct };
+  }
+  return null;
 }
 
 export type UsageExportType = "daily" | "monthly" | "feature";
@@ -613,10 +723,15 @@ export function buildUsageReportEmbed(options: {
     `入 ${formatCompactTokens(bucket.promptTokens)} / 出 ${formatCompactTokens(bucket.candidatesTokens)} / 思 ${formatCompactTokens(bucket.thoughtsTokens)}`,
   ].join("\n");
 
+  const budget = getUsageBudgetConfig();
+  const budgetPctNote =
+    budget && budget.monthlyBudgetJpy > 0
+      ? `\n予算進捗: **${Math.round((Math.round(costUsd * USD_TO_JPY) / budget.monthlyBudgetJpy) * 100)}%**（上限 ¥${budget.monthlyBudgetJpy.toLocaleString("ja-JP")}）`
+      : "";
   const costCardValue =
     todayCostUsd !== undefined
-      ? `**${formatCostSummary(costUsd)}**\n今日: ${formatCostSummary(todayCostUsd)}`
-      : `**${formatCostSummary(costUsd)}**`;
+      ? `**${formatCostSummary(costUsd)}**\n今日: ${formatCostSummary(todayCostUsd)}${budgetPctNote}`
+      : `**${formatCostSummary(costUsd)}**${budgetPctNote}`;
 
   const embed = new EmbedBuilder()
     .setColor(0x4285f4)
@@ -691,6 +806,19 @@ export function buildUsageReportEmbed(options: {
     embed.addFields({
       name: "🩺 API 健全性レポート",
       value: healthText.slice(0, 1020),
+    });
+  }
+
+  const costInsightParts = [
+    formatBudgetBar(costUsd, budget),
+    formatTokenRatioAndCache(bucket),
+    formatHeavyFeaturesTop3(bucket),
+    formatModelSavingsSimulation(bucket),
+  ].filter((part): part is string => Boolean(part));
+  if (costInsightParts.length > 0) {
+    embed.addFields({
+      name: "💹 コスト最適化 ＆ トークン効率",
+      value: costInsightParts.join("\n").slice(0, 1020),
     });
   }
 
@@ -975,9 +1103,55 @@ export async function sendUsageNotifyReport(
   return "sent";
 }
 
+async function checkAndSendUsageBudgetAlert(
+  client: Client,
+  now = new Date(),
+): Promise<void> {
+  const budget = getUsageBudgetConfig();
+  if (!budget) return;
+  const monthKey = formatMonthKey(now);
+  const bucket = getMonthlyUsage(monthKey);
+  const hit = evaluateUsageBudgetAlert(monthKey, bucket, budget);
+  if (!hit) return;
+
+  markUsageBudgetAlerted(monthKey, hit.level);
+
+  const ownerId = resolveBotOwnerIdSync(client);
+  if (!ownerId) return;
+
+  try {
+    const owner = await client.users.fetch(ownerId);
+    const bar = formatBudgetBar(estimateUsageCostUsd(bucket), budget) ?? "";
+    const title =
+      hit.level >= 100
+        ? `🚨 Gemini API 月間予算 100% 到達アラート（${monthKey}）`
+        : `⚠️ Gemini API 月間予算 80% 到達アラート（${monthKey}）`;
+    const embed = new EmbedBuilder()
+      .setColor(hit.level >= 100 ? 0xe74c3c : 0xf39c12)
+      .setTitle(title)
+      .setDescription(
+        [
+          bar,
+          `• **今月累計**: **${bucket.requests.toLocaleString("ja-JP")}回** / **${bucket.totalTokens.toLocaleString("ja-JP")} tokens**`,
+          formatModelSavingsSimulation(bucket) ?? "",
+          "",
+          "詳細は `/usage now` で確認、予算変更は `/usage budget` で調整できます。",
+        ]
+          .filter(Boolean)
+          .join("\n"),
+      )
+      .setTimestamp();
+    await owner.send({ embeds: [embed] });
+  } catch (error) {
+    console.error("[UsageBudget] オーナーへの予算アラート送信失敗:", error);
+  }
+}
+
 async function processDueUsageNotifies(client: Client): Promise<void> {
   const now = new Date();
   const todayKey = formatLocalDateKey(now);
+
+  await checkAndSendUsageBudgetAlert(client, now);
 
   for (const cfg of getAllUsageNotifies()) {
     if (!isUsageNotifyDue(cfg, now)) continue;

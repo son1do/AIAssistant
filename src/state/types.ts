@@ -114,6 +114,7 @@ export interface UsageCounter {
   candidatesTokens: number;
   thoughtsTokens: number;
   totalTokens: number;
+  cachedTokens?: number;
 }
 
 export interface UsageUserCounter extends UsageCounter {
@@ -145,6 +146,12 @@ export interface UsageBucket extends UsageCounter {
 
 export type UsageNotifyFrequency = "monthly" | "weekly" | "daily";
 export type UsageNotifyTargetType = "channel" | "dm";
+
+export interface UsageBudgetConfig {
+  monthlyBudgetJpy: number;
+  alertedMonth80?: string;
+  alertedMonth100?: string;
+}
 
 export type FortuneRank =
   | "超大吉"
@@ -721,6 +728,7 @@ export interface PersistedState {
   usageDaily?: Record<string, UsageBucket>;
   usageMonthly?: Record<string, UsageBucket>;
   usageNotifies?: Record<string, UsageNotifyConfig>;
+  usageBudget?: UsageBudgetConfig;
   mutedChannels?: string[];
   adminGuardGuilds?: string[];
   dailyFortunes?: Record<string, DailyFortuneEntry>;

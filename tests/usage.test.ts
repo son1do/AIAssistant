@@ -6,12 +6,17 @@ import {
   buildUsageReportComponents,
   calculateP95LatencyMs,
   estimateUsageCostUsd,
+  evaluateUsageBudgetAlert,
+  formatBudgetBar,
   formatFeatureBreakdown,
   formatForecastAndComparison,
   formatGuildBreakdown,
   formatHealthSummary,
+  formatHeavyFeaturesTop3,
   formatHourlyActivity,
   formatLast7DaysChart,
+  formatModelSavingsSimulation,
+  formatTokenRatioAndCache,
   formatTopUsers,
   getNextMonthKeyFromStr,
   getPreviousMonthKey,
@@ -463,5 +468,79 @@ describe("usage helpers", () => {
     assert.match(summary, /タイムアウト \*\*1回\*\*/);
     assert.match(summary, /gemini-2\.5-pro → gemini-2\.5-flash/);
     assert.ok(summary.length <= 1024);
+  });
+
+  it("JPY 月間予算バー・80%/100% アラート判定・重い機能 Top 3・モデル節約試算・入出力比率&キャッシュ率を正しく算出できる", () => {
+    // 予算バー & 80% / 100% アラート判定
+    const bar18 = formatBudgetBar(1.2, { monthlyBudgetJpy: 1000 }); // ¥180 / ¥1,000 = 18%
+    assert.ok(bar18);
+    assert.match(bar18, /¥180.*¥1,000.*18%/);
+
+    const proBucket: UsageBucket = {
+      requests: 10,
+      promptTokens: 800_000,
+      candidatesTokens: 400_000,
+      thoughtsTokens: 100_000,
+      totalTokens: 1_300_000,
+      cachedTokens: 200_000,
+      byModel: {
+        "gemini-2.5-pro": {
+          requests: 10,
+          promptTokens: 800_000,
+          candidatesTokens: 400_000,
+          thoughtsTokens: 100_000,
+          totalTokens: 1_300_000,
+        },
+      },
+      byFeature: {
+        "/summarize": {
+          requests: 2,
+          promptTokens: 400_000,
+          candidatesTokens: 200_000,
+          thoughtsTokens: 0,
+          totalTokens: 600_000,
+        },
+        "/ask": {
+          requests: 8,
+          promptTokens: 400_000,
+          candidatesTokens: 200_000,
+          thoughtsTokens: 100_000,
+          totalTokens: 700_000,
+        },
+      },
+    };
+    // Pro コスト: 0.8*1.25 + 0.5*10 = $6.0 -> ¥900
+    const alert80 = evaluateUsageBudgetAlert("2026-12", proBucket, {
+      monthlyBudgetJpy: 1000,
+    });
+    assert.equal(alert80?.level, 80);
+
+    const alert100 = evaluateUsageBudgetAlert("2026-12", proBucket, {
+      monthlyBudgetJpy: 800,
+    });
+    assert.equal(alert100?.level, 100);
+
+    // すでに通知済みの月は重複しない
+    const dupAlert = evaluateUsageBudgetAlert("2026-12", proBucket, {
+      monthlyBudgetJpy: 1000,
+      alertedMonth80: "2026-12",
+    });
+    assert.equal(dupAlert, null);
+
+    // 1回あたり重い機能 Top 3 (/summarize = 300,000/回 > /ask = 87,500/回)
+    const heavy = formatHeavyFeaturesTop3(proBucket);
+    assert.ok(heavy);
+    assert.match(heavy, /1\. \*\*\/summarize\*\*.*300,000/);
+
+    // モデル節約試算 (Pro -> Flash で大きく節約可能)
+    const savings = formatModelSavingsSimulation(proBucket);
+    assert.ok(savings);
+    assert.match(savings, /Flash 系に寄せると/);
+
+    // 入出力比率 & キャッシュヒット率 (200k / 800k = 25.0%)
+    const ratio = formatTokenRatioAndCache(proBucket);
+    assert.ok(ratio);
+    assert.match(ratio, /入力 \*\*62%\*\*/);
+    assert.match(ratio, /キャッシュヒット率.*25\.0%/);
   });
 });

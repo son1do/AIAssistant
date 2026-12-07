@@ -15,6 +15,8 @@ import {
   buildUsageCsv,
   buildUsageReportComponents,
   buildUsageReportEmbed,
+  estimateUsageCostUsd,
+  formatBudgetBar,
   formatForecastAndComparison,
   formatLast7DaysChart,
   formatMonthKey,
@@ -24,12 +26,15 @@ import {
   type UsageExportType,
 } from "../discord/usage.js";
 import {
+  clearUsageBudgetConfig,
   getAllDailyUsage,
   getAllMonthlyUsage,
   getDailyUsage,
   getMonthlyUsage,
+  getUsageBudgetConfig,
   getUsageNotify,
   removeUsageNotify,
+  setUsageBudgetConfig,
   setUsageNotify,
   type UsageBucket,
   type UsageNotifyFrequency,
@@ -130,6 +135,19 @@ export const usageCommand: SlashCommand = {
           option
             .setName("public")
             .setDescription("チャンネル全員に公開する（省略時は自分のみ表示）")
+            .setRequired(false),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("budget")
+        .setDescription("月間予算（日本円）を設定・確認します（80%/100%到達時にオーナーへDMアラート）")
+        .addIntegerOption((option) =>
+          option
+            .setName("amount")
+            .setDescription("月間予算（円・0で解除・省略時は現在の予算状況を表示）")
+            .setMinValue(0)
+            .setMaxValue(1_000_000)
             .setRequired(false),
         ),
     )
@@ -300,6 +318,52 @@ export const usageCommand: SlashCommand = {
           flags: isPublic ? undefined : MessageFlags.Ephemeral,
         });
       }
+      return;
+    }
+
+    if (!group && sub === "budget") {
+      const amount = interaction.options.getInteger("amount");
+      const monthKey = formatMonthKey(new Date());
+      const bucket = getMonthlyUsage(monthKey);
+      const costUsd = estimateUsageCostUsd(bucket);
+
+      if (amount === null) {
+        const current = getUsageBudgetConfig();
+        if (!current) {
+          await interaction.reply({
+            content:
+              "💴 現在、月間予算は未設定です。`/usage budget amount:1000` のように設定すると、予算バー表示＆ 80% / 100% 到達時のオーナー DM アラートが有効になります。",
+            flags: MessageFlags.Ephemeral,
+          });
+          return;
+        }
+        const bar = formatBudgetBar(costUsd, current) ?? "";
+        await interaction.reply({
+          content: `${bar}\n（予算変更: \`/usage budget amount:<円>\` ／ 解除: \`/usage budget amount:0\`）`,
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
+
+      if (amount === 0) {
+        clearUsageBudgetConfig();
+        await interaction.reply({
+          content: "🗑️ 月間予算と自動アラートを解除しました。",
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
+
+      const saved = setUsageBudgetConfig(amount);
+      const bar = formatBudgetBar(costUsd, saved) ?? "";
+      await interaction.reply({
+        content: [
+          `✅ 月間予算を **¥${saved.monthlyBudgetJpy.toLocaleString("ja-JP")}** に設定しました！`,
+          bar,
+          "• 80% / 100% 到達時に Bot オーナーへ DM で自動アラートを送信します。",
+        ].join("\n"),
+        flags: MessageFlags.Ephemeral,
+      });
       return;
     }
 

@@ -5,6 +5,7 @@ import {
   buildPetAchievementsEmbed,
   buildPetComponents,
   buildPetEmbed,
+  buildPetTalkSystemInstruction,
   claimPetAdventure,
   clearPetCooldownsForTest,
   createInitialGuildPet,
@@ -430,5 +431,33 @@ describe("petManager", () => {
     for (const f of embed.fields ?? []) {
       assert.ok(f.value.length <= 1024, `field ${f.name} exceeded 1024 chars`);
     }
+  });
+
+  it("ペットとおしゃべり(/pet talk)のシステムプロンプトがタマゴ期・種族口調・状態・お部屋を反映する", () => {
+    const egg = createInitialGuildPet("g-talk", "たまごん", "cat", Date.now(), () => 0.9);
+    const eggPrompt = buildPetTalkSystemInstruction(egg, "Alice", 2);
+    assert.ok(eggPrompt.includes("たまごん"));
+    assert.ok(eggPrompt.includes("タマゴ"));
+
+    const grown = {
+      ...egg,
+      species: "robot" as GuildPetSpecies,
+      level: 8,
+      hunger: 15,
+      roomTheme: "space" as GuildPetRoomTheme,
+      buddy: "drone" as GuildPetBuddy,
+    };
+    const robotPrompt = buildPetTalkSystemInstruction(
+      grown,
+      "Alice",
+      15,
+      new Date(2026, 11, 7, 23, 30),
+    );
+    assert.ok(robotPrompt.includes("ピピッ"));
+    assert.ok(robotPrompt.includes("お腹が空いて"));
+    assert.ok(robotPrompt.includes("宇宙ステーション"));
+    assert.ok(robotPrompt.includes("ミニドローン"));
+    assert.ok(robotPrompt.includes("眠そう"));
+    assert.ok(robotPrompt.includes("とても懐いている"));
   });
 });

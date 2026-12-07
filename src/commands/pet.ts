@@ -19,8 +19,10 @@ import {
   PET_SPECIES_LABELS,
   PET_TREAT_ITEMS,
   startPetAdventure,
+  talkToGuildPet,
   type PetTreatId,
 } from "../discord/petManager.js";
+import { formatErrorMessage } from "../discord/stream.js";
 import { getGuildPet, removeGuildPet, setGuildPet } from "../state.js";
 import type {
   GuildPetAccessory,
@@ -179,6 +181,18 @@ export const petCommand: SlashCommand = {
               { name: "🎃 ハロウィン", value: "halloween" },
               { name: "🎄 クリスマス", value: "christmas" },
             )
+            .setRequired(true),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("talk")
+        .setDescription("ペットに話しかけます（種族・状態・お部屋を踏まえてペットの口調で返事）")
+        .addStringOption((opt) =>
+          opt
+            .setName("message")
+            .setDescription("ペットに話しかける言葉（最大 300 文字）")
+            .setMaxLength(300)
             .setRequired(true),
         ),
     )
@@ -379,6 +393,36 @@ export const petCommand: SlashCommand = {
           `🗓️ 季節演出を **${PET_SEASON_LABELS[effect]}** に変更しました！`,
         ),
       );
+      return;
+    }
+
+    if (sub === "talk") {
+      const userMessage = interaction.options.getString("message", true).trim();
+      const userName =
+        interaction.member && "displayName" in interaction.member
+          ? interaction.member.displayName
+          : interaction.user.displayName || interaction.user.username;
+
+      await interaction.deferReply();
+      try {
+        const res = await talkToGuildPet(
+          current,
+          interaction.user.id,
+          userName,
+          userMessage,
+        );
+        const xpNote = res.gainedXp > 0 ? ` *(+${res.gainedXp} XP / ご機嫌+4)*` : "";
+        const notice = [
+          `🗣️ **${userName}**: 「${userMessage.slice(0, 120)}」`,
+          `💬 **${res.pet.name}**: ${res.replyText}${xpNote}`,
+        ].join("\n");
+        await interaction.editReply(
+          buildPetMessagePayload(res.pet, notice),
+        );
+      } catch (error) {
+        console.error("Gemini API error (/pet talk):", error);
+        await interaction.editReply(formatErrorMessage(error));
+      }
       return;
     }
 

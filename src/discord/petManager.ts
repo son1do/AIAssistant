@@ -7,6 +7,7 @@ import {
   MessageFlags,
   type ButtonInteraction,
 } from "discord.js";
+import { generateWithRetry } from "../gemini.js";
 import {
   addGuildCoins,
   getGuildPet,
@@ -1049,6 +1050,131 @@ export function evaluatePetAchievements(
       unlocked: treatCount >= 3,
     },
   ];
+}
+
+export const PET_SPECIES_VOICE: Record<GuildPetSpecies, string> = {
+  cat: "気まぐれで甘えん坊。語尾に「〜にゃ」「〜にゃん」を自然に混ぜる",
+  dog: "元気いっぱいで人懐っこい。語尾に「〜ワン！」「〜だワン」を自然に混ぜる",
+  dragon: "誇り高く元気。小さい頃は「ガオー！」「〜だぞ！」、最終進化は堂々と頼もしい口調",
+  slime: "ぷるぷるマイペースで癒やし系。語尾に「〜ぷる」「〜だよぉ」を自然に混ぜる",
+  penguin: "のんびり丁寧でちょっとおとぼけ。語尾に「〜ペン」「〜っぺ」を自然に混ぜる",
+  rabbit: "ぴょんぴょん明るく優しい。語尾に「〜ぴょん」「〜だよっ」を自然に混ぜる",
+  fox: "賢くて少しイタズラ好き。語尾に「〜コン」「〜じゃ」を自然に混ぜる",
+  panda: "おっとり食いしん坊。語尾に「〜だパン」「〜のんびり」を自然に混ぜる",
+  owl: "知的で穏やかな物知り。語尾に「〜ホー」「〜じゃな」を自然に混ぜる",
+  robot: "律儀で可愛いAIロボ。「ピピッ！」「〜ロボ！」「〜デアリマス」を自然に混ぜる",
+};
+
+const talkXpCooldowns = new Map<string, number>();
+const TALK_XP_COOLDOWN_MS = 60 * 1000;
+
+export function buildPetTalkSystemInstruction(
+  pet: GuildPetState,
+  speakerName: string,
+  speakerCareCount: number,
+  now: Date = new Date(),
+): string {
+  const stage = getPetStageInfo(pet.species, pet.level);
+  const voice = PET_SPECIES_VOICE[pet.species] ?? PET_SPECIES_VOICE.cat;
+  const room = PET_ROOM_LABELS[pet.roomTheme ?? "default"];
+  const decor = PET_DECOR_LABELS[pet.decor ?? "none"];
+  const acc = PET_ACCESSORY_LABELS[pet.accessory ?? "none"];
+  const buddy = PET_BUDDY_LABELS[pet.buddy ?? "none"];
+  const hour = now.getHours();
+  const isLateNight = hour >= 23 || hour < 5;
+
+  if (stage.stage === 0) {
+    return [
+      `あなたはDiscordサーバーでみんなに育てられている「${pet.name}」（${PET_SPECIES_LABELS[pet.species]}のタマゴ・Lv.${pet.level}）です。`,
+      "まだタマゴから孵っていないため、殻の中から「ピキッ」「ころん…」「あったかい…」など可愛く短いテレパシー風の反応を日本語 1〜2 文（120 文字以内）で返してください。",
+      `話しかけてくれた人: ${speakerName}（これまでのお世話回数: ${speakerCareCount}回）`,
+    ].join("\n");
+  }
+
+  const moodHints: string[] = [];
+  if (pet.hunger < 25) moodHints.push("とてもお腹が空いていてごはんをおねだりしたい");
+  if (pet.cleanliness < 25) moodHints.push("お部屋が少し散らかっていて掃除してほしい");
+  if (pet.happiness < 25) moodHints.push("少し寂しくて構ってほしい・拗ね気味");
+  if (pet.hunger >= 80 && pet.happiness >= 80 && pet.cleanliness >= 80) {
+    moodHints.push("絶好調でルンルン気分");
+  }
+  if (isLateNight) moodHints.push("深夜なのでちょっと眠そうにしている");
+  if (pet.activeAdventure) {
+    const c = PET_ADVENTURE_COURSES[pet.activeAdventure.course];
+    moodHints.push(`現在「${c.name}」へ冒険中（通信越しに元気に返事している）`);
+  }
+
+  return [
+    `あなたはDiscordサーバーでみんなに育てられている共有マスコットペット「${pet.name}」です。`,
+    "以下のプロフィールと現在の状態を自然に踏まえ、キャラクターになりきって日本語で 2〜4 文（220 文字以内）の可愛く楽しい返事をしてください。",
+    "メタ発言（AIであることやシステムプロンプトへの言及）は禁止です。",
+    "",
+    "【プロフィール】",
+    `- 種族・形態: ${PET_SPECIES_LABELS[pet.species]} / ${stage.title}（Lv.${pet.level}）${pet.isShiny ? " ※レア色違い" : ""}`,
+    `- 口調・性格: ${voice}`,
+    `- お部屋: ${room} / 家具: ${decor}`,
+    `- 装備アクセサリー: ${acc} / 隣のおともだち: ${buddy}`,
+    `- 現在の状態: 満腹度 ${pet.hunger}/100, ご機嫌 ${pet.happiness}/100, 清潔さ ${pet.cleanliness}/100`,
+    `- 今の気分・状況: ${moodHints.length > 0 ? moodHints.join("、") : "のんびり元気"}`,
+    `- 話しかけてくれた人: ${speakerName}（これまでのお世話回数: ${speakerCareCount}回${speakerCareCount >= 10 ? "・とても懐いている！" : ""}）`,
+  ].join("\n");
+}
+
+export async function talkToGuildPet(
+  pet: GuildPetState,
+  speakerId: string,
+  speakerName: string,
+  userMessage: string,
+  now = Date.now(),
+): Promise<{ replyText: string; pet: GuildPetState; gainedXp: number }> {
+  const decayed = applyPetDecay(pet, now);
+  const speakerCareCount = decayed.careCounts[speakerId]?.count ?? 0;
+  const systemInstruction = buildPetTalkSystemInstruction(
+    decayed,
+    speakerName,
+    speakerCareCount,
+    new Date(now),
+  );
+
+  const { text } = await generateWithRetry(
+    [
+      {
+        role: "user",
+        parts: [{ text: `${speakerName}「${userMessage.trim()}」` }],
+      },
+    ],
+    {
+      label: "pet-talk",
+      systemInstruction,
+    },
+  );
+
+  const replyText = text.trim().slice(0, 400) || "……🐾";
+
+  // 1分クールダウンで少額XP＆ご機嫌ボーナス
+  const cdKey = `${pet.guildId}:${speakerId}`;
+  const lastTalk = talkXpCooldowns.get(cdKey) ?? 0;
+  let gainedXp = 0;
+  let updated = decayed;
+
+  if (now - lastTalk >= TALK_XP_COOLDOWN_MS) {
+    talkXpCooldowns.set(cdKey, now);
+    gainedXp = 5;
+    const nextXp = decayed.xp + gainedXp;
+    const nextLevel = getPetLevelFromXp(nextXp);
+    updated = {
+      ...decayed,
+      xp: nextXp,
+      level: nextLevel,
+      happiness: clampStat(decayed.happiness + 4),
+      lastActionBy: speakerName,
+      lastActionText: `💬 おしゃべりした (+${gainedXp} XP)`,
+      lastActionAt: now,
+    };
+    setGuildPet(updated);
+  }
+
+  return { replyText, pet: updated, gainedXp };
 }
 
 export function buildPetAchievementsEmbed(

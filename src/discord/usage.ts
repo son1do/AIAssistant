@@ -313,6 +313,63 @@ export function getPreviousMonthKey(date: Date): string {
   return formatMonthKey(prev);
 }
 
+const SPARKLINE_BLOCKS = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"] as const;
+
+export function formatRecent6MonthsTrend(
+  targetMonthKey: string,
+  getMonth: (monthKey: string) => UsageBucket = getMonthlyUsage,
+): string | undefined {
+  const m = /^(\d{4})-(\d{2})$/.exec(targetMonthKey);
+  if (!m) return undefined;
+  const endYear = Number(m[1]);
+  const endMonth = Number(m[2]); // 1-12
+  if (endMonth < 1 || endMonth > 12) return undefined;
+
+  const months: Array<{ key: string; label: string; tokens: number; requests: number }> =
+    [];
+  for (let offset = 5; offset >= 0; offset--) {
+    const d = new Date(endYear, endMonth - 1 - offset, 1);
+    const key = formatMonthKey(d);
+    const b = getMonth(key);
+    months.push({
+      key,
+      label: `${d.getMonth() + 1}月`,
+      tokens: b.totalTokens,
+      requests: b.requests,
+    });
+  }
+
+  const totalTokens = months.reduce((sum, x) => sum + x.tokens, 0);
+  const totalRequests = months.reduce((sum, x) => sum + x.requests, 0);
+  if (totalTokens <= 0 && totalRequests <= 0) return undefined;
+
+  const useTokens = totalTokens > 0;
+  const values = months.map((x) => (useTokens ? x.tokens : x.requests));
+  const maxVal = Math.max(...values, 1);
+
+  const spark = values
+    .map((v) => {
+      if (v <= 0) return "·";
+      const idx = Math.min(
+        SPARKLINE_BLOCKS.length - 1,
+        Math.floor((v / maxVal) * (SPARKLINE_BLOCKS.length - 1)),
+      );
+      return SPARKLINE_BLOCKS[idx];
+    })
+    .join("");
+
+  let peak = months[0];
+  for (const item of months) {
+    const cur = useTokens ? item.tokens : item.requests;
+    const best = useTokens ? peak.tokens : peak.requests;
+    if (cur > best) peak = item;
+  }
+
+  const startKey = months[0].key;
+  const endShort = months[months.length - 1].key.slice(5);
+  return `📉 **直近6ヶ月トレンド (${startKey}〜${endShort})**: \`${spark}\`（6ヶ月計 **${formatCompactTokens(totalTokens)}** tokens / **${totalRequests.toLocaleString("ja-JP")}回**・ピーク **${peak.label}**）`;
+}
+
 export function getPreviousMonthKeyFromStr(monthKey: string): string {
   const [yStr, mStr] = monthKey.split("-");
   const y = Number(yStr);
@@ -695,6 +752,7 @@ export function buildUsageReportEmbed(options: {
   todayBucket?: UsageBucket;
   todayLabel?: string;
   forecastText?: string;
+  sixMonthTrend?: string;
   recentDailyChart?: string;
   aiComment?: string;
   footer?: string;
@@ -706,6 +764,7 @@ export function buildUsageReportEmbed(options: {
     todayBucket,
     todayLabel,
     forecastText,
+    sixMonthTrend,
     recentDailyChart,
     aiComment,
     footer,
@@ -760,10 +819,19 @@ export function buildUsageReportEmbed(options: {
       },
     );
 
-  if (forecastText) {
+  const resolvedSixMonthTrend =
+    sixMonthTrend ??
+    (() => {
+      const m = /^(\d{4}-\d{2})/.exec(periodLabel);
+      return m ? formatRecent6MonthsTrend(m[1]) : undefined;
+    })();
+  const trendLines = [forecastText, resolvedSixMonthTrend].filter(
+    (x): x is string => Boolean(x),
+  );
+  if (trendLines.length > 0) {
     embed.addFields({
-      name: "🔮 着地予測 ＆ 前月比",
-      value: forecastText.slice(0, 1020),
+      name: "🔮 着地予測 ＆ トレンド",
+      value: trendLines.join("\n").slice(0, 1020),
     });
   }
 

@@ -16,6 +16,7 @@ import {
   formatHourlyActivity,
   formatLast7DaysChart,
   formatModelSavingsSimulation,
+  formatRecent6MonthsTrend,
   formatTokenRatioAndCache,
   formatTopUsers,
   getNextMonthKeyFromStr,
@@ -542,5 +543,35 @@ describe("usage helpers", () => {
     assert.ok(ratio);
     assert.match(ratio, /入力 \*\*62%\*\*/);
     assert.match(ratio, /キャッシュヒット率.*25\.0%/);
+  });
+
+  it("直近6ヶ月トレンドのミニスパークラインを年跨ぎ含めて正しく生成できる", () => {
+    const empty: UsageBucket = {
+      requests: 0,
+      promptTokens: 0,
+      candidatesTokens: 0,
+      thoughtsTokens: 0,
+      totalTokens: 0,
+      byModel: {},
+    };
+    const data: Record<string, UsageBucket> = {
+      "2025-10": { ...empty, requests: 5, totalTokens: 100_000 },
+      "2025-11": { ...empty, requests: 10, totalTokens: 300_000 },
+      "2025-12": { ...empty, requests: 15, totalTokens: 600_000 },
+      "2026-01": { ...empty, requests: 8, totalTokens: 200_000 },
+      "2026-02": { ...empty, requests: 0, totalTokens: 0 },
+      "2026-03": { ...empty, requests: 20, totalTokens: 1_000_000 },
+    };
+
+    const trend = formatRecent6MonthsTrend("2026-03", (k) => data[k] ?? empty);
+    assert.ok(trend);
+    assert.match(trend, /2025-10〜03/);
+    assert.match(trend, /`[▁▂▃▄▅▆▇█·]{6}`/);
+    assert.match(trend, /2\.2M/);
+    assert.match(trend, /58回/);
+    assert.match(trend, /ピーク \*\*3月\*\*/);
+
+    // すべて 0 の場合は undefined
+    assert.equal(formatRecent6MonthsTrend("2026-03", () => empty), undefined);
   });
 });

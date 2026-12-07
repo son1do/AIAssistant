@@ -8,6 +8,7 @@ import {
   type TextBasedChannel,
 } from "discord.js";
 import {
+  addGuildCoins,
   getGuildRankConfig,
   getGuildUserXp,
   setGuildUserXp,
@@ -183,6 +184,9 @@ async function applyXpGain(options: {
 
   if (calc.level <= prevLevel) return;
 
+  const levelUpCoins = calc.level * 25;
+  addGuildCoins(guild.id, userId, userName, levelUpCoins);
+
   const cfg = getGuildRankConfig(guild.id);
   const resolvedMember =
     member ?? (await guild.members.fetch(userId).catch(() => null));
@@ -200,7 +204,7 @@ async function applyXpGain(options: {
   const titleUnlocked = nextTitle !== prevTitle;
 
   const lines = [
-    `🎉 <@${userId}> さんが **Lv.${calc.level}** にレベルアップしました！`,
+    `🎉 <@${userId}> さんが **Lv.${calc.level}** にレベルアップしました！（🪙 **+${levelUpCoins.toLocaleString()} コイン**）`,
     titleUnlocked ? `🏅 新しい称号を解放: **${nextTitle}**` : "",
     grantedRoles.length > 0
       ? `🎭 報酬ロールを付与: ${grantedRoles.map((id) => `<@&${id}>`).join(" ")}`

@@ -23,6 +23,7 @@ import { startBirthdayScheduler } from "./discord/birthdayManager.js";
 import { handleBluffButton, handleBluffModal } from "./discord/bluffGame.js";
 import {
   awardCommandCoins,
+  awardMessageCoins,
   handleGachaButton,
 } from "./discord/coinManager.js";
 import { handleCodenamesButton } from "./discord/codenamesGame.js";
@@ -359,6 +360,7 @@ client.on(Events.MessageCreate, async (message) => {
   if (await handleAutoModMessage(message)) return;
   recordMessageForStats(message);
   void awardMessageXp(message);
+  awardMessageCoins(message);
   void handleMessageLinkExpansion(message);
   handleStickyOnMessage(message);
   const usageUser = {

@@ -12,8 +12,12 @@ import {
   claimDailyCoinBonus,
   equipOwnedTitle,
   getOrCreateCoinProfile,
+  performCoinWork,
+  playCoinFlip,
+  playCoinSlot,
   SHOP_TITLES,
   transferGuildCoins,
+  type CoinFlipSide,
 } from "../discord/coinManager.js";
 import { getGuildCoinUser, getGuildCoinUsers } from "../state.js";
 import type { SlashCommand } from "./index.js";
@@ -92,6 +96,47 @@ export const coinCommand: SlashCommand = {
             .setName("title")
             .setDescription("装備する称号")
             .setAutocomplete(true)
+            .setRequired(true),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("work")
+        .setDescription("30分おきにお仕事して +50〜150 コイン稼ぎます（大成功で2倍！）"),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("flip")
+        .setDescription("コインを賭けて表・裏当て勝負！（的中で 2 倍）")
+        .addIntegerOption((opt) =>
+          opt
+            .setName("bet")
+            .setDescription("掛け金（10〜5,000 コイン）")
+            .setMinValue(10)
+            .setMaxValue(5000)
+            .setRequired(true),
+        )
+        .addStringOption((opt) =>
+          opt
+            .setName("side")
+            .setDescription("予想する面")
+            .addChoices(
+              { name: "🪙 表 (Heads)", value: "heads" },
+              { name: "🦅 裏 (Tails)", value: "tails" },
+            )
+            .setRequired(true),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("slot")
+        .setDescription("3リールミニスロット！（2揃い1.5倍 / 3揃い5倍 / 777で15倍！）")
+        .addIntegerOption((opt) =>
+          opt
+            .setName("bet")
+            .setDescription("掛け金（10〜2,000 コイン）")
+            .setMinValue(10)
+            .setMaxValue(2000)
             .setRequired(true),
         ),
     ),
@@ -282,6 +327,96 @@ export const coinCommand: SlashCommand = {
       await interaction.reply({
         content: `✨ 称号「**${title}**」を装備しました！`,
         flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
+    if (sub === "work") {
+      const res = performCoinWork(
+        interaction.guildId,
+        interaction.user.id,
+        myName,
+      );
+      if (!res.ok || !res.profile) {
+        await interaction.reply({
+          content: `⏳ ${res.reason}`,
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
+      const header = res.greatSuccess
+        ? `✨ **大成功！！（報酬 2 倍！）** ${res.jobEmoji} **${res.jobTitle}** で大活躍しました！`
+        : `${res.jobEmoji} **${res.jobTitle}** のお仕事を完了しました！`;
+      await interaction.reply({
+        content: [
+          header,
+          `• **報酬**: **+${(res.reward ?? 0).toLocaleString()} コイン**`,
+          `• **現在の残高**: **${res.profile.balance.toLocaleString()} コイン**`,
+        ].join("\n"),
+      });
+      return;
+    }
+
+    if (sub === "flip") {
+      const bet = interaction.options.getInteger("bet", true);
+      const side = interaction.options.getString("side", true) as CoinFlipSide;
+      const res = playCoinFlip(
+        interaction.guildId,
+        interaction.user.id,
+        myName,
+        bet,
+        side,
+      );
+      if (!res.ok || !res.profile) {
+        await interaction.reply({
+          content: `⚠️ ${res.reason}`,
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
+      const sideLabel = (s: CoinFlipSide) => (s === "heads" ? "🪙 表" : "🦅 裏");
+      await interaction.reply({
+        content: [
+          `🪙 **コイントス勝負！**（予想: ${sideLabel(side)} / 結果: **${sideLabel(res.rolled!)}**）`,
+          res.won
+            ? `🎉 **的中！！ +${res.bet!.toLocaleString()} コイン獲得！**（払戻 ${res.payout!.toLocaleString()} C）`
+            : `💸 **ハズレ… -${res.bet!.toLocaleString()} コイン**`,
+          `• **現在の残高**: **${res.profile.balance.toLocaleString()} コイン**`,
+        ].join("\n"),
+      });
+      return;
+    }
+
+    if (sub === "slot") {
+      const bet = interaction.options.getInteger("bet", true);
+      const res = playCoinSlot(
+        interaction.guildId,
+        interaction.user.id,
+        myName,
+        bet,
+      );
+      if (!res.ok || !res.profile || !res.reels) {
+        await interaction.reply({
+          content: `⚠️ ${res.reason}`,
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
+      const reelDisplay = `[ ${res.reels[0]} | ${res.reels[1]} | ${res.reels[2]} ]`;
+      const verdict =
+        res.tier === "jackpot"
+          ? `🌈 **777 超大当たり！！（15倍）** +${res.netChange!.toLocaleString()} C`
+          : res.tier === "triple"
+            ? `🎉 **3つ揃い大当たり！！（5倍）** +${res.netChange!.toLocaleString()} C`
+            : res.tier === "pair"
+              ? `✨ **2つ揃い！（1.5倍）** +${res.netChange!.toLocaleString()} C`
+              : `💸 **ハズレ…** -${res.bet!.toLocaleString()} C`;
+      await interaction.reply({
+        content: [
+          `🎰 **ミニスロット結果**: ${reelDisplay}`,
+          `${verdict}（払戻: **${res.payout!.toLocaleString()} C**）`,
+          `• **現在の残高**: **${res.profile.balance.toLocaleString()} コイン**`,
+        ].join("\n"),
       });
     }
   },

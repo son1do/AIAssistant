@@ -9,10 +9,15 @@ import {
   buildGachaResultEmbed,
   buyShopTitle,
   claimDailyCoinBonus,
+  clearCoinWorkCooldownsForTest,
   equipOwnedTitle,
   executeGachaDraw,
   GACHA_MULTI_COST,
   GACHA_SINGLE_COST,
+  getFortuneCoinReward,
+  performCoinWork,
+  playCoinFlip,
+  playCoinSlot,
   rollGachaRarity,
   transferGuildCoins,
 } from "../src/discord/coinManager.js";
@@ -166,6 +171,63 @@ describe("coinManager & gacha", () => {
       const json = replied.embeds[0].toJSON();
       assert.match(json.title ?? "", /称号ショップ/);
       assert.match(json.description ?? "", /サーバーの常連/);
+    } finally {
+      clearGuildCoins(guildId);
+    }
+  });
+
+  it("/coin work・/coin flip・/coin slot・おみくじ連動報酬が正しく動く", () => {
+    const guildId = `guild-coin-earn-${Date.now()}`;
+    const t0 = 1_700_000_000_000;
+    try {
+      clearCoinWorkCooldownsForTest();
+      clearGuildCoins(guildId);
+
+      // おみくじ連動報酬
+      assert.equal(getFortuneCoinReward("超大吉"), 200);
+      assert.equal(getFortuneCoinReward("大吉"), 120);
+      assert.equal(getFortuneCoinReward("中吉"), 80);
+      assert.equal(getFortuneCoinReward("小吉"), 50);
+      assert.equal(getFortuneCoinReward("大凶"), 30);
+
+      // /coin work: 大成功 (rng=0.1) で 2 倍報酬 & 30分クールダウン
+      const work1 = performCoinWork(guildId, "u1", "Alice", t0, () => 0.1);
+      assert.equal(work1.ok, true);
+      assert.equal(work1.greatSuccess, true);
+      assert.ok((work1.reward ?? 0) >= 100);
+
+      const workCd = performCoinWork(guildId, "u1", "Alice", t0 + 1000, () => 0.5);
+      assert.equal(workCd.ok, false);
+      assert.ok((workCd.cooldownRemainingSec ?? 0) > 1000);
+
+      // /coin flip: 的中2倍 / ハズレ没収
+      clearGuildCoins(guildId);
+      addGuildCoins(guildId, "u1", "Alice", 500, t0);
+      const flipWin = playCoinFlip(guildId, "u1", "Alice", 100, "heads", t0, () => 0.1);
+      assert.equal(flipWin.ok, true);
+      assert.equal(flipWin.won, true);
+      assert.equal(flipWin.profile?.balance, 600);
+
+      const flipLose = playCoinFlip(guildId, "u1", "Alice", 100, "heads", t0, () => 0.9);
+      assert.equal(flipLose.ok, true);
+      assert.equal(flipLose.won, false);
+      assert.equal(flipLose.profile?.balance, 500);
+
+      // /coin slot: 777 で 15 倍 (rng=0.99 -> index 5 = 7️⃣)
+      const slotJackpot = playCoinSlot(guildId, "u1", "Alice", 100, t0, () => 0.99);
+      assert.equal(slotJackpot.ok, true);
+      assert.equal(slotJackpot.tier, "jackpot");
+      assert.equal(slotJackpot.payout, 1500);
+      assert.equal(slotJackpot.profile?.balance, 500 + 1400);
+
+      // /coin slot: ハズレ (0, 0.2, 0.4 -> 🍒 🍋 🔔)
+      const seq = [0, 0.2, 0.4];
+      let si = 0;
+      const slotMiss = playCoinSlot(guildId, "u1", "Alice", 100, t0, () => seq[si++]);
+      assert.equal(slotMiss.ok, true);
+      assert.equal(slotMiss.tier, "miss");
+      assert.equal(slotMiss.payout, 0);
+      assert.equal(slotMiss.profile?.balance, 1800);
     } finally {
       clearGuildCoins(guildId);
     }

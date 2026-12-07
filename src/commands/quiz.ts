@@ -10,6 +10,7 @@ import {
 } from "discord.js";
 import { formatErrorMessage } from "../discord/stream.js";
 import { generateQuiz, type QuizDifficulty } from "../gemini.js";
+import { addGuildCoins } from "../state.js";
 import type { SlashCommand } from "./index.js";
 
 const LABELS = ["A", "B", "C", "D"] as const;
@@ -181,10 +182,13 @@ export const quizCommand: SlashCommand = {
         const losers: string[] = [];
         const counts = [0, 0, 0, 0];
 
-        for (const entry of answers.values()) {
+        for (const [uid, entry] of answers.entries()) {
           counts[entry.choiceIndex]++;
           if (entry.choiceIndex === quiz.correctIndex) {
             winners.push(entry.displayName);
+            if (interaction.guildId) {
+              addGuildCoins(interaction.guildId, uid, entry.displayName, 50);
+            }
           } else {
             losers.push(`${entry.displayName} (${LABELS[entry.choiceIndex]})`);
           }
@@ -206,7 +210,10 @@ export const quizCommand: SlashCommand = {
             },
             {
               name: `🏆 正解者（${winners.length}人）`,
-              value: winners.length > 0 ? winners.join("、") : "なし",
+              value:
+                winners.length > 0
+                  ? `${winners.join("、")}${interaction.guildId ? "\n🪙 正解ボーナス: 各 **+50 コイン**" : ""}`
+                  : "なし",
               inline: true,
             },
             {

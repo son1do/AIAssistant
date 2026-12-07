@@ -1316,7 +1316,7 @@ describe("petManager", () => {
     }
   });
 
-  it("更新ボタン (pet:refresh) は即座に deferUpdate してから editReply でペット画面を更新する", async () => {
+  it("更新ボタン (pet:refresh) は deferUpdate を挟まず直接 interaction.update でペット画面を更新する", async () => {
     const guildId = `guild-pet-refresh-btn-${Date.now()}`;
     const t0 = Date.now();
     try {
@@ -1330,7 +1330,7 @@ describe("petManager", () => {
       setGuildPet(pet);
 
       const calls: string[] = [];
-      let editPayload: Record<string, unknown> | null = null;
+      let updatePayload: Record<string, unknown> | null = null;
       const mockInteraction = {
         customId: "pet:refresh",
         guildId,
@@ -1344,15 +1344,15 @@ describe("petManager", () => {
           calls.push("deferUpdate");
           mockInteraction.deferred = true;
         },
-        editReply: async (payload: Record<string, unknown>) => {
+        editReply: async () => {
           calls.push("editReply");
-          editPayload = payload;
         },
         reply: async () => {
           calls.push("reply");
         },
-        update: async () => {
+        update: async (payload: Record<string, unknown>) => {
           calls.push("update");
+          updatePayload = payload;
         },
       };
 
@@ -1360,10 +1360,10 @@ describe("petManager", () => {
         mockInteraction as unknown as Parameters<typeof handlePetButton>[0],
       );
       assert.equal(handled, true);
-      assert.deepEqual(calls, ["deferUpdate", "editReply"]);
-      assert.ok(Array.isArray(editPayload?.embeds));
-      assert.ok(Array.isArray(editPayload?.files));
-      assert.deepEqual(editPayload?.attachments, []);
+      assert.deepEqual(calls, ["update"]);
+      assert.ok(Array.isArray(updatePayload?.embeds));
+      assert.ok(Array.isArray(updatePayload?.files));
+      assert.deepEqual(updatePayload?.attachments, []);
     } finally {
       removeGuildPet(guildId);
     }

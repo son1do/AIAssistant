@@ -3,11 +3,13 @@ import {
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
 } from "discord.js";
+import { getFortuneCoinReward } from "../discord/coinManager.js";
 import { formatLocalDateKey } from "../discord/digestTime.js";
 import { buildFortuneEmbed, rollFortuneRank } from "../discord/fortune.js";
 import { formatErrorMessage } from "../discord/stream.js";
 import { generateDailyFortuneContent } from "../gemini.js";
 import {
+  addGuildCoins,
   getUserDailyFortune,
   setUserDailyFortune,
   type DailyFortuneEntry,
@@ -64,6 +66,14 @@ export const fortuneCommand: SlashCommand = {
       setUserDailyFortune(interaction.user.id, entry);
 
       const embed = buildFortuneEmbed(userName, entry, false);
+      if (interaction.guildId) {
+        const coinReward = getFortuneCoinReward(rank);
+        addGuildCoins(interaction.guildId, interaction.user.id, userName, coinReward);
+        embed.addFields({
+          name: "🪙 おみくじご利益ボーナス",
+          value: `**+${coinReward.toLocaleString()} コイン** を獲得しました！`,
+        });
+      }
       await interaction.editReply({ embeds: [embed] });
     } catch (error) {
       console.error("Gemini API error (/fortune):", error);

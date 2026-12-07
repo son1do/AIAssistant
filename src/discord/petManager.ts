@@ -1025,13 +1025,16 @@ export function performPetCareAction(
     careCounts,
   };
 
+  const careCoinReward = 15;
+  addGuildCoins(pet.guildId, userId, userName, careCoinReward, now);
+
   const leveledUp = nextLevel > prevLevel;
   const evolved = nextStage.stage > prevStage.stage;
   const routeNote =
     evolved && nextStage.stage === 3 && nextRoute
       ? `【${PET_EVOLUTION_ROUTE_INFO[nextRoute].emoji} ${PET_EVOLUTION_ROUTE_INFO[nextRoute].name}】`
       : "";
-  let eventMessage = `${userName} さんが ${actionLabel}！（+${gainedXp} XP${bonusTag}）`;
+  let eventMessage = `${userName} さんが ${actionLabel}！（+${gainedXp} XP / +${careCoinReward} C${bonusTag}）`;
   if (evolved) {
     eventMessage = `🎉 **進化！！** ${routeNote}${updated.name} は **${nextStage.emoji} ${nextStage.title}** に進化しました！（Lv.${nextLevel}）`;
   } else if (leveledUp) {
@@ -2807,10 +2810,16 @@ export function buildPetComponents(
         .setCustomId(`${PET_BUTTON_PREFIX}claim_adv`)
         .setLabel("🎁 帰還受取")
         .setStyle(ButtonStyle.Success)
-    : new ButtonBuilder()
-        .setCustomId(`${PET_BUTTON_PREFIX}adv_quick`)
-        .setLabel("🎒 冒険へ")
-        .setStyle(ButtonStyle.Primary);
+    : onAdventure
+      ? new ButtonBuilder()
+          .setCustomId(`${PET_BUTTON_PREFIX}adv_quick`)
+          .setLabel("🎒 冒険中")
+          .setStyle(ButtonStyle.Secondary)
+          .setDisabled(true)
+      : new ButtonBuilder()
+          .setCustomId(`${PET_BUTTON_PREFIX}adv_quick`)
+          .setLabel("🎒 冒険へ")
+          .setStyle(ButtonStyle.Primary);
 
   const row2 = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
@@ -2862,13 +2871,17 @@ async function updatePetButtonMessage(
   notice?: string,
   effect?: PetEffectKind,
 ): Promise<void> {
-  if (!interaction.deferred && !interaction.replied) {
-    await interaction.deferUpdate();
-  }
-  await interaction.editReply({
+  const payload = {
     ...buildPetMessagePayload(pet, notice, effect),
     attachments: [],
-  });
+  };
+  // deferUpdate + editReply(files) は Discord クライアントでボタンが「...」のまま残る不具合があるため、
+  // 高速な GIF 生成（約40ms）後に直接 interaction.update (Type 7 UPDATE_MESSAGE) で即確定させる
+  if (interaction.deferred || interaction.replied) {
+    await interaction.editReply(payload);
+  } else {
+    await interaction.update(payload);
+  }
 }
 
 export async function handlePetButton(
@@ -2887,9 +2900,8 @@ export async function handlePetButton(
     return true;
   }
 
-  // 更新ボタンは GIF 再生成・保存・天気同期の前に即 ACK して 3 秒タイムアウトによる「...」固まりを防ぐ
+  // 更新ボタンはネットワーク待ちを避け、同期処理＋GIF生成後に即 interaction.update で確定させる
   if (rawAction === "refresh") {
-    await interaction.deferUpdate();
     const current = rememberPetPanelMessage(
       loadedPet,
       interaction.channelId,
@@ -2908,11 +2920,7 @@ export async function handlePetButton(
     if (!anniv.celebrated) {
       setGuildPet(decayed);
     }
-    const weatherSynced = await syncGuildPetWeather(
-      anniv.pet,
-      interaction.channelId,
-    );
-    const homecoming = checkPetHomecomingVisit(weatherSynced.pet);
+    const homecoming = checkPetHomecomingVisit(anniv.pet);
     const noticeParts = [anniv.eventMessage, homecoming.eventMessage].filter(
       Boolean,
     );
@@ -2921,6 +2929,10 @@ export async function handlePetButton(
       homecoming.pet,
       noticeParts.length > 0 ? noticeParts.join("\n\n") : undefined,
       anniv.celebrated ? "celebrate" : homecoming.justArrived ? "play" : undefined,
+    );
+    // 天気キャッシュが古い場合のみ裏で非同期更新（ボタン応答をブロックしない）
+    void syncGuildPetWeather(homecoming.pet, interaction.channelId).catch(
+      () => {},
     );
     return true;
   }

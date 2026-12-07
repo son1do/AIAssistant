@@ -8,6 +8,7 @@ import {
   type Message,
 } from "discord.js";
 import type { NazoDifficulty, NazoPuzzle } from "../gemini.js";
+import { addGuildCoins } from "../state.js";
 
 const DEFAULT_TIMEOUT_MS = 180_000; // 3分
 
@@ -171,12 +172,19 @@ export async function handleNazoMessage(message: Message): Promise<boolean> {
       .catch(() => {});
   }
 
+  if (message.guildId) {
+    addGuildCoins(message.guildId, message.author.id, winnerName, 50);
+  }
+
   const winEmbed = new EmbedBuilder()
     .setColor(0x57f287)
     .setTitle(`🎉 正解！！ 最速クリア: ${winnerName} さん（${elapsedSec}秒）`)
     .addFields(
       { name: "🔑 正解", value: `**${session.puzzle.answer}**` },
       { name: "💡 解説", value: session.puzzle.explanation },
+      ...(message.guildId
+        ? [{ name: "🪙 クリア報酬", value: "**+50 コイン** を獲得しました！" }]
+        : []),
     )
     .setFooter({ text: "もう1問遊ぶには /nazo start" });
 

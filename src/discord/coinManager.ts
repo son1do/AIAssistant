@@ -6,6 +6,7 @@ import {
   MessageFlags,
   type ButtonInteraction,
   type ChatInputCommandInteraction,
+  type Message,
 } from "discord.js";
 import {
   addGuildCoins,
@@ -25,6 +26,19 @@ export const DAILY_STREAK_BONUS_CAP = 140;
 const COMMAND_COIN_REWARD = 10;
 const COMMAND_COIN_COOLDOWN_MS = 60 * 1000;
 const commandCoinCooldowns = new Map<string, number>();
+
+const MESSAGE_COIN_MIN = 5;
+const MESSAGE_COIN_MAX = 10;
+const MESSAGE_COIN_COOLDOWN_MS = 60 * 1000;
+const messageCoinCooldowns = new Map<string, number>();
+
+export const COIN_WORK_COOLDOWN_MS = 30 * 60 * 1000; // 30分
+const coinWorkCooldowns = new Map<string, number>();
+
+export function clearCoinWorkCooldownsForTest(): void {
+  coinWorkCooldowns.clear();
+  messageCoinCooldowns.clear();
+}
 
 export type GachaRarity = "R" | "SR" | "SSR" | "UR";
 
@@ -191,6 +205,220 @@ export function awardCommandCoins(
     COMMAND_COIN_REWARD,
     now,
   );
+}
+
+export function awardMessageCoins(
+  message: Message,
+  now = Date.now(),
+  rng: () => number = Math.random,
+): number {
+  if (!message.guildId || message.author.bot) return 0;
+  if (message.content.trim().length < 2) return 0;
+
+  const key = `${message.guildId}:${message.author.id}`;
+  const last = messageCoinCooldowns.get(key) ?? 0;
+  if (now - last < MESSAGE_COIN_COOLDOWN_MS) return 0;
+  messageCoinCooldowns.set(key, now);
+
+  const reward =
+    MESSAGE_COIN_MIN +
+    Math.floor(rng() * (MESSAGE_COIN_MAX - MESSAGE_COIN_MIN + 1));
+  const userName =
+    message.member?.displayName ||
+    message.author.displayName ||
+    message.author.username;
+  addGuildCoins(message.guildId, message.author.id, userName, reward, now);
+  return reward;
+}
+
+export function getFortuneCoinReward(rank: string): number {
+  if (rank === "超大吉") return 200;
+  if (rank === "大吉") return 120;
+  if (rank === "中吉") return 80;
+  if (rank === "小吉") return 50;
+  return 30;
+}
+
+const WORK_JOBS: Array<{ emoji: string; title: string; min: number; max: number }> = [
+  { emoji: "☕", title: "カフェのバリスタ", min: 55, max: 110 },
+  { emoji: "📦", title: "爆速デリバリー配達", min: 50, max: 120 },
+  { emoji: "💻", title: "バグ修正アルバイト", min: 70, max: 140 },
+  { emoji: "🎸", title: "駅前ストリートライブ", min: 50, max: 150 },
+  { emoji: "🍰", title: "パティシエのお手伝い", min: 60, max: 120 },
+  { emoji: "🗺️", title: "古地図の鑑定依頼", min: 65, max: 145 },
+  { emoji: "🎣", title: "早朝マグロ漁のアシスタント", min: 75, max: 150 },
+  { emoji: "🎧", title: "深夜ラジオのDJ代打", min: 60, max: 130 },
+];
+
+export interface CoinWorkResult {
+  ok: boolean;
+  reason?: string;
+  cooldownRemainingSec?: number;
+  jobEmoji?: string;
+  jobTitle?: string;
+  greatSuccess?: boolean;
+  reward?: number;
+  profile?: GuildCoinUserEntry;
+}
+
+export function performCoinWork(
+  guildId: string,
+  userId: string,
+  userName: string,
+  now = Date.now(),
+  rng: () => number = Math.random,
+): CoinWorkResult {
+  const key = `${guildId}:${userId}`;
+  const last = coinWorkCooldowns.get(key) ?? 0;
+  const elapsed = now - last;
+  if (elapsed < COIN_WORK_COOLDOWN_MS) {
+    const remSec = Math.ceil((COIN_WORK_COOLDOWN_MS - elapsed) / 1000);
+    const remMin = Math.ceil(remSec / 60);
+    return {
+      ok: false,
+      cooldownRemainingSec: remSec,
+      reason: `お仕事は休憩中です！あと **約 ${remMin} 分（${remSec} 秒）** 待ってから再挑戦してね。`,
+    };
+  }
+  coinWorkCooldowns.set(key, now);
+
+  const job = WORK_JOBS[Math.min(WORK_JOBS.length - 1, Math.floor(rng() * WORK_JOBS.length))];
+  const base = job.min + Math.floor(rng() * (job.max - job.min + 1));
+  const greatSuccess = rng() < 0.2;
+  const reward = greatSuccess ? base * 2 : base;
+  const profile = addGuildCoins(guildId, userId, userName, reward, now);
+
+  return {
+    ok: true,
+    jobEmoji: job.emoji,
+    jobTitle: job.title,
+    greatSuccess,
+    reward,
+    profile,
+  };
+}
+
+export type CoinFlipSide = "heads" | "tails";
+
+export interface CoinFlipResult {
+  ok: boolean;
+  reason?: string;
+  won?: boolean;
+  rolled?: CoinFlipSide;
+  bet?: number;
+  payout?: number;
+  netChange?: number;
+  profile?: GuildCoinUserEntry;
+}
+
+export function playCoinFlip(
+  guildId: string,
+  userId: string,
+  userName: string,
+  bet: number,
+  choice: CoinFlipSide,
+  now = Date.now(),
+  rng: () => number = Math.random,
+): CoinFlipResult {
+  const safeBet = Math.floor(bet);
+  if (!Number.isFinite(safeBet) || safeBet < 10 || safeBet > 5000) {
+    return { ok: false, reason: "掛け金は **10〜5,000 コイン** で指定してください。" };
+  }
+  const profile = getOrCreateCoinProfile(guildId, userId, userName, now);
+  if (profile.balance < safeBet) {
+    return {
+      ok: false,
+      reason: `コインが足りません（所持: **${profile.balance.toLocaleString()} C** / 掛け金: **${safeBet.toLocaleString()} C**）。`,
+    };
+  }
+
+  const rolled: CoinFlipSide = rng() < 0.5 ? "heads" : "tails";
+  const won = rolled === choice;
+  const netChange = won ? safeBet : -safeBet;
+  const updated = addGuildCoins(guildId, userId, userName, netChange, now);
+
+  return {
+    ok: true,
+    won,
+    rolled,
+    bet: safeBet,
+    payout: won ? safeBet * 2 : 0,
+    netChange,
+    profile: updated,
+  };
+}
+
+const SLOT_SYMBOLS = ["🍒", "🍋", "🔔", "⭐", "💎", "7️⃣"] as const;
+
+export interface CoinSlotResult {
+  ok: boolean;
+  reason?: string;
+  reels?: [string, string, string];
+  multiplier?: number;
+  bet?: number;
+  payout?: number;
+  netChange?: number;
+  tier?: "jackpot" | "triple" | "pair" | "miss";
+  profile?: GuildCoinUserEntry;
+}
+
+export function playCoinSlot(
+  guildId: string,
+  userId: string,
+  userName: string,
+  bet: number,
+  now = Date.now(),
+  rng: () => number = Math.random,
+): CoinSlotResult {
+  const safeBet = Math.floor(bet);
+  if (!Number.isFinite(safeBet) || safeBet < 10 || safeBet > 2000) {
+    return { ok: false, reason: "掛け金は **10〜2,000 コイン** で指定してください。" };
+  }
+  const profile = getOrCreateCoinProfile(guildId, userId, userName, now);
+  if (profile.balance < safeBet) {
+    return {
+      ok: false,
+      reason: `コインが足りません（所持: **${profile.balance.toLocaleString()} C** / 掛け金: **${safeBet.toLocaleString()} C**）。`,
+    };
+  }
+
+  const pick = () =>
+    SLOT_SYMBOLS[
+      Math.min(SLOT_SYMBOLS.length - 1, Math.floor(rng() * SLOT_SYMBOLS.length))
+    ];
+  const reels: [string, string, string] = [pick(), pick(), pick()];
+
+  let tier: "jackpot" | "triple" | "pair" | "miss" = "miss";
+  let multiplier = 0;
+  if (reels[0] === "7️⃣" && reels[1] === "7️⃣" && reels[2] === "7️⃣") {
+    tier = "jackpot";
+    multiplier = 15;
+  } else if (reels[0] === reels[1] && reels[1] === reels[2]) {
+    tier = "triple";
+    multiplier = 5;
+  } else if (
+    reels[0] === reels[1] ||
+    reels[1] === reels[2] ||
+    reels[0] === reels[2]
+  ) {
+    tier = "pair";
+    multiplier = 1.5;
+  }
+
+  const payout = Math.round(safeBet * multiplier);
+  const netChange = payout - safeBet;
+  const updated = addGuildCoins(guildId, userId, userName, netChange, now);
+
+  return {
+    ok: true,
+    reels,
+    multiplier,
+    bet: safeBet,
+    payout,
+    netChange,
+    tier,
+    profile: updated,
+  };
 }
 
 export interface DailyClaimResult {

@@ -22,6 +22,7 @@ import { handleAutoModMessage } from "./discord/autoMod.js";
 import { startBirthdayScheduler } from "./discord/birthdayManager.js";
 import { handleBluffButton, handleBluffModal } from "./discord/bluffGame.js";
 import { handleCodenamesButton } from "./discord/codenamesGame.js";
+import { startCountdownScheduler } from "./discord/countdownManager.js";
 import { handleDebateButton } from "./discord/debateGame.js";
 import { startDigestScheduler } from "./discord/digests.js";
 import {
@@ -140,6 +141,7 @@ client.once(Events.ClientReady, async (readyClient) => {
   startQuakeAlertScheduler(readyClient);
   startEventReminderScheduler(readyClient);
   startBirthdayScheduler(readyClient);
+  startCountdownScheduler(readyClient);
   void cleanupEmptyTempVcsOnStartup(readyClient);
   logGuildPermissionSelfCheck(readyClient);
   try {

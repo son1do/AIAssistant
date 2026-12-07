@@ -187,6 +187,7 @@ export function buildHelpEmbed(
             "• **`/schedule title candidates [note]`**: 調整さん風・候補日の ○△× 日程調整＆最適日ハイライト",
             "• **`/event create|list|cancel`**: 参加 / 未定 / 欠席ボタン付きイベント募集＆前日・1時間前自動リマインド",
             "• **`/birthday set|remove|list|config|off`**: 誕生日登録＆当日の朝に AI お祝いメッセージを自動投稿",
+            "• **`/countdown add|list|remove`**: 発売日・旅行・試験・荷物到着日のカウントダウン＆節目・毎朝通知",
             "• **`/team split|order|pick`**: VC 参加者や指定メンバーのチーム分け・順番決め・抽選",
             "• **`/dice [expression] [reason] [secret]`**: 高機能ダイス（`2d6+3` / `4d6kh3` / `1d100<=60`）",
             "• **`/quote random|list|remove|config`**: ⭐ リアクションで保存されたサーバー名言集",

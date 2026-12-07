@@ -360,6 +360,22 @@ export interface GuildTicketConfig {
   updatedAt: number;
 }
 
+export type CountdownNotifyMode = "milestones" | "daily";
+
+export interface CountdownEntry {
+  id: string;
+  channelId: string;
+  userId: string;
+  title: string;
+  targetDate: string; // "YYYY-MM-DD"
+  mode: CountdownNotifyMode;
+  hour: number; // 0-23 (既定: 8)
+  note?: string;
+  mentionRoleId?: string;
+  lastNotifiedDate?: string; // "YYYY-MM-DD"
+  createdAt: number;
+}
+
 export interface UsageNotifyConfig {
   id: string;
   targetType: UsageNotifyTargetType;
@@ -406,6 +422,7 @@ interface PersistedState {
   guildBirthdays?: Record<string, Record<string, GuildBirthdayEntry>>;
   guildBirthdayConfigs?: Record<string, GuildBirthdayConfig>;
   guildTicketConfigs?: Record<string, GuildTicketConfig>;
+  countdowns?: CountdownEntry[];
 }
 
 // --- 会話履歴 ---
@@ -1738,6 +1755,39 @@ export function incrementGuildTicketCounter(guildId: string): number {
   return nextCounter;
 }
 
+// --- チャンネル別 カウントダウン通知 (/countdown) ---
+const countdownStore = new Map<string, CountdownEntry>();
+const MAX_COUNTDOWNS = 50;
+
+export function getAllCountdowns(): CountdownEntry[] {
+  return [...countdownStore.values()].sort((a, b) =>
+    a.targetDate.localeCompare(b.targetDate),
+  );
+}
+
+export function getChannelCountdowns(channelId: string): CountdownEntry[] {
+  return getAllCountdowns().filter((c) => c.channelId === channelId);
+}
+
+export function saveCountdown(entry: CountdownEntry): void {
+  if (!countdownStore.has(entry.id) && countdownStore.size >= MAX_COUNTDOWNS) {
+    const oldest = [...countdownStore.values()].sort(
+      (a, b) => a.createdAt - b.createdAt,
+    )[0];
+    if (oldest) countdownStore.delete(oldest.id);
+  }
+  countdownStore.set(entry.id, entry);
+  persistState();
+}
+
+export function removeCountdown(id: string): CountdownEntry | undefined {
+  const existing = countdownStore.get(id);
+  if (!existing) return undefined;
+  countdownStore.delete(id);
+  persistState();
+  return existing;
+}
+
 export function getStateStats() {
   let totalMemories = 0;
   for (const list of memoryStore.values()) {
@@ -1795,6 +1845,7 @@ function persistState(): void {
       guildBirthdays: Object.fromEntries(guildBirthdayStore),
       guildBirthdayConfigs: Object.fromEntries(guildBirthdayConfigStore),
       guildTicketConfigs: Object.fromEntries(guildTicketConfigStore),
+      countdowns: [...countdownStore.values()],
     };
 
     const json = writeJsonAtomically(STATE_FILE_PATH, payload);
@@ -2266,6 +2317,41 @@ function loadState(): void {
                 : 0,
             updatedAt:
               typeof cfg.updatedAt === "number" ? cfg.updatedAt : Date.now(),
+          });
+        }
+      }
+    }
+
+    if (Array.isArray(parsed.countdowns)) {
+      for (const c of parsed.countdowns) {
+        if (
+          c &&
+          typeof c.id === "string" &&
+          typeof c.channelId === "string" &&
+          typeof c.userId === "string" &&
+          typeof c.title === "string" &&
+          typeof c.targetDate === "string"
+        ) {
+          countdownStore.set(c.id, {
+            id: c.id,
+            channelId: c.channelId,
+            userId: c.userId,
+            title: c.title,
+            targetDate: c.targetDate,
+            mode: c.mode === "daily" ? "daily" : "milestones",
+            hour:
+              typeof c.hour === "number" && c.hour >= 0 && c.hour <= 23
+                ? c.hour
+                : 8,
+            note: typeof c.note === "string" ? c.note : undefined,
+            mentionRoleId:
+              typeof c.mentionRoleId === "string" ? c.mentionRoleId : undefined,
+            lastNotifiedDate:
+              typeof c.lastNotifiedDate === "string"
+                ? c.lastNotifiedDate
+                : undefined,
+            createdAt:
+              typeof c.createdAt === "number" ? c.createdAt : Date.now(),
           });
         }
       }

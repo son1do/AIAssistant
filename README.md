@@ -188,3 +188,11 @@ npx pm2 save
 ```powershell
 docker compose up -d --build
 ```
+
+## CI（自動検証）
+
+`.github/workflows/ci.yml` により、`main` ブランチへの `push` および Pull Request ごとに GitHub Actions で以下を自動実行します：
+
+- `npm run typecheck`（TypeScript 型チェック）
+- `npm test`（ユニットテスト全件）
+- `npm run build`（本番ビルド確認）

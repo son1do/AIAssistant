@@ -5,15 +5,15 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  test-and-build:
+  verify:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -27,14 +27,14 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run unit tests
-        env:
-          DISCORD_TOKEN: dummy-discord-token-for-ci
-          GEMINI_API_KEY: dummy-gemini-api-key-for-ci
-        run: npm test
-
-      - name: Run TypeScript typecheck
+      - name: Typecheck
         run: npm run typecheck
 
-      - name: Build project
+      - name: Run unit tests
+        env:
+          DISCORD_TOKEN: ci-dummy-discord-token
+          GEMINI_API_KEY: ci-dummy-gemini-api-key
+        run: npm test
+
+      - name: Build
         run: npm run build

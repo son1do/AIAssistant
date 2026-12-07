@@ -392,10 +392,106 @@ export function buildWeatherNowEmbed(
     .setTimestamp();
 }
 
+export function formatWeatherDateKey(now: Date): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+export function shouldSendMorningWeatherReport(
+  cfg: Pick<
+    WeatherAlertConfig,
+    "morningReportEnabled" | "morningReportHour" | "lastMorningReportDate"
+  >,
+  now = new Date(),
+): boolean {
+  if (cfg.morningReportEnabled === false) return false;
+  const targetHour =
+    typeof cfg.morningReportHour === "number" &&
+    cfg.morningReportHour >= 0 &&
+    cfg.morningReportHour <= 23
+      ? cfg.morningReportHour
+      : 7;
+  if (now.getHours() < targetHour) return false;
+  return cfg.lastMorningReportDate !== formatWeatherDateKey(now);
+}
+
+export function buildMorningUmbrellaEmbed(
+  snapshot: AreaWeatherSnapshot,
+): EmbedBuilder {
+  const {
+    area,
+    temperatureC,
+    tempMaxC,
+    tempMinC,
+    weatherLabel,
+    dailyUmbrella,
+    activeWarnings,
+  } = snapshot;
+  const hasWarning = activeWarnings.length > 0;
+  const color = hasWarning
+    ? 0xe53935
+    : dailyUmbrella.umbrellaLevel === "needed"
+      ? 0x1e88e5
+      : dailyUmbrella.umbrellaLevel === "folding"
+        ? 0xfbbc04
+        : 0x34a853;
+
+  const dailyHeadline =
+    dailyUmbrella.umbrellaLevel === "needed"
+      ? `☔ **今日は傘を持っていきましょう！**（${dailyUmbrella.firstRainHourLabel ? `${dailyUmbrella.firstRainHourLabel}頃から雨予報 / ` : ""}最大降水確率 **${dailyUmbrella.maxProbability}%**）`
+      : dailyUmbrella.umbrellaLevel === "folding"
+        ? `🌂 **折りたたみ傘があると安心です**（最大降水確率 **${dailyUmbrella.maxProbability}%**）`
+        : `☀️ **今日は 1 日を通して傘は不要そうです**（最大降水確率 **${dailyUmbrella.maxProbability}%**）`;
+
+  const slotLine = dailyUmbrella.slots
+    .map((s) => {
+      const mark =
+        s.maxProbability >= 60 || s.maxPrecipitationMm >= 1.0
+          ? " ☔"
+          : s.maxProbability >= 30 || s.maxPrecipitationMm >= 0.2
+            ? " 🌂"
+            : "";
+      return `${s.label} **${s.maxProbability}%**${mark}`;
+    })
+    .join(" ｜ ");
+
+  const tempText =
+    tempMaxC !== undefined && tempMinC !== undefined
+      ? `最高 **${tempMaxC.toFixed(1)}℃** / 最低 **${tempMinC.toFixed(1)}℃**${temperatureC !== undefined ? `（現在 ${temperatureC.toFixed(1)}℃）` : ""}`
+      : temperatureC !== undefined
+        ? `現在 **${temperatureC.toFixed(1)}℃**`
+        : "-";
+
+  const embed = new EmbedBuilder()
+    .setColor(color)
+    .setTitle(`🌅 おはよう天気・今日の傘予報（${area.name}）`)
+    .setDescription(dailyHeadline)
+    .addFields(
+      { name: "現在の天気", value: weatherLabel, inline: true },
+      { name: "今日の気温", value: tempText, inline: true },
+      { name: "時間帯別の降水確率（朝〜夜）", value: slotLine },
+    )
+    .setFooter({ text: "出典: 気象庁 防災情報 / Open-Meteo｜設定変更は /weather alert-set" })
+    .setTimestamp();
+
+  if (hasWarning) {
+    embed.addFields({
+      name: "🚨 発表中の気象警報",
+      value: activeWarnings.map((w) => `⚠️ **${w}**`).join(" / "),
+    });
+  }
+
+  return embed;
+}
+
 async function processWeatherAlerts(client: Client): Promise<void> {
   const alerts = getAllWeatherAlerts();
   if (alerts.length === 0) return;
-  const nowMs = Date.now();
+  const now = new Date();
+  const nowMs = now.getTime();
+  const todayKey = formatWeatherDateKey(now);
 
   for (const cfg of alerts) {
     const area = findWeatherArea(cfg.areaKey);
@@ -405,6 +501,12 @@ async function processWeatherAlerts(client: Client): Promise<void> {
       const snapshot = await fetchAreaWeatherSnapshot(area);
       const updatedCfg: WeatherAlertConfig = { ...cfg };
       let cfgChanged = false;
+
+      const shouldNotifyMorning = shouldSendMorningWeatherReport(cfg, now);
+      if (shouldNotifyMorning) {
+        updatedCfg.lastMorningReportDate = todayKey;
+        cfgChanged = true;
+      }
 
       const warningSig = [...snapshot.activeWarnings].sort().join(",");
       const shouldNotifyWarning =
@@ -430,12 +532,28 @@ async function processWeatherAlerts(client: Client): Promise<void> {
         setChannelWeatherAlert(updatedCfg);
       }
 
-      if (!shouldNotifyWarning && !canNotifyRain) continue;
+      if (!shouldNotifyMorning && !shouldNotifyWarning && !canNotifyRain) {
+        continue;
+      }
 
       const channel = await client.channels.fetch(cfg.channelId);
       if (!channel || !channel.isTextBased() || !("send" in channel)) continue;
 
       const mention = cfg.mentionRoleId ? `<@&${cfg.mentionRoleId}> ` : "";
+
+      if (shouldNotifyMorning) {
+        const morningLead =
+          snapshot.dailyUmbrella.umbrellaLevel === "needed"
+            ? `☔ **${area.name}** は今日、雨の予報です。傘をお忘れなく！`
+            : snapshot.dailyUmbrella.umbrellaLevel === "folding"
+              ? `🌂 **${area.name}** は今日、折りたたみ傘があると安心です。`
+              : `☀️ おはようございます！今日の **${area.name}** の天気・傘予報です。`;
+        await channel.send({
+          content: `${mention}${morningLead}`,
+          embeds: [buildMorningUmbrellaEmbed(snapshot)],
+        });
+      }
+
       if (shouldNotifyWarning) {
         const embed = new EmbedBuilder()
           .setColor(0xe53935)

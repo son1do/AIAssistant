@@ -244,6 +244,9 @@ export interface WeatherAlertConfig {
   areaKey: string;
   areaName: string;
   mentionRoleId?: string;
+  morningReportEnabled?: boolean;
+  morningReportHour?: number; // 0-23 (既定: 7)
+  lastMorningReportDate?: string; // "YYYY-MM-DD"
   lastWarningSignature?: string;
   lastRainAlertAt?: number;
 }

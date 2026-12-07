@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { buildWeatherAreaChoices } from "../src/commands/weather.js";
 import {
+  buildMorningUmbrellaEmbed,
   describeWeatherCode,
   evaluateDailyUmbrellaForecast,
   evaluateUpcomingRain,
   extractActiveJmaWarnings,
   findWeatherArea,
+  shouldSendMorningWeatherReport,
 } from "../src/discord/weatherAlert.js";
 import {
   getChannelWeatherAlert,
@@ -114,6 +116,80 @@ describe("weatherAlert", () => {
       [0, 0, 0, 0],
     );
     assert.equal(sunny.umbrellaLevel, "none");
+  });
+
+  it("毎朝の1日傘予報の送信タイミング判定とEmbed生成が正しく動く", () => {
+    const before7 = new Date(2026, 11, 7, 6, 45);
+    const at7 = new Date(2026, 11, 7, 7, 5);
+    const nextDay7 = new Date(2026, 11, 8, 7, 0);
+
+    assert.equal(
+      shouldSendMorningWeatherReport(
+        { morningReportEnabled: true, morningReportHour: 7 },
+        before7,
+      ),
+      false,
+    );
+    assert.equal(
+      shouldSendMorningWeatherReport(
+        { morningReportEnabled: true, morningReportHour: 7 },
+        at7,
+      ),
+      true,
+    );
+    // 同日送信済みなら再送しない
+    assert.equal(
+      shouldSendMorningWeatherReport(
+        {
+          morningReportEnabled: true,
+          morningReportHour: 7,
+          lastMorningReportDate: "2026-12-07",
+        },
+        at7,
+      ),
+      false,
+    );
+    // 翌日になれば再び送信対象
+    assert.equal(
+      shouldSendMorningWeatherReport(
+        {
+          morningReportEnabled: true,
+          morningReportHour: 7,
+          lastMorningReportDate: "2026-12-07",
+        },
+        nextDay7,
+      ),
+      true,
+    );
+    // OFF 設定なら送信しない
+    assert.equal(
+      shouldSendMorningWeatherReport(
+        { morningReportEnabled: false, morningReportHour: 7 },
+        at7,
+      ),
+      false,
+    );
+
+    const area = findWeatherArea("tokyo")!;
+    const dailyUmbrella = evaluateDailyUmbrellaForecast(
+      ["2026-12-07T08:00", "2026-12-07T14:00", "2026-12-07T20:00"],
+      [20, 70, 50],
+      [0, 2.0, 0.5],
+    );
+    const embed = buildMorningUmbrellaEmbed({
+      area,
+      temperatureC: 11.2,
+      tempMaxC: 15.0,
+      tempMinC: 7.5,
+      weatherLabel: "☁️ くもり",
+      rainSummary: { shouldAlert: false, maxProbability: 20, maxPrecipitationMm: 0 },
+      dailyUmbrella,
+      activeWarnings: [],
+    }).toJSON();
+
+    assert.match(embed.title ?? "", /おはよう天気・今日の傘予報/);
+    assert.match(embed.description ?? "", /傘を持っていきましょう/);
+    assert.match(embed.fields?.[2]?.value ?? "", /昼\(12-18時\) \*\*70%\*\*/);
   });
 
   it("天気アラート設定の永続化と解除が正しく動く", () => {

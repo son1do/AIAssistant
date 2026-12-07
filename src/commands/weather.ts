@@ -11,6 +11,7 @@ import {
   buildWeatherNowEmbed,
   fetchAreaWeatherSnapshot,
   findWeatherArea,
+  formatWeatherDateKey,
 } from "../discord/weatherAlert.js";
 import {
   getChannelWeatherAlert,
@@ -51,13 +52,29 @@ export const weatherCommand: SlashCommand = {
     .addSubcommand((sub) =>
       sub
         .setName("alert-set")
-        .setDescription("このチャンネルに雨雲接近＆気象庁警報の自動通知を設定します")
+        .setDescription(
+          "このチャンネルに毎朝の1日傘予報＆雨雲接近・気象庁警報の自動通知を設定します",
+        )
         .addStringOption((option) =>
           option
             .setName("area")
             .setDescription("監視する地域（例: 東京 / 大阪・候補から選択可）")
             .setAutocomplete(true)
             .setRequired(true),
+        )
+        .addIntegerOption((option) =>
+          option
+            .setName("morning_hour")
+            .setDescription("毎朝の1日傘予報を送る時刻（0〜23時、既定: 7時）")
+            .setMinValue(0)
+            .setMaxValue(23)
+            .setRequired(false),
+        )
+        .addBooleanOption((option) =>
+          option
+            .setName("morning_report")
+            .setDescription("毎朝の1日傘予報を自動送信するか（既定: ON）")
+            .setRequired(false),
         )
         .addRoleOption((option) =>
           option
@@ -138,21 +155,34 @@ export const weatherCommand: SlashCommand = {
         return;
       }
       const role = interaction.options.getRole("role");
+      const morningHour = interaction.options.getInteger("morning_hour") ?? 7;
+      const morningReportEnabled =
+        interaction.options.getBoolean("morning_report") ?? true;
+
+      const now = new Date();
+      // すでに当日の通知時刻を過ぎている場合は翌朝から開始する
+      const lastMorningReportDate =
+        morningReportEnabled && now.getHours() >= morningHour
+          ? formatWeatherDateKey(now)
+          : undefined;
 
       setChannelWeatherAlert({
         channelId: interaction.channelId,
         areaKey: area.key,
         areaName: area.name,
         mentionRoleId: role?.id,
+        morningReportEnabled,
+        morningReportHour: morningHour,
+        lastMorningReportDate,
       });
 
       await interaction.reply({
         content: [
-          `☔ このチャンネルに天気急変・防災アラートを設定しました！`,
+          `☔ このチャンネルに天気・傘予報＆防災アラートを設定しました！`,
           `• **対象地域**: ${area.name}`,
-          `• **通知内容**: 気象庁の警報／特別警報、直近 3 時間以内の雨雲接近（傘アラート）`,
+          `• **毎朝の 1 日傘予報**: ${morningReportEnabled ? `ON（毎日 **${morningHour}:00 頃**にその日の雨予報・傘判定・気温を自動投稿）` : "OFF"}`,
+          `• **リアルタイム通知**: 気象庁の警報／特別警報、直近 3 時間以内の雨雲接近（15 分おき監視）`,
           `• **通知ロール**: ${role ? `<@&${role.id}>` : "なし"}`,
-          `• **チェック間隔**: 15 分おき`,
         ].join("\n"),
         flags: MessageFlags.Ephemeral,
       });
@@ -161,9 +191,16 @@ export const weatherCommand: SlashCommand = {
 
     if (sub === "alert-status") {
       const cfg = getChannelWeatherAlert(interaction.channelId);
+      const morningEnabled = cfg?.morningReportEnabled !== false;
+      const morningHour = cfg?.morningReportHour ?? 7;
       await interaction.reply({
         content: cfg
-          ? `☔ **天気・防災アラート**: **ON**（対象: **${cfg.areaName}**${cfg.mentionRoleId ? ` / 通知:<@&${cfg.mentionRoleId}>` : ""}）`
+          ? [
+              `☔ **天気・防災アラート**: **ON**`,
+              `• **対象地域**: **${cfg.areaName}**`,
+              `• **毎朝の 1 日傘予報**: ${morningEnabled ? `ON（毎日 **${morningHour}:00 頃**）` : "OFF"}`,
+              `• **通知ロール**: ${cfg.mentionRoleId ? `<@&${cfg.mentionRoleId}>` : "なし"}`,
+            ].join("\n")
           : "☔ **天気・防災アラート**: **OFF**（`/weather alert-set` で設定できます）",
         flags: MessageFlags.Ephemeral,
       });

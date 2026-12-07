@@ -59,7 +59,7 @@ Discord上で Google Gemini に問い合わせできる Bot です（TypeScript 
   - `/watch add|list|remove|check` — YouTube チャンネルの新着動画／配信、Twitch の配信開始を 3 分おきに自動チェックして通知（追加 API キー不要・ロールメンション対応）
   - `/github add|list|remove|check` — GitHub リポジトリの最新リリース（タグ）または新着 PR を 10 分おきに自動通知（Webhook 不要・任意の `GITHUB_TOKEN` でプライベートリポジトリにも対応）
   - `/rss add|list|remove|check` — 公式ブログ・ゲームパッチノート・note・Zenn・Qiita などの RSS / Atom フィード（トップ URL からの自動検出対応）を 10 分おきに監視し、新着記事を AI 3 行要約付きで自動通知
-  - `/weather now|alert-set|alert-status|alert-off` — 指定地域の現在天気・最高/最低気温・朝〜夜の 1 日傘予報・直近 3 時間の雨雲接近・気象庁警報の確認および 15 分おきの自動アラート通知（API キー不要）
+  - `/weather now|alert-set|alert-status|alert-off` — 指定地域の現在天気・最高/最低気温・朝〜夜の 1 日傘予報・直近 3 時間の雨雲接近・気象庁警報の確認、および**毎朝の 1 日傘予報（既定 7 時・変更可）**＋ 15 分おきの自動アラート通知（API キー不要）
   - `/quake latest|alert-set|alert-status|alert-off` — P2P地震情報／気象庁から最新地震の確認および震度しきい値・都道府県フィルタ付きリアルタイム地震速報通知（30 秒おき監視・津波情報表示・API キー不要）
   - `/price now|alert-add|alert-list|alert-remove` — 為替（ドル円等）・日本株・米国株・仮想通貨（BTC/ETH 等）の現在価格確認と目標価格到達アラート（5 分おき監視・API キー不要）
   - `/reset` — そのチャンネル / スレッドの会話履歴をリセット

@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { ThinkingLevel, type Content, type Part } from "@google/genai";
 import { config } from "./config.js";
@@ -8,9 +10,67 @@ import {
 } from "./statePersistence.js";
 import { getCurrentUsageUser } from "./usageContext.js";
 
-const STATE_FILE_PATH = path.resolve(process.cwd(), "data", "state.json");
-const STATE_BACKUP_DIR = path.resolve(process.cwd(), "data", "backups");
+export function isRunningUnderNodeTest(
+  env: NodeJS.ProcessEnv = process.env,
+  execArgv: string[] = process.execArgv,
+  argv: string[] = process.argv,
+): boolean {
+  return Boolean(
+    env.NODE_TEST_CONTEXT ||
+      execArgv.includes("--test") ||
+      argv.includes("--test"),
+  );
+}
+
+export function resolveStateDataDir(options?: {
+  env?: NodeJS.ProcessEnv;
+  execArgv?: string[];
+  argv?: string[];
+  cwd?: string;
+  tmpDir?: string;
+  pid?: number;
+}): { dataDir: string; isTempTestDir: boolean } {
+  const env = options?.env ?? process.env;
+  const cwd = options?.cwd ?? process.cwd();
+  const customDir = env.STATE_DATA_DIR?.trim();
+  if (customDir) {
+    return { dataDir: path.resolve(cwd, customDir), isTempTestDir: false };
+  }
+  if (
+    isRunningUnderNodeTest(
+      env,
+      options?.execArgv ?? process.execArgv,
+      options?.argv ?? process.argv,
+    )
+  ) {
+    const tmpBase = options?.tmpDir ?? os.tmpdir();
+    const pid = options?.pid ?? process.pid;
+    return {
+      dataDir: path.join(tmpBase, "discord-gemini-bot-test-state", String(pid)),
+      isTempTestDir: true,
+    };
+  }
+  return { dataDir: path.resolve(cwd, "data"), isTempTestDir: false };
+}
+
+const resolvedStateDir = resolveStateDataDir();
+const STATE_FILE_PATH = path.join(resolvedStateDir.dataDir, "state.json");
+const STATE_BACKUP_DIR = path.join(resolvedStateDir.dataDir, "backups");
 const MAX_BACKUP_GENERATIONS = 7;
+
+if (resolvedStateDir.isTempTestDir) {
+  process.once("exit", () => {
+    try {
+      fs.rmSync(resolvedStateDir.dataDir, { recursive: true, force: true });
+    } catch {
+      // ignore cleanup errors on exit
+    }
+  });
+}
+
+export function getStateFilePath(): string {
+  return STATE_FILE_PATH;
+}
 
 export type ReminderRepeatType = "daily" | "weekly" | "monthly";
 

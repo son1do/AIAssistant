@@ -10,6 +10,7 @@ import {
   buildPetGalleryEmbed,
   buildPetGameComponents,
   buildPetMessagePayload,
+  buildPetPersonalityEmbed,
   checkAndCelebratePetAnniversary,
   claimDailyPetGift,
   claimPetAdventure,
@@ -316,6 +317,11 @@ export const petCommand: SlashCommand = {
       sub
         .setName("achievements")
         .setDescription("ペットの成長アルバム（育成履歴・MVP飼育員・お土産）とサーバー実績バッジを表示します"),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("personality")
+        .setDescription("お世話傾向から育ったペットの現在の性格・得意ボーナス・育成傾向グラフを表示します"),
     )
     .addSubcommand((sub) =>
       sub
@@ -713,6 +719,15 @@ export const petCommand: SlashCommand = {
       setGuildPet(decayed);
       await interaction.reply({
         embeds: [buildPetAchievementsEmbed(decayed)],
+      });
+      return;
+    }
+
+    if (sub === "personality") {
+      const decayed = applyPetDecay(current);
+      setGuildPet(decayed);
+      await interaction.reply({
+        embeds: [buildPetPersonalityEmbed(decayed)],
       });
       return;
     }

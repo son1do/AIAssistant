@@ -512,6 +512,23 @@ export type GuildPetFrame =
 
 export type GuildPetEvolutionRoute = "sun" | "moon" | "legend";
 
+export type GuildPetPersonality =
+  | "balanced"
+  | "gourmet"
+  | "playful"
+  | "neat"
+  | "adventurer"
+  | "affectionate";
+
+export interface GuildPetActionStats {
+  feed?: number;
+  play?: number;
+  clean?: number;
+  talk?: number;
+  gift?: number;
+  heal?: number;
+}
+
 export type GuildPetAdventureCourse = "park" | "forest" | "ruins";
 
 export interface GuildPetAdventureState {
@@ -580,6 +597,7 @@ export interface GuildPetState {
   adventureCount?: number;
   miniGameCount?: number;
   treatCount?: number;
+  actionStats?: GuildPetActionStats;
   unlockedRooms?: GuildPetRoomTheme[];
   unlockedAccessories?: GuildPetAccessory[];
   lastGiftDateByUser?: Record<string, string>; // userId -> "YYYY-MM-DD"

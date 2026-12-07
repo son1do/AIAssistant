@@ -31,6 +31,7 @@ import type {
   GuildPetEvolutionRoute,
   GuildPetFrame,
   GuildPetHallOfFameEntry,
+  GuildPetPersonality,
   GuildPetRoomTheme,
   GuildPetSeason,
   GuildPetSpecies,
@@ -476,6 +477,109 @@ function resolveEvolutionRouteOnLevel(
   return undefined;
 }
 
+export interface PetPersonalityMeta {
+  emoji: string;
+  name: string;
+  bonusSummary: string;
+  talkStyle: string;
+  triggerHint: string;
+  color: number;
+}
+
+export const PET_PERSONALITY_INFO: Record<
+  GuildPetPersonality,
+  PetPersonalityMeta
+> = {
+  balanced: {
+    emoji: "🌿",
+    name: "のんびり屋",
+    bonusSummary: "クセのない標準型（お世話傾向で専門ボーナスが開花！）",
+    talkStyle: "穏やかでマイペース、みんなに優しく話しかける",
+    triggerHint: "お迎え直後・バランス育成時",
+    color: 0x57f287,
+  },
+  gourmet: {
+    emoji: "🍖",
+    name: "くいしんぼう",
+    bonusSummary: "餌やり満腹+8＆XP+25% / 高級おやつXP+20%",
+    talkStyle: "すぐ食べ物やおやつの話を混ぜて目を輝かせる食いしん坊な口調",
+    triggerHint: "餌やり・高級おやつが多め",
+    color: 0xe67e22,
+  },
+  playful: {
+    emoji: "🎾",
+    name: "やんちゃ",
+    bonusSummary: "遊ぶご機嫌+8＆XP+25% / ミニゲームXP+25%",
+    talkStyle: "元気いっぱいでテンション高め、すぐ遊びや勝負に誘ってくるやんちゃな口調",
+    triggerHint: "遊ぶ・ミニゲームが多め",
+    color: 0x3498db,
+  },
+  neat: {
+    emoji: "✨",
+    name: "きれい好き",
+    bonusSummary: "お掃除清潔+8＆XP+25% / 看病XP+20%",
+    talkStyle: "丁寧できちんとしていて、ピカピカのお部屋や整理整頓が大好きな口調",
+    triggerHint: "お掃除・お薬看病が多め",
+    color: 0x1abc9c,
+  },
+  adventurer: {
+    emoji: "🧭",
+    name: "ぼうけんか",
+    bonusSummary: "冒険帰還 XP+20% ＆ コイン+15%",
+    talkStyle: "好奇心旺盛で旅や未知の発見にワクワクしている勇敢な冒険家口調",
+    triggerHint: "おさんぽ・冒険が多め",
+    color: 0xf1c40f,
+  },
+  affectionate: {
+    emoji: "💕",
+    name: "あまえんぼう",
+    bonusSummary: "毎日ギフト コイン+20%＆XP+5 / おしゃべりXP 2倍",
+    talkStyle: "みんなにべったり甘えて「なでなでして〜」とデレデレな甘えん坊口調",
+    triggerHint: "毎日ギフト・おしゃべりが多め",
+    color: 0xe91e63,
+  },
+};
+
+export interface PetPersonalityScores {
+  gourmet: number;
+  playful: number;
+  neat: number;
+  adventurer: number;
+  affectionate: number;
+}
+
+export function getPetPersonalityScores(
+  pet: GuildPetState,
+): PetPersonalityScores {
+  const s = pet.actionStats ?? {};
+  return {
+    gourmet: (s.feed ?? 0) + (pet.treatCount ?? 0) * 2,
+    playful: (s.play ?? 0) + (pet.miniGameCount ?? 0) * 2,
+    neat: (s.clean ?? 0) + (s.heal ?? 0) * 2,
+    adventurer: (pet.adventureCount ?? 0) * 3,
+    affectionate: (s.talk ?? 0) + (s.gift ?? 0) * 2,
+  };
+}
+
+export function determinePetPersonality(
+  pet: GuildPetState,
+): GuildPetPersonality {
+  const scores = getPetPersonalityScores(pet);
+  const candidates: Array<[Exclude<GuildPetPersonality, "balanced">, number]> = [
+    ["gourmet", scores.gourmet],
+    ["playful", scores.playful],
+    ["neat", scores.neat],
+    ["adventurer", scores.adventurer],
+    ["affectionate", scores.affectionate],
+  ];
+  candidates.sort((a, b) => b[1] - a[1]);
+  const [topTrait, topScore] = candidates[0];
+  if (topScore < 3) {
+    return "balanced";
+  }
+  return topTrait;
+}
+
 export function getPetStageInfo(
   species: GuildPetSpecies,
   level: number,
@@ -616,7 +720,8 @@ export function healGuildPet(
 
   const prevLevel = pet.level;
   const prevStage = getPetStageInfo(pet.species, prevLevel);
-  const gainedXp = 80;
+  const personality = determinePetPersonality(pet);
+  const gainedXp = personality === "neat" ? Math.round(80 * 1.2) : 80;
   const gainedCoins = 50;
 
   addGuildCoins(pet.guildId, userId, userName, gainedCoins, now);
@@ -641,6 +746,10 @@ export function healGuildPet(
     hunger: Math.max(65, clampStat(pet.hunger + 30)),
     happiness: Math.max(70, clampStat(pet.happiness + 35)),
     cleanliness: Math.max(70, clampStat(pet.cleanliness + 35)),
+    actionStats: {
+      ...(pet.actionStats ?? {}),
+      heal: (pet.actionStats?.heal ?? 0) + 1,
+    },
     lastActionBy: userName,
     lastActionText: `💊 お薬で看病した (+${gainedXp} XP)`,
     lastActionAt: now,
@@ -728,21 +837,29 @@ export function performPetCareAction(
   let cleanliness = decayed.cleanliness;
   let gainedXp = 15;
   let actionLabel = "";
+  const personality = determinePetPersonality(decayed);
+  let bonusTag = "";
 
   if (action === "feed") {
-    hunger = clampStat(hunger + 28);
+    const extra = personality === "gourmet" ? 8 : 0;
+    hunger = clampStat(hunger + 28 + extra);
     happiness = clampStat(happiness + 5);
-    gainedXp = 15;
+    gainedXp = personality === "gourmet" ? Math.round(15 * 1.25) : 15;
+    if (personality === "gourmet") bonusTag = " 🍖くいしんぼうボーナス!";
     actionLabel = "🍖 ごはんをあげた";
   } else if (action === "play") {
-    happiness = clampStat(happiness + 28);
+    const extra = personality === "playful" ? 8 : 0;
+    happiness = clampStat(happiness + 28 + extra);
     hunger = clampStat(hunger - 5);
-    gainedXp = 18;
+    gainedXp = personality === "playful" ? Math.round(18 * 1.25) : 18;
+    if (personality === "playful") bonusTag = " 🎾やんちゃボーナス!";
     actionLabel = "🎾 いっしょに遊んだ";
   } else {
-    cleanliness = clampStat(cleanliness + 32);
+    const extra = personality === "neat" ? 8 : 0;
+    cleanliness = clampStat(cleanliness + 32 + extra);
     happiness = clampStat(happiness + 6);
-    gainedXp = 15;
+    gainedXp = personality === "neat" ? Math.round(15 * 1.25) : 15;
+    if (personality === "neat") bonusTag = " ✨きれい好きボーナス!";
     actionLabel = "🧹 お部屋をお掃除した";
   }
 
@@ -754,6 +871,12 @@ export function performPetCareAction(
   careCounts[userId] = {
     name: userName || prevCare?.name || userId,
     count: (prevCare?.count ?? 0) + 1,
+  };
+  const nextActionStats = {
+    ...(decayed.actionStats ?? {}),
+    feed: (decayed.actionStats?.feed ?? 0) + (action === "feed" ? 1 : 0),
+    play: (decayed.actionStats?.play ?? 0) + (action === "play" ? 1 : 0),
+    clean: (decayed.actionStats?.clean ?? 0) + (action === "clean" ? 1 : 0),
   };
   const nextRoute = resolveEvolutionRouteOnLevel(
     { ...decayed, careCounts },
@@ -769,7 +892,7 @@ export function performPetCareAction(
     hunger,
     happiness,
     cleanliness,
-    treatCount: (decayed.treatCount ?? 0) + 1,
+    actionStats: nextActionStats,
     lastActionBy: userName,
     lastActionText: `${actionLabel} (+${gainedXp} XP)`,
     lastActionAt: now,
@@ -782,7 +905,7 @@ export function performPetCareAction(
     evolved && nextStage.stage === 3 && nextRoute
       ? `【${PET_EVOLUTION_ROUTE_INFO[nextRoute].emoji} ${PET_EVOLUTION_ROUTE_INFO[nextRoute].name}】`
       : "";
-  let eventMessage = `${userName} さんが ${actionLabel}！（+${gainedXp} XP）`;
+  let eventMessage = `${userName} さんが ${actionLabel}！（+${gainedXp} XP${bonusTag}）`;
   if (evolved) {
     eventMessage = `🎉 **進化！！** ${routeNote}${updated.name} は **${nextStage.emoji} ${nextStage.title}** に進化しました！（Lv.${nextLevel}）`;
   } else if (leveledUp) {
@@ -858,7 +981,10 @@ export function givePetTreat(
     ? 100
     : clampStat(decayed.cleanliness + treat.cleanlinessDelta);
 
-  const nextXp = decayed.xp + treat.xp;
+  const personality = determinePetPersonality(decayed);
+  const gainedXp =
+    personality === "gourmet" ? Math.round(treat.xp * 1.2) : treat.xp;
+  const nextXp = decayed.xp + gainedXp;
   const nextLevel = getPetLevelFromXp(nextXp);
 
   const careCounts = { ...decayed.careCounts };
@@ -884,7 +1010,7 @@ export function givePetTreat(
     cleanliness,
     treatCount: nextTreatCount,
     lastActionBy: userName,
-    lastActionText: `${treat.emoji} ${treat.name}をプレゼント (+${treat.xp} XP)`,
+    lastActionText: `${treat.emoji} ${treat.name}をプレゼント (+${gainedXp} XP)`,
     lastActionAt: now,
     careCounts,
   };
@@ -896,7 +1022,7 @@ export function givePetTreat(
     evolved && nextStage.stage === 3 && nextRoute
       ? `【${PET_EVOLUTION_ROUTE_INFO[nextRoute].emoji} ${PET_EVOLUTION_ROUTE_INFO[nextRoute].name}】`
       : "";
-  let eventMessage = `${treat.emoji} **${userName}** さんが **${treat.name}**（${treat.price}C）をプレゼント！（+${treat.xp} XP / 残高 ${nextBalance.toLocaleString()}C）`;
+  let eventMessage = `${treat.emoji} **${userName}** さんが **${treat.name}**（${treat.price}C）をプレゼント！（+${gainedXp} XP / 残高 ${nextBalance.toLocaleString()}C）`;
   if (evolved) {
     eventMessage += `\n🎉 **進化！！** ${routeNote}${updated.name} は **${nextStage.emoji} ${nextStage.title}** に進化しました！（Lv.${nextLevel}）`;
   } else if (leveledUp) {
@@ -1018,8 +1144,13 @@ export function claimPetAdventure(
   const greatSuccess = rng() < greatSuccessRate;
   const mult = greatSuccess ? 1.5 : 1;
 
-  const gainedXp = Math.round(course.baseXp * mult);
-  const gainedCoins = Math.round(course.baseCoins * mult);
+  const personality = determinePetPersonality(decayed);
+  const gainedXp = Math.round(
+    course.baseXp * mult * (personality === "adventurer" ? 1.2 : 1),
+  );
+  const gainedCoins = Math.round(
+    course.baseCoins * mult * (personality === "adventurer" ? 1.15 : 1),
+  );
   const souvenir =
     course.souvenirs[
       Math.min(course.souvenirs.length - 1, Math.floor(rng() * course.souvenirs.length))
@@ -1191,6 +1322,8 @@ export function buildPetEmbed(
         ? (routeMeta?.color ?? 0xf1c40f)
         : 0x57f287;
 
+  const personality = determinePetPersonality(pet);
+  const personalityMeta = PET_PERSONALITY_INFO[personality];
   const shinyBadge = pet.isShiny ? " ✨色違い" : "";
   const sickBadge = pet.isSick ? " 🤒風邪気味" : "";
   const routeBadge =
@@ -1203,6 +1336,7 @@ export function buildPetEmbed(
       : predictedRoute
         ? `• **Lv.15 進化傾向**: 🔮 ${predictedRoute.emoji} **${predictedRoute.name}** 寄り（お世話＝☀️太陽 / ミニゲーム＝🌙月 / 冒険・万能＝🌟伝説）`
         : "";
+  const personalityLine = `• **性格**: ${personalityMeta.emoji} **${personalityMeta.name}**（${personalityMeta.bonusSummary}・\`/pet personality\`）`;
   const colorBadge =
     pet.colorVariant && pet.colorVariant !== "default"
       ? ` / ${PET_COLOR_LABELS[pet.colorVariant]}`
@@ -1233,6 +1367,7 @@ export function buildPetEmbed(
         getPetMoodMessage(pet),
         "",
         `• **種族**: ${PET_SPECIES_LABELS[pet.species]}${shinyBadge}${colorBadge} / **Lv.${pet.level}**（${evoText}）`,
+        personalityLine,
         routeLine,
         `• **お部屋**: ${roomLabel} / **家具**: ${decorLabel}`,
         `• **装備**: ${accLabel} / **おともだち**: ${buddyLabel} / **季節**: ${seasonLabel}`,
@@ -1495,6 +1630,9 @@ export function buildPetTalkSystemInstruction(
     moodHints.push(`現在「${c.name}」へ冒険中（通信越しに元気に返事している）`);
   }
 
+  const personality = determinePetPersonality(pet);
+  const personalityMeta = PET_PERSONALITY_INFO[personality];
+
   return [
     `あなたはDiscordサーバーでみんなに育てられている共有マスコットペット「${pet.name}」です。`,
     "以下のプロフィールと現在の状態を自然に踏まえ、キャラクターになりきって日本語で 2〜4 文（220 文字以内）の可愛く楽しい返事をしてください。",
@@ -1502,7 +1640,8 @@ export function buildPetTalkSystemInstruction(
     "",
     "【プロフィール】",
     `- 種族・形態: ${PET_SPECIES_LABELS[pet.species]} / ${stage.title}（Lv.${pet.level}）${pet.isShiny ? " ※レア色違い" : ""}`,
-    `- 口調・性格: ${voice}`,
+    `- 口調・種族個性: ${voice}`,
+    `- 現在の性格・気質: ${personalityMeta.emoji} ${personalityMeta.name}（${personalityMeta.talkStyle}）`,
     `- お部屋: ${room} / 家具: ${decor}`,
     `- 装備アクセサリー: ${acc} / 隣のおともだち: ${buddy}`,
     `- 現在の状態: 満腹度 ${pet.hunger}/100, ご機嫌 ${pet.happiness}/100, 清潔さ ${pet.cleanliness}/100`,
@@ -1550,7 +1689,8 @@ export async function talkToGuildPet(
 
   if (now - lastTalk >= TALK_XP_COOLDOWN_MS) {
     talkXpCooldowns.set(cdKey, now);
-    gainedXp = 5;
+    const personality = determinePetPersonality(decayed);
+    gainedXp = personality === "affectionate" ? 10 : 5;
     const nextXp = decayed.xp + gainedXp;
     const nextLevel = getPetLevelFromXp(nextXp);
     const nextRoute = resolveEvolutionRouteOnLevel(decayed, nextLevel);
@@ -1560,6 +1700,10 @@ export async function talkToGuildPet(
       level: nextLevel,
       evolutionRoute: nextRoute,
       happiness: clampStat(decayed.happiness + 4),
+      actionStats: {
+        ...(decayed.actionStats ?? {}),
+        talk: (decayed.actionStats?.talk ?? 0) + 1,
+      },
       lastActionBy: speakerName,
       lastActionText: `💬 おしゃべりした (+${gainedXp} XP)`,
       lastActionAt: now,
@@ -1650,10 +1794,13 @@ export function playPetRpsGame(
   const decayed = applyPetDecay(pet, now);
   const prevLevel = decayed.level;
   const prevStage = getPetStageInfo(decayed.species, prevLevel);
+  const personality = determinePetPersonality(decayed);
+  const gainedXp =
+    personality === "playful" ? Math.round(rewards.xp * 1.25) : rewards.xp;
 
   addGuildCoins(pet.guildId, userId, userName, rewards.coins, now);
 
-  const nextXp = decayed.xp + rewards.xp;
+  const nextXp = decayed.xp + gainedXp;
   const nextLevel = getPetLevelFromXp(nextXp);
   const nextMiniGameCount = (decayed.miniGameCount ?? 0) + 1;
   const nextRoute = resolveEvolutionRouteOnLevel(
@@ -1670,7 +1817,7 @@ export function playPetRpsGame(
     miniGameCount: nextMiniGameCount,
     happiness: clampStat(decayed.happiness + rewards.happy),
     lastActionBy: userName,
-    lastActionText: `🎲 じゃんけん勝負 (+${rewards.xp} XP)`,
+    lastActionText: `🎲 じゃんけん勝負 (+${gainedXp} XP)`,
     lastActionAt: now,
   };
   setGuildPet(updated);
@@ -1683,7 +1830,7 @@ export function playPetRpsGame(
       : "";
   const lines = [
     `🎲 **じゃんけん結果**: ${userName} ${RPS_LABELS[userHand]} vs ${updated.name} ${RPS_LABELS[petHand]}`,
-    `${rewards.label}（**+${rewards.xp} XP / +${rewards.coins} コイン**）`,
+    `${rewards.label}（**+${gainedXp} XP / +${rewards.coins} コイン**）`,
   ];
   if (evolved) {
     lines.push(
@@ -1698,7 +1845,7 @@ export function playPetRpsGame(
   return {
     ok: true,
     outcome,
-    gainedXp: rewards.xp,
+    gainedXp,
     gainedCoins: rewards.coins,
     leveledUp,
     evolved,
@@ -1748,10 +1895,13 @@ export function playPetTreasureGame(
   const decayed = applyPetDecay(pet, now);
   const prevLevel = decayed.level;
   const prevStage = getPetStageInfo(decayed.species, prevLevel);
+  const personality = determinePetPersonality(decayed);
+  const gainedXp =
+    personality === "playful" ? Math.round(rewards.xp * 1.25) : rewards.xp;
 
   addGuildCoins(pet.guildId, userId, userName, rewards.coins, now);
 
-  const nextXp = decayed.xp + rewards.xp;
+  const nextXp = decayed.xp + gainedXp;
   const nextLevel = getPetLevelFromXp(nextXp);
   const nextMiniGameCount = (decayed.miniGameCount ?? 0) + 1;
   const nextRoute = resolveEvolutionRouteOnLevel(
@@ -1768,7 +1918,7 @@ export function playPetTreasureGame(
     miniGameCount: nextMiniGameCount,
     happiness: clampStat(decayed.happiness + rewards.happy),
     lastActionBy: userName,
-    lastActionText: `🎁 宝探しミニゲーム (+${rewards.xp} XP)`,
+    lastActionText: `🎁 宝探しミニゲーム (+${gainedXp} XP)`,
     lastActionAt: now,
   };
   setGuildPet(updated);
@@ -1781,7 +1931,7 @@ export function playPetTreasureGame(
       : "";
   const lines = [
     `🎁 **宝探し結果**: ${userName} さんは **${boxNames[chosenIndex] ?? "宝箱"}** を開けた！`,
-    `${rewards.label}（**+${rewards.xp} XP / +${rewards.coins} コイン**）`,
+    `${rewards.label}（**+${gainedXp} XP / +${rewards.coins} コイン**）`,
   ];
   if (evolved) {
     lines.push(
@@ -1796,7 +1946,7 @@ export function playPetTreasureGame(
   return {
     ok: true,
     outcome,
-    gainedXp: rewards.xp,
+    gainedXp,
     gainedCoins: rewards.coins,
     leveledUp,
     evolved,
@@ -1937,8 +2087,13 @@ export function claimDailyPetGift(
       "🐾 ちょっとお疲れ気味だけど一生懸命お返しをくれました（ごはんやお掃除をしてあげると明日もっと豪華になるかも！）";
   }
 
+  const personality = determinePetPersonality(decayed);
+  const baseCoins = minCoins + Math.floor(rng() * (maxCoins - minCoins + 1));
   const gainedCoins =
-    minCoins + Math.floor(rng() * (maxCoins - minCoins + 1));
+    personality === "affectionate" ? Math.round(baseCoins * 1.2) : baseCoins;
+  if (personality === "affectionate") {
+    gainedXp += 5;
+  }
   const souvenir =
     rng() < souvenirChance
       ? GIFT_SOUVENIRS[
@@ -1968,6 +2123,10 @@ export function claimDailyPetGift(
     happiness: clampStat(decayed.happiness + 8),
     souvenirs,
     lastGiftDateByUser: giftMap,
+    actionStats: {
+      ...(decayed.actionStats ?? {}),
+      gift: (decayed.actionStats?.gift ?? 0) + 1,
+    },
     lastActionBy: userName,
     lastActionText: `🎁 なでなでお返しギフト (+${gainedCoins}C)`,
     lastActionAt: now.getTime(),
@@ -2238,6 +2397,52 @@ export function buildPetGalleryEmbed(
   }
 
   return embed;
+}
+
+export function buildPetPersonalityEmbed(pet: GuildPetState): EmbedBuilder {
+  const personality = determinePetPersonality(pet);
+  const meta = PET_PERSONALITY_INFO[personality];
+  const scores = getPetPersonalityScores(pet);
+  const maxScore = Math.max(
+    5,
+    scores.gourmet,
+    scores.playful,
+    scores.neat,
+    scores.adventurer,
+    scores.affectionate,
+  );
+  const bar = (val: number) => {
+    const pct = Math.round((val / maxScore) * 100);
+    const filled = Math.round((pct / 100) * 10);
+    return `${"█".repeat(filled)}${"░".repeat(10 - filled)} ${String(val).padStart(3)}pt`;
+  };
+
+  return new EmbedBuilder()
+    .setColor(meta.color)
+    .setTitle(`${meta.emoji} ${pet.name} の性格・気質：${meta.name}`)
+    .setDescription(
+      [
+        `• **得意ボーナス**: ${meta.bonusSummary}`,
+        `• **AIおしゃべり口調**: ${meta.talkStyle}`,
+        `• **なりやすい育て方**: ${meta.triggerHint}`,
+        "",
+        "お世話や遊びの傾向（3pt 以上で最大項目）に応じて性格が自動で変化します！",
+      ].join("\n"),
+    )
+    .addFields({
+      name: "📊 育成傾向パラメータ",
+      value: [
+        "```text",
+        `🍖 くいしんぼう (餌/おやつ) : ${bar(scores.gourmet)}`,
+        `🎾 やんちゃ　　 (遊ぶ/ゲーム): ${bar(scores.playful)}`,
+        `✨ きれい好き　 (掃除/看病) : ${bar(scores.neat)}`,
+        `🧭 ぼうけんか　 (冒険)　　　: ${bar(scores.adventurer)}`,
+        `💕 あまえんぼう (ギフト/会話): ${bar(scores.affectionate)}`,
+        "```",
+      ].join("\n"),
+    })
+    .setFooter({ text: "いろんなお世話でペットの個性を育てよう！" })
+    .setTimestamp();
 }
 
 export function buildPetAchievementsEmbed(

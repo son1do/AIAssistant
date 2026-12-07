@@ -7,6 +7,7 @@ import {
   buildPetEmbed,
   buildPetGalleryEmbed,
   buildPetGameComponents,
+  buildPetPersonalityEmbed,
   buildPetTalkSystemInstruction,
   checkAndCelebratePetAnniversary,
   claimDailyPetGift,
@@ -15,6 +16,7 @@ import {
   clearPetGameCooldownsForTest,
   createInitialGuildPet,
   determinePetEvolutionRoute,
+  determinePetPersonality,
   evaluatePetAchievements,
   getNextEvolutionLevel,
   getPetLevelFromXp,
@@ -1027,6 +1029,66 @@ describe("petManager", () => {
       removeGuildPet(guildId);
       clearGuildCoins(guildId);
       clearGuildPetHallOfFame(guildId);
+    }
+  });
+
+  it("お世話傾向から性格・気質（くいしんぼう/やんちゃ/きれい好き/ぼうけんか/あまえんぼう）が自動変化し、得意ボーナス・AI口調・Embedに反映される", () => {
+    const guildId = `guild-pet-personality-${Date.now()}`;
+    const t0 = 1_700_000_000_000;
+    try {
+      clearPetCooldownsForTest();
+      clearPetGameCooldownsForTest();
+      removeGuildPet(guildId);
+      clearGuildCoins(guildId);
+
+      const base = {
+        ...createInitialGuildPet(guildId, "こせいまる", "cat", t0, () => 0.9),
+        level: 5,
+        hunger: 40,
+        happiness: 40,
+        cleanliness: 40,
+      };
+      // 初期状態は balanced（のんびり屋）
+      assert.equal(determinePetPersonality(base), "balanced");
+
+      // 餌やり・おやつ多め -> gourmet（くいしんぼう）＆ 餌やりボーナス（満腹+36・XP+19）
+      const gourmetPet = { ...base, actionStats: { feed: 4 } };
+      assert.equal(determinePetPersonality(gourmetPet), "gourmet");
+      const feedRes = performPetCareAction(gourmetPet, "feed", "u1", "Alice", t0);
+      assert.equal(feedRes.ok, true);
+      assert.equal(feedRes.pet.hunger, 40 + 28 + 8);
+      assert.equal(feedRes.pet.xp, Math.round(15 * 1.25));
+      assert.match(feedRes.eventMessage ?? "", /くいしんぼうボーナス/);
+
+      // 遊び・ミニゲーム多め -> playful（やんちゃ）＆ ミニゲーム XP+25%
+      const playfulPet = { ...base, actionStats: { play: 2 }, miniGameCount: 3 };
+      assert.equal(determinePetPersonality(playfulPet), "playful");
+      const rpsRes = playPetRpsGame(playfulPet, "rock", "u1", "Alice", t0, () => 0.5); // win (rock vs scissors): base 35 -> 44
+      assert.equal(rpsRes.ok, true);
+      assert.equal(rpsRes.gainedXp, Math.round(35 * 1.25));
+
+      // お掃除多め -> neat（きれい好き）
+      const neatPet = { ...base, actionStats: { clean: 4 } };
+      assert.equal(determinePetPersonality(neatPet), "neat");
+
+      // 冒険多め -> adventurer（ぼうけんか）
+      const advPet = { ...base, adventureCount: 3 };
+      assert.equal(determinePetPersonality(advPet), "adventurer");
+
+      // ギフト・おしゃべり多め -> affectionate（あまえんぼう）
+      const affPet = { ...base, actionStats: { gift: 2, talk: 2 } };
+      assert.equal(determinePetPersonality(affPet), "affectionate");
+
+      // AIおしゃべりシステムプロンプトと /pet personality Embed に性格が反映される
+      const sysPrompt = buildPetTalkSystemInstruction(gourmetPet, "Alice", 5);
+      assert.match(sysPrompt, /くいしんぼう/);
+
+      const personalityEmbed = buildPetPersonalityEmbed(gourmetPet).toJSON();
+      assert.match(personalityEmbed.title ?? "", /くいしんぼう/);
+      assert.ok((personalityEmbed.fields?.length ?? 0) >= 1);
+    } finally {
+      removeGuildPet(guildId);
+      clearGuildCoins(guildId);
     }
   });
 });

@@ -1,0 +1,828 @@
+import { persistState, registerStateSlice } from "./persistence.js";
+import type {
+  ChannelStickyConfig,
+  GuildAuditLogConfig,
+  GuildAutoModConfig,
+  GuildBirthdayConfig,
+  GuildBirthdayEntry,
+  GuildEventEntry,
+  GuildQuoteConfig,
+  GuildQuoteEntry,
+  GuildRankConfig,
+  GuildRecapConfig,
+  GuildTempVcConfig,
+  GuildTicketConfig,
+  GuildUserXpEntry,
+  GuildWelcomeConfig,
+  SchedulePollEntry,
+} from "./types.js";
+
+// --- サーバー名言集（⭐ リアクションクリップ） ---
+const guildQuotesStore = new Map<string, GuildQuoteEntry[]>();
+const guildQuoteConfigStore = new Map<string, GuildQuoteConfig>();
+const DEFAULT_QUOTE_THRESHOLD = 2;
+const MAX_QUOTES_PER_GUILD = 100;
+
+export function getGuildQuoteThreshold(scopeId: string): number {
+  return guildQuoteConfigStore.get(scopeId)?.threshold ?? DEFAULT_QUOTE_THRESHOLD;
+}
+
+export function setGuildQuoteThreshold(scopeId: string, threshold: number): void {
+  const clamped = Math.max(1, Math.min(20, Math.floor(threshold)));
+  guildQuoteConfigStore.set(scopeId, { threshold: clamped });
+  persistState();
+}
+
+export function getGuildQuotes(scopeId: string): GuildQuoteEntry[] {
+  return [...(guildQuotesStore.get(scopeId) ?? [])];
+}
+
+export function upsertGuildQuote(
+  scopeId: string,
+  entry: GuildQuoteEntry,
+): { added: boolean; entry: GuildQuoteEntry } {
+  const list = [...(guildQuotesStore.get(scopeId) ?? [])];
+  const existingIdx = list.findIndex((q) => q.messageId === entry.messageId);
+  if (existingIdx >= 0) {
+    const updated: GuildQuoteEntry = {
+      ...list[existingIdx],
+      stars: Math.max(list[existingIdx].stars, entry.stars),
+    };
+    list[existingIdx] = updated;
+    guildQuotesStore.set(scopeId, list);
+    persistState();
+    return { added: false, entry: updated };
+  }
+
+  list.unshift(entry);
+  if (list.length > MAX_QUOTES_PER_GUILD) {
+    list.length = MAX_QUOTES_PER_GUILD;
+  }
+  guildQuotesStore.set(scopeId, list);
+  persistState();
+  return { added: true, entry };
+}
+
+export function removeGuildQuote(
+  scopeId: string,
+  id: string,
+): GuildQuoteEntry | null {
+  const list = guildQuotesStore.get(scopeId);
+  if (!list) return null;
+  const idx = list.findIndex((q) => q.id === id);
+  if (idx === -1) return null;
+  const [removed] = list.splice(idx, 1);
+  if (list.length === 0) {
+    guildQuotesStore.delete(scopeId);
+  } else {
+    guildQuotesStore.set(scopeId, list);
+  }
+  persistState();
+  return removed;
+}
+
+export function clearGuildQuotesForTest(scopeId: string): void {
+  const changed =
+    guildQuotesStore.delete(scopeId) || guildQuoteConfigStore.delete(scopeId);
+  if (changed) persistState();
+}
+
+
+// --- 調整さん風・日程調整 ---
+const schedulePollStore = new Map<string, SchedulePollEntry>();
+const MAX_SCHEDULE_POLLS = 50;
+
+export function getSchedulePoll(id: string): SchedulePollEntry | undefined {
+  return schedulePollStore.get(id);
+}
+
+export function saveSchedulePoll(entry: SchedulePollEntry): void {
+  schedulePollStore.set(entry.id, entry);
+  while (schedulePollStore.size > MAX_SCHEDULE_POLLS) {
+    const oldestKey = schedulePollStore.keys().next().value;
+    if (!oldestKey) break;
+    schedulePollStore.delete(oldestKey);
+  }
+  persistState();
+}
+
+export function deleteSchedulePollForTest(id: string): void {
+  if (schedulePollStore.delete(id)) {
+    persistState();
+  }
+}
+
+
+// --- イベント出欠管理＆前日リマインド ---
+const guildEventStore = new Map<string, GuildEventEntry>();
+const MAX_GUILD_EVENTS = 50;
+
+export function getAllGuildEvents(): GuildEventEntry[] {
+  return [...guildEventStore.values()].sort((a, b) => a.eventAt - b.eventAt);
+}
+
+export function getGuildEvent(id: string): GuildEventEntry | undefined {
+  return guildEventStore.get(id);
+}
+
+export function saveGuildEvent(entry: GuildEventEntry): void {
+  guildEventStore.set(entry.id, entry);
+  while (guildEventStore.size > MAX_GUILD_EVENTS) {
+    const oldestKey = guildEventStore.keys().next().value;
+    if (!oldestKey) break;
+    guildEventStore.delete(oldestKey);
+  }
+  persistState();
+}
+
+export function removeGuildEvent(id: string): GuildEventEntry | null {
+  const existing = guildEventStore.get(id);
+  if (!existing) return null;
+  guildEventStore.delete(id);
+  persistState();
+  return existing;
+}
+
+
+// --- サーバー別メッセージ監査ログ (/audit) ---
+const guildAuditLogStore = new Map<string, GuildAuditLogConfig>();
+
+export function getGuildAuditLogConfig(
+  guildId: string,
+): GuildAuditLogConfig | undefined {
+  return guildAuditLogStore.get(guildId);
+}
+
+export function setGuildAuditLogConfig(cfg: GuildAuditLogConfig): void {
+  guildAuditLogStore.set(cfg.guildId, cfg);
+  persistState();
+}
+
+export function removeGuildAuditLogConfig(guildId: string): boolean {
+  const deleted = guildAuditLogStore.delete(guildId);
+  if (deleted) persistState();
+  return deleted;
+}
+
+// --- サーバー別 簡易 AutoMod (/automod) ---
+const guildAutoModStore = new Map<string, GuildAutoModConfig>();
+
+export function getGuildAutoModConfig(
+  guildId: string,
+): GuildAutoModConfig | undefined {
+  return guildAutoModStore.get(guildId);
+}
+
+export function setGuildAutoModConfig(cfg: GuildAutoModConfig): void {
+  guildAutoModStore.set(cfg.guildId, cfg);
+  persistState();
+}
+
+export function removeGuildAutoModConfig(guildId: string): boolean {
+  const deleted = guildAutoModStore.delete(guildId);
+  if (deleted) persistState();
+  return deleted;
+}
+
+// --- サーバー別 一時ボイスチャンネル自動作成 (/tempvc) ---
+const guildTempVcStore = new Map<string, GuildTempVcConfig>();
+const trackedTempVcChannels = new Set<string>();
+
+export function getGuildTempVcConfig(
+  guildId: string,
+): GuildTempVcConfig | undefined {
+  return guildTempVcStore.get(guildId);
+}
+
+export function setGuildTempVcConfig(cfg: GuildTempVcConfig): void {
+  guildTempVcStore.set(cfg.guildId, cfg);
+  persistState();
+}
+
+export function removeGuildTempVcConfig(guildId: string): boolean {
+  const deleted = guildTempVcStore.delete(guildId);
+  if (deleted) persistState();
+  return deleted;
+}
+
+export function addTrackedTempVc(channelId: string): void {
+  if (!trackedTempVcChannels.has(channelId)) {
+    trackedTempVcChannels.add(channelId);
+    persistState();
+  }
+}
+
+export function removeTrackedTempVc(channelId: string): boolean {
+  const deleted = trackedTempVcChannels.delete(channelId);
+  if (deleted) persistState();
+  return deleted;
+}
+
+export function isTrackedTempVc(channelId: string): boolean {
+  return trackedTempVcChannels.has(channelId);
+}
+
+export function getAllTrackedTempVcs(): string[] {
+  return [...trackedTempVcChannels];
+}
+
+
+// --- サーバー別 誕生日登録＆当日お祝い (/birthday) ---
+const guildBirthdayStore = new Map<string, Record<string, GuildBirthdayEntry>>();
+const guildBirthdayConfigStore = new Map<string, GuildBirthdayConfig>();
+
+export function getGuildBirthdays(guildId: string): GuildBirthdayEntry[] {
+  const map = guildBirthdayStore.get(guildId);
+  if (!map) return [];
+  return Object.values(map);
+}
+
+export function setGuildBirthday(
+  guildId: string,
+  entry: GuildBirthdayEntry,
+): void {
+  const map = { ...(guildBirthdayStore.get(guildId) ?? {}) };
+  map[entry.userId] = entry;
+  guildBirthdayStore.set(guildId, map);
+  persistState();
+}
+
+export function removeGuildBirthday(guildId: string, userId: string): boolean {
+  const map = guildBirthdayStore.get(guildId);
+  if (!map || !map[userId]) return false;
+  const next = { ...map };
+  delete next[userId];
+  if (Object.keys(next).length === 0) {
+    guildBirthdayStore.delete(guildId);
+  } else {
+    guildBirthdayStore.set(guildId, next);
+  }
+  persistState();
+  return true;
+}
+
+export function getGuildBirthdayConfig(
+  guildId: string,
+): GuildBirthdayConfig | undefined {
+  return guildBirthdayConfigStore.get(guildId);
+}
+
+export function setGuildBirthdayConfig(cfg: GuildBirthdayConfig): void {
+  guildBirthdayConfigStore.set(cfg.guildId, cfg);
+  persistState();
+}
+
+export function removeGuildBirthdayConfig(guildId: string): boolean {
+  const deleted = guildBirthdayConfigStore.delete(guildId);
+  if (deleted) persistState();
+  return deleted;
+}
+
+export function getAllGuildBirthdayConfigs(): GuildBirthdayConfig[] {
+  return [...guildBirthdayConfigStore.values()];
+}
+
+// --- サーバー別 問い合わせ・目安箱チケット (/ticket) ---
+const guildTicketConfigStore = new Map<string, GuildTicketConfig>();
+
+export function getGuildTicketConfig(
+  guildId: string,
+): GuildTicketConfig | undefined {
+  return guildTicketConfigStore.get(guildId);
+}
+
+export function setGuildTicketConfig(cfg: GuildTicketConfig): void {
+  guildTicketConfigStore.set(cfg.guildId, cfg);
+  persistState();
+}
+
+export function removeGuildTicketConfig(guildId: string): boolean {
+  const deleted = guildTicketConfigStore.delete(guildId);
+  if (deleted) persistState();
+  return deleted;
+}
+
+export function incrementGuildTicketCounter(guildId: string): number {
+  const prev = guildTicketConfigStore.get(guildId);
+  const nextCounter = (prev?.counter ?? 0) + 1;
+  guildTicketConfigStore.set(guildId, {
+    guildId,
+    supportRoleId: prev?.supportRoleId,
+    logChannelId: prev?.logChannelId,
+    counter: nextCounter,
+    updatedAt: Date.now(),
+  });
+  persistState();
+  return nextCounter;
+}
+
+
+// --- サーバー別 月間ハイライト新聞 (/recap) ---
+const guildRecapConfigStore = new Map<string, GuildRecapConfig>();
+
+export function getGuildRecapConfig(
+  guildId: string,
+): GuildRecapConfig | undefined {
+  return guildRecapConfigStore.get(guildId);
+}
+
+export function setGuildRecapConfig(cfg: GuildRecapConfig): void {
+  guildRecapConfigStore.set(cfg.guildId, cfg);
+  persistState();
+}
+
+export function removeGuildRecapConfig(guildId: string): boolean {
+  const deleted = guildRecapConfigStore.delete(guildId);
+  if (deleted) persistState();
+  return deleted;
+}
+
+export function getAllGuildRecapConfigs(): GuildRecapConfig[] {
+  return [...guildRecapConfigStore.values()];
+}
+
+// --- サーバー内レベル・XP＆称号 (/rank) ---
+const guildUserXpStore = new Map<string, Record<string, GuildUserXpEntry>>();
+const guildRankConfigStore = new Map<string, GuildRankConfig>();
+
+export function getGuildUserXp(
+  guildId: string,
+  userId: string,
+): GuildUserXpEntry | undefined {
+  return guildUserXpStore.get(guildId)?.[userId];
+}
+
+export function getAllGuildUserXp(guildId: string): GuildUserXpEntry[] {
+  const map = guildUserXpStore.get(guildId);
+  if (!map) return [];
+  return Object.values(map).sort(
+    (a, b) => b.xp - a.xp || b.updatedAt - a.updatedAt,
+  );
+}
+
+export function setGuildUserXp(guildId: string, entry: GuildUserXpEntry): void {
+  const map = { ...(guildUserXpStore.get(guildId) ?? {}) };
+  map[entry.userId] = entry;
+  guildUserXpStore.set(guildId, map);
+  persistState();
+}
+
+export function clearGuildUserXpForTest(guildId: string): void {
+  if (guildUserXpStore.delete(guildId)) {
+    persistState();
+  }
+}
+
+export function getGuildRankConfig(guildId: string): GuildRankConfig {
+  return (
+    guildRankConfigStore.get(guildId) ?? {
+      guildId,
+      notifyLevelUp: false,
+      roleRewards: {},
+      updatedAt: 0,
+    }
+  );
+}
+
+export function setGuildRankConfig(cfg: GuildRankConfig): void {
+  guildRankConfigStore.set(cfg.guildId, cfg);
+  persistState();
+}
+
+export function removeGuildRankConfig(guildId: string): boolean {
+  const deleted = guildRankConfigStore.delete(guildId);
+  if (deleted) persistState();
+  return deleted;
+}
+
+
+// --- チャンネル別 スティッキーメッセージ (/sticky) ---
+const stickyMessageStore = new Map<string, ChannelStickyConfig>();
+
+export function getChannelSticky(
+  channelId: string,
+): ChannelStickyConfig | undefined {
+  return stickyMessageStore.get(channelId);
+}
+
+export function setChannelSticky(cfg: ChannelStickyConfig): void {
+  stickyMessageStore.set(cfg.channelId, cfg);
+  persistState();
+}
+
+export function removeChannelSticky(channelId: string): ChannelStickyConfig | undefined {
+  const existing = stickyMessageStore.get(channelId);
+  if (!existing) return undefined;
+  stickyMessageStore.delete(channelId);
+  persistState();
+  return existing;
+}
+
+// --- サーバー別 ウェルカム＆退出メッセージ (/welcome) ---
+const guildWelcomeStore = new Map<string, GuildWelcomeConfig>();
+
+export function getGuildWelcomeConfig(
+  guildId: string,
+): GuildWelcomeConfig | undefined {
+  return guildWelcomeStore.get(guildId);
+}
+
+export function setGuildWelcomeConfig(cfg: GuildWelcomeConfig): void {
+  guildWelcomeStore.set(cfg.guildId, cfg);
+  persistState();
+}
+
+export function removeGuildWelcomeConfig(guildId: string): boolean {
+  const deleted = guildWelcomeStore.delete(guildId);
+  if (deleted) persistState();
+  return deleted;
+}
+
+
+registerStateSlice({
+  serialize: () => ({
+    guildQuotes: Object.fromEntries(guildQuotesStore),
+    guildQuoteConfigs: Object.fromEntries(guildQuoteConfigStore),
+    schedulePolls: Object.fromEntries(schedulePollStore),
+    guildEvents: Object.fromEntries(guildEventStore),
+    guildAuditLogs: Object.fromEntries(guildAuditLogStore),
+    guildAutoMods: Object.fromEntries(guildAutoModStore),
+    guildTempVcs: Object.fromEntries(guildTempVcStore),
+    tempVcChannels: [...trackedTempVcChannels],
+    guildBirthdays: Object.fromEntries(guildBirthdayStore),
+    guildBirthdayConfigs: Object.fromEntries(guildBirthdayConfigStore),
+    guildTicketConfigs: Object.fromEntries(guildTicketConfigStore),
+    guildRecapConfigs: Object.fromEntries(guildRecapConfigStore),
+    guildUserXp: Object.fromEntries(guildUserXpStore),
+    guildRankConfigs: Object.fromEntries(guildRankConfigStore),
+    stickyMessages: Object.fromEntries(stickyMessageStore),
+    guildWelcomes: Object.fromEntries(guildWelcomeStore),
+  }),
+  hydrate: (parsed) => {
+    if (parsed.guildQuotes && typeof parsed.guildQuotes === "object") {
+      for (const [scopeId, list] of Object.entries(parsed.guildQuotes)) {
+        if (!Array.isArray(list)) continue;
+        const valid = list.filter(
+          (q): q is GuildQuoteEntry =>
+            Boolean(q) &&
+            typeof q.id === "string" &&
+            typeof q.messageId === "string" &&
+            typeof q.channelId === "string" &&
+            typeof q.authorId === "string" &&
+            typeof q.authorName === "string" &&
+            typeof q.content === "string" &&
+            typeof q.messageUrl === "string" &&
+            typeof q.stars === "number" &&
+            typeof q.savedAt === "number",
+        );
+        if (valid.length > 0) guildQuotesStore.set(scopeId, valid);
+      }
+    }
+
+    if (
+      parsed.guildQuoteConfigs &&
+      typeof parsed.guildQuoteConfigs === "object"
+    ) {
+      for (const [scopeId, c] of Object.entries(parsed.guildQuoteConfigs)) {
+        if (c && typeof c.threshold === "number" && c.threshold >= 1) {
+          guildQuoteConfigStore.set(scopeId, { threshold: c.threshold });
+        }
+      }
+    }
+
+
+    if (parsed.schedulePolls && typeof parsed.schedulePolls === "object") {
+      for (const [id, p] of Object.entries(parsed.schedulePolls)) {
+        if (
+          p &&
+          typeof p.id === "string" &&
+          typeof p.channelId === "string" &&
+          typeof p.creatorId === "string" &&
+          typeof p.title === "string" &&
+          Array.isArray(p.candidates)
+        ) {
+          schedulePollStore.set(id, {
+            ...p,
+            responses:
+              p.responses && typeof p.responses === "object"
+                ? p.responses
+                : {},
+            closed: Boolean(p.closed),
+            createdAt: typeof p.createdAt === "number" ? p.createdAt : Date.now(),
+          });
+        }
+      }
+    }
+
+
+    if (parsed.guildEvents && typeof parsed.guildEvents === "object") {
+      for (const [id, ev] of Object.entries(parsed.guildEvents)) {
+        if (
+          ev &&
+          typeof ev.id === "string" &&
+          typeof ev.channelId === "string" &&
+          typeof ev.creatorId === "string" &&
+          typeof ev.title === "string" &&
+          typeof ev.eventAt === "number"
+        ) {
+          guildEventStore.set(id, {
+            ...ev,
+            rsvps: ev.rsvps && typeof ev.rsvps === "object" ? ev.rsvps : {},
+            createdAt:
+              typeof ev.createdAt === "number" ? ev.createdAt : Date.now(),
+          });
+        }
+      }
+    }
+
+    if (parsed.guildAuditLogs && typeof parsed.guildAuditLogs === "object") {
+      for (const [guildId, cfg] of Object.entries(parsed.guildAuditLogs)) {
+        if (cfg && typeof cfg.logChannelId === "string") {
+          guildAuditLogStore.set(guildId, {
+            guildId,
+            logChannelId: cfg.logChannelId,
+            updatedAt:
+              typeof cfg.updatedAt === "number" ? cfg.updatedAt : Date.now(),
+          });
+        }
+      }
+    }
+
+    if (parsed.guildAutoMods && typeof parsed.guildAutoMods === "object") {
+      for (const [guildId, cfg] of Object.entries(parsed.guildAutoMods)) {
+        if (cfg && typeof cfg.blockInvites === "boolean") {
+          guildAutoModStore.set(guildId, {
+            guildId,
+            blockInvites: cfg.blockInvites,
+            blockSpam:
+              typeof cfg.blockSpam === "boolean" ? cfg.blockSpam : true,
+            spamMaxMessages:
+              typeof cfg.spamMaxMessages === "number" &&
+              cfg.spamMaxMessages >= 2
+                ? cfg.spamMaxMessages
+                : 5,
+            spamWindowSec:
+              typeof cfg.spamWindowSec === "number" && cfg.spamWindowSec >= 2
+                ? cfg.spamWindowSec
+                : 7,
+            deleteOffending:
+              typeof cfg.deleteOffending === "boolean"
+                ? cfg.deleteOffending
+                : true,
+            updatedAt:
+              typeof cfg.updatedAt === "number" ? cfg.updatedAt : Date.now(),
+          });
+        }
+      }
+    }
+
+    if (parsed.guildTempVcs && typeof parsed.guildTempVcs === "object") {
+      for (const [guildId, cfg] of Object.entries(parsed.guildTempVcs)) {
+        if (cfg && typeof cfg.lobbyChannelId === "string") {
+          guildTempVcStore.set(guildId, {
+            guildId,
+            lobbyChannelId: cfg.lobbyChannelId,
+            categoryId:
+              typeof cfg.categoryId === "string" ? cfg.categoryId : undefined,
+            nameTemplate:
+              typeof cfg.nameTemplate === "string" && cfg.nameTemplate.trim()
+                ? cfg.nameTemplate
+                : "{user}の部屋",
+            userLimit:
+              typeof cfg.userLimit === "number" && cfg.userLimit >= 0
+                ? cfg.userLimit
+                : undefined,
+            updatedAt:
+              typeof cfg.updatedAt === "number" ? cfg.updatedAt : Date.now(),
+          });
+        }
+      }
+    }
+
+    if (Array.isArray(parsed.tempVcChannels)) {
+      for (const chId of parsed.tempVcChannels) {
+        if (typeof chId === "string" && chId) {
+          trackedTempVcChannels.add(chId);
+        }
+      }
+    }
+
+
+    if (parsed.guildBirthdays && typeof parsed.guildBirthdays === "object") {
+      for (const [guildId, users] of Object.entries(parsed.guildBirthdays)) {
+        if (!users || typeof users !== "object") continue;
+        const validMap: Record<string, GuildBirthdayEntry> = {};
+        for (const [userId, b] of Object.entries(users)) {
+          if (
+            b &&
+            typeof b.userName === "string" &&
+            typeof b.month === "number" &&
+            typeof b.day === "number"
+          ) {
+            validMap[userId] = {
+              userId,
+              userName: b.userName,
+              month: b.month,
+              day: b.day,
+              note: typeof b.note === "string" ? b.note : undefined,
+              lastCelebratedYear:
+                typeof b.lastCelebratedYear === "number"
+                  ? b.lastCelebratedYear
+                  : undefined,
+              updatedAt:
+                typeof b.updatedAt === "number" ? b.updatedAt : Date.now(),
+            };
+          }
+        }
+        if (Object.keys(validMap).length > 0) {
+          guildBirthdayStore.set(guildId, validMap);
+        }
+      }
+    }
+
+    if (
+      parsed.guildBirthdayConfigs &&
+      typeof parsed.guildBirthdayConfigs === "object"
+    ) {
+      for (const [guildId, cfg] of Object.entries(
+        parsed.guildBirthdayConfigs,
+      )) {
+        if (cfg && typeof cfg.channelId === "string") {
+          guildBirthdayConfigStore.set(guildId, {
+            guildId,
+            channelId: cfg.channelId,
+            hour:
+              typeof cfg.hour === "number" && cfg.hour >= 0 && cfg.hour <= 23
+                ? cfg.hour
+                : 8,
+            mentionRoleId:
+              typeof cfg.mentionRoleId === "string"
+                ? cfg.mentionRoleId
+                : undefined,
+            updatedAt:
+              typeof cfg.updatedAt === "number" ? cfg.updatedAt : Date.now(),
+          });
+        }
+      }
+    }
+
+    if (
+      parsed.guildTicketConfigs &&
+      typeof parsed.guildTicketConfigs === "object"
+    ) {
+      for (const [guildId, cfg] of Object.entries(parsed.guildTicketConfigs)) {
+        if (cfg && typeof cfg === "object") {
+          guildTicketConfigStore.set(guildId, {
+            guildId,
+            supportRoleId:
+              typeof cfg.supportRoleId === "string"
+                ? cfg.supportRoleId
+                : undefined,
+            logChannelId:
+              typeof cfg.logChannelId === "string"
+                ? cfg.logChannelId
+                : undefined,
+            counter:
+              typeof cfg.counter === "number" && cfg.counter >= 0
+                ? cfg.counter
+                : 0,
+            updatedAt:
+              typeof cfg.updatedAt === "number" ? cfg.updatedAt : Date.now(),
+          });
+        }
+      }
+    }
+
+
+    if (
+      parsed.guildRecapConfigs &&
+      typeof parsed.guildRecapConfigs === "object"
+    ) {
+      for (const [guildId, cfg] of Object.entries(parsed.guildRecapConfigs)) {
+        if (cfg && typeof cfg.channelId === "string") {
+          guildRecapConfigStore.set(guildId, {
+            guildId,
+            channelId: cfg.channelId,
+            hour:
+              typeof cfg.hour === "number" && cfg.hour >= 0 && cfg.hour <= 23
+                ? cfg.hour
+                : 9,
+            lastSentMonth:
+              typeof cfg.lastSentMonth === "string"
+                ? cfg.lastSentMonth
+                : undefined,
+            updatedAt:
+              typeof cfg.updatedAt === "number" ? cfg.updatedAt : Date.now(),
+          });
+        }
+      }
+    }
+
+    if (parsed.guildUserXp && typeof parsed.guildUserXp === "object") {
+      for (const [guildId, users] of Object.entries(parsed.guildUserXp)) {
+        if (!users || typeof users !== "object") continue;
+        const validMap: Record<string, GuildUserXpEntry> = {};
+        for (const [userId, u] of Object.entries(users)) {
+          if (
+            u &&
+            typeof u.xp === "number" &&
+            typeof u.level === "number"
+          ) {
+            validMap[userId] = {
+              userId,
+              userName: typeof u.userName === "string" ? u.userName : userId,
+              xp: u.xp,
+              level: u.level,
+              messages: typeof u.messages === "number" ? u.messages : 0,
+              commands: typeof u.commands === "number" ? u.commands : 0,
+              updatedAt:
+                typeof u.updatedAt === "number" ? u.updatedAt : Date.now(),
+            };
+          }
+        }
+        if (Object.keys(validMap).length > 0) {
+          guildUserXpStore.set(guildId, validMap);
+        }
+      }
+    }
+
+    if (
+      parsed.guildRankConfigs &&
+      typeof parsed.guildRankConfigs === "object"
+    ) {
+      for (const [guildId, cfg] of Object.entries(parsed.guildRankConfigs)) {
+        if (cfg && typeof cfg === "object") {
+          const rewards: Record<number, string> = {};
+          if (cfg.roleRewards && typeof cfg.roleRewards === "object") {
+            for (const [lvl, roleId] of Object.entries(cfg.roleRewards)) {
+              const n = Number(lvl);
+              if (Number.isInteger(n) && n >= 2 && typeof roleId === "string") {
+                rewards[n] = roleId;
+              }
+            }
+          }
+          guildRankConfigStore.set(guildId, {
+            guildId,
+            notifyLevelUp: Boolean(cfg.notifyLevelUp),
+            notifyChannelId:
+              typeof cfg.notifyChannelId === "string"
+                ? cfg.notifyChannelId
+                : undefined,
+            roleRewards: rewards,
+            updatedAt:
+              typeof cfg.updatedAt === "number" ? cfg.updatedAt : Date.now(),
+          });
+        }
+      }
+    }
+
+
+    if (parsed.stickyMessages && typeof parsed.stickyMessages === "object") {
+      for (const [channelId, cfg] of Object.entries(parsed.stickyMessages)) {
+        if (cfg && typeof cfg.content === "string" && cfg.content.trim()) {
+          stickyMessageStore.set(channelId, {
+            channelId,
+            title: typeof cfg.title === "string" ? cfg.title : undefined,
+            content: cfg.content,
+            lastMessageId:
+              typeof cfg.lastMessageId === "string"
+                ? cfg.lastMessageId
+                : undefined,
+            cooldownSec:
+              typeof cfg.cooldownSec === "number" && cfg.cooldownSec >= 3
+                ? cfg.cooldownSec
+                : 10,
+            updatedAt:
+              typeof cfg.updatedAt === "number" ? cfg.updatedAt : Date.now(),
+          });
+        }
+      }
+    }
+
+    if (parsed.guildWelcomes && typeof parsed.guildWelcomes === "object") {
+      for (const [guildId, cfg] of Object.entries(parsed.guildWelcomes)) {
+        if (cfg && typeof cfg.channelId === "string") {
+          guildWelcomeStore.set(guildId, {
+            guildId,
+            channelId: cfg.channelId,
+            welcomeMessage:
+              typeof cfg.welcomeMessage === "string"
+                ? cfg.welcomeMessage
+                : undefined,
+            leaveMessage:
+              typeof cfg.leaveMessage === "string"
+                ? cfg.leaveMessage
+                : undefined,
+            sendLeave:
+              typeof cfg.sendLeave === "boolean" ? cfg.sendLeave : true,
+            autoRoleId:
+              typeof cfg.autoRoleId === "string" ? cfg.autoRoleId : undefined,
+            updatedAt:
+              typeof cfg.updatedAt === "number" ? cfg.updatedAt : Date.now(),
+          });
+        }
+      }
+    }
+
+  },
+});

@@ -1,0 +1,467 @@
+import { getCurrentUsageUser } from "../usageContext.js";
+import { persistState, registerStateSlice } from "./persistence.js";
+import type {
+  UsageBucket,
+  UsageCounter,
+  UsageHealthStats,
+  UsageNotifyConfig,
+  UsageUserCounter,
+} from "./types.js";
+
+// --- Gemini API 使用量・定期通知 ---
+const usageDailyStore = new Map<string, UsageBucket>();
+const usageMonthlyStore = new Map<string, UsageBucket>();
+const usageNotifyStore = new Map<string, UsageNotifyConfig>();
+const MAX_DAILY_USAGE_DAYS = 90;
+
+function createEmptyCounter(): UsageCounter {
+  return {
+    requests: 0,
+    promptTokens: 0,
+    candidatesTokens: 0,
+    thoughtsTokens: 0,
+    totalTokens: 0,
+  };
+}
+
+function createEmptyHealthStats(): UsageHealthStats {
+  return {
+    successCount: 0,
+    errorCount: 0,
+    fallbackCount: 0,
+    totalLatencyMs: 0,
+  };
+}
+
+function createEmptyUsageBucket(): UsageBucket {
+  return {
+    ...createEmptyCounter(),
+    byModel: {},
+    byUser: {},
+    byFeature: {},
+    byGuild: {},
+    byHour: {},
+    health: createEmptyHealthStats(),
+  };
+}
+
+function addToCounter(target: UsageCounter, delta: UsageCounter): void {
+  target.requests += delta.requests;
+  target.promptTokens += delta.promptTokens;
+  target.candidatesTokens += delta.candidatesTokens;
+  target.thoughtsTokens += delta.thoughtsTokens;
+  target.totalTokens += delta.totalTokens;
+}
+
+function addToUsageBucket(
+  store: Map<string, UsageBucket>,
+  key: string,
+  model: string,
+  delta: UsageCounter,
+  user?: { userId: string; userName: string; guildId?: string; guildName?: string },
+  feature?: string,
+  meta?: { latencyMs?: number; didFallback?: boolean; hourKey?: string },
+): void {
+  const bucket = store.get(key) ?? createEmptyUsageBucket();
+  addToCounter(bucket, delta);
+  const modelCounter = bucket.byModel[model] ?? createEmptyCounter();
+  addToCounter(modelCounter, delta);
+  bucket.byModel[model] = modelCounter;
+
+  if (user) {
+    if (!bucket.byUser) bucket.byUser = {};
+    const userCounter = bucket.byUser[user.userId] ?? {
+      name: user.userName,
+      ...createEmptyCounter(),
+    };
+    userCounter.name = user.userName;
+    addToCounter(userCounter, delta);
+    bucket.byUser[user.userId] = userCounter;
+
+    if (user.guildId) {
+      if (!bucket.byGuild) bucket.byGuild = {};
+      const guildName = user.guildName || (user.guildId === "dm" ? "DM" : user.guildId);
+      const guildCounter = bucket.byGuild[user.guildId] ?? {
+        name: guildName,
+        ...createEmptyCounter(),
+      };
+      guildCounter.name = guildName;
+      addToCounter(guildCounter, delta);
+      bucket.byGuild[user.guildId] = guildCounter;
+    }
+  }
+
+  if (feature) {
+    if (!bucket.byFeature) bucket.byFeature = {};
+    const featureCounter = bucket.byFeature[feature] ?? createEmptyCounter();
+    addToCounter(featureCounter, delta);
+    bucket.byFeature[feature] = featureCounter;
+  }
+
+  if (meta?.hourKey) {
+    if (!bucket.byHour) bucket.byHour = {};
+    bucket.byHour[meta.hourKey] =
+      (bucket.byHour[meta.hourKey] ?? 0) + delta.requests;
+  }
+
+  if (!bucket.health) bucket.health = createEmptyHealthStats();
+  bucket.health.successCount += 1;
+  if (meta?.didFallback) {
+    bucket.health.fallbackCount += 1;
+  }
+  if (
+    typeof meta?.latencyMs === "number" &&
+    Number.isFinite(meta.latencyMs) &&
+    meta.latencyMs >= 0
+  ) {
+    bucket.health.totalLatencyMs += Math.round(meta.latencyMs);
+  }
+
+  store.set(key, bucket);
+}
+
+function formatDateKeyLocal(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function formatMonthKeyLocal(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  return `${y}-${m}`;
+}
+
+function normalizeFeatureFromLabel(label?: string): string {
+  if (!label) return "その他";
+  const lower = label.toLowerCase();
+  if (lower.includes("ogiri")) return "/ogiri";
+  if (lower.includes("ranking") || lower.includes("tierlist")) return "/ranking";
+  if (lower.includes("synchro")) return "/synchro";
+  if (lower.includes("codenames")) return "/codenames";
+  if (lower.includes("anison")) return "/anison";
+  if (lower.includes("intro")) return "/intro";
+  if (lower.includes("profile")) return "/profile";
+  if (lower.includes("appraise")) return "/appraise";
+  if (lower.includes("lovestory")) return "/lovestory";
+  if (lower.includes("search")) return "/search・ダイジェスト";
+  if (lower.includes("summarize")) return "/summarize";
+  if (lower.includes("url")) return "/url";
+  if (lower.includes("translate")) return "翻訳";
+  return label;
+}
+
+export function recordGeminiUsage(
+  model: string,
+  usage?: {
+    promptTokenCount?: number;
+    candidatesTokenCount?: number;
+    thoughtsTokenCount?: number;
+    totalTokenCount?: number;
+  },
+  fallbackLabel?: string,
+  meta?: { latencyMs?: number; didFallback?: boolean },
+  now = new Date(),
+): void {
+  const promptTokens =
+    typeof usage?.promptTokenCount === "number" && usage.promptTokenCount > 0
+      ? usage.promptTokenCount
+      : 0;
+  const candidatesTokens =
+    typeof usage?.candidatesTokenCount === "number" &&
+    usage.candidatesTokenCount > 0
+      ? usage.candidatesTokenCount
+      : 0;
+  const thoughtsTokens =
+    typeof usage?.thoughtsTokenCount === "number" &&
+    usage.thoughtsTokenCount > 0
+      ? usage.thoughtsTokenCount
+      : 0;
+  const totalTokens =
+    typeof usage?.totalTokenCount === "number" && usage.totalTokenCount > 0
+      ? usage.totalTokenCount
+      : promptTokens + candidatesTokens + thoughtsTokens;
+
+  const delta: UsageCounter = {
+    requests: 1,
+    promptTokens,
+    candidatesTokens,
+    thoughtsTokens,
+    totalTokens,
+  };
+
+  const activeUser = getCurrentUsageUser();
+  const feature =
+    activeUser?.feature || normalizeFeatureFromLabel(fallbackLabel);
+  const hourKey = String(now.getHours()).padStart(2, "0");
+  const fullMeta = { ...meta, hourKey };
+  addToUsageBucket(
+    usageDailyStore,
+    formatDateKeyLocal(now),
+    model,
+    delta,
+    activeUser,
+    feature,
+    fullMeta,
+  );
+  addToUsageBucket(
+    usageMonthlyStore,
+    formatMonthKeyLocal(now),
+    model,
+    delta,
+    activeUser,
+    feature,
+    fullMeta,
+  );
+
+  // 日別履歴は直近90日分のみ保持
+  if (usageDailyStore.size > MAX_DAILY_USAGE_DAYS) {
+    const sortedKeys = [...usageDailyStore.keys()].sort();
+    const removeCount = sortedKeys.length - MAX_DAILY_USAGE_DAYS;
+    for (let i = 0; i < removeCount; i++) {
+      usageDailyStore.delete(sortedKeys[i]);
+    }
+  }
+
+  persistState();
+}
+
+export function recordGeminiError(now = new Date()): void {
+  const addErr = (store: Map<string, UsageBucket>, key: string) => {
+    const bucket = store.get(key) ?? createEmptyUsageBucket();
+    if (!bucket.health) bucket.health = createEmptyHealthStats();
+    bucket.health.errorCount += 1;
+    store.set(key, bucket);
+  };
+  addErr(usageDailyStore, formatDateKeyLocal(now));
+  addErr(usageMonthlyStore, formatMonthKeyLocal(now));
+  persistState();
+}
+
+export function getDailyUsage(dateKey: string): UsageBucket {
+  return usageDailyStore.get(dateKey) ?? createEmptyUsageBucket();
+}
+
+export function getMonthlyUsage(monthKey: string): UsageBucket {
+  return usageMonthlyStore.get(monthKey) ?? createEmptyUsageBucket();
+}
+
+export function getAllDailyUsage(): Array<[string, UsageBucket]> {
+  return [...usageDailyStore.entries()].sort(([a], [b]) => a.localeCompare(b));
+}
+
+export function getAllMonthlyUsage(): Array<[string, UsageBucket]> {
+  return [...usageMonthlyStore.entries()].sort(([a], [b]) =>
+    a.localeCompare(b),
+  );
+}
+
+export function setUsageNotify(cfg: UsageNotifyConfig): void {
+  usageNotifyStore.set(cfg.id, cfg);
+  persistState();
+}
+
+export function removeUsageNotify(id: string): boolean {
+  const deleted = usageNotifyStore.delete(id);
+  if (deleted) persistState();
+  return deleted;
+}
+
+export function getUsageNotify(id: string): UsageNotifyConfig | undefined {
+  return usageNotifyStore.get(id);
+}
+
+export function getAllUsageNotifies(): UsageNotifyConfig[] {
+  return [...usageNotifyStore.values()];
+}
+
+export function markUsageNotifySent(id: string, dateKey: string): void {
+  const entry = usageNotifyStore.get(id);
+  if (!entry) return;
+  entry.lastSentDate = dateKey;
+  persistState();
+}
+
+
+registerStateSlice({
+  serialize: () => ({
+    usageDaily: Object.fromEntries(usageDailyStore),
+    usageMonthly: Object.fromEntries(usageMonthlyStore),
+    usageNotifies: Object.fromEntries(usageNotifyStore),
+  }),
+  hydrate: (parsed) => {
+    const parseUsageBucket = (raw: unknown): UsageBucket | null => {
+      if (!raw || typeof raw !== "object") return null;
+      const b = raw as Partial<UsageBucket>;
+      if (typeof b.requests !== "number") return null;
+      const byModel: Record<string, UsageCounter> = {};
+      if (b.byModel && typeof b.byModel === "object") {
+        for (const [mName, mc] of Object.entries(b.byModel)) {
+          if (mc && typeof mc.requests === "number") {
+            byModel[mName] = {
+              requests: mc.requests,
+              promptTokens:
+                typeof mc.promptTokens === "number" ? mc.promptTokens : 0,
+              candidatesTokens:
+                typeof mc.candidatesTokens === "number"
+                  ? mc.candidatesTokens
+                  : 0,
+              thoughtsTokens:
+                typeof mc.thoughtsTokens === "number" ? mc.thoughtsTokens : 0,
+              totalTokens:
+                typeof mc.totalTokens === "number" ? mc.totalTokens : 0,
+            };
+          }
+        }
+      }
+      const byUser: Record<string, UsageUserCounter> = {};
+      if (b.byUser && typeof b.byUser === "object") {
+        for (const [uid, uc] of Object.entries(b.byUser)) {
+          if (uc && typeof uc.name === "string" && typeof uc.requests === "number") {
+            byUser[uid] = {
+              name: uc.name,
+              requests: uc.requests,
+              promptTokens:
+                typeof uc.promptTokens === "number" ? uc.promptTokens : 0,
+              candidatesTokens:
+                typeof uc.candidatesTokens === "number"
+                  ? uc.candidatesTokens
+                  : 0,
+              thoughtsTokens:
+                typeof uc.thoughtsTokens === "number" ? uc.thoughtsTokens : 0,
+              totalTokens:
+                typeof uc.totalTokens === "number" ? uc.totalTokens : 0,
+            };
+          }
+        }
+      }
+      const byFeature: Record<string, UsageCounter> = {};
+      if (b.byFeature && typeof b.byFeature === "object") {
+        for (const [fName, fc] of Object.entries(b.byFeature)) {
+          if (fc && typeof fc.requests === "number") {
+            byFeature[fName] = {
+              requests: fc.requests,
+              promptTokens:
+                typeof fc.promptTokens === "number" ? fc.promptTokens : 0,
+              candidatesTokens:
+                typeof fc.candidatesTokens === "number"
+                  ? fc.candidatesTokens
+                  : 0,
+              thoughtsTokens:
+                typeof fc.thoughtsTokens === "number" ? fc.thoughtsTokens : 0,
+              totalTokens:
+                typeof fc.totalTokens === "number" ? fc.totalTokens : 0,
+            };
+          }
+        }
+      }
+      const byGuild: Record<string, UsageUserCounter> = {};
+      if (b.byGuild && typeof b.byGuild === "object") {
+        for (const [gid, gc] of Object.entries(b.byGuild)) {
+          if (gc && typeof gc.name === "string" && typeof gc.requests === "number") {
+            byGuild[gid] = {
+              name: gc.name,
+              requests: gc.requests,
+              promptTokens:
+                typeof gc.promptTokens === "number" ? gc.promptTokens : 0,
+              candidatesTokens:
+                typeof gc.candidatesTokens === "number"
+                  ? gc.candidatesTokens
+                  : 0,
+              thoughtsTokens:
+                typeof gc.thoughtsTokens === "number" ? gc.thoughtsTokens : 0,
+              totalTokens:
+                typeof gc.totalTokens === "number" ? gc.totalTokens : 0,
+            };
+          }
+        }
+      }
+      const byHour: Record<string, number> = {};
+      if (b.byHour && typeof b.byHour === "object") {
+        for (const [hKey, count] of Object.entries(b.byHour)) {
+          if (typeof count === "number" && Number.isFinite(count) && count > 0) {
+            byHour[hKey] = count;
+          }
+        }
+      }
+      const health: UsageHealthStats | undefined =
+        b.health && typeof b.health === "object"
+          ? {
+              successCount:
+                typeof b.health.successCount === "number"
+                  ? b.health.successCount
+                  : 0,
+              errorCount:
+                typeof b.health.errorCount === "number"
+                  ? b.health.errorCount
+                  : 0,
+              fallbackCount:
+                typeof b.health.fallbackCount === "number"
+                  ? b.health.fallbackCount
+                  : 0,
+              totalLatencyMs:
+                typeof b.health.totalLatencyMs === "number"
+                  ? b.health.totalLatencyMs
+                  : 0,
+            }
+          : undefined;
+      return {
+        requests: b.requests,
+        promptTokens: typeof b.promptTokens === "number" ? b.promptTokens : 0,
+        candidatesTokens:
+          typeof b.candidatesTokens === "number" ? b.candidatesTokens : 0,
+        thoughtsTokens:
+          typeof b.thoughtsTokens === "number" ? b.thoughtsTokens : 0,
+        totalTokens: typeof b.totalTokens === "number" ? b.totalTokens : 0,
+        byModel,
+        byUser,
+        byFeature,
+        byGuild,
+        byHour,
+        health,
+      };
+    };
+
+    if (parsed.usageDaily && typeof parsed.usageDaily === "object") {
+      for (const [dateKey, raw] of Object.entries(parsed.usageDaily)) {
+        const bucket = parseUsageBucket(raw);
+        if (bucket) usageDailyStore.set(dateKey, bucket);
+      }
+    }
+
+    if (parsed.usageMonthly && typeof parsed.usageMonthly === "object") {
+      for (const [monthKey, raw] of Object.entries(parsed.usageMonthly)) {
+        const bucket = parseUsageBucket(raw);
+        if (bucket) usageMonthlyStore.set(monthKey, bucket);
+      }
+    }
+
+    if (parsed.usageNotifies && typeof parsed.usageNotifies === "object") {
+      for (const [id, n] of Object.entries(parsed.usageNotifies)) {
+        if (
+          n &&
+          (n.targetType === "channel" || n.targetType === "dm") &&
+          typeof n.targetId === "string" &&
+          (n.frequency === "monthly" ||
+            n.frequency === "weekly" ||
+            n.frequency === "daily") &&
+          typeof n.time === "string"
+        ) {
+          usageNotifyStore.set(id, {
+            id,
+            targetType: n.targetType,
+            targetId: n.targetId,
+            frequency: n.frequency,
+            time: n.time,
+            lastSentDate:
+              typeof n.lastSentDate === "string" ? n.lastSentDate : undefined,
+            skipIfEmpty:
+              typeof n.skipIfEmpty === "boolean" ? n.skipIfEmpty : undefined,
+          });
+        }
+      }
+    }
+
+  },
+});

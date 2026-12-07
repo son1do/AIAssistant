@@ -1,0 +1,496 @@
+export interface PersonaConfig {
+  label: string;
+  instruction: string;
+}
+
+export type ThinkingLevelKey = "low" | "medium" | "high";
+
+export type ReminderRepeatType = "daily" | "weekly" | "monthly";
+
+export interface ReminderEntry {
+  id: string;
+  channelId: string;
+  userId: string;
+  message: string;
+  remindAt: number;
+  repeat?: ReminderRepeatType;
+  repeatDayOfMonth?: number;
+}
+
+export interface DigestConfig {
+  channelId: string;
+  time: string; // "HH:MM"
+  topic: string;
+  lastSentDate?: string; // "YYYY-MM-DD"
+}
+
+export interface MemoryEntry {
+  id: string;
+  text: string;
+  addedBy: string;
+  createdAt: number;
+}
+
+export interface RankingUserCareerStats {
+  userId: string;
+  name: string;
+  gamesPlayed: number;
+  wins: number;
+  totalPoints: number;
+  exactMatches: number;
+  totalSlots: number;
+  perfectCount: number;
+  titles: {
+    master: number;
+    contrarian: number;
+    sniper: number;
+  };
+}
+
+export interface RankingGamePlayerOutcome {
+  userId: string;
+  name: string;
+  totalPoints: number;
+  exactMatches: number;
+  totalSlots: number;
+  perfectCount: number;
+  isWinner: boolean;
+  gotMaster: boolean;
+  gotContrarian: boolean;
+  gotSniper: boolean;
+}
+
+export interface OgiriUserCareerStats {
+  userId: string;
+  name: string;
+  gamesPlayed: number;
+  wins: number;
+  mvpCount: number;
+  roundsPlayed: number;
+  totalScore: number;
+  bestScore: number;
+}
+
+export interface OgiriHallOfFameEntry {
+  author: string;
+  userId: string;
+  topic: string;
+  answer: string;
+  score: number;
+  tsukkomi: string;
+  judgeLabel: string;
+  photoUrl?: string;
+  createdAt: number;
+}
+
+export interface SynchroPairRecord {
+  key: string;
+  nameA: string;
+  nameB: string;
+  sharedRounds: number;
+  matches: number;
+}
+
+export interface SynchroUserStats {
+  userId: string;
+  name: string;
+  rounds: number;
+  matchScoreSum: number;
+  majorityHits: number;
+}
+
+export interface SynchroServerStats {
+  gamesPlayed: number;
+  totalRounds: number;
+  totalSuccesses: number;
+  bestStreak: number;
+  users: Record<string, SynchroUserStats>;
+  pairs: Record<string, SynchroPairRecord>;
+}
+
+export interface UsageCounter {
+  requests: number;
+  promptTokens: number;
+  candidatesTokens: number;
+  thoughtsTokens: number;
+  totalTokens: number;
+}
+
+export interface UsageUserCounter extends UsageCounter {
+  name: string;
+}
+
+export interface UsageHealthStats {
+  successCount: number;
+  errorCount: number;
+  fallbackCount: number;
+  totalLatencyMs: number;
+}
+
+export interface UsageBucket extends UsageCounter {
+  byModel: Record<string, UsageCounter>;
+  byUser?: Record<string, UsageUserCounter>;
+  byFeature?: Record<string, UsageCounter>;
+  byGuild?: Record<string, UsageUserCounter>;
+  byHour?: Record<string, number>;
+  health?: UsageHealthStats;
+}
+
+export type UsageNotifyFrequency = "monthly" | "weekly" | "daily";
+export type UsageNotifyTargetType = "channel" | "dm";
+
+export type FortuneRank =
+  | "超大吉"
+  | "大吉"
+  | "中吉"
+  | "小吉"
+  | "吉"
+  | "末吉"
+  | "凶"
+  | "大凶";
+
+export interface DailyFortuneEntry {
+  dateKey: string; // "YYYY-MM-DD"
+  rank: FortuneRank;
+  headline: string;
+  workOrStudy: string;
+  socialOrLove: string;
+  moneyOrLuck: string;
+  luckyItem: string;
+  luckyColor: string;
+  advice: string;
+}
+
+export interface GuildQuoteEntry {
+  id: string;
+  messageId: string;
+  channelId: string;
+  authorId: string;
+  authorName: string;
+  content: string;
+  messageUrl: string;
+  stars: number;
+  savedAt: number;
+  imageUrl?: string;
+}
+
+export interface GuildQuoteConfig {
+  threshold: number;
+}
+
+export type TranslateBridgePair = "ja-en" | "ja-ko" | "ja-zh" | "en-ko";
+
+export interface TranslateBridgeConfig {
+  channelId: string;
+  pair: TranslateBridgePair;
+}
+
+export type ScheduleMark = "ok" | "maybe" | "ng";
+
+export interface ScheduleUserResponse {
+  name: string;
+  marks: Record<string, ScheduleMark>;
+}
+
+export interface SchedulePollEntry {
+  id: string;
+  guildId?: string;
+  channelId: string;
+  creatorId: string;
+  title: string;
+  note?: string;
+  candidates: string[];
+  responses: Record<string, ScheduleUserResponse>;
+  closed: boolean;
+  createdAt: number;
+}
+
+export type WatchPlatform = "youtube" | "twitch";
+
+export interface WatchSubscription {
+  id: string;
+  channelId: string;
+  platform: WatchPlatform;
+  targetId: string;
+  displayName: string;
+  url: string;
+  lastItemId?: string;
+  isLive?: boolean;
+  mentionRoleId?: string;
+  createdAt: number;
+}
+
+export type GitHubWatchMode = "releases" | "prs";
+
+export interface GitHubWatchEntry {
+  id: string;
+  channelId: string;
+  repo: string; // "owner/repo"
+  mode: GitHubWatchMode;
+  lastItemId?: string;
+  mentionRoleId?: string;
+  createdAt: number;
+}
+
+export interface WeatherAlertConfig {
+  channelId: string;
+  areaKey: string;
+  areaName: string;
+  mentionRoleId?: string;
+  morningReportEnabled?: boolean;
+  morningReportHour?: number; // 0-23 (既定: 7)
+  lastMorningReportDate?: string; // "YYYY-MM-DD"
+  lastWarningSignature?: string;
+  lastRainAlertAt?: number;
+}
+
+export type PriceAlertDirection = "above" | "below";
+
+export interface PriceAlertEntry {
+  id: string;
+  channelId: string;
+  userId: string;
+  symbol: string;
+  displayName: string;
+  direction: PriceAlertDirection;
+  targetPrice: number;
+  currency: string;
+  createdAt: number;
+}
+
+export type EventRsvpStatus = "join" | "maybe" | "decline";
+
+export interface EventRsvpRecord {
+  name: string;
+  status: EventRsvpStatus;
+  updatedAt: number;
+}
+
+export interface GuildEventEntry {
+  id: string;
+  guildId?: string;
+  channelId: string;
+  creatorId: string;
+  title: string;
+  eventAt: number;
+  description?: string;
+  capacity?: number;
+  rsvps: Record<string, EventRsvpRecord>;
+  reminded24h?: boolean;
+  reminded1h?: boolean;
+  closed?: boolean;
+  createdAt: number;
+}
+
+export interface GuildAuditLogConfig {
+  guildId: string;
+  logChannelId: string;
+  updatedAt: number;
+}
+
+export interface GuildAutoModConfig {
+  guildId: string;
+  blockInvites: boolean;
+  blockSpam: boolean;
+  spamMaxMessages: number;
+  spamWindowSec: number;
+  deleteOffending: boolean;
+  updatedAt: number;
+}
+
+export interface GuildTempVcConfig {
+  guildId: string;
+  lobbyChannelId: string;
+  categoryId?: string;
+  nameTemplate: string;
+  userLimit?: number;
+  updatedAt: number;
+}
+
+export interface QuakeAlertConfig {
+  channelId: string;
+  minScale: number; // P2P震度コード: 10=1, 20=2, 30=3, 40=4, 45=5弱, 50=5強, 55=6弱, 60=6強, 70=7
+  prefectureFilter?: string;
+  mentionRoleId?: string;
+  lastNotifiedId?: string;
+  updatedAt: number;
+}
+
+export interface RssSubscriptionEntry {
+  id: string;
+  channelId: string;
+  feedUrl: string;
+  title: string;
+  summarize: boolean;
+  mentionRoleId?: string;
+  lastItemId?: string;
+  createdAt: number;
+}
+
+export interface GuildBirthdayEntry {
+  userId: string;
+  userName: string;
+  month: number;
+  day: number;
+  note?: string;
+  lastCelebratedYear?: number;
+  updatedAt: number;
+}
+
+export interface GuildBirthdayConfig {
+  guildId: string;
+  channelId: string;
+  hour: number; // 0-23 (既定: 8)
+  mentionRoleId?: string;
+  updatedAt: number;
+}
+
+export interface GuildTicketConfig {
+  guildId: string;
+  supportRoleId?: string;
+  logChannelId?: string;
+  counter: number;
+  updatedAt: number;
+}
+
+export type CountdownNotifyMode = "milestones" | "daily";
+
+export interface CountdownEntry {
+  id: string;
+  channelId: string;
+  userId: string;
+  title: string;
+  targetDate: string; // "YYYY-MM-DD"
+  mode: CountdownNotifyMode;
+  hour: number; // 0-23 (既定: 8)
+  note?: string;
+  mentionRoleId?: string;
+  lastNotifiedDate?: string; // "YYYY-MM-DD"
+  createdAt: number;
+}
+
+export interface GuildRecapConfig {
+  guildId: string;
+  channelId: string;
+  hour: number; // 毎月1日の投稿時刻 0-23 (既定: 9)
+  lastSentMonth?: string; // "YYYY-MM"
+  updatedAt: number;
+}
+
+export interface GuildUserXpEntry {
+  userId: string;
+  userName: string;
+  xp: number;
+  level: number;
+  messages: number;
+  commands: number;
+  updatedAt: number;
+}
+
+export interface GuildRankConfig {
+  guildId: string;
+  notifyLevelUp: boolean;
+  notifyChannelId?: string;
+  roleRewards: Record<number, string>; // level -> roleId
+  updatedAt: number;
+}
+
+export interface SteamWatchEntry {
+  id: string;
+  channelId: string;
+  userId: string;
+  appId: string;
+  name: string;
+  lastPriceJpy?: number;
+  lastDiscountPercent?: number;
+  lowestPriceJpy?: number;
+  mentionRoleId?: string;
+  createdAt: number;
+}
+
+export interface TrainAlertEntry {
+  id: string;
+  channelId: string;
+  userId: string;
+  lineName: string;
+  commuteOnly: boolean; // true: 朝6-10時のみ通知 / false: 終日
+  mentionRoleId?: string;
+  wasDelayed?: boolean;
+  lastNotifiedAt?: number;
+  createdAt: number;
+}
+
+export interface ChannelStickyConfig {
+  channelId: string;
+  title?: string;
+  content: string;
+  lastMessageId?: string;
+  cooldownSec: number; // 再掲デバウンス秒数 (既定: 10)
+  updatedAt: number;
+}
+
+export interface GuildWelcomeConfig {
+  guildId: string;
+  channelId: string;
+  welcomeMessage?: string;
+  leaveMessage?: string;
+  sendLeave: boolean;
+  autoRoleId?: string;
+  updatedAt: number;
+}
+
+export interface UsageNotifyConfig {
+  id: string;
+  targetType: UsageNotifyTargetType;
+  targetId: string;
+  frequency: UsageNotifyFrequency;
+  time: string; // "HH:MM"
+  lastSentDate?: string; // "YYYY-MM-DD"
+  skipIfEmpty?: boolean;
+}
+
+export interface PersistedState {
+  personas?: Record<string, PersonaConfig>;
+  thinkingLevels?: Record<string, ThinkingLevelKey>;
+  models?: Record<string, string>;
+  chatThreads?: string[];
+  reminders?: ReminderEntry[];
+  digests?: Record<string, DigestConfig>;
+  memories?: Record<string, MemoryEntry[]>;
+  rankingStats?: Record<string, Record<string, RankingUserCareerStats>>;
+  ogiriStats?: Record<string, Record<string, OgiriUserCareerStats>>;
+  ogiriHallOfFame?: Record<string, OgiriHallOfFameEntry[]>;
+  synchroStats?: Record<string, SynchroServerStats>;
+  usageDaily?: Record<string, UsageBucket>;
+  usageMonthly?: Record<string, UsageBucket>;
+  usageNotifies?: Record<string, UsageNotifyConfig>;
+  mutedChannels?: string[];
+  adminGuardGuilds?: string[];
+  dailyFortunes?: Record<string, DailyFortuneEntry>;
+  guildQuotes?: Record<string, GuildQuoteEntry[]>;
+  guildQuoteConfigs?: Record<string, GuildQuoteConfig>;
+  translateBridges?: Record<string, TranslateBridgeConfig>;
+  schedulePolls?: Record<string, SchedulePollEntry>;
+  watchSubscriptions?: WatchSubscription[];
+  githubWatches?: GitHubWatchEntry[];
+  weatherAlerts?: Record<string, WeatherAlertConfig>;
+  priceAlerts?: PriceAlertEntry[];
+  guildEvents?: Record<string, GuildEventEntry>;
+  guildAuditLogs?: Record<string, GuildAuditLogConfig>;
+  guildAutoMods?: Record<string, GuildAutoModConfig>;
+  guildTempVcs?: Record<string, GuildTempVcConfig>;
+  tempVcChannels?: string[];
+  quakeAlerts?: Record<string, QuakeAlertConfig>;
+  rssSubscriptions?: RssSubscriptionEntry[];
+  guildBirthdays?: Record<string, Record<string, GuildBirthdayEntry>>;
+  guildBirthdayConfigs?: Record<string, GuildBirthdayConfig>;
+  guildTicketConfigs?: Record<string, GuildTicketConfig>;
+  countdowns?: CountdownEntry[];
+  guildRecapConfigs?: Record<string, GuildRecapConfig>;
+  guildUserXp?: Record<string, Record<string, GuildUserXpEntry>>;
+  guildRankConfigs?: Record<string, GuildRankConfig>;
+  steamWatches?: SteamWatchEntry[];
+  trainAlerts?: TrainAlertEntry[];
+  stickyMessages?: Record<string, ChannelStickyConfig>;
+  guildWelcomes?: Record<string, GuildWelcomeConfig>;
+}

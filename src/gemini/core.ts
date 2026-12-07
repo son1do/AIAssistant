@@ -19,6 +19,7 @@ import {
   saveHistory,
   type DailyFortuneEntry,
   type FortuneRank,
+  type UsageErrorKind,
 } from "../state.js";
 
 const ai = new GoogleGenAI({ apiKey: config.geminiApiKey });
@@ -98,6 +99,21 @@ export interface GenerateOptions {
   tools?: Tool[];
 }
 
+export function classifyGeminiErrorKind(
+  error: unknown,
+  aborted = false,
+): UsageErrorKind {
+  if (aborted) return "timeout";
+  const status = getErrorStatus(error);
+  if (status === 429) return "rate_limit";
+  if (status === 503) return "overloaded";
+  const msg = error instanceof Error ? error.message : String(error ?? "");
+  if (/abort|timeout|timed out/i.test(msg)) return "timeout";
+  if (/429|RESOURCE_EXHAUSTED|rate limit|quota/i.test(msg)) return "rate_limit";
+  if (/503|UNAVAILABLE|overload/i.test(msg)) return "overloaded";
+  return "other";
+}
+
 export async function generateWithRetry(
   contents: Content[],
   options: GenerateOptions,
@@ -137,6 +153,7 @@ export async function generateWithRetry(
         recordGeminiUsage(model, response.usageMetadata, options.label, {
           latencyMs: Date.now() - startedAt,
           didFallback: mIndex > 0,
+          fallbackFromModel: mIndex > 0 ? models[0] : undefined,
         });
         return { text: response.text?.trim() || "", usedModel: model };
       } catch (error) {
@@ -161,7 +178,7 @@ export async function generateWithRetry(
           break;
         }
 
-        recordGeminiError();
+        recordGeminiError(classifyGeminiErrorKind(error, aborted));
         throw error;
       } finally {
         clearTimeout(timeout);
@@ -169,7 +186,7 @@ export async function generateWithRetry(
     }
   }
 
-  recordGeminiError();
+  recordGeminiError(classifyGeminiErrorKind(lastError, false));
   throw lastError;
 }
 
@@ -252,6 +269,7 @@ export async function streamWithRetry(
         recordGeminiUsage(model, lastUsage, options.label, {
           latencyMs: Date.now() - startedAt,
           didFallback: mIndex > 0,
+          fallbackFromModel: mIndex > 0 ? models[0] : undefined,
         });
         return {
           text: accumulated.trim(),
@@ -283,7 +301,7 @@ export async function streamWithRetry(
           }
         }
 
-        recordGeminiError();
+        recordGeminiError(classifyGeminiErrorKind(error, aborted));
         throw error;
       } finally {
         clearTimeout(timeout);
@@ -291,7 +309,7 @@ export async function streamWithRetry(
     }
   }
 
-  recordGeminiError();
+  recordGeminiError(classifyGeminiErrorKind(lastError, false));
   throw lastError;
 }
 

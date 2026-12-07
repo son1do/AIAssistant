@@ -416,6 +416,23 @@ export function formatHourlyActivity(bucket: UsageBucket): string | undefined {
   ].join("\n");
 }
 
+export function calculateP95LatencyMs(samples?: number[]): number | undefined {
+  if (!samples || samples.length === 0) return undefined;
+  const sorted = [...samples]
+    .filter((v) => Number.isFinite(v) && v >= 0)
+    .sort((a, b) => a - b);
+  if (sorted.length === 0) return undefined;
+  const idx = Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1);
+  return sorted[idx];
+}
+
+const ERROR_KIND_LABELS: Record<string, string> = {
+  rate_limit: "429制限",
+  overloaded: "503混雑",
+  timeout: "タイムアウト",
+  other: "その他",
+};
+
 export function formatHealthSummary(bucket: UsageBucket): string | undefined {
   const h = bucket.health;
   if (!h) return undefined;
@@ -432,11 +449,55 @@ export function formatHealthSummary(bucket: UsageBucket): string | undefined {
       : "0.0";
   const errorRate = ((h.errorCount / totalAttempts) * 100).toFixed(1);
 
-  return [
-    `⚡ **平均応答時間**: **${avgSec}**`,
-    `🔄 **フォールバック**: **${h.fallbackCount}回**（${fallbackRate}%）`,
-    `❌ **エラー**: **${h.errorCount}回**（エラー率 ${errorRate}%）`,
-  ].join("　｜　");
+  const lines: string[] = [
+    [
+      `⚡ **平均応答時間**: **${avgSec}**`,
+      `🔄 **フォールバック**: **${h.fallbackCount}回**（${fallbackRate}%）`,
+      `❌ **エラー**: **${h.errorCount}回**（エラー率 ${errorRate}%）`,
+    ].join("　｜　"),
+  ];
+
+  // P95 応答時間 & 最遅リクエスト記録
+  const p95Ms = calculateP95LatencyMs(h.latencySamples);
+  const perfParts: string[] = [];
+  if (p95Ms !== undefined) {
+    perfParts.push(`📈 **P95 応答**: **${(p95Ms / 1000).toFixed(2)}秒**`);
+  }
+  if (typeof h.maxLatencyMs === "number" && h.maxLatencyMs > 0) {
+    const featNote = h.maxLatencyFeature ? `（${h.maxLatencyFeature}）` : "";
+    perfParts.push(
+      `🐢 **最遅記録**: **${(h.maxLatencyMs / 1000).toFixed(2)}秒**${featNote}`,
+    );
+  }
+  if (perfParts.length > 0) {
+    lines.push(perfParts.join("　｜　"));
+  }
+
+  // エラー種別内訳
+  const errEntries = Object.entries(h.errorsByType ?? {}).filter(
+    ([, cnt]) => typeof cnt === "number" && cnt > 0,
+  ) as Array<[string, number]>;
+  if (errEntries.length > 0) {
+    errEntries.sort((a, b) => b[1] - a[1]);
+    const errText = errEntries
+      .map(([kind, cnt]) => `${ERROR_KIND_LABELS[kind] ?? kind} **${cnt}回**`)
+      .join(" / ");
+    lines.push(`🚨 **エラー内訳**: ${errText}`);
+  }
+
+  // 自動フォールバック遷移履歴（上位3件）
+  const fbEntries = Object.entries(h.fallbackTransitions ?? {})
+    .filter(([, cnt]) => typeof cnt === "number" && cnt > 0)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3);
+  if (fbEntries.length > 0) {
+    const fbText = fbEntries
+      .map(([route, cnt]) => `\`${route.replace(" -> ", " → ")}\` (**${cnt}回**)`)
+      .join(" / ");
+    lines.push(`🔀 **フォールバック経路**: ${fbText}`);
+  }
+
+  return lines.join("\n").slice(0, 1024);
 }
 
 export function formatGuildBreakdown(

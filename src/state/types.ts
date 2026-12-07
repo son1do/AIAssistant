@@ -120,11 +120,18 @@ export interface UsageUserCounter extends UsageCounter {
   name: string;
 }
 
+export type UsageErrorKind = "rate_limit" | "overloaded" | "timeout" | "other";
+
 export interface UsageHealthStats {
   successCount: number;
   errorCount: number;
   fallbackCount: number;
   totalLatencyMs: number;
+  maxLatencyMs?: number;
+  maxLatencyFeature?: string;
+  latencySamples?: number[];
+  errorsByType?: Partial<Record<UsageErrorKind, number>>;
+  fallbackTransitions?: Record<string, number>;
 }
 
 export interface UsageBucket extends UsageCounter {

@@ -3,6 +3,7 @@ import { persistState, registerStateSlice } from "./persistence.js";
 import type {
   UsageBucket,
   UsageCounter,
+  UsageErrorKind,
   UsageHealthStats,
   UsageNotifyConfig,
   UsageUserCounter,
@@ -13,6 +14,7 @@ const usageDailyStore = new Map<string, UsageBucket>();
 const usageMonthlyStore = new Map<string, UsageBucket>();
 const usageNotifyStore = new Map<string, UsageNotifyConfig>();
 const MAX_DAILY_USAGE_DAYS = 90;
+const MAX_LATENCY_SAMPLES = 200;
 
 function createEmptyCounter(): UsageCounter {
   return {
@@ -60,7 +62,12 @@ function addToUsageBucket(
   delta: UsageCounter,
   user?: { userId: string; userName: string; guildId?: string; guildName?: string },
   feature?: string,
-  meta?: { latencyMs?: number; didFallback?: boolean; hourKey?: string },
+  meta?: {
+    latencyMs?: number;
+    didFallback?: boolean;
+    fallbackFromModel?: string;
+    hourKey?: string;
+  },
 ): void {
   const bucket = store.get(key) ?? createEmptyUsageBucket();
   addToCounter(bucket, delta);
@@ -108,13 +115,38 @@ function addToUsageBucket(
   bucket.health.successCount += 1;
   if (meta?.didFallback) {
     bucket.health.fallbackCount += 1;
+    if (meta.fallbackFromModel) {
+      if (!bucket.health.fallbackTransitions) {
+        bucket.health.fallbackTransitions = {};
+      }
+      const routeKey = `${meta.fallbackFromModel} -> ${model}`;
+      bucket.health.fallbackTransitions[routeKey] =
+        (bucket.health.fallbackTransitions[routeKey] ?? 0) + 1;
+    }
   }
   if (
     typeof meta?.latencyMs === "number" &&
     Number.isFinite(meta.latencyMs) &&
     meta.latencyMs >= 0
   ) {
-    bucket.health.totalLatencyMs += Math.round(meta.latencyMs);
+    const roundedMs = Math.round(meta.latencyMs);
+    bucket.health.totalLatencyMs += roundedMs;
+    if (!bucket.health.latencySamples) {
+      bucket.health.latencySamples = [];
+    }
+    bucket.health.latencySamples.push(roundedMs);
+    if (bucket.health.latencySamples.length > MAX_LATENCY_SAMPLES) {
+      bucket.health.latencySamples.splice(
+        0,
+        bucket.health.latencySamples.length - MAX_LATENCY_SAMPLES,
+      );
+    }
+    if (roundedMs >= (bucket.health.maxLatencyMs ?? 0)) {
+      bucket.health.maxLatencyMs = roundedMs;
+      if (feature) {
+        bucket.health.maxLatencyFeature = feature;
+      }
+    }
   }
 
   store.set(key, bucket);
@@ -161,7 +193,7 @@ export function recordGeminiUsage(
     totalTokenCount?: number;
   },
   fallbackLabel?: string,
-  meta?: { latencyMs?: number; didFallback?: boolean },
+  meta?: { latencyMs?: number; didFallback?: boolean; fallbackFromModel?: string },
   now = new Date(),
 ): void {
   const promptTokens =
@@ -227,11 +259,17 @@ export function recordGeminiUsage(
   persistState();
 }
 
-export function recordGeminiError(now = new Date()): void {
+export function recordGeminiError(
+  kind: UsageErrorKind = "other",
+  now = new Date(),
+): void {
   const addErr = (store: Map<string, UsageBucket>, key: string) => {
     const bucket = store.get(key) ?? createEmptyUsageBucket();
     if (!bucket.health) bucket.health = createEmptyHealthStats();
     bucket.health.errorCount += 1;
+    if (!bucket.health.errorsByType) bucket.health.errorsByType = {};
+    bucket.health.errorsByType[kind] =
+      (bucket.health.errorsByType[kind] ?? 0) + 1;
     store.set(key, bucket);
   };
   addErr(usageDailyStore, formatDateKeyLocal(now));
@@ -404,6 +442,39 @@ registerStateSlice({
                 typeof b.health.totalLatencyMs === "number"
                   ? b.health.totalLatencyMs
                   : 0,
+              ...(typeof b.health.maxLatencyMs === "number" &&
+              Number.isFinite(b.health.maxLatencyMs)
+                ? { maxLatencyMs: b.health.maxLatencyMs }
+                : {}),
+              ...(typeof b.health.maxLatencyFeature === "string"
+                ? { maxLatencyFeature: b.health.maxLatencyFeature }
+                : {}),
+              ...(Array.isArray(b.health.latencySamples)
+                ? {
+                    latencySamples: b.health.latencySamples
+                      .filter((v): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0)
+                      .slice(-MAX_LATENCY_SAMPLES),
+                  }
+                : {}),
+              ...(b.health.errorsByType && typeof b.health.errorsByType === "object"
+                ? {
+                    errorsByType: Object.fromEntries(
+                      Object.entries(b.health.errorsByType).filter(
+                        ([, v]) => typeof v === "number" && Number.isFinite(v) && v > 0,
+                      ),
+                    ) as Partial<Record<UsageErrorKind, number>>,
+                  }
+                : {}),
+              ...(b.health.fallbackTransitions &&
+              typeof b.health.fallbackTransitions === "object"
+                ? {
+                    fallbackTransitions: Object.fromEntries(
+                      Object.entries(b.health.fallbackTransitions).filter(
+                        ([, v]) => typeof v === "number" && Number.isFinite(v) && v > 0,
+                      ),
+                    ),
+                  }
+                : {}),
             }
           : undefined;
       return {

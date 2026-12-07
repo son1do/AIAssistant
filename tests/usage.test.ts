@@ -4,6 +4,7 @@ import {
   buildMonthUsageCsvAttachments,
   buildUsageCsv,
   buildUsageReportComponents,
+  calculateP95LatencyMs,
   estimateUsageCostUsd,
   formatFeatureBreakdown,
   formatForecastAndComparison,
@@ -418,5 +419,49 @@ describe("usage helpers", () => {
       shouldSkipEmptyUsageNotify(monthlyCfg, { monthBucket: active }),
       false,
     );
+  });
+
+  it("P95 応答時間・最遅リクエスト記録・エラー種別内訳・フォールバック経路を健全性レポートへ整形できる", () => {
+    // 20件のサンプル: 100ms..2000ms → P95 は 19番目 (1900ms)
+    const samples = Array.from({ length: 20 }, (_, i) => (i + 1) * 100);
+    assert.equal(calculateP95LatencyMs(samples), 1900);
+    assert.equal(calculateP95LatencyMs([]), undefined);
+
+    const bucket: UsageBucket = {
+      requests: 20,
+      promptTokens: 10_000,
+      candidatesTokens: 5_000,
+      thoughtsTokens: 0,
+      totalTokens: 15_000,
+      byModel: {},
+      health: {
+        successCount: 20,
+        errorCount: 4,
+        fallbackCount: 3,
+        totalLatencyMs: 24_000,
+        maxLatencyMs: 14_800,
+        maxLatencyFeature: "/summarize",
+        latencySamples: samples,
+        errorsByType: {
+          rate_limit: 2,
+          overloaded: 1,
+          timeout: 1,
+        },
+        fallbackTransitions: {
+          "gemini-2.5-pro -> gemini-2.5-flash": 2,
+          "gemini-2.5-flash -> gemini-2.5-flash-lite": 1,
+        },
+      },
+    };
+
+    const summary = formatHealthSummary(bucket);
+    assert.ok(summary);
+    assert.match(summary, /P95 応答.*1\.90秒/);
+    assert.match(summary, /最遅記録.*14\.80秒.*\/summarize/);
+    assert.match(summary, /429制限 \*\*2回\*\*/);
+    assert.match(summary, /503混雑 \*\*1回\*\*/);
+    assert.match(summary, /タイムアウト \*\*1回\*\*/);
+    assert.match(summary, /gemini-2\.5-pro → gemini-2\.5-flash/);
+    assert.ok(summary.length <= 1024);
   });
 });

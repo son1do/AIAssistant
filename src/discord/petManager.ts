@@ -34,7 +34,13 @@ import { getOrCreateCoinProfile } from "./coinManager.js";
 import { renderPetCardGif, type PetEffectKind } from "./petRenderer.js";
 
 export const PET_BUTTON_PREFIX = "pet:";
-export type PetActionType = "feed" | "play" | "clean" | "refresh" | "claim_adv";
+export type PetActionType =
+  | "feed"
+  | "play"
+  | "clean"
+  | "refresh"
+  | "claim_adv"
+  | "heal";
 
 const CARE_COOLDOWN_MS = 30 * 1000;
 const DECAY_INTERVAL_MS = 60 * 60 * 1000; // 1時間ごとに自然減少
@@ -431,17 +437,119 @@ export function createInitialGuildPet(
 export function applyPetDecay(
   pet: GuildPetState,
   now = Date.now(),
+  rng: () => number = Math.random,
 ): GuildPetState {
   const elapsedMs = Math.max(0, now - pet.lastDecayAt);
   const hours = Math.floor(elapsedMs / DECAY_INTERVAL_MS);
   if (hours <= 0) return pet;
 
+  const hunger = clampStat(pet.hunger - hours * 3);
+  const happiness = clampStat(pet.happiness - hours * 2);
+  const cleanliness = clampStat(pet.cleanliness - hours * 2);
+
+  // 孵化後(Lv.3+)で4時間以上放置され、清潔さ/満腹が低いとたまに風邪を引く
+  let isSick = Boolean(pet.isSick);
+  if (!isSick && pet.level >= 3 && hours >= 4) {
+    const lowCount = [hunger < 20, happiness < 20, cleanliness < 25].filter(
+      Boolean,
+    ).length;
+    if (lowCount >= 2 || (lowCount === 1 && rng() < 0.3)) {
+      isSick = true;
+    }
+  }
+
   return {
     ...pet,
-    hunger: clampStat(pet.hunger - hours * 3),
-    happiness: clampStat(pet.happiness - hours * 2),
-    cleanliness: clampStat(pet.cleanliness - hours * 2),
+    hunger,
+    happiness,
+    cleanliness,
+    isSick,
     lastDecayAt: pet.lastDecayAt + hours * DECAY_INTERVAL_MS,
+  };
+}
+
+export interface PetHealResult {
+  ok: boolean;
+  reason?: string;
+  gainedXp?: number;
+  gainedCoins?: number;
+  leveledUp?: boolean;
+  evolved?: boolean;
+  pet?: GuildPetState;
+  eventMessage?: string;
+}
+
+export function healGuildPet(
+  pet: GuildPetState,
+  userId: string,
+  userName: string,
+  now = Date.now(),
+): PetHealResult {
+  if (!pet.isSick) {
+    return {
+      ok: false,
+      reason:
+        "💊 いまは元気いっぱいだよ！長時間放置などで風邪を引いたときにお薬をあげてね。",
+    };
+  }
+
+  const prevLevel = pet.level;
+  const prevStage = getPetStageInfo(pet.species, prevLevel);
+  const gainedXp = 80;
+  const gainedCoins = 50;
+
+  addGuildCoins(pet.guildId, userId, userName, gainedCoins, now);
+
+  const nextXp = pet.xp + gainedXp;
+  const nextLevel = getPetLevelFromXp(nextXp);
+  const nextStage = getPetStageInfo(pet.species, nextLevel);
+
+  const careCounts = { ...pet.careCounts };
+  const prevCare = careCounts[userId];
+  careCounts[userId] = {
+    name: userName || prevCare?.name || userId,
+    count: (prevCare?.count ?? 0) + 1,
+  };
+
+  const updated: GuildPetState = {
+    ...pet,
+    isSick: false,
+    xp: nextXp,
+    level: nextLevel,
+    hunger: Math.max(65, clampStat(pet.hunger + 30)),
+    happiness: Math.max(70, clampStat(pet.happiness + 35)),
+    cleanliness: Math.max(70, clampStat(pet.cleanliness + 35)),
+    lastActionBy: userName,
+    lastActionText: `💊 お薬で看病した (+${gainedXp} XP)`,
+    lastActionAt: now,
+    careCounts,
+  };
+  setGuildPet(updated);
+
+  const leveledUp = nextLevel > prevLevel;
+  const evolved = nextStage.stage > prevStage.stage;
+  const lines = [
+    `💊 **${userName}** さんが **${updated.name}** にお薬をあげて看病しました！`,
+    `✨ 「ありがとう〜！すっかり元気になったよ！」（感謝の **+${gainedXp} XP / +${gainedCoins} コイン**）`,
+  ];
+  if (evolved) {
+    lines.push(
+      `🎉 **進化！！** ${updated.name} は **${nextStage.emoji} ${nextStage.title}** に進化しました！（Lv.${nextLevel}）`,
+    );
+  } else if (leveledUp) {
+    lines.push(
+      `⬆️ **レベルアップ！** ${updated.name} は **Lv.${nextLevel}** になりました！`,
+    );
+  }
+
+  return {
+    ok: true,
+    gainedXp,
+    gainedCoins,
+    leveledUp,
+    evolved,
+    pet: updated,
+    eventMessage: lines.join("\n"),
   };
 }
 
@@ -848,6 +956,9 @@ export function getPetMoodMessage(pet: GuildPetState): string {
   if (stage.stage === 0) {
     return "「……ピキッ！ タマゴがあたたかく揺れている（Lv.3 で孵化！）」";
   }
+  if (pet.isSick) {
+    return "「ごほっ…ちょっと風邪ひいちゃったみたい… 💊 `/pet heal` か下のボタンでお薬ちょうだい…」";
+  }
   if (pet.hunger < 25) {
     return "「ぐぅ〜……お腹ぺこぺこだよぉ… 🍖 ちょうだい！」";
   }
@@ -892,14 +1003,16 @@ export function buildPetEmbed(
       ? `• 最後のお世話: **${pet.lastActionBy}** さん（${pet.lastActionText}）`
       : "• まだお世話されていません。下のボタンでかわいがってね！";
 
-  const color =
-    pet.hunger < 25 || pet.happiness < 25 || pet.cleanliness < 25
+  const color = pet.isSick
+    ? 0x9b59b6
+    : pet.hunger < 25 || pet.happiness < 25 || pet.cleanliness < 25
       ? 0xe67e22
       : stage.stage === 3
         ? 0xf1c40f
         : 0x57f287;
 
   const shinyBadge = pet.isShiny ? " ✨色違い" : "";
+  const sickBadge = pet.isSick ? " 🤒風邪気味" : "";
   const colorBadge =
     pet.colorVariant && pet.colorVariant !== "default"
       ? ` / ${PET_COLOR_LABELS[pet.colorVariant]}`
@@ -923,7 +1036,7 @@ export function buildPetEmbed(
 
   return new EmbedBuilder()
     .setColor(color)
-    .setTitle(`${stage.emoji} ${pet.name}（${stage.title}）${shinyBadge}`)
+    .setTitle(`${stage.emoji} ${pet.name}（${stage.title}）${shinyBadge}${sickBadge}`)
     .setDescription(
       [
         notice ? `> ${notice}\n` : "",
@@ -958,7 +1071,7 @@ export function buildPetEmbed(
         name: "📖 関連コマンド",
         value: [
           "• **交流・遊ぶ**: `/pet talk` `/pet game` `/pet gift`",
-          "• **育成・冒険**: `/pet adventure` `/pet treat` `/pet achievements`",
+          "• **育成・冒険**: `/pet adventure` `/pet treat` `/pet heal` `/pet achievements`",
           "• **着せ替え**: `/pet room` `/pet color` `/pet frame` `/pet accessory` `/pet decor` `/pet buddy` `/pet season`",
           "• **記録・管理**: `/pet gallery` `/pet graduate` `/pet rename`",
         ].join("\n"),
@@ -1924,13 +2037,33 @@ export function buildPetComponents(
       .setStyle(ButtonStyle.Secondary),
   ];
 
+  const extraButtons: ButtonBuilder[] = [];
+  if (pet?.isSick) {
+    extraButtons.push(
+      new ButtonBuilder()
+        .setCustomId(`${PET_BUTTON_PREFIX}heal`)
+        .setLabel("💊 お薬をあげる")
+        .setStyle(ButtonStyle.Danger),
+    );
+  }
   if (pet?.activeAdventure && Date.now() >= pet.activeAdventure.endsAt) {
-    buttons.push(
+    extraButtons.push(
       new ButtonBuilder()
         .setCustomId(`${PET_BUTTON_PREFIX}claim_adv`)
         .setLabel("🎁 帰還を受け取る")
         .setStyle(ButtonStyle.Success),
     );
+  }
+
+  if (extraButtons.length === 1) {
+    buttons.push(extraButtons[0]);
+    return [new ActionRowBuilder<ButtonBuilder>().addComponents(...buttons)];
+  }
+  if (extraButtons.length > 1) {
+    return [
+      new ActionRowBuilder<ButtonBuilder>().addComponents(...buttons),
+      new ActionRowBuilder<ButtonBuilder>().addComponents(...extraButtons),
+    ];
   }
 
   return [new ActionRowBuilder<ButtonBuilder>().addComponents(...buttons)];
@@ -2027,6 +2160,30 @@ export async function handlePetButton(
         anniv.pet,
         anniv.eventMessage,
         anniv.celebrated ? "celebrate" : undefined,
+      ),
+      attachments: [],
+    });
+    return true;
+  }
+
+  if (action === "heal") {
+    const userName =
+      interaction.member && "displayName" in interaction.member
+        ? interaction.member.displayName
+        : interaction.user.displayName || interaction.user.username;
+    const healRes = healGuildPet(current, interaction.user.id, userName);
+    if (!healRes.ok || !healRes.pet) {
+      await interaction.reply({
+        content: healRes.reason ?? "⚠️ お薬をあげられませんでした。",
+        flags: MessageFlags.Ephemeral,
+      });
+      return true;
+    }
+    await interaction.update({
+      ...buildPetMessagePayload(
+        healRes.pet,
+        healRes.eventMessage,
+        healRes.evolved ? "evolve" : "clean",
       ),
       attachments: [],
     });

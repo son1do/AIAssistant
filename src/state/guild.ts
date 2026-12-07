@@ -1427,6 +1427,7 @@ registerStateSlice({
                 ? (p.frame as GuildPetFrame)
                 : "none",
             isShiny: Boolean(p.isShiny),
+            isSick: Boolean(p.isSick),
             activeAdventure:
               p.activeAdventure &&
               typeof p.activeAdventure === "object" &&

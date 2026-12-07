@@ -570,6 +570,7 @@ export interface GuildPetState {
   colorVariant?: GuildPetColorVariant;
   frame?: GuildPetFrame;
   isShiny?: boolean;
+  isSick?: boolean;
   activeAdventure?: GuildPetAdventureState;
   souvenirs?: Record<string, number>;
   adventureCount?: number;

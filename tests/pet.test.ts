@@ -20,6 +20,7 @@ import {
   getPetStageInfo,
   givePetTreat,
   graduateGuildPet,
+  healGuildPet,
   performPetCareAction,
   playPetRpsGame,
   playPetTreasureGame,
@@ -695,6 +696,49 @@ describe("petManager", () => {
       const gif = renderPetCardGif(day7.pet, "celebrate");
       assert.equal(gif.subarray(0, 6).toString("ascii"), "GIF89a");
       assert.equal(gif[gif.length - 1], 0x3b);
+    } finally {
+      removeGuildPet(guildId);
+      clearGuildCoins(guildId);
+    }
+  });
+
+  it("長時間放置による風邪発症・マスク&体温計GIF描画・/pet heal での看病回復(+80 XP / +50C)が動く", () => {
+    const guildId = `guild-pet-sick-${Date.now()}`;
+    const t0 = 1_700_000_000_000;
+    try {
+      removeGuildPet(guildId);
+      clearGuildCoins(guildId);
+
+      const pet = {
+        ...createInitialGuildPet(guildId, "かぜひき", "cat", t0, () => 0.9),
+        level: 5,
+        hunger: 25,
+        happiness: 25,
+        cleanliness: 25,
+      };
+      setGuildPet(pet);
+
+      // 健康時のお薬は拒否
+      const notSick = healGuildPet(pet, "u1", "Alice", t0);
+      assert.equal(notSick.ok, false);
+
+      // 6時間放置でコンディション低下＆風邪発症
+      const decayed = applyPetDecay(pet, t0 + 6 * 60 * 60 * 1000, () => 0);
+      assert.equal(decayed.isSick, true);
+
+      // マスク＋冷えピタ＋体温計GIF生成
+      const sickGif = renderPetCardGif(decayed);
+      assert.equal(sickGif.subarray(0, 6).toString("ascii"), "GIF89a");
+      assert.equal(buildPetComponents(decayed)[0].components.length, 5);
+
+      // /pet heal で回復＆報酬獲得
+      const healed = healGuildPet(decayed, "u1", "Alice", t0 + 6 * 60 * 60 * 1000);
+      assert.equal(healed.ok, true);
+      assert.equal(healed.pet?.isSick, false);
+      assert.equal(healed.gainedXp, 80);
+      assert.equal(healed.gainedCoins, 50);
+      assert.equal(getGuildCoinUser(guildId, "u1")?.balance, 50);
+      assert.ok((healed.pet?.hunger ?? 0) >= 65);
     } finally {
       removeGuildPet(guildId);
       clearGuildCoins(guildId);

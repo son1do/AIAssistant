@@ -16,6 +16,7 @@ import {
   createInitialGuildPet,
   givePetTreat,
   graduateGuildPet,
+  healGuildPet,
   PET_ACCESSORY_LABELS,
   PET_BUDDY_LABELS,
   PET_COLOR_LABELS,
@@ -285,6 +286,11 @@ export const petCommand: SlashCommand = {
             )
             .setRequired(false),
         ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("heal")
+        .setDescription("風邪を引いたペットにお薬をあげて看病します（感謝の +80 XP / +50C）"),
     )
     .addSubcommand((sub) =>
       sub
@@ -641,6 +647,30 @@ export const petCommand: SlashCommand = {
           startRes.pet,
           `🎒 **${userName}** さんが **${startRes.pet.name}** を **${startRes.course.emoji} ${startRes.course.name}（${startRes.course.durationLabel}）** へ送り出しました！\n帰還予定: <t:${returnUnix}:R>（帰還したら「🎁 帰還を受け取る」ボタンまたは \`/pet adventure\` で報酬受取！）`,
           "play",
+        ),
+      );
+      return;
+    }
+
+    if (sub === "heal") {
+      const decayed = applyPetDecay(current);
+      const userName =
+        interaction.member && "displayName" in interaction.member
+          ? interaction.member.displayName
+          : interaction.user.displayName || interaction.user.username;
+      const res = healGuildPet(decayed, interaction.user.id, userName);
+      if (!res.ok || !res.pet) {
+        await interaction.reply({
+          content: res.reason ?? "⚠️ いまは元気いっぱいです！",
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
+      await interaction.reply(
+        buildPetMessagePayload(
+          res.pet,
+          res.eventMessage,
+          res.evolved ? "evolve" : "clean",
         ),
       );
       return;

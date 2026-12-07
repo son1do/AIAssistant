@@ -1947,6 +1947,27 @@ function drawCardFrame(
   }
 }
 
+function drawSickOverlay(
+  canvas: PixelCanvas,
+  petX: number,
+  petY: number,
+  animFrame: number,
+): void {
+  // おでこの冷えピタ（水色）
+  canvas.fillRect(petX + 11, petY + 8, 10, 3, [126, 212, 255, 255]);
+  canvas.fillRect(petX + 12, petY + 9, 8, 1, [206, 242, 255, 255]);
+  // 口元の白いマスク
+  canvas.fillRect(petX + 10, petY + 17, 12, 6, [246, 250, 255, 255]);
+  canvas.fillRect(petX + 10, petY + 19, 12, 1, [212, 224, 238, 255]);
+  canvas.fillRect(petX + 7, petY + 18, 3, 1, [224, 232, 242, 255]);
+  canvas.fillRect(petX + 22, petY + 18, 3, 1, [224, 232, 242, 255]);
+  // 体温計（右上に浮かぶ）
+  const ty = 18 + (animFrame % 2 === 0 ? 0 : -1);
+  canvas.fillRect(84, ty, 3, 11, [248, 250, 255, 255]);
+  canvas.fillRect(83, ty + 9, 5, 4, [238, 64, 78, 255]); // 赤い球部
+  canvas.fillRect(85, ty + 3, 1, 7, [238, 64, 78, 255]); // 水銀柱
+}
+
 function drawSleepZzz(canvas: PixelCanvas, frame = 0): void {
   const zColor: RGBA = [176, 212, 255, 255];
   const zMini = ["zzz", "..z", ".z.", "zzz"];
@@ -2071,6 +2092,9 @@ function renderPetFrameCanvas(
       canvas.fillRect(petX + 8, petY + 12, 16, 2, colors.main);
     }
     drawPetAccessory(canvas, accessory, petX, petY);
+    if (pet.isSick) {
+      drawSickOverlay(canvas, petX, petY, frame);
+    }
   }
 
   drawBuddy(canvas, buddy, frame);

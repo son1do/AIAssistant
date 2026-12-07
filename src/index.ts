@@ -64,6 +64,10 @@ import { startRssNotifierScheduler } from "./discord/rssNotifier.js";
 import { handleRpgButton } from "./discord/rpgGame.js";
 import { handleScheduleButton } from "./discord/schedulePoll.js";
 import { stopAllSchedulers } from "./discord/schedulerRegistry.js";
+import {
+  handleStatsButton,
+  recordMessageForStats,
+} from "./discord/statsManager.js";
 import { startSteamWatchScheduler } from "./discord/steamWatcher.js";
 import { handleStickyOnMessage } from "./discord/stickyManager.js";
 import {
@@ -303,6 +307,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
         if (await handleRolePanelButton(interaction)) return;
         if (await handleTicketButton(interaction)) return;
         if (await handleVerifyButton(interaction)) return;
+        if (await handleStatsButton(interaction)) return;
         await handleIntroButton(interaction);
         return;
       }
@@ -340,6 +345,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
 client.on(Events.MessageCreate, async (message) => {
   if (!client.user) return;
   if (await handleAutoModMessage(message)) return;
+  recordMessageForStats(message);
   void awardMessageXp(message);
   handleStickyOnMessage(message);
   const usageUser = {

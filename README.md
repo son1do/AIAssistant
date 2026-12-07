@@ -76,6 +76,7 @@ Discord上で Google Gemini に問い合わせできる Bot です（TypeScript 
   - `/train now|alert-add|alert-list|alert-remove` — 指定路線（または全国）の電車遅延・運転見合わせ確認と、朝の通勤時間帯（6:00〜10:00・終日切替可）の異常発生時のみ自動通知（10 分おき監視・API キー不要）
   - `/price now|alert-add|alert-list|alert-remove` — 為替（ドル円等）・日本株・米国株・仮想通貨（BTC/ETH 等）の現在価格確認と目標価格到達アラート（5 分おき監視・API キー不要）
   - `/reset` — そのチャンネル / スレッドの会話履歴をリセット
+  - `/stats [period] [public]` — サーバー統計ダッシュボード（過去 7 日／30 日のチャンネル別発言数 Top 6・3 時間ごとのアクティブ時間帯・日別盛り上がり推移グラフ＆スパークライン・前期比・アクティブメンバー Top 5・7日/30日切替ボタン付き）
   - `/status` — Bot の稼働時間・Ping・メモリ使用量・Gemini API の今日／今月の使用量（トークン数・モデル別・概算コスト）を表示
   - `/usage now|export|notify set|notify test|notify status|notify off` — Gemini API の全サーバー合算・月別使用量レポート（月末着地予測・前月比・直近7日間グラフ・時間帯別アクティビティ・サーバー別内訳・機能別内訳・モデル別・ヘビーユーザー Top 5・API 健全性レポート・AI ひとこと総評・先月/翌月切替＆CSV出力ボタン付き）、CSV エクスポート、および毎月1日（先月分 CSV 自動添付付き）／毎週／毎日の自動通知（チャンネルまたは DM・利用 0 件スキップ・即時テスト送信対応）を管理
   - `/admin logs|diag|presence` — Bot オーナー専用のログ確認（`logs/YYYY-MM-DD.log` の最新エラー／警告／全ログ）、稼働・ロック・バックアップ診断、および Bot ステータス表示（5 分おき自動ローテーション／手動固定の切替・再起動後も維持）の管理（ephemeral）

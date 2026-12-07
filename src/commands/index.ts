@@ -60,6 +60,7 @@ import { rpgCommand } from "./rpg.js";
 import { rssCommand } from "./rss.js";
 import { scheduleCommand } from "./schedule.js";
 import { searchCommand } from "./search.js";
+import { statsCommand } from "./stats.js";
 import { statusCommand } from "./status.js";
 import { steamCommand } from "./steam.js";
 import { stickyCommand } from "./sticky.js";
@@ -159,6 +160,7 @@ const commandList: SlashCommand[] = [
   trainCommand,
   priceCommand,
   resetCommand,
+  statsCommand,
   statusCommand,
   usageCommand,
   adminCommand,

@@ -6,6 +6,7 @@ import type {
   GuildAutoModConfig,
   GuildBirthdayConfig,
   GuildBirthdayEntry,
+  GuildDailyActivityBucket,
   GuildEventEntry,
   GuildQuoteConfig,
   GuildQuoteEntry,
@@ -454,6 +455,92 @@ export function setBotPresenceConfig(cfg: BotPresenceConfig): void {
   persistState();
 }
 
+// --- サーバー別 日次アクティビティ統計 (/stats) ---
+const MAX_ACTIVITY_DAYS_RETAINED = 60;
+const guildActivityDailyStore = new Map<
+  string,
+  Record<string, GuildDailyActivityBucket>
+>();
+
+function formatLocalDateKeyForStats(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function pruneOldGuildActivityDays(
+  byDate: Record<string, GuildDailyActivityBucket>,
+  now: Date,
+): void {
+  const cutoff = new Date(now);
+  cutoff.setHours(0, 0, 0, 0);
+  cutoff.setDate(cutoff.getDate() - (MAX_ACTIVITY_DAYS_RETAINED - 1));
+  const cutoffKey = formatLocalDateKeyForStats(cutoff);
+  for (const dateKey of Object.keys(byDate)) {
+    if (dateKey < cutoffKey) {
+      delete byDate[dateKey];
+    }
+  }
+}
+
+export function recordGuildMessageActivity(
+  guildId: string,
+  channelId: string,
+  userId: string,
+  userName: string,
+  now: Date = new Date(),
+): void {
+  const dateKey = formatLocalDateKeyForStats(now);
+  const hourKey = String(now.getHours()).padStart(2, "0");
+  const byDate = guildActivityDailyStore.get(guildId) ?? {};
+  const bucket: GuildDailyActivityBucket = byDate[dateKey] ?? {
+    messages: 0,
+    byChannel: {},
+    byHour: {},
+    byUser: {},
+  };
+
+  bucket.messages += 1;
+  bucket.byChannel[channelId] = (bucket.byChannel[channelId] ?? 0) + 1;
+  bucket.byHour[hourKey] = (bucket.byHour[hourKey] ?? 0) + 1;
+  const prevUser = bucket.byUser[userId];
+  bucket.byUser[userId] = {
+    name: userName || prevUser?.name || userId,
+    count: (prevUser?.count ?? 0) + 1,
+  };
+
+  byDate[dateKey] = bucket;
+  pruneOldGuildActivityDays(byDate, now);
+  guildActivityDailyStore.set(guildId, byDate);
+  persistState();
+}
+
+export function getGuildActivityDaily(
+  guildId: string,
+): Record<string, GuildDailyActivityBucket> {
+  const byDate = guildActivityDailyStore.get(guildId);
+  if (!byDate) return {};
+  const copy: Record<string, GuildDailyActivityBucket> = {};
+  for (const [dateKey, b] of Object.entries(byDate)) {
+    copy[dateKey] = {
+      messages: b.messages,
+      byChannel: { ...b.byChannel },
+      byHour: { ...b.byHour },
+      byUser: Object.fromEntries(
+        Object.entries(b.byUser).map(([uid, u]) => [uid, { ...u }]),
+      ),
+    };
+  }
+  return copy;
+}
+
+export function clearGuildActivityDaily(guildId: string): void {
+  if (guildActivityDailyStore.delete(guildId)) {
+    persistState();
+  }
+}
+
 
 registerStateSlice({
   serialize: () => ({
@@ -474,6 +561,7 @@ registerStateSlice({
     stickyMessages: Object.fromEntries(stickyMessageStore),
     guildWelcomes: Object.fromEntries(guildWelcomeStore),
     botPresence: botPresenceConfig,
+    guildActivityDaily: Object.fromEntries(guildActivityDailyStore),
   }),
   hydrate: (parsed) => {
     if (parsed.guildQuotes && typeof parsed.guildQuotes === "object") {
@@ -860,6 +948,65 @@ registerStateSlice({
         text: typeof bp.text === "string" ? bp.text : undefined,
         updatedAt: typeof bp.updatedAt === "number" ? bp.updatedAt : Date.now(),
       };
+    }
+
+    if (
+      parsed.guildActivityDaily &&
+      typeof parsed.guildActivityDaily === "object"
+    ) {
+      for (const [guildId, byDate] of Object.entries(
+        parsed.guildActivityDaily,
+      )) {
+        if (!byDate || typeof byDate !== "object") continue;
+        const validByDate: Record<string, GuildDailyActivityBucket> = {};
+        for (const [dateKey, rawBucket] of Object.entries(byDate)) {
+          if (
+            !/^\d{4}-\d{2}-\d{2}$/.test(dateKey) ||
+            !rawBucket ||
+            typeof rawBucket !== "object" ||
+            typeof rawBucket.messages !== "number"
+          ) {
+            continue;
+          }
+          const byChannel: Record<string, number> = {};
+          if (rawBucket.byChannel && typeof rawBucket.byChannel === "object") {
+            for (const [chId, cnt] of Object.entries(rawBucket.byChannel)) {
+              if (typeof cnt === "number" && cnt > 0) byChannel[chId] = cnt;
+            }
+          }
+          const byHour: Record<string, number> = {};
+          if (rawBucket.byHour && typeof rawBucket.byHour === "object") {
+            for (const [h, cnt] of Object.entries(rawBucket.byHour)) {
+              if (typeof cnt === "number" && cnt > 0) byHour[h] = cnt;
+            }
+          }
+          const byUser: Record<string, { name: string; count: number }> = {};
+          if (rawBucket.byUser && typeof rawBucket.byUser === "object") {
+            for (const [uid, u] of Object.entries(rawBucket.byUser)) {
+              if (
+                u &&
+                typeof u === "object" &&
+                typeof u.count === "number" &&
+                u.count > 0
+              ) {
+                byUser[uid] = {
+                  name: typeof u.name === "string" && u.name ? u.name : uid,
+                  count: u.count,
+                };
+              }
+            }
+          }
+          validByDate[dateKey] = {
+            messages: rawBucket.messages,
+            byChannel,
+            byHour,
+            byUser,
+          };
+        }
+        if (Object.keys(validByDate).length > 0) {
+          guildActivityDailyStore.set(guildId, validByDate);
+        }
+      }
     }
 
   },

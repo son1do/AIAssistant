@@ -453,6 +453,13 @@ export interface BotPresenceConfig {
   updatedAt: number;
 }
 
+export interface GuildDailyActivityBucket {
+  messages: number;
+  byChannel: Record<string, number>;
+  byHour: Record<string, number>;
+  byUser: Record<string, { name: string; count: number }>;
+}
+
 export interface UsageNotifyConfig {
   id: string;
   targetType: UsageNotifyTargetType;
@@ -508,4 +515,5 @@ export interface PersistedState {
   stickyMessages?: Record<string, ChannelStickyConfig>;
   guildWelcomes?: Record<string, GuildWelcomeConfig>;
   botPresence?: BotPresenceConfig;
+  guildActivityDaily?: Record<string, Record<string, GuildDailyActivityBucket>>;
 }

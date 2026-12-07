@@ -239,6 +239,7 @@ export function buildHelpEmbed(
             "• **`/sticky set|status|off`**: 会話が流れても常にチャンネル最下部へ案内メッセージを自動再掲",
             "• **`/welcome set|test|status|off`**: 新規参加時の自動挨拶・初期ロール自動付与・退出メッセージ",
             "• **`/verify panel`**: ルール同意ボタン（計算クイズ認証対応）で認証ロールを付与",
+            "• **`/stats [period] [public]`**: 過去 7日/30日 のチャンネル別発言数・アクティブ時間帯・盛り上がり推移グラフ",
             "• **`/status`**: 稼働状況・Ping・メモリ・今日/今月の使用量を表示",
             "• **`/usage now|export|notify`**: 使用量レポート・CSV 出力・定期通知を管理",
             "• **`/admin logs|diag|presence`**: Bot オーナー専用のログ確認・稼働診断・Bot ステータス表示切替（ephemeral）",

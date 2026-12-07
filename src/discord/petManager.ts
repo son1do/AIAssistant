@@ -9,6 +9,7 @@ import {
   TextInputBuilder,
   TextInputStyle,
   type ButtonInteraction,
+  type ChatInputCommandInteraction,
   type ModalSubmitInteraction,
 } from "discord.js";
 import { generateWithRetry } from "../gemini.js";
@@ -1136,6 +1137,64 @@ export function buildPetMessagePayload(
   };
 }
 
+export function rememberPetPanelMessage(
+  pet: GuildPetState,
+  channelId: string,
+  messageId: string,
+): GuildPetState {
+  if (pet.panelChannelId === channelId && pet.panelMessageId === messageId) {
+    return pet;
+  }
+  const updated: GuildPetState = {
+    ...pet,
+    panelChannelId: channelId,
+    panelMessageId: messageId,
+  };
+  setGuildPet(updated);
+  return updated;
+}
+
+export async function replyOrUpdatePetPanel(
+  interaction: ChatInputCommandInteraction,
+  pet: GuildPetState,
+  notice?: string,
+  effect?: PetEffectKind,
+): Promise<{ updatedExisting: boolean; pet: GuildPetState }> {
+  const payload = buildPetMessagePayload(pet, notice, effect);
+
+  if (pet.panelChannelId && pet.panelMessageId) {
+    try {
+      const channel = await interaction.client.channels.fetch(
+        pet.panelChannelId,
+      );
+      if (channel && channel.isTextBased() && "messages" in channel) {
+        const existingMsg = await channel.messages.fetch(pet.panelMessageId);
+        await existingMsg.edit({
+          ...payload,
+          attachments: [],
+        });
+        await interaction.reply({
+          content: notice
+            ? `${notice}\n*(既存のペット画面を更新しました)*`
+            : "✨ 既存のペット画面を更新しました！",
+          flags: MessageFlags.Ephemeral,
+        });
+        return { updatedExisting: true, pet };
+      }
+    } catch {
+      // 既存メッセージが削除済み・権限なし等の場合は新規返信にフォールバック
+    }
+  }
+
+  await interaction.reply(payload);
+  const sent = await interaction.fetchReply().catch(() => null);
+  if (sent) {
+    const saved = rememberPetPanelMessage(pet, sent.channelId, sent.id);
+    return { updatedExisting: false, pet: saved };
+  }
+  return { updatedExisting: false, pet };
+}
+
 export interface PetAchievementStatus {
   id: string;
   emoji: string;
@@ -2155,14 +2214,23 @@ export async function handlePetButton(
   if (!interaction.guildId) return true;
 
   const rawAction = interaction.customId.slice(PET_BUTTON_PREFIX.length);
-  const current = getGuildPet(interaction.guildId);
-  if (!current) {
+  const loadedPet = getGuildPet(interaction.guildId);
+  if (!loadedPet) {
     await interaction.reply({
       content: "🐾 まだペットがいません。`/pet adopt` でお迎えしましょう！",
       flags: MessageFlags.Ephemeral,
     });
     return true;
   }
+
+  const current =
+    !rawAction.startsWith("rps:") && !rawAction.startsWith("treasure:")
+      ? rememberPetPanelMessage(
+          loadedPet,
+          interaction.channelId,
+          interaction.message.id,
+        )
+      : loadedPet;
 
   // ミニゲームボタン (pet:rps:<hand>:<ownerId> / pet:treasure:<idx>:<ownerId>)
   if (rawAction.startsWith("rps:") || rawAction.startsWith("treasure:")) {

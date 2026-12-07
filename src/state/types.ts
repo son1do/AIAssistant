@@ -582,6 +582,8 @@ export interface GuildPetState {
   lastActionBy?: string;
   lastActionText?: string;
   lastActionAt?: number;
+  panelChannelId?: string;
+  panelMessageId?: string;
   careCounts: Record<string, { name: string; count: number }>;
   createdAt: number;
 }

@@ -24,6 +24,8 @@ import {
   performPetCareAction,
   playPetRpsGame,
   playPetTreasureGame,
+  rememberPetPanelMessage,
+  replyOrUpdatePetPanel,
   startPetAdventure,
 } from "../src/discord/petManager.js";
 import {
@@ -824,6 +826,109 @@ describe("petManager", () => {
     } finally {
       removeGuildPet(guildId);
       clearGuildCoins(guildId);
+    }
+  });
+
+  it("おともだち・装備・毛色変更などの replyOrUpdatePetPanel は既存のペットメッセージを上書き更新し、未記録時は新規送信して記録する", async () => {
+    const guildId = `guild-pet-panel-${Date.now()}`;
+    const t0 = 1_700_000_000_000;
+    try {
+      removeGuildPet(guildId);
+      const pet = createInitialGuildPet(guildId, "きせかえまる", "cat", t0, () => 0.9);
+      setGuildPet(pet);
+
+      // 1) まだ既存メッセージがない場合は新規返信して panelChannelId / panelMessageId を記録
+      let firstReplyPayload: Record<string, unknown> | null = null;
+      const mockFirstInteraction = {
+        client: { channels: { fetch: async () => null } },
+        reply: async (p: Record<string, unknown>) => {
+          firstReplyPayload = p;
+        },
+        fetchReply: async () => ({ channelId: "ch-100", id: "msg-200" }),
+      } as unknown as Parameters<typeof replyOrUpdatePetPanel>[0];
+
+      const firstRes = await replyOrUpdatePetPanel(
+        mockFirstInteraction,
+        pet,
+        "🤝 おともだち変更",
+      );
+      assert.equal(firstRes.updatedExisting, false);
+      assert.equal(firstRes.pet.panelChannelId, "ch-100");
+      assert.equal(firstRes.pet.panelMessageId, "msg-200");
+      assert.ok(Array.isArray(firstReplyPayload?.embeds));
+
+      // 2) 既存メッセージがある場合は既存メッセージを edit して Ephemeral 通知のみ返す
+      let editedPayload: Record<string, unknown> | null = null;
+      let secondReplyPayload: Record<string, unknown> | null = null;
+      const updatedPet = rememberPetPanelMessage(
+        { ...firstRes.pet, buddy: "chick", colorVariant: "sakura" },
+        "ch-100",
+        "msg-200",
+      );
+      const mockSecondInteraction = {
+        client: {
+          channels: {
+            fetch: async (cid: string) =>
+              cid === "ch-100"
+                ? {
+                    isTextBased: () => true,
+                    messages: {
+                      fetch: async (mid: string) =>
+                        mid === "msg-200"
+                          ? {
+                              edit: async (p: Record<string, unknown>) => {
+                                editedPayload = p;
+                              },
+                            }
+                          : null,
+                    },
+                  }
+                : null,
+          },
+        },
+        reply: async (p: Record<string, unknown>) => {
+          secondReplyPayload = p;
+        },
+        fetchReply: async () => ({ channelId: "ch-100", id: "msg-999" }),
+      } as unknown as Parameters<typeof replyOrUpdatePetPanel>[0];
+
+      const secondRes = await replyOrUpdatePetPanel(
+        mockSecondInteraction,
+        updatedPet,
+        "🎨 毛色変更",
+      );
+      assert.equal(secondRes.updatedExisting, true);
+      assert.ok(Array.isArray(editedPayload?.embeds));
+      assert.deepEqual(editedPayload?.attachments, []);
+      assert.match(String(secondReplyPayload?.content ?? ""), /既存のペット画面を更新しました/);
+
+      // 3) 既存メッセージが削除されていて fetch 失敗時は新規返信へフォールバック＆ID更新
+      const mockFallbackInteraction = {
+        client: {
+          channels: {
+            fetch: async () => ({
+              isTextBased: () => true,
+              messages: {
+                fetch: async () => {
+                  throw new Error("Unknown Message");
+                },
+              },
+            }),
+          },
+        },
+        reply: async () => {},
+        fetchReply: async () => ({ channelId: "ch-100", id: "msg-300" }),
+      } as unknown as Parameters<typeof replyOrUpdatePetPanel>[0];
+
+      const fallbackRes = await replyOrUpdatePetPanel(
+        mockFallbackInteraction,
+        updatedPet,
+        "✨ 装備変更",
+      );
+      assert.equal(fallbackRes.updatedExisting, false);
+      assert.equal(fallbackRes.pet.panelMessageId, "msg-300");
+    } finally {
+      removeGuildPet(guildId);
     }
   });
 });

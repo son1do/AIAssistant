@@ -27,6 +27,8 @@ import {
   PET_SEASON_LABELS,
   PET_SPECIES_LABELS,
   PET_TREAT_ITEMS,
+  rememberPetPanelMessage,
+  replyOrUpdatePetPanel,
   startPetAdventure,
   talkToGuildPet,
   type PetGameMode,
@@ -402,6 +404,10 @@ export const petCommand: SlashCommand = {
           pet.isShiny ? "evolve" : undefined,
         ),
       );
+      const sent = await interaction.fetchReply().catch(() => null);
+      if (sent) {
+        rememberPetPanelMessage(pet, sent.channelId, sent.id);
+      }
       return;
     }
 
@@ -426,12 +432,11 @@ export const petCommand: SlashCommand = {
       );
       const updated = { ...decayed, roomTheme: theme, unlockedRooms };
       setGuildPet(updated);
-      await interaction.reply(
-        buildPetMessagePayload(
-          updated,
-          `🏠 お部屋を **${PET_ROOM_LABELS[theme]}** に模様替えしました！`,
-          "clean",
-        ),
+      await replyOrUpdatePetPanel(
+        interaction,
+        updated,
+        `🏠 お部屋を **${PET_ROOM_LABELS[theme]}** に模様替えしました！`,
+        "clean",
       );
       return;
     }
@@ -448,7 +453,7 @@ export const petCommand: SlashCommand = {
         buddy === "none"
           ? "おともだちをお見送りしました。"
           : `🤝 **${PET_BUDDY_LABELS[buddy]}** がおともだちとして遊びに来ました！`;
-      await interaction.reply(buildPetMessagePayload(updated, note));
+      await replyOrUpdatePetPanel(interaction, updated, note);
       return;
     }
 
@@ -464,7 +469,7 @@ export const petCommand: SlashCommand = {
         variant === "default"
           ? "🎨 毛色を元のカラーに戻しました！"
           : `🎨 毛色を **${PET_COLOR_LABELS[variant]}** にチェンジしました！`;
-      await interaction.reply(buildPetMessagePayload(updated, note, "clean"));
+      await replyOrUpdatePetPanel(interaction, updated, note, "clean");
       return;
     }
 
@@ -480,7 +485,7 @@ export const petCommand: SlashCommand = {
         style === "none"
           ? "🖼️ フレームを外しました。"
           : `🖼️ フレームを **${PET_FRAME_LABELS[style]}** に変更しました！`;
-      await interaction.reply(buildPetMessagePayload(updated, note));
+      await replyOrUpdatePetPanel(interaction, updated, note);
       return;
     }
 
@@ -500,7 +505,7 @@ export const petCommand: SlashCommand = {
         item === "none"
           ? "アクセサリーを外しました。"
           : `✨ **${PET_ACCESSORY_LABELS[item]}** を装備しました！（タマゴから孵化すると表示されます）`;
-      await interaction.reply(buildPetMessagePayload(updated, note));
+      await replyOrUpdatePetPanel(interaction, updated, note);
       return;
     }
 
@@ -513,7 +518,7 @@ export const petCommand: SlashCommand = {
         item === "none"
           ? "お部屋の家具を片付けました。"
           : `🛋️ お部屋に **${PET_DECOR_LABELS[item]}** を飾りました！`;
-      await interaction.reply(buildPetMessagePayload(updated, note));
+      await replyOrUpdatePetPanel(interaction, updated, note);
       return;
     }
 
@@ -525,11 +530,10 @@ export const petCommand: SlashCommand = {
       const decayed = applyPetDecay(current);
       const updated = { ...decayed, season: effect };
       setGuildPet(updated);
-      await interaction.reply(
-        buildPetMessagePayload(
-          updated,
-          `🗓️ 季節演出を **${PET_SEASON_LABELS[effect]}** に変更しました！`,
-        ),
+      await replyOrUpdatePetPanel(
+        interaction,
+        updated,
+        `🗓️ 季節演出を **${PET_SEASON_LABELS[effect]}** に変更しました！`,
       );
       return;
     }
@@ -547,12 +551,11 @@ export const petCommand: SlashCommand = {
         });
         return;
       }
-      await interaction.reply(
-        buildPetMessagePayload(
-          res.pet,
-          res.eventMessage,
-          res.evolved ? "evolve" : "feed",
-        ),
+      await replyOrUpdatePetPanel(
+        interaction,
+        res.pet,
+        res.eventMessage,
+        res.evolved ? "evolve" : "feed",
       );
       return;
     }
@@ -623,12 +626,11 @@ export const petCommand: SlashCommand = {
       if (current.activeAdventure && Date.now() >= current.activeAdventure.endsAt) {
         const claimRes = claimPetAdventure(current, interaction.user.id, userName);
         if (claimRes.ok && claimRes.pet) {
-          await interaction.reply(
-            buildPetMessagePayload(
-              claimRes.pet,
-              claimRes.eventMessage,
-              claimRes.evolved ? "evolve" : "play",
-            ),
+          await replyOrUpdatePetPanel(
+            interaction,
+            claimRes.pet,
+            claimRes.eventMessage,
+            claimRes.evolved ? "evolve" : "play",
           );
           return;
         }
@@ -651,12 +653,11 @@ export const petCommand: SlashCommand = {
       }
 
       const returnUnix = Math.floor(startRes.pet.activeAdventure!.endsAt / 1000);
-      await interaction.reply(
-        buildPetMessagePayload(
-          startRes.pet,
-          `🎒 **${userName}** さんが **${startRes.pet.name}** を **${startRes.course.emoji} ${startRes.course.name}（${startRes.course.durationLabel}）** へ送り出しました！\n帰還予定: <t:${returnUnix}:R>（帰還したら「🎁 帰還を受け取る」ボタンまたは \`/pet adventure\` で報酬受取！）`,
-          "play",
-        ),
+      await replyOrUpdatePetPanel(
+        interaction,
+        startRes.pet,
+        `🎒 **${userName}** さんが **${startRes.pet.name}** を **${startRes.course.emoji} ${startRes.course.name}（${startRes.course.durationLabel}）** へ送り出しました！\n帰還予定: <t:${returnUnix}:R>（帰還したら「🎁 帰還を受け取る」ボタンまたは \`/pet adventure\` で報酬受取！）`,
+        "play",
       );
       return;
     }
@@ -675,12 +676,11 @@ export const petCommand: SlashCommand = {
         });
         return;
       }
-      await interaction.reply(
-        buildPetMessagePayload(
-          res.pet,
-          res.eventMessage,
-          res.evolved ? "evolve" : "clean",
-        ),
+      await replyOrUpdatePetPanel(
+        interaction,
+        res.pet,
+        res.eventMessage,
+        res.evolved ? "evolve" : "clean",
       );
       return;
     }
@@ -699,12 +699,11 @@ export const petCommand: SlashCommand = {
         });
         return;
       }
-      await interaction.reply(
-        buildPetMessagePayload(
-          res.pet,
-          res.eventMessage,
-          res.evolved ? "evolve" : "feed",
-        ),
+      await replyOrUpdatePetPanel(
+        interaction,
+        res.pet,
+        res.eventMessage,
+        res.evolved ? "evolve" : "feed",
       );
       return;
     }
@@ -766,11 +765,10 @@ export const petCommand: SlashCommand = {
       const decayed = applyPetDecay(current);
       const updated = { ...decayed, name: nextName.slice(0, 30) };
       setGuildPet(updated);
-      await interaction.reply(
-        buildPetMessagePayload(
-          updated,
-          `✏️ 名前を **${updated.name}** に変更しました！`,
-        ),
+      await replyOrUpdatePetPanel(
+        interaction,
+        updated,
+        `✏️ 名前を **${updated.name}** に変更しました！`,
       );
       return;
     }
@@ -815,5 +813,9 @@ export const petCommand: SlashCommand = {
         anniv.celebrated ? "celebrate" : undefined,
       ),
     );
+    const sent = await interaction.fetchReply().catch(() => null);
+    if (sent) {
+      rememberPetPanelMessage(anniv.pet, sent.channelId, sent.id);
+    }
   },
 };

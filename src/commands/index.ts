@@ -77,6 +77,7 @@ import { turingCommand } from "./turing.js";
 import { turtleCommand } from "./turtle.js";
 import { urlCommand } from "./url.js";
 import { usageCommand } from "./usage.js";
+import { verifyCommand } from "./verify.js";
 import { watchCommand } from "./watch.js";
 import { weatherCommand } from "./weather.js";
 import { welcomeCommand } from "./welcome.js";
@@ -110,6 +111,7 @@ const commandList: SlashCommand[] = [
   purgeCommand,
   stickyCommand,
   welcomeCommand,
+  verifyCommand,
   translateBridgeCommand,
   threadCommand,
   quizCommand,

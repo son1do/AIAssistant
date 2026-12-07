@@ -68,6 +68,10 @@ import {
   handleUsageButton,
   startUsageNotifyScheduler,
 } from "./discord/usage.js";
+import {
+  handleVerifyButton,
+  handleVerifyModal,
+} from "./discord/verifyPanel.js";
 import { startWatchNotifierScheduler } from "./discord/watchNotifier.js";
 import { startWeatherAlertScheduler } from "./discord/weatherAlert.js";
 import {
@@ -293,6 +297,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
         if (await handleEventButton(interaction)) return;
         if (await handleRolePanelButton(interaction)) return;
         if (await handleTicketButton(interaction)) return;
+        if (await handleVerifyButton(interaction)) return;
         await handleIntroButton(interaction);
         return;
       }
@@ -310,6 +315,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
         if (await handleSynchroModal(interaction)) return;
         if (await handleQuickLauncherModal(interaction)) return;
         if (await handleTicketModal(interaction)) return;
+        if (await handleVerifyModal(interaction)) return;
         await handleBluffModal(interaction);
       }
     } catch (error) {

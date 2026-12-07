@@ -192,6 +192,7 @@ export function buildHelpEmbed(
             "• **`/dice [expression] [reason] [secret]`**: 高機能ダイス（`2d6+3` / `4d6kh3` / `1d100<=60`）",
             "• **`/quote random|list|remove|config`**: ⭐ リアクションで保存されたサーバー名言集",
             "• **`/recap now|auto-set|auto-status|auto-off`**: サーバー月間ハイライト新聞（人気ゲーム・名言トップ・AI編集長コラム）",
+            "• **`/rank me|top|rewards|config|reward-set`**: 発言・ゲーム参加で貯まるレベル・XP・称号＆自動ロール解放",
           ].join("\n"),
         },
         {

@@ -45,6 +45,7 @@ Discord上で Google Gemini に問い合わせできる Bot です（TypeScript 
   - `/justone start|cancel` — かぶり禁止の 1 語ヒントを秘密投稿し、生き残ったヒントだけで回答者がお題を当てる協力ゲーム（3〜10人）
   - `/synchro start|cancel` — ブラウザの全員一致ゲーム風に、秘密回答 → せーので一斉オープン＆AI 表記揺れ統一判定で連続プレイ
   - `/leaderboard [user]` — 大喜利・ランキング・シンクロの通算戦績を横断集計し、サーバー最強プレイヤー＆部門別チャンピオンを表彰
+  - `/rank me|top|rewards|config|reward-set|reward-remove` — 発言やゲーム・コマンド参加で XP が貯まり、レベルアップで称号や指定ロールを自動解放するサーバー内レベルシステム（連投稼ぎ防止クールダウン・レベルアップ通知 ON/OFF 切替対応）
   - `/fortune [focus] [public]` — 1日1回引ける AI おみくじ（超大吉〜大凶・仕事/対人/金運・ラッキーアイテム＆カラー・ひとこと助言を毎回生成）
   - `/team split|order|pick` — ボイスチャンネル参加者や指定メンバーのランダムチーム分け・順番決め・抽選
   - `/dice [expression] [reason] [secret]` — 高機能ダイスロール（`2d6+3` / `4d6kh3` / `1d100<=60`・クリティカル/ファンブル判定・シークレットダイス対応）

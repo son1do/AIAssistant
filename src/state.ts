@@ -384,6 +384,24 @@ export interface GuildRecapConfig {
   updatedAt: number;
 }
 
+export interface GuildUserXpEntry {
+  userId: string;
+  userName: string;
+  xp: number;
+  level: number;
+  messages: number;
+  commands: number;
+  updatedAt: number;
+}
+
+export interface GuildRankConfig {
+  guildId: string;
+  notifyLevelUp: boolean;
+  notifyChannelId?: string;
+  roleRewards: Record<number, string>; // level -> roleId
+  updatedAt: number;
+}
+
 export interface UsageNotifyConfig {
   id: string;
   targetType: UsageNotifyTargetType;
@@ -432,6 +450,8 @@ interface PersistedState {
   guildTicketConfigs?: Record<string, GuildTicketConfig>;
   countdowns?: CountdownEntry[];
   guildRecapConfigs?: Record<string, GuildRecapConfig>;
+  guildUserXp?: Record<string, Record<string, GuildUserXpEntry>>;
+  guildRankConfigs?: Record<string, GuildRankConfig>;
 }
 
 // --- 会話履歴 ---
@@ -1821,6 +1841,60 @@ export function getAllGuildRecapConfigs(): GuildRecapConfig[] {
   return [...guildRecapConfigStore.values()];
 }
 
+// --- サーバー内レベル・XP＆称号 (/rank) ---
+const guildUserXpStore = new Map<string, Record<string, GuildUserXpEntry>>();
+const guildRankConfigStore = new Map<string, GuildRankConfig>();
+
+export function getGuildUserXp(
+  guildId: string,
+  userId: string,
+): GuildUserXpEntry | undefined {
+  return guildUserXpStore.get(guildId)?.[userId];
+}
+
+export function getAllGuildUserXp(guildId: string): GuildUserXpEntry[] {
+  const map = guildUserXpStore.get(guildId);
+  if (!map) return [];
+  return Object.values(map).sort(
+    (a, b) => b.xp - a.xp || b.updatedAt - a.updatedAt,
+  );
+}
+
+export function setGuildUserXp(guildId: string, entry: GuildUserXpEntry): void {
+  const map = { ...(guildUserXpStore.get(guildId) ?? {}) };
+  map[entry.userId] = entry;
+  guildUserXpStore.set(guildId, map);
+  persistState();
+}
+
+export function clearGuildUserXpForTest(guildId: string): void {
+  if (guildUserXpStore.delete(guildId)) {
+    persistState();
+  }
+}
+
+export function getGuildRankConfig(guildId: string): GuildRankConfig {
+  return (
+    guildRankConfigStore.get(guildId) ?? {
+      guildId,
+      notifyLevelUp: false,
+      roleRewards: {},
+      updatedAt: 0,
+    }
+  );
+}
+
+export function setGuildRankConfig(cfg: GuildRankConfig): void {
+  guildRankConfigStore.set(cfg.guildId, cfg);
+  persistState();
+}
+
+export function removeGuildRankConfig(guildId: string): boolean {
+  const deleted = guildRankConfigStore.delete(guildId);
+  if (deleted) persistState();
+  return deleted;
+}
+
 export function getStateStats() {
   let totalMemories = 0;
   for (const list of memoryStore.values()) {
@@ -1880,6 +1954,8 @@ function persistState(): void {
       guildTicketConfigs: Object.fromEntries(guildTicketConfigStore),
       countdowns: [...countdownStore.values()],
       guildRecapConfigs: Object.fromEntries(guildRecapConfigStore),
+      guildUserXp: Object.fromEntries(guildUserXpStore),
+      guildRankConfigs: Object.fromEntries(guildRankConfigStore),
     };
 
     const json = writeJsonAtomically(STATE_FILE_PATH, payload);
@@ -2408,6 +2484,64 @@ function loadState(): void {
               typeof cfg.lastSentMonth === "string"
                 ? cfg.lastSentMonth
                 : undefined,
+            updatedAt:
+              typeof cfg.updatedAt === "number" ? cfg.updatedAt : Date.now(),
+          });
+        }
+      }
+    }
+
+    if (parsed.guildUserXp && typeof parsed.guildUserXp === "object") {
+      for (const [guildId, users] of Object.entries(parsed.guildUserXp)) {
+        if (!users || typeof users !== "object") continue;
+        const validMap: Record<string, GuildUserXpEntry> = {};
+        for (const [userId, u] of Object.entries(users)) {
+          if (
+            u &&
+            typeof u.xp === "number" &&
+            typeof u.level === "number"
+          ) {
+            validMap[userId] = {
+              userId,
+              userName: typeof u.userName === "string" ? u.userName : userId,
+              xp: u.xp,
+              level: u.level,
+              messages: typeof u.messages === "number" ? u.messages : 0,
+              commands: typeof u.commands === "number" ? u.commands : 0,
+              updatedAt:
+                typeof u.updatedAt === "number" ? u.updatedAt : Date.now(),
+            };
+          }
+        }
+        if (Object.keys(validMap).length > 0) {
+          guildUserXpStore.set(guildId, validMap);
+        }
+      }
+    }
+
+    if (
+      parsed.guildRankConfigs &&
+      typeof parsed.guildRankConfigs === "object"
+    ) {
+      for (const [guildId, cfg] of Object.entries(parsed.guildRankConfigs)) {
+        if (cfg && typeof cfg === "object") {
+          const rewards: Record<number, string> = {};
+          if (cfg.roleRewards && typeof cfg.roleRewards === "object") {
+            for (const [lvl, roleId] of Object.entries(cfg.roleRewards)) {
+              const n = Number(lvl);
+              if (Number.isInteger(n) && n >= 2 && typeof roleId === "string") {
+                rewards[n] = roleId;
+              }
+            }
+          }
+          guildRankConfigStore.set(guildId, {
+            guildId,
+            notifyLevelUp: Boolean(cfg.notifyLevelUp),
+            notifyChannelId:
+              typeof cfg.notifyChannelId === "string"
+                ? cfg.notifyChannelId
+                : undefined,
+            roleRewards: rewards,
             updatedAt:
               typeof cfg.updatedAt === "number" ? cfg.updatedAt : Date.now(),
           });

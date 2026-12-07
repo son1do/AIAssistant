@@ -54,6 +54,7 @@ import {
   handleRankingButton,
   handleRankingModal,
 } from "./discord/rankingGame.js";
+import { awardCommandXp, awardMessageXp } from "./discord/rankSystem.js";
 import { startRecapScheduler } from "./discord/recapGenerator.js";
 import { startReminderScheduler } from "./discord/reminders.js";
 import { handleReplyActionButton } from "./discord/replyActions.js";
@@ -239,6 +240,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
           }
         }
         await dispatchSlashCommand(interaction);
+        void awardCommandXp(interaction);
         return;
       }
       if (interaction.isMessageContextMenuCommand()) {
@@ -317,6 +319,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
 client.on(Events.MessageCreate, async (message) => {
   if (!client.user) return;
   if (await handleAutoModMessage(message)) return;
+  void awardMessageXp(message);
   const usageUser = {
     userId: message.author.id,
     userName:

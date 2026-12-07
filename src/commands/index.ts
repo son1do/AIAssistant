@@ -60,6 +60,7 @@ import { rssCommand } from "./rss.js";
 import { scheduleCommand } from "./schedule.js";
 import { searchCommand } from "./search.js";
 import { statusCommand } from "./status.js";
+import { steamCommand } from "./steam.js";
 import { summarizeCommand } from "./summarize.js";
 import { survivalCommand } from "./survival.js";
 import { synchroCommand } from "./synchro.js";
@@ -143,6 +144,7 @@ const commandList: SlashCommand[] = [
   watchCommand,
   githubCommand,
   rssCommand,
+  steamCommand,
   weatherCommand,
   quakeCommand,
   priceCommand,

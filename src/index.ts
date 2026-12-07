@@ -62,6 +62,7 @@ import { handleRolePanelButton } from "./discord/rolePanel.js";
 import { startRssNotifierScheduler } from "./discord/rssNotifier.js";
 import { handleRpgButton } from "./discord/rpgGame.js";
 import { handleScheduleButton } from "./discord/schedulePoll.js";
+import { startSteamWatchScheduler } from "./discord/steamWatcher.js";
 import {
   handleUsageButton,
   startUsageNotifyScheduler,
@@ -138,6 +139,7 @@ client.once(Events.ClientReady, async (readyClient) => {
   startWatchNotifierScheduler(readyClient);
   startGitHubWatchScheduler(readyClient);
   startRssNotifierScheduler(readyClient);
+  startSteamWatchScheduler(readyClient);
   startWeatherAlertScheduler(readyClient);
   startPriceAlertScheduler(readyClient);
   startQuakeAlertScheduler(readyClient);

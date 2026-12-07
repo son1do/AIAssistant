@@ -1,0 +1,330 @@
+import crypto from "node:crypto";
+import { EmbedBuilder, type Client } from "discord.js";
+import {
+  getAllSteamWatches,
+  saveSteamWatch,
+  type SteamWatchEntry,
+} from "../state.js";
+
+const CHECK_INTERVAL_MS = 30 * 60 * 1000; // 30分おき
+const FETCH_TIMEOUT_MS = 12_000;
+
+export interface SteamAppSnapshot {
+  appId: string;
+  name: string;
+  storeUrl: string;
+  headerImage?: string;
+  isFree: boolean;
+  initialPriceJpy?: number;
+  finalPriceJpy?: number;
+  discountPercent: number;
+  formattedInitial?: string;
+  formattedFinal?: string;
+}
+
+export type SteamAlertKind = "free_giveaway" | "new_lowest" | "sale_started";
+
+export function parseSteamAppId(rawInput: string): string | null {
+  const trimmed = rawInput.trim();
+  if (!trimmed) return null;
+  if (/^\d{2,10}$/.test(trimmed)) return trimmed;
+
+  const urlMatch = /store\.steampowered\.com\/app\/(\d{2,10})/i.exec(trimmed);
+  if (urlMatch?.[1]) return urlMatch[1];
+
+  return null;
+}
+
+export function parseSteamAppDetailsJson(
+  appId: string,
+  raw: unknown,
+): SteamAppSnapshot | null {
+  if (!raw || typeof raw !== "object") return null;
+  const root = (raw as Record<string, unknown>)[appId] as
+    | Record<string, unknown>
+    | undefined;
+  if (!root || root.success !== true || !root.data || typeof root.data !== "object") {
+    return null;
+  }
+
+  const data = root.data as Record<string, unknown>;
+  const name = typeof data.name === "string" ? data.name : `App ${appId}`;
+  const isFree = Boolean(data.is_free);
+  const headerImage =
+    typeof data.header_image === "string" ? data.header_image : undefined;
+
+  const price = data.price_overview as Record<string, unknown> | undefined;
+  const initialRaw =
+    price && typeof price.initial === "number" ? price.initial : undefined;
+  const finalRaw =
+    price && typeof price.final === "number" ? price.final : undefined;
+  const discountPercent =
+    price && typeof price.discount_percent === "number"
+      ? price.discount_percent
+      : 0;
+
+  const initialPriceJpy =
+    initialRaw !== undefined ? Math.round(initialRaw / 100) : undefined;
+  const finalPriceJpy =
+    finalRaw !== undefined
+      ? Math.round(finalRaw / 100)
+      : isFree
+        ? 0
+        : undefined;
+
+  return {
+    appId,
+    name,
+    storeUrl: `https://store.steampowered.com/app/${appId}/`,
+    headerImage,
+    isFree,
+    initialPriceJpy,
+    finalPriceJpy,
+    discountPercent,
+    formattedInitial:
+      price && typeof price.initial_formatted === "string"
+        ? price.initial_formatted
+        : undefined,
+    formattedFinal:
+      price && typeof price.final_formatted === "string"
+        ? price.final_formatted
+        : isFree
+          ? "無料"
+          : undefined,
+  };
+}
+
+export function evaluateSteamPriceChange(
+  prev: Pick<
+    SteamWatchEntry,
+    "lastPriceJpy" | "lastDiscountPercent" | "lowestPriceJpy"
+  >,
+  current: Pick<SteamAppSnapshot, "finalPriceJpy" | "discountPercent" | "isFree">,
+): SteamAlertKind | null {
+  const prevDiscount = prev.lastDiscountPercent ?? 0;
+  const currDiscount = current.discountPercent;
+  const currPrice = current.finalPriceJpy;
+
+  // 1. 100% OFF 無料配布開始！
+  if (currDiscount === 100 && prevDiscount < 100) {
+    return "free_giveaway";
+  }
+
+  // 2. 監視開始以降の最安値更新（かつ割引中または値下げ）
+  if (
+    currPrice !== undefined &&
+    prev.lowestPriceJpy !== undefined &&
+    currPrice < prev.lowestPriceJpy &&
+    (currDiscount > 0 || (prev.lastPriceJpy !== undefined && currPrice < prev.lastPriceJpy))
+  ) {
+    return "new_lowest";
+  }
+
+  // 3. セール開始（0% -> >0%）または割引率のさらなる拡大
+  if (currDiscount > 0 && currDiscount > prevDiscount) {
+    return "sale_started";
+  }
+
+  return null;
+}
+
+export function buildSteamGameEmbed(
+  snapshot: SteamAppSnapshot,
+  alertKind?: SteamAlertKind,
+): EmbedBuilder {
+  const color =
+    alertKind === "free_giveaway" || snapshot.discountPercent === 100
+      ? 0x00c853
+      : alertKind === "new_lowest"
+        ? 0xe53935
+        : snapshot.discountPercent > 0
+          ? 0x1e88e5
+          : 0x1b2838;
+
+  const titlePrefix =
+    alertKind === "free_giveaway"
+      ? "🆓 無料配布開始！"
+      : alertKind === "new_lowest"
+        ? "🔥 最安値更新！"
+        : alertKind === "sale_started"
+          ? "🏷️ セール開始！"
+          : "🎮 Steam 価格チェック";
+
+  const priceDisplay =
+    snapshot.discountPercent === 100
+      ? `**¥0（🆓 100% OFF 無料配布中！）**${snapshot.formattedInitial ? ` ~~${snapshot.formattedInitial}~~` : ""}`
+      : snapshot.isFree && snapshot.finalPriceJpy === 0
+        ? "**無料プレイ**"
+        : snapshot.finalPriceJpy !== undefined
+          ? snapshot.discountPercent > 0
+            ? `**${snapshot.formattedFinal || `¥${snapshot.finalPriceJpy.toLocaleString()}`}**（**-${snapshot.discountPercent}%** / 定価 ~~${snapshot.formattedInitial || `¥${(snapshot.initialPriceJpy ?? snapshot.finalPriceJpy).toLocaleString()}`}~~）`
+            : `**${snapshot.formattedFinal || `¥${snapshot.finalPriceJpy.toLocaleString()}`}**（定価）`
+          : "価格情報なし（未発売または地域制限）";
+
+  const embed = new EmbedBuilder()
+    .setColor(color)
+    .setTitle(`${titlePrefix} ${snapshot.name}`)
+    .setURL(snapshot.storeUrl)
+    .addFields(
+      { name: "💰 現在価格", value: priceDisplay },
+      { name: "🆔 AppID", value: `\`${snapshot.appId}\``, inline: true },
+      {
+        name: "🏷️ 割引率",
+        value: snapshot.discountPercent > 0 ? `**-${snapshot.discountPercent}%**` : "0%",
+        inline: true,
+      },
+    )
+    .setFooter({ text: "Steam Store (日本円 / JP)｜/steam" })
+    .setTimestamp();
+
+  if (snapshot.headerImage) {
+    embed.setImage(snapshot.headerImage);
+  }
+  return embed;
+}
+
+async function fetchJsonWithTimeout<T>(url: string): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        "User-Agent": "Mozilla/5.0 (compatible; DiscordGeminiBot/1.0)",
+        "Accept-Language": "ja,en;q=0.8",
+      },
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return (await res.json()) as T;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function fetchSteamAppSnapshot(
+  appId: string,
+): Promise<SteamAppSnapshot | null> {
+  const url = `https://store.steampowered.com/api/appdetails?appids=${encodeURIComponent(appId)}&cc=jp&l=japanese`;
+  const data = await fetchJsonWithTimeout<unknown>(url);
+  return parseSteamAppDetailsJson(appId, data);
+}
+
+export async function resolveSteamGameQuery(
+  rawQuery: string,
+): Promise<SteamAppSnapshot> {
+  const directId = parseSteamAppId(rawQuery);
+  if (directId) {
+    const snap = await fetchSteamAppSnapshot(directId);
+    if (!snap) {
+      throw new Error(`AppID \`${directId}\` の Steam ストア情報を取得できませんでした。`);
+    }
+    return snap;
+  }
+
+  const searchUrl = `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(rawQuery.trim())}&l=japanese&cc=jp`;
+  const searchData = await fetchJsonWithTimeout<{
+    items?: Array<{ id?: number; name?: string }>;
+  }>(searchUrl);
+
+  const first = searchData.items?.find((i) => typeof i.id === "number");
+  if (!first?.id) {
+    throw new Error(
+      `「${rawQuery}」に一致する Steam ゲームが見つかりませんでした。英語タイトルや Steam ストア URL でお試しください。`,
+    );
+  }
+
+  const snap = await fetchSteamAppSnapshot(String(first.id));
+  if (!snap) {
+    throw new Error(`「${first.name ?? rawQuery}」の詳細価格情報を取得できませんでした。`);
+  }
+  return snap;
+}
+
+export function createSteamWatchId(): string {
+  return crypto.randomBytes(4).toString("hex");
+}
+
+let isPollingSteam = false;
+
+export async function runSteamPollCycle(
+  client: Client,
+  channelIdFilter?: string,
+): Promise<{ checked: number; notified: number; errors: number }> {
+  if (isPollingSteam) return { checked: 0, notified: 0, errors: 0 };
+  const list = getAllSteamWatches().filter(
+    (w) => !channelIdFilter || w.channelId === channelIdFilter,
+  );
+  if (list.length === 0) return { checked: 0, notified: 0, errors: 0 };
+
+  isPollingSteam = true;
+  let checked = 0;
+  let notified = 0;
+  let errors = 0;
+  const cache = new Map<string, SteamAppSnapshot | null>();
+
+  try {
+    for (const entry of list) {
+      checked += 1;
+      try {
+        let snap = cache.get(entry.appId);
+        if (snap === undefined) {
+          snap = await fetchSteamAppSnapshot(entry.appId);
+          cache.set(entry.appId, snap);
+        }
+        if (!snap) continue;
+
+        const alertKind = evaluateSteamPriceChange(entry, snap);
+        const currPrice = snap.finalPriceJpy;
+        const nextLowest =
+          currPrice !== undefined
+            ? entry.lowestPriceJpy !== undefined
+              ? Math.min(entry.lowestPriceJpy, currPrice)
+              : currPrice
+            : entry.lowestPriceJpy;
+
+        saveSteamWatch({
+          ...entry,
+          name: snap.name || entry.name,
+          lastPriceJpy: currPrice ?? entry.lastPriceJpy,
+          lastDiscountPercent: snap.discountPercent,
+          lowestPriceJpy: nextLowest,
+        });
+
+        if (!alertKind) continue;
+
+        const channel = await client.channels.fetch(entry.channelId);
+        if (!channel || !channel.isTextBased() || !("send" in channel)) {
+          continue;
+        }
+        const mention = entry.mentionRoleId
+          ? `<@&${entry.mentionRoleId}> `
+          : `<@${entry.userId}> `;
+        const headline =
+          alertKind === "free_giveaway"
+            ? `🆓 **${snap.name}** が **100% OFF 無料配布中** です！`
+            : alertKind === "new_lowest"
+              ? `🔥 **${snap.name}** が監視開始以降の **最安値** を更新しました！`
+              : `🏷️ **${snap.name}** の Steam セール（**-${snap.discountPercent}%**）が始まりました！`;
+
+        await channel.send({
+          content: `${mention}${headline}\n${snap.storeUrl}`,
+          embeds: [buildSteamGameEmbed(snap, alertKind)],
+        });
+        notified += 1;
+      } catch (error) {
+        errors += 1;
+        console.error(`[Steam] チェックエラー (${entry.appId}):`, error);
+      }
+    }
+  } finally {
+    isPollingSteam = false;
+  }
+
+  return { checked, notified, errors };
+}
+
+export function startSteamWatchScheduler(client: Client): void {
+  setInterval(() => {
+    void runSteamPollCycle(client);
+  }, CHECK_INTERVAL_MS);
+}

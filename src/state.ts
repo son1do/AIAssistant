@@ -402,6 +402,19 @@ export interface GuildRankConfig {
   updatedAt: number;
 }
 
+export interface SteamWatchEntry {
+  id: string;
+  channelId: string;
+  userId: string;
+  appId: string;
+  name: string;
+  lastPriceJpy?: number;
+  lastDiscountPercent?: number;
+  lowestPriceJpy?: number;
+  mentionRoleId?: string;
+  createdAt: number;
+}
+
 export interface UsageNotifyConfig {
   id: string;
   targetType: UsageNotifyTargetType;
@@ -452,6 +465,7 @@ interface PersistedState {
   guildRecapConfigs?: Record<string, GuildRecapConfig>;
   guildUserXp?: Record<string, Record<string, GuildUserXpEntry>>;
   guildRankConfigs?: Record<string, GuildRankConfig>;
+  steamWatches?: SteamWatchEntry[];
 }
 
 // --- 会話履歴 ---
@@ -1895,6 +1909,37 @@ export function removeGuildRankConfig(guildId: string): boolean {
   return deleted;
 }
 
+// --- チャンネル別 Steam セール・無料配布ウォッチャー (/steam) ---
+const steamWatchStore = new Map<string, SteamWatchEntry>();
+const MAX_STEAM_WATCHES = 50;
+
+export function getAllSteamWatches(): SteamWatchEntry[] {
+  return [...steamWatchStore.values()].sort(
+    (a, b) => a.createdAt - b.createdAt,
+  );
+}
+
+export function getChannelSteamWatches(channelId: string): SteamWatchEntry[] {
+  return getAllSteamWatches().filter((w) => w.channelId === channelId);
+}
+
+export function saveSteamWatch(entry: SteamWatchEntry): void {
+  if (!steamWatchStore.has(entry.id) && steamWatchStore.size >= MAX_STEAM_WATCHES) {
+    const oldest = getAllSteamWatches()[0];
+    if (oldest) steamWatchStore.delete(oldest.id);
+  }
+  steamWatchStore.set(entry.id, entry);
+  persistState();
+}
+
+export function removeSteamWatch(id: string): SteamWatchEntry | undefined {
+  const existing = steamWatchStore.get(id);
+  if (!existing) return undefined;
+  steamWatchStore.delete(id);
+  persistState();
+  return existing;
+}
+
 export function getStateStats() {
   let totalMemories = 0;
   for (const list of memoryStore.values()) {
@@ -1956,6 +2001,7 @@ function persistState(): void {
       guildRecapConfigs: Object.fromEntries(guildRecapConfigStore),
       guildUserXp: Object.fromEntries(guildUserXpStore),
       guildRankConfigs: Object.fromEntries(guildRankConfigStore),
+      steamWatches: [...steamWatchStore.values()],
     };
 
     const json = writeJsonAtomically(STATE_FILE_PATH, payload);
@@ -2544,6 +2590,41 @@ function loadState(): void {
             roleRewards: rewards,
             updatedAt:
               typeof cfg.updatedAt === "number" ? cfg.updatedAt : Date.now(),
+          });
+        }
+      }
+    }
+
+    if (Array.isArray(parsed.steamWatches)) {
+      for (const w of parsed.steamWatches) {
+        if (
+          w &&
+          typeof w.id === "string" &&
+          typeof w.channelId === "string" &&
+          typeof w.userId === "string" &&
+          typeof w.appId === "string" &&
+          typeof w.name === "string"
+        ) {
+          steamWatchStore.set(w.id, {
+            id: w.id,
+            channelId: w.channelId,
+            userId: w.userId,
+            appId: w.appId,
+            name: w.name,
+            lastPriceJpy:
+              typeof w.lastPriceJpy === "number" ? w.lastPriceJpy : undefined,
+            lastDiscountPercent:
+              typeof w.lastDiscountPercent === "number"
+                ? w.lastDiscountPercent
+                : undefined,
+            lowestPriceJpy:
+              typeof w.lowestPriceJpy === "number"
+                ? w.lowestPriceJpy
+                : undefined,
+            mentionRoleId:
+              typeof w.mentionRoleId === "string" ? w.mentionRoleId : undefined,
+            createdAt:
+              typeof w.createdAt === "number" ? w.createdAt : Date.now(),
           });
         }
       }

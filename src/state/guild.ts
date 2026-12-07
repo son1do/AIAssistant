@@ -641,8 +641,15 @@ const guildCoinStore = new Map<string, Record<string, GuildCoinUserEntry>>();
 function cloneCoinEntry(e: GuildCoinUserEntry): GuildCoinUserEntry {
   return {
     ...e,
-    ownedTitles: [...e.ownedTitles],
-    collection: { ...e.collection },
+    balance: Number.isFinite(e.balance) ? e.balance : 0,
+    totalEarned: Number.isFinite(e.totalEarned) ? e.totalEarned : 0,
+    dailyStreak: Number.isFinite(e.dailyStreak) ? e.dailyStreak : 0,
+    ownedTitles: Array.isArray(e.ownedTitles) ? [...e.ownedTitles] : [],
+    gachaPulls: Number.isFinite(e.gachaPulls) ? e.gachaPulls : 0,
+    collection:
+      e.collection && typeof e.collection === "object"
+        ? { ...e.collection }
+        : {},
   };
 }
 

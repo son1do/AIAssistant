@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { coinCommand } from "../src/commands/coin.js";
 import {
   buildCoinBalanceEmbed,
   buildCoinLeaderboardEmbed,
@@ -132,6 +133,39 @@ describe("coinManager & gacha", () => {
       }
       const rows = buildGachaComponents("u1");
       assert.equal(rows[0].components.length, 2);
+    } finally {
+      clearGuildCoins(guildId);
+    }
+  });
+
+  it("/coin shop は interaction.guild が未キャッシュでも称号ショップ Embed を正常に開ける", async () => {
+    const guildId = `guild-coin-shop-${Date.now()}`;
+    try {
+      clearGuildCoins(guildId);
+      addGuildCoins(guildId, "u1", "Alice", 500);
+
+      let replied: { embeds?: Array<{ toJSON(): { title?: string; description?: string } }> } | null =
+        null;
+      const mockInteraction = {
+        guildId,
+        guild: null,
+        user: { id: "u1", displayName: "Alice", username: "alice" },
+        member: { displayName: "Alice" },
+        options: {
+          getSubcommand: () => "shop",
+        },
+        reply: async (payload: typeof replied) => {
+          replied = payload;
+        },
+      };
+
+      await coinCommand.execute(
+        mockInteraction as unknown as Parameters<typeof coinCommand.execute>[0],
+      );
+      assert.ok(replied?.embeds && replied.embeds.length === 1);
+      const json = replied.embeds[0].toJSON();
+      assert.match(json.title ?? "", /称号ショップ/);
+      assert.match(json.description ?? "", /サーバーの常連/);
     } finally {
       clearGuildCoins(guildId);
     }

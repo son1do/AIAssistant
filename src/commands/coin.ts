@@ -116,7 +116,7 @@ export const coinCommand: SlashCommand = {
   },
 
   async execute(interaction: ChatInputCommandInteraction): Promise<void> {
-    if (!interaction.guildId || !interaction.guild) {
+    if (!interaction.guildId) {
       await interaction.reply({
         content: "このコマンドはサーバー内でのみ使用できます。",
         flags: MessageFlags.Ephemeral,
@@ -156,7 +156,7 @@ export const coinCommand: SlashCommand = {
 
     if (sub === "balance") {
       const target = interaction.options.getUser("user") ?? interaction.user;
-      const targetMember = interaction.guild.members.cache.get(target.id);
+      const targetMember = interaction.guild?.members.cache.get(target.id);
       const targetName =
         targetMember?.displayName || target.displayName || target.username;
       const profile = getOrCreateCoinProfile(
@@ -177,7 +177,10 @@ export const coinCommand: SlashCommand = {
     if (sub === "top") {
       await interaction.reply({
         embeds: [
-          buildCoinLeaderboardEmbed(interaction.guild.name, interaction.guildId),
+          buildCoinLeaderboardEmbed(
+            interaction.guild?.name ?? "サーバー",
+            interaction.guildId,
+          ),
         ],
       });
       return;
@@ -221,16 +224,17 @@ export const coinCommand: SlashCommand = {
         interaction.user.id,
         myName,
       );
+      const ownedSet = new Set(profile.ownedTitles ?? []);
       const lines = SHOP_TITLES.map((t) => {
-        const owned = profile.ownedTitles.includes(t.title) ? " ✅所持済" : "";
+        const owned = ownedSet.has(t.title) ? " ✅所持済" : "";
         return `• **${t.title}** — **${t.price.toLocaleString()} コイン**${owned}\n  └ ${t.description}`;
       });
       const embed = new EmbedBuilder()
         .setColor(0xf1c40f)
         .setTitle("🛍️ 称号ショップ")
-        .setDescription(lines.join("\n"))
+        .setDescription(lines.join("\n").slice(0, 4000))
         .setFooter({
-          text: `現在の残高: ${profile.balance.toLocaleString()} コイン ／ 購入は /coin buy`,
+          text: `現在の残高: ${(profile.balance ?? 0).toLocaleString()} コイン ／ 購入は /coin buy`,
         });
       await interaction.reply({
         embeds: [embed],

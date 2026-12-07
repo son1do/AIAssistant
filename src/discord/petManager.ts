@@ -1424,6 +1424,159 @@ export function buildPetGameComponents(
   ];
 }
 
+const GIFT_SOUVENIRS = [
+  "💎 キラキラビー玉",
+  "🎀 ペットの手作りリボン",
+  "🌈 虹色の羽根",
+  "🏅 感謝の金メダル",
+  "🍬 お気に入りのキャンディ",
+];
+
+function formatPetDateKey(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+export interface PetDailyGiftResult {
+  ok: boolean;
+  alreadyClaimed?: boolean;
+  reason?: string;
+  tier?: "ecstatic" | "good" | "tired";
+  gainedCoins?: number;
+  gainedXp?: number;
+  souvenir?: string;
+  leveledUp?: boolean;
+  evolved?: boolean;
+  pet?: GuildPetState;
+  eventMessage?: string;
+}
+
+export function claimDailyPetGift(
+  pet: GuildPetState,
+  userId: string,
+  userName: string,
+  now: Date = new Date(),
+  rng: () => number = Math.random,
+): PetDailyGiftResult {
+  const todayKey = formatPetDateKey(now);
+  const giftMap = { ...(pet.lastGiftDateByUser ?? {}) };
+  if (giftMap[userId] === todayKey) {
+    return {
+      ok: false,
+      alreadyClaimed: true,
+      reason:
+        "今日はすでにペットからのお返しギフトを受け取り済みです！また明日なでなでしてあげてね🐾",
+    };
+  }
+
+  const decayed = applyPetDecay(pet, now.getTime());
+  const prevLevel = decayed.level;
+  const prevStage = getPetStageInfo(decayed.species, prevLevel);
+
+  const avg = (decayed.hunger + decayed.happiness + decayed.cleanliness) / 3;
+  let tier: "ecstatic" | "good" | "tired";
+  let minCoins: number;
+  let maxCoins: number;
+  let souvenirChance: number;
+  let gainedXp: number;
+  let flavor: string;
+
+  if (
+    decayed.hunger >= 80 &&
+    decayed.happiness >= 80 &&
+    decayed.cleanliness >= 80
+  ) {
+    tier = "ecstatic";
+    minCoins = 120;
+    maxCoins = 180;
+    souvenirChance = 0.65;
+    gainedXp = 20;
+    flavor = "🌟 **絶好調ボーナス！** 飛び跳ねて大喜びしながら豪華なお返しをくれました！";
+  } else if (avg >= 50) {
+    tier = "good";
+    minCoins = 70;
+    maxCoins = 110;
+    souvenirChance = 0.35;
+    gainedXp = 15;
+    flavor = "😊 気持ちよさそうに目を細めて、感謝のお返しをくれました！";
+  } else {
+    tier = "tired";
+    minCoins = 40;
+    maxCoins = 60;
+    souvenirChance = 0;
+    gainedXp = 10;
+    flavor =
+      "🐾 ちょっとお疲れ気味だけど一生懸命お返しをくれました（ごはんやお掃除をしてあげると明日もっと豪華になるかも！）";
+  }
+
+  const gainedCoins =
+    minCoins + Math.floor(rng() * (maxCoins - minCoins + 1));
+  const souvenir =
+    rng() < souvenirChance
+      ? GIFT_SOUVENIRS[
+          Math.min(GIFT_SOUVENIRS.length - 1, Math.floor(rng() * GIFT_SOUVENIRS.length))
+        ]
+      : undefined;
+
+  addGuildCoins(pet.guildId, userId, userName, gainedCoins, now.getTime());
+
+  const souvenirs = { ...(decayed.souvenirs ?? {}) };
+  if (souvenir) {
+    souvenirs[souvenir] = (souvenirs[souvenir] ?? 0) + 1;
+  }
+
+  giftMap[userId] = todayKey;
+
+  const nextXp = decayed.xp + gainedXp;
+  const nextLevel = getPetLevelFromXp(nextXp);
+  const nextStage = getPetStageInfo(decayed.species, nextLevel);
+
+  const updated: GuildPetState = {
+    ...decayed,
+    xp: nextXp,
+    level: nextLevel,
+    happiness: clampStat(decayed.happiness + 8),
+    souvenirs,
+    lastGiftDateByUser: giftMap,
+    lastActionBy: userName,
+    lastActionText: `🎁 なでなでお返しギフト (+${gainedCoins}C)`,
+    lastActionAt: now.getTime(),
+  };
+  setGuildPet(updated);
+
+  const leveledUp = nextLevel > prevLevel;
+  const evolved = nextStage.stage > prevStage.stage;
+  const souvenirNote = souvenir ? ` / レアお土産 **${souvenir}**` : "";
+  const lines = [
+    `🎁 **${userName}** さんが **${updated.name}** をなでなでしました！`,
+    flavor,
+    `💰 **お返し**: **+${gainedCoins.toLocaleString()} コイン** / **+${gainedXp} XP**${souvenirNote}`,
+  ];
+  if (evolved) {
+    lines.push(
+      `🎉 **進化！！** ${updated.name} は **${nextStage.emoji} ${nextStage.title}** に進化しました！（Lv.${nextLevel}）`,
+    );
+  } else if (leveledUp) {
+    lines.push(
+      `⬆️ **レベルアップ！** ${updated.name} は **Lv.${nextLevel}** になりました！`,
+    );
+  }
+
+  return {
+    ok: true,
+    tier,
+    gainedCoins,
+    gainedXp,
+    souvenir,
+    leveledUp,
+    evolved,
+    pet: updated,
+    eventMessage: lines.join("\n"),
+  };
+}
+
 export const PET_GRADUATE_MIN_LEVEL = 15;
 
 export interface PetGraduateResult {

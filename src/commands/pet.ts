@@ -10,6 +10,7 @@ import {
   buildPetGalleryEmbed,
   buildPetGameComponents,
   buildPetMessagePayload,
+  claimDailyPetGift,
   claimPetAdventure,
   createInitialGuildPet,
   givePetTreat,
@@ -192,6 +193,11 @@ export const petCommand: SlashCommand = {
             )
             .setRequired(true),
         ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("gift")
+        .setDescription("1日1回ペットをなでなでして感謝のお返し（コイン・お土産）をもらいます"),
     )
     .addSubcommand((sub) =>
       sub
@@ -440,6 +446,29 @@ export const petCommand: SlashCommand = {
         buildPetMessagePayload(
           updated,
           `🗓️ 季節演出を **${PET_SEASON_LABELS[effect]}** に変更しました！`,
+        ),
+      );
+      return;
+    }
+
+    if (sub === "gift") {
+      const userName =
+        interaction.member && "displayName" in interaction.member
+          ? interaction.member.displayName
+          : interaction.user.displayName || interaction.user.username;
+      const res = claimDailyPetGift(current, interaction.user.id, userName);
+      if (!res.ok || !res.pet) {
+        await interaction.reply({
+          content: `⏳ ${res.reason}`,
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
+      await interaction.reply(
+        buildPetMessagePayload(
+          res.pet,
+          res.eventMessage,
+          res.evolved ? "evolve" : "feed",
         ),
       );
       return;

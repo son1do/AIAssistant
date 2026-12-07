@@ -8,6 +8,7 @@ import {
   buildPetGalleryEmbed,
   buildPetGameComponents,
   buildPetTalkSystemInstruction,
+  claimDailyPetGift,
   claimPetAdventure,
   clearPetCooldownsForTest,
   clearPetGameCooldownsForTest,
@@ -553,6 +554,45 @@ describe("petManager", () => {
     } finally {
       removeGuildPet(guildId);
       clearGuildPetHallOfFame(guildId);
+    }
+  });
+
+  it("毎日お返しギフト(/pet gift)でコンディション連動コイン・お土産・同日重複拒否・翌日再受取が動く", () => {
+    const guildId = `guild-pet-gift-${Date.now()}`;
+    const day1 = new Date(2026, 11, 7, 12, 0, 0);
+    const day2 = new Date(2026, 11, 8, 12, 0, 0);
+
+    try {
+      removeGuildPet(guildId);
+      clearGuildCoins(guildId);
+
+      // 絶好調ペット（全80以上）
+      const ecstatic = {
+        ...createInitialGuildPet(guildId, "ぎふと", "rabbit", day1.getTime(), () => 0.9),
+        hunger: 95,
+        happiness: 95,
+        cleanliness: 95,
+      };
+      setGuildPet(ecstatic);
+
+      const g1 = claimDailyPetGift(ecstatic, "u1", "Alice", day1, () => 0);
+      assert.equal(g1.ok, true);
+      assert.equal(g1.tier, "ecstatic");
+      assert.ok((g1.gainedCoins ?? 0) >= 120);
+      assert.ok(g1.souvenir);
+      assert.equal(getGuildCoinUser(guildId, "u1")?.balance, g1.gainedCoins);
+
+      // 同日2回目は拒否
+      const dup = claimDailyPetGift(g1.pet!, "u1", "Alice", day1, () => 0);
+      assert.equal(dup.ok, false);
+      assert.equal(dup.alreadyClaimed, true);
+
+      // 翌日は再受取可能
+      const g2 = claimDailyPetGift(g1.pet!, "u1", "Alice", day2, () => 0.99);
+      assert.equal(g2.ok, true);
+    } finally {
+      removeGuildPet(guildId);
+      clearGuildCoins(guildId);
     }
   });
 });

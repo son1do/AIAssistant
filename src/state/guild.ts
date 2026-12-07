@@ -569,6 +569,9 @@ export function getGuildPet(guildId: string): GuildPetState | undefined {
     unlockedAccessories: pet.unlockedAccessories
       ? [...pet.unlockedAccessories]
       : [],
+    lastGiftDateByUser: pet.lastGiftDateByUser
+      ? { ...pet.lastGiftDateByUser }
+      : {},
     careCounts: Object.fromEntries(
       Object.entries(pet.careCounts).map(([uid, entry]) => [uid, { ...entry }]),
     ),
@@ -584,6 +587,9 @@ export function setGuildPet(pet: GuildPetState): void {
     unlockedAccessories: pet.unlockedAccessories
       ? [...pet.unlockedAccessories]
       : [],
+    lastGiftDateByUser: pet.lastGiftDateByUser
+      ? { ...pet.lastGiftDateByUser }
+      : {},
     careCounts: Object.fromEntries(
       Object.entries(pet.careCounts).map(([uid, entry]) => [uid, { ...entry }]),
     ),
@@ -1436,6 +1442,14 @@ registerStateSlice({
                     validAccessories.has(a as GuildPetAccessory),
                 )
               : [],
+            lastGiftDateByUser:
+              p.lastGiftDateByUser && typeof p.lastGiftDateByUser === "object"
+                ? Object.fromEntries(
+                    Object.entries(p.lastGiftDateByUser).filter(
+                      ([, d]) => typeof d === "string",
+                    ),
+                  )
+                : {},
             lastActionBy:
               typeof p.lastActionBy === "string" ? p.lastActionBy : undefined,
             lastActionText:

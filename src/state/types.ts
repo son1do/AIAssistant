@@ -557,6 +557,7 @@ export interface GuildPetState {
   treatCount?: number;
   unlockedRooms?: GuildPetRoomTheme[];
   unlockedAccessories?: GuildPetAccessory[];
+  lastGiftDateByUser?: Record<string, string>; // userId -> "YYYY-MM-DD"
   lastActionBy?: string;
   lastActionText?: string;
   lastActionAt?: number;

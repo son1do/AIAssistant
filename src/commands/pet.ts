@@ -12,6 +12,7 @@ import {
   buildPetMessagePayload,
   buildPetPersonalityEmbed,
   checkAndCelebratePetAnniversary,
+  checkPetHomecomingVisit,
   claimDailyPetGift,
   claimPetAdventure,
   createInitialGuildPet,
@@ -869,16 +870,27 @@ export const petCommand: SlashCommand = {
       anniv.pet,
       interaction.channelId,
     );
+    const homecoming = checkPetHomecomingVisit(weatherSynced.pet);
+    const showNotice = [
+      anniv.eventMessage,
+      homecoming.justArrived ? homecoming.eventMessage : undefined,
+    ]
+      .filter(Boolean)
+      .join("\n\n");
     await interaction.reply(
       buildPetMessagePayload(
-        weatherSynced.pet,
-        anniv.eventMessage,
-        anniv.celebrated ? "celebrate" : undefined,
+        homecoming.pet,
+        showNotice || undefined,
+        anniv.celebrated
+          ? "celebrate"
+          : homecoming.justArrived
+            ? "play"
+            : undefined,
       ),
     );
     const sent = await interaction.fetchReply().catch(() => null);
     if (sent) {
-      rememberPetPanelMessage(weatherSynced.pet, sent.channelId, sent.id);
+      rememberPetPanelMessage(homecoming.pet, sent.channelId, sent.id);
     }
   },
 };

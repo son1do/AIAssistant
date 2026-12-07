@@ -10,6 +10,7 @@ import {
   buildPetPersonalityEmbed,
   buildPetTalkSystemInstruction,
   checkAndCelebratePetAnniversary,
+  checkPetHomecomingVisit,
   claimDailyPetGift,
   claimPetAdventure,
   classifyPetWeatherFromCode,
@@ -1179,6 +1180,74 @@ describe("petManager", () => {
     } finally {
       removeGuildPet(guildId);
       clearGuildCoins(guildId);
+    }
+  });
+
+  it("殿堂入り卒業生のお里帰りサプライズ訪問・2匹並びGIF・AI口調反映・2時間後の帰宅クリアが正しく動く", () => {
+    const guildId = `guild-pet-homecoming-${Date.now()}`;
+    const t0 = 1_700_000_000_000;
+    try {
+      removeGuildPet(guildId);
+      clearGuildPetHallOfFame(guildId);
+
+      // 1) 初代を殿堂入りさせる
+      const gen1 = {
+        ...createInitialGuildPet(guildId, "しょだいまる", "dragon", t0 - 10 * 86400 * 1000, () => 0.01),
+        xp: getXpForPetLevel(15),
+        level: 15,
+        evolutionRoute: "legend" as const,
+      };
+      setGuildPet(gen1);
+      const grad = graduateGuildPet(gen1, t0 - 86400 * 1000);
+      assert.equal(grad.ok, true);
+
+      // 2) 2代目をお迎え
+      const gen2 = {
+        ...createInitialGuildPet(guildId, "にだいめ", "cat", t0, () => 0.9),
+        xp: getXpForPetLevel(4),
+        level: 4,
+        happiness: 60,
+      };
+      setGuildPet(gen2);
+
+      // 抽選外れ (rng=0.9) -> 訪問しない
+      const miss = checkPetHomecomingVisit(gen2, t0, () => 0.9);
+      assert.equal(miss.justArrived, false);
+      assert.equal(miss.visiting, undefined);
+
+      // 30分後に抽選当たり (rng=0.1) -> 初代がお里帰り訪問！
+      const tVisit = t0 + 31 * 60 * 1000;
+      const hit = checkPetHomecomingVisit(miss.pet, tVisit, () => 0.1);
+      assert.equal(hit.justArrived, true);
+      assert.equal(hit.visiting?.name, "しょだいまる");
+      assert.equal(hit.visiting?.generation, 1);
+      assert.equal(hit.pet.happiness, 75);
+      assert.equal(hit.pet.xp, getXpForPetLevel(4) + 25);
+      assert.match(hit.eventMessage ?? "", /お里帰りサプライズ/);
+
+      // 2匹並び GIF 生成 & AI口調反映
+      const gif = renderPetCardGif(hit.pet);
+      assert.equal(gif.subarray(0, 6).toString("ascii"), "GIF89a");
+      assert.equal(gif[gif.length - 1], 0x3b);
+      const talk = buildPetTalkSystemInstruction(
+        hit.pet,
+        "Alice",
+        3,
+        new Date(tVisit + 1000),
+      );
+      assert.match(talk, /しょだいまる/);
+
+      // 2時間経過後に帰宅クリアされる
+      const afterStay = checkPetHomecomingVisit(
+        hit.pet,
+        tVisit + 2 * 60 * 60 * 1000 + 1000,
+        () => 0.9,
+      );
+      assert.equal(afterStay.justArrived, false);
+      assert.equal(afterStay.pet.visitingAlumni, undefined);
+    } finally {
+      removeGuildPet(guildId);
+      clearGuildPetHallOfFame(guildId);
     }
   });
 });

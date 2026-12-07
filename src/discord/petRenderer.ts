@@ -6,6 +6,7 @@ import type {
   GuildPetDecor,
   GuildPetEvolutionRoute,
   GuildPetFrame,
+  GuildPetHomecomingVisit,
   GuildPetRoomTheme,
   GuildPetSeason,
   GuildPetSpecies,
@@ -2045,6 +2046,57 @@ function drawEvolutionRouteAura(
   }
 }
 
+function drawVisitingAlumni(
+  canvas: PixelCanvas,
+  alumni: GuildPetHomecomingVisit | undefined,
+  animFrame: number,
+): void {
+  if (!alumni) return;
+
+  const sprite = MASTER_SPRITES[alumni.species] ?? MASTER_SPRITES.cat;
+  const colors = alumni.isShiny
+    ? (SHINY_COLORS[alumni.species] ?? SHINY_COLORS.cat)
+    : (SPECIES_COLORS[alumni.species] ?? SPECIES_COLORS.cat);
+
+  const bob = animFrame % 2 === 0 ? 0 : -1;
+  const ax = 86;
+  const ay = 30 + bob;
+
+  // 足元の影
+  canvas.fillRect(88, 60, 26, 3, [120, 100, 96, 100]);
+
+  const palette: Record<string, RGBA> = {
+    k: colors.dark,
+    M: colors.main,
+    S: colors.sub,
+    A: colors.accent,
+    C: colors.cheek,
+    G: [255, 214, 64, 255],
+    "1": [44, 34, 46, 255],
+    "2": [44, 34, 46, 255],
+  };
+
+  // 殿堂入り先輩ペットを隣に描画
+  canvas.drawSprite(ax, ay, sprite, palette, 2);
+
+  // 先輩ペットとの仲良しハート＆キラキラ
+  const heartY = animFrame % 2 === 0 ? 22 : 20;
+  const pink: RGBA = [255, 112, 162, 255];
+  canvas.fillRect(81, heartY, 2, 2, pink);
+  canvas.fillRect(84, heartY, 2, 2, pink);
+  canvas.fillRect(81, heartY + 2, 5, 2, pink);
+  canvas.fillRect(82, heartY + 4, 3, 1, pink);
+  canvas.fillRect(83, heartY + 5, 1, 1, pink);
+
+  // 殿堂入りの金星バッジ（頭上）
+  const starColor: RGBA =
+    alumni.evolutionRoute === "moon"
+      ? [164, 206, 255, 255]
+      : [255, 224, 86, 255];
+  canvas.fillRect(ax + 15, ay - 5, 2, 4, starColor);
+  canvas.fillRect(ax + 14, ay - 4, 4, 2, starColor);
+}
+
 function drawWeatherEventOverlay(
   canvas: PixelCanvas,
   weather: GuildPetWeatherCondition | undefined,
@@ -2259,6 +2311,7 @@ function renderPetFrameCanvas(
   }
 
   drawBuddy(canvas, buddy, frame);
+  drawVisitingAlumni(canvas, pet.visitingAlumni, frame);
   drawWeatherEventOverlay(canvas, pet.weatherCondition, petX, petY, stage, frame);
   drawSeasonOverlay(canvas, effectiveSeason, frame);
   drawStatusEffects(canvas, mood, isShiny, effect, frame);

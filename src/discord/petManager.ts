@@ -32,6 +32,7 @@ import type {
   GuildPetEvolutionRoute,
   GuildPetFrame,
   GuildPetHallOfFameEntry,
+  GuildPetHomecomingVisit,
   GuildPetPersonality,
   GuildPetRoomTheme,
   GuildPetSeason,
@@ -1473,6 +1474,10 @@ export function buildPetEmbed(
         return `• **天気連動**: ${w.emoji} **${w.label}**（${areaName}）— ${w.bonusSummary}`;
       })()
     : "";
+  const alumniLine =
+    pet.visitingAlumni && Date.now() < pet.visitingAlumni.endsAt
+      ? `• **🏡 お里帰り中**: 殿堂入り **第${pet.visitingAlumni.generation}世代 ${pet.visitingAlumni.name}** が隣に遊びに来ています！（<t:${Math.floor(pet.visitingAlumni.endsAt / 1000)}:R> まで滞在）`
+      : "";
   const colorBadge =
     pet.colorVariant && pet.colorVariant !== "default"
       ? ` / ${PET_COLOR_LABELS[pet.colorVariant]}`
@@ -1506,6 +1511,7 @@ export function buildPetEmbed(
         personalityLine,
         routeLine,
         weatherLine,
+        alumniLine,
         `• **お部屋**: ${roomLabel} / **家具**: ${decorLabel}`,
         `• **装備**: ${accLabel} / **おともだち**: ${buddyLabel} / **季節**: ${seasonLabel}`,
         `• **成長XP**: \`${buildGauge(xpRatio, 10).slice(0, 10)}\` ${pet.xp} XP（次まであと ${Math.max(0, nextLvXp - pet.xp)} XP）`,
@@ -1777,6 +1783,11 @@ export function buildPetTalkSystemInstruction(
   }
   if (pet.weatherCondition) {
     moodHints.push(PET_WEATHER_INFO[pet.weatherCondition].talkHint);
+  }
+  if (pet.visitingAlumni && now.getTime() < pet.visitingAlumni.endsAt) {
+    moodHints.push(
+      `殿堂入りした先輩「第${pet.visitingAlumni.generation}世代 ${pet.visitingAlumni.name}」がお里帰りで遊びに来て隣にいるのでとても嬉しそう`,
+    );
   }
 
   const personality = determinePetPersonality(pet);
@@ -2548,6 +2559,102 @@ export function buildPetGalleryEmbed(
   return embed;
 }
 
+const HOMECOMING_CHECK_INTERVAL_MS = 30 * 60 * 1000; // 30分おきに抽選
+const HOMECOMING_STAY_DURATION_MS = 2 * 60 * 60 * 1000; // 2時間滞在
+const HOMECOMING_VISIT_CHANCE = 0.25; // 25%でサプライズ訪問
+
+export interface PetHomecomingResult {
+  justArrived: boolean;
+  visiting?: GuildPetHomecomingVisit;
+  pet: GuildPetState;
+  eventMessage?: string;
+}
+
+export function checkPetHomecomingVisit(
+  pet: GuildPetState,
+  now = Date.now(),
+  rng: () => number = Math.random,
+): PetHomecomingResult {
+  // 既に滞在中なら期限チェック
+  if (pet.visitingAlumni) {
+    if (now < pet.visitingAlumni.endsAt) {
+      return {
+        justArrived: false,
+        visiting: pet.visitingAlumni,
+        pet,
+      };
+    }
+    const cleared: GuildPetState = {
+      ...pet,
+      visitingAlumni: undefined,
+      lastHomecomingCheckAt: now,
+    };
+    setGuildPet(cleared);
+    return { justArrived: false, pet: cleared };
+  }
+
+  const hallOfFame = getGuildPetHallOfFame(pet.guildId);
+  if (hallOfFame.length === 0) {
+    return { justArrived: false, pet };
+  }
+
+  // クールダウン中なら抽選しない
+  if (
+    pet.lastHomecomingCheckAt &&
+    now - pet.lastHomecomingCheckAt < HOMECOMING_CHECK_INTERVAL_MS
+  ) {
+    return { justArrived: false, pet };
+  }
+
+  if (rng() >= HOMECOMING_VISIT_CHANCE) {
+    const checked: GuildPetState = {
+      ...pet,
+      lastHomecomingCheckAt: now,
+    };
+    setGuildPet(checked);
+    return { justArrived: false, pet: checked };
+  }
+
+  const picked =
+    hallOfFame[Math.min(hallOfFame.length - 1, Math.floor(rng() * hallOfFame.length))];
+  const visit: GuildPetHomecomingVisit = {
+    generation: picked.generation,
+    name: picked.name,
+    species: picked.species,
+    isShiny: picked.isShiny,
+    evolutionRoute: picked.evolutionRoute,
+    startedAt: now,
+    endsAt: now + HOMECOMING_STAY_DURATION_MS,
+  };
+
+  const gainedXp = 25;
+  const nextXp = pet.xp + gainedXp;
+  const nextLevel = getPetLevelFromXp(nextXp);
+  const nextRoute = resolveEvolutionRouteOnLevel(pet, nextLevel);
+  const updated: GuildPetState = {
+    ...pet,
+    xp: nextXp,
+    level: nextLevel,
+    evolutionRoute: nextRoute,
+    happiness: clampStat(pet.happiness + 15),
+    visitingAlumni: visit,
+    lastHomecomingCheckAt: now,
+    lastActionBy: `第${picked.generation}世代 ${picked.name}`,
+    lastActionText: `🏡 お里帰り訪問！ (+${gainedXp} XP)`,
+    lastActionAt: now,
+  };
+  setGuildPet(updated);
+
+  const shinyNote = picked.isShiny ? " ✨色違い" : "";
+  const endUnix = Math.floor(visit.endsAt / 1000);
+  return {
+    justArrived: true,
+    visiting: visit,
+    pet: updated,
+    eventMessage: `🏡 **お里帰りサプライズ！！** 殿堂入りの **第${picked.generation}世代 ${picked.stageEmoji} ${picked.name}${shinyNote}** が遊びに来てくれました！（ご機嫌+15 / +${gainedXp} XP・<t:${endUnix}:R> まで滞在）`,
+  };
+}
+
 export function buildPetPersonalityEmbed(pet: GuildPetState): EmbedBuilder {
   const personality = determinePetPersonality(pet);
   const meta = PET_PERSONALITY_INFO[personality];
@@ -2844,11 +2951,15 @@ export async function handlePetButton(
     if (!anniv.celebrated) {
       setGuildPet(decayed);
     }
+    const homecoming = checkPetHomecomingVisit(anniv.pet);
+    const noticeParts = [anniv.eventMessage, homecoming.eventMessage].filter(
+      Boolean,
+    );
     await interaction.update({
       ...buildPetMessagePayload(
-        anniv.pet,
-        anniv.eventMessage,
-        anniv.celebrated ? "celebrate" : undefined,
+        homecoming.pet,
+        noticeParts.length > 0 ? noticeParts.join("\n\n") : undefined,
+        anniv.celebrated ? "celebrate" : homecoming.justArrived ? "play" : undefined,
       ),
       attachments: [],
     });
@@ -3068,10 +3179,15 @@ export async function handlePetButton(
     interaction.user.id,
     userName,
   );
-  const finalPet = anniv.pet;
-  const combinedNotice = anniv.celebrated
-    ? `${result.eventMessage}\n\n${anniv.eventMessage}`
-    : result.eventMessage;
+  const homecoming = checkPetHomecomingVisit(anniv.pet);
+  const finalPet = homecoming.pet;
+  const combinedNotice = [
+    result.eventMessage,
+    anniv.celebrated ? anniv.eventMessage : undefined,
+    homecoming.justArrived ? homecoming.eventMessage : undefined,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
   const effect: PetEffectKind = anniv.celebrated
     ? "celebrate"
     : result.evolved

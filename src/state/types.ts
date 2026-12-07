@@ -522,6 +522,16 @@ export type GuildPetPersonality =
 
 export type GuildPetWeatherCondition = "clear" | "cloudy" | "rain" | "snow";
 
+export interface GuildPetHomecomingVisit {
+  generation: number;
+  name: string;
+  species: GuildPetSpecies;
+  isShiny: boolean;
+  evolutionRoute?: GuildPetEvolutionRoute;
+  startedAt: number;
+  endsAt: number;
+}
+
 export interface GuildPetActionStats {
   feed?: number;
   play?: number;
@@ -603,6 +613,8 @@ export interface GuildPetState {
   weatherAreaKey?: string;
   weatherCondition?: GuildPetWeatherCondition;
   weatherUpdatedAt?: number;
+  visitingAlumni?: GuildPetHomecomingVisit;
+  lastHomecomingCheckAt?: number;
   unlockedRooms?: GuildPetRoomTheme[];
   unlockedAccessories?: GuildPetAccessory[];
   lastGiftDateByUser?: Record<string, string>; // userId -> "YYYY-MM-DD"

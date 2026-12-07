@@ -460,7 +460,32 @@ export interface GuildDailyActivityBucket {
   byUser: Record<string, { name: string; count: number }>;
 }
 
-export type GuildPetSpecies = "cat" | "dog" | "dragon" | "slime" | "penguin";
+export type GuildPetSpecies =
+  | "cat"
+  | "dog"
+  | "dragon"
+  | "slime"
+  | "penguin"
+  | "rabbit"
+  | "fox"
+  | "panda"
+  | "owl"
+  | "robot";
+
+export type GuildPetRoomTheme =
+  | "default"
+  | "tatami"
+  | "beach"
+  | "camp"
+  | "cyber";
+
+export type GuildPetAccessory =
+  | "none"
+  | "ribbon"
+  | "tophat"
+  | "sunglasses"
+  | "scarf"
+  | "flower";
 
 export interface GuildPetState {
   guildId: string;
@@ -472,6 +497,9 @@ export interface GuildPetState {
   happiness: number; // 0-100
   cleanliness: number; // 0-100
   lastDecayAt: number;
+  roomTheme?: GuildPetRoomTheme;
+  accessory?: GuildPetAccessory;
+  isShiny?: boolean;
   lastActionBy?: string;
   lastActionText?: string;
   lastActionAt?: number;

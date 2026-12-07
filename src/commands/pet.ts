@@ -8,10 +8,16 @@ import {
   applyPetDecay,
   buildPetMessagePayload,
   createInitialGuildPet,
+  PET_ACCESSORY_LABELS,
+  PET_ROOM_LABELS,
   PET_SPECIES_LABELS,
 } from "../discord/petManager.js";
 import { getGuildPet, removeGuildPet, setGuildPet } from "../state.js";
-import type { GuildPetSpecies } from "../state/types.js";
+import type {
+  GuildPetAccessory,
+  GuildPetRoomTheme,
+  GuildPetSpecies,
+} from "../state/types.js";
 import type { SlashCommand } from "./index.js";
 
 export const petCommand: SlashCommand = {
@@ -39,15 +45,57 @@ export const petCommand: SlashCommand = {
         .addStringOption((opt) =>
           opt
             .setName("species")
-            .setDescription("ペットの種類（省略時はネコ系）")
+            .setDescription("ペットの種類（全10種・5%でレア色違い誕生・省略時はネコ系）")
             .addChoices(
               { name: "🐱 ネコ系（→ ライオンキング）", value: "cat" },
               { name: "🐶 イヌ系（→ フェンリル）", value: "dog" },
               { name: "🐉 ドラゴン系（→ エンシェントドラゴン）", value: "dragon" },
               { name: "💧 スライム系（→ ゴールデンスライム）", value: "slime" },
               { name: "🐧 ペンギン系（→ エンペラーペンギン）", value: "penguin" },
+              { name: "🐰 ウサギ系（→ ムーンラビット）", value: "rabbit" },
+              { name: "🦊 キツネ系（→ 九尾の霊狐）", value: "fox" },
+              { name: "🐼 パンダ系（→ カンフーパンダ大師）", value: "panda" },
+              { name: "🦉 フクロウ系（→ 賢者アークオウル）", value: "owl" },
+              { name: "🤖 ロボ系（→ 銀河メカゴッド）", value: "robot" },
             )
             .setRequired(false),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("room")
+        .setDescription("ペットのお部屋テーマを模様替えします（時間帯で空も変化）")
+        .addStringOption((opt) =>
+          opt
+            .setName("theme")
+            .setDescription("お部屋テーマ")
+            .addChoices(
+              { name: "🏠 ナチュラルルーム", value: "default" },
+              { name: "🍵 和室（畳＆盆栽）", value: "tatami" },
+              { name: "🏖️ 南国ビーチ", value: "beach" },
+              { name: "🏕️ 星空キャンプ", value: "camp" },
+              { name: "🌃 サイバーネオン", value: "cyber" },
+            )
+            .setRequired(true),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("accessory")
+        .setDescription("ペットのアクセサリーを着せ替えます（孵化後に表示）")
+        .addStringOption((opt) =>
+          opt
+            .setName("item")
+            .setDescription("着せ替えるアクセサリー")
+            .addChoices(
+              { name: "外す（なし）", value: "none" },
+              { name: "🎀 リボン", value: "ribbon" },
+              { name: "🎩 シルクハット", value: "tophat" },
+              { name: "🕶️ サングラス", value: "sunglasses" },
+              { name: "🧣 マフラー", value: "scarf" },
+              { name: "🌸 花かんむり", value: "flower" },
+            )
+            .setRequired(true),
         ),
     )
     .addSubcommand((sub) =>
@@ -102,10 +150,14 @@ export const petCommand: SlashCommand = {
       const pet = createInitialGuildPet(interaction.guildId, name, species);
       setGuildPet(pet);
 
+      const shinyNotice = pet.isShiny
+        ? " 🌟 **超レア！色違いのタマゴが誕生しました！！**"
+        : "";
       await interaction.reply(
         buildPetMessagePayload(
           pet,
-          `🥚 **${pet.name}**（${PET_SPECIES_LABELS[species]}）をお迎えしました！みんなで育てよう！`,
+          `🥚 **${pet.name}**（${PET_SPECIES_LABELS[species]}）をお迎えしました！みんなで育てよう！${shinyNotice}`,
+          pet.isShiny ? "evolve" : undefined,
         ),
       );
       return;
@@ -118,6 +170,40 @@ export const petCommand: SlashCommand = {
           "🐾 このサーバーにはまだペットがいません。`/pet adopt name:<名前>` でお迎えしましょう！",
         flags: MessageFlags.Ephemeral,
       });
+      return;
+    }
+
+    if (sub === "room") {
+      const theme = interaction.options.getString(
+        "theme",
+        true,
+      ) as GuildPetRoomTheme;
+      const decayed = applyPetDecay(current);
+      const updated = { ...decayed, roomTheme: theme };
+      setGuildPet(updated);
+      await interaction.reply(
+        buildPetMessagePayload(
+          updated,
+          `🏠 お部屋を **${PET_ROOM_LABELS[theme]}** に模様替えしました！`,
+          "clean",
+        ),
+      );
+      return;
+    }
+
+    if (sub === "accessory") {
+      const item = interaction.options.getString(
+        "item",
+        true,
+      ) as GuildPetAccessory;
+      const decayed = applyPetDecay(current);
+      const updated = { ...decayed, accessory: item };
+      setGuildPet(updated);
+      const note =
+        item === "none"
+          ? "アクセサリーを外しました。"
+          : `✨ **${PET_ACCESSORY_LABELS[item]}** を装備しました！（タマゴから孵化すると表示されます）`;
+      await interaction.reply(buildPetMessagePayload(updated, note));
       return;
     }
 

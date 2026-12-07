@@ -16,9 +16,14 @@ import {
   PET_IMAGE_WIDTH,
   renderPetCardPng,
   resolvePetMood,
+  resolvePetTimeOfDay,
 } from "../src/discord/petRenderer.js";
 import { getGuildPet, removeGuildPet, setGuildPet } from "../src/state.js";
-import type { GuildPetSpecies } from "../src/state/types.js";
+import type {
+  GuildPetAccessory,
+  GuildPetRoomTheme,
+  GuildPetSpecies,
+} from "../src/state/types.js";
 
 describe("petManager", () => {
   it("レベル計算と4段階進化テーブルが正しく動作する", () => {
@@ -106,24 +111,59 @@ describe("petManager", () => {
     }
   });
 
-  it("全5種族×4段階進化および各コンディションで有効な512x288 PNGビジュアルカードを生成できる", () => {
+  it("全10種族×4段階進化・5部屋テーマ・4時間帯・5アクセサリー・色違いで有効な512x288 PNGを生成できる", () => {
     const speciesList: GuildPetSpecies[] = [
       "cat",
       "dog",
       "dragon",
       "slime",
       "penguin",
+      "rabbit",
+      "fox",
+      "panda",
+      "owl",
+      "robot",
     ];
+    const themes: GuildPetRoomTheme[] = [
+      "default",
+      "tatami",
+      "beach",
+      "camp",
+      "cyber",
+    ];
+    const accessories: GuildPetAccessory[] = [
+      "none",
+      "ribbon",
+      "tophat",
+      "sunglasses",
+      "scarf",
+      "flower",
+    ];
+    const times = [
+      new Date(2026, 11, 7, 7, 0, 0),  // morning
+      new Date(2026, 11, 7, 13, 0, 0), // day
+      new Date(2026, 11, 7, 17, 0, 0), // evening
+      new Date(2026, 11, 7, 22, 0, 0), // night
+    ];
+    assert.equal(resolvePetTimeOfDay(times[0]), "morning");
+    assert.equal(resolvePetTimeOfDay(times[1]), "day");
+    assert.equal(resolvePetTimeOfDay(times[2]), "evening");
+    assert.equal(resolvePetTimeOfDay(times[3]), "night");
+
     const levels = [1, 3, 7, 15];
     const pngSig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
-    for (const species of speciesList) {
+    for (let i = 0; i < speciesList.length; i++) {
+      const species = speciesList[i];
       for (const level of levels) {
         const pet = {
-          ...createInitialGuildPet("g-render", "テスト", species),
+          ...createInitialGuildPet("g-render", "テスト", species, Date.now(), () => 0.01),
           level,
+          roomTheme: themes[i % themes.length],
+          accessory: accessories[i % accessories.length],
         };
-        const png = renderPetCardPng(pet, "play");
+        assert.equal(pet.isShiny, true);
+        const png = renderPetCardPng(pet, "play", times[i % times.length]);
         assert.equal(png.subarray(0, 8).equals(pngSig), true);
         assert.equal(png.readUInt32BE(16), PET_IMAGE_WIDTH);
         assert.equal(png.readUInt32BE(20), PET_IMAGE_HEIGHT);
@@ -131,19 +171,20 @@ describe("petManager", () => {
     }
 
     const hungryPet = {
-      ...createInitialGuildPet("g-mood", "おなか", "cat"),
+      ...createInitialGuildPet("g-mood", "おなか", "cat", Date.now(), () => 0.9),
       level: 5,
       hunger: 10,
     };
+    assert.equal(hungryPet.isShiny, false);
     assert.equal(resolvePetMood(hungryPet), "hungry");
     const dirtyPet = {
-      ...createInitialGuildPet("g-mood", "よごれ", "dog"),
+      ...createInitialGuildPet("g-mood", "よごれ", "dog", Date.now(), () => 0.9),
       level: 5,
       cleanliness: 15,
     };
     assert.equal(resolvePetMood(dirtyPet), "dirty");
     const sulkyPet = {
-      ...createInitialGuildPet("g-mood", "すね", "slime"),
+      ...createInitialGuildPet("g-mood", "すね", "slime", Date.now(), () => 0.9),
       level: 5,
       happiness: 10,
     };

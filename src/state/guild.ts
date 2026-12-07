@@ -9,6 +9,8 @@ import type {
   GuildCoinUserEntry,
   GuildDailyActivityBucket,
   GuildEventEntry,
+  GuildPetAccessory,
+  GuildPetRoomTheme,
   GuildPetSpecies,
   GuildPetState,
   GuildQuoteConfig,
@@ -1207,6 +1209,26 @@ registerStateSlice({
         "dragon",
         "slime",
         "penguin",
+        "rabbit",
+        "fox",
+        "panda",
+        "owl",
+        "robot",
+      ]);
+      const validThemes = new Set<GuildPetRoomTheme>([
+        "default",
+        "tatami",
+        "beach",
+        "camp",
+        "cyber",
+      ]);
+      const validAccessories = new Set<GuildPetAccessory>([
+        "none",
+        "ribbon",
+        "tophat",
+        "sunglasses",
+        "scarf",
+        "flower",
       ]);
       for (const [guildId, p] of Object.entries(parsed.guildPets)) {
         if (
@@ -1252,6 +1274,17 @@ registerStateSlice({
                 : 80,
             lastDecayAt:
               typeof p.lastDecayAt === "number" ? p.lastDecayAt : Date.now(),
+            roomTheme:
+              typeof p.roomTheme === "string" &&
+              validThemes.has(p.roomTheme as GuildPetRoomTheme)
+                ? (p.roomTheme as GuildPetRoomTheme)
+                : "default",
+            accessory:
+              typeof p.accessory === "string" &&
+              validAccessories.has(p.accessory as GuildPetAccessory)
+                ? (p.accessory as GuildPetAccessory)
+                : "none",
+            isShiny: Boolean(p.isShiny),
             lastActionBy:
               typeof p.lastActionBy === "string" ? p.lastActionBy : undefined,
             lastActionText:

@@ -8,7 +8,12 @@ import {
   type ButtonInteraction,
 } from "discord.js";
 import { getGuildPet, setGuildPet } from "../state.js";
-import type { GuildPetSpecies, GuildPetState } from "../state/types.js";
+import type {
+  GuildPetAccessory,
+  GuildPetRoomTheme,
+  GuildPetSpecies,
+  GuildPetState,
+} from "../state/types.js";
 import { renderPetCardPng, type PetEffectKind } from "./petRenderer.js";
 
 export const PET_BUTTON_PREFIX = "pet:";
@@ -30,7 +35,31 @@ export const PET_SPECIES_LABELS: Record<GuildPetSpecies, string> = {
   dragon: "ドラゴン系",
   slime: "スライム系",
   penguin: "ペンギン系",
+  rabbit: "ウサギ系",
+  fox: "キツネ系",
+  panda: "パンダ系",
+  owl: "フクロウ系",
+  robot: "ロボ系",
 };
+
+export const PET_ROOM_LABELS: Record<GuildPetRoomTheme, string> = {
+  default: "🏠 ナチュラルルーム",
+  tatami: "🍵 和室（畳＆盆栽）",
+  beach: "🏖️ 南国ビーチ",
+  camp: "🏕️ 星空キャンプ",
+  cyber: "🌃 サイバーネオン",
+};
+
+export const PET_ACCESSORY_LABELS: Record<GuildPetAccessory, string> = {
+  none: "なし",
+  ribbon: "🎀 リボン",
+  tophat: "🎩 シルクハット",
+  sunglasses: "🕶️ サングラス",
+  scarf: "🧣 マフラー",
+  flower: "🌸 花かんむり",
+};
+
+export const SHINY_SPAWN_RATE = 0.05;
 
 const PET_EVOLUTIONS: Record<GuildPetSpecies, PetStageInfo[]> = {
   cat: [
@@ -62,6 +91,36 @@ const PET_EVOLUTIONS: Record<GuildPetSpecies, PetStageInfo[]> = {
     { stage: 1, minLevel: 3, emoji: "🐣", title: "ヒナペンギン" },
     { stage: 2, minLevel: 7, emoji: "🐧", title: "おとなペンギン" },
     { stage: 3, minLevel: 15, emoji: "👑", title: "エンペラーペンギン" },
+  ],
+  rabbit: [
+    { stage: 0, minLevel: 1, emoji: "🥚", title: "ふわふわタマゴ" },
+    { stage: 1, minLevel: 3, emoji: "🐰", title: "こウサギ" },
+    { stage: 2, minLevel: 7, emoji: "🐇", title: "ぴょんウサギ" },
+    { stage: 3, minLevel: 15, emoji: "🌙", title: "月光のムーンラビット" },
+  ],
+  fox: [
+    { stage: 0, minLevel: 1, emoji: "🥚", title: "紅葉のタマゴ" },
+    { stage: 1, minLevel: 3, emoji: "🦊", title: "こギツネ" },
+    { stage: 2, minLevel: 7, emoji: "🔥", title: "きつねび" },
+    { stage: 3, minLevel: 15, emoji: "✨", title: "九尾の霊狐" },
+  ],
+  panda: [
+    { stage: 0, minLevel: 1, emoji: "🥚", title: "白黒のタマゴ" },
+    { stage: 1, minLevel: 3, emoji: "🐼", title: "こパンダ" },
+    { stage: 2, minLevel: 7, emoji: "🎋", title: "ささパンダ" },
+    { stage: 3, minLevel: 15, emoji: "🥋", title: "カンフーパンダ大師" },
+  ],
+  owl: [
+    { stage: 0, minLevel: 1, emoji: "🥚", title: "森のタマゴ" },
+    { stage: 1, minLevel: 3, emoji: "🐣", title: "ヒナフクロウ" },
+    { stage: 2, minLevel: 7, emoji: "🦉", title: "もりフクロウ" },
+    { stage: 3, minLevel: 15, emoji: "🔮", title: "賢者アークオウル" },
+  ],
+  robot: [
+    { stage: 0, minLevel: 1, emoji: "🥚", title: "メタルカプセル" },
+    { stage: 1, minLevel: 3, emoji: "🤖", title: "プチボット" },
+    { stage: 2, minLevel: 7, emoji: "🦾", title: "ギアロボ" },
+    { stage: 3, minLevel: 15, emoji: "🚀", title: "銀河メカゴッド" },
   ],
 };
 
@@ -114,6 +173,7 @@ export function createInitialGuildPet(
   name: string,
   species: GuildPetSpecies,
   now = Date.now(),
+  rng: () => number = Math.random,
 ): GuildPetState {
   return {
     guildId,
@@ -125,6 +185,9 @@ export function createInitialGuildPet(
     happiness: 80,
     cleanliness: 90,
     lastDecayAt: now,
+    roomTheme: "default",
+    accessory: "none",
+    isShiny: rng() < SHINY_SPAWN_RATE,
     careCounts: {},
     createdAt: now,
   };
@@ -311,15 +374,20 @@ export function buildPetEmbed(
         ? 0xf1c40f
         : 0x57f287;
 
+  const shinyBadge = pet.isShiny ? " ✨色違い" : "";
+  const roomLabel = PET_ROOM_LABELS[pet.roomTheme ?? "default"];
+  const accLabel = PET_ACCESSORY_LABELS[pet.accessory ?? "none"];
+
   return new EmbedBuilder()
     .setColor(color)
-    .setTitle(`${stage.emoji} ${pet.name}（${stage.title}）`)
+    .setTitle(`${stage.emoji} ${pet.name}（${stage.title}）${shinyBadge}`)
     .setDescription(
       [
         notice ? `> ${notice}\n` : "",
         getPetMoodMessage(pet),
         "",
-        `• **種族**: ${PET_SPECIES_LABELS[pet.species]} / **Lv.${pet.level}**（${evoText}）`,
+        `• **種族**: ${PET_SPECIES_LABELS[pet.species]}${shinyBadge} / **Lv.${pet.level}**（${evoText}）`,
+        `• **お部屋**: ${roomLabel} / **装備**: ${accLabel}`,
         `• **成長XP**: \`${buildGauge(xpRatio, 10).slice(0, 10)}\` ${pet.xp} XP（次まであと ${Math.max(0, nextLvXp - pet.xp)} XP）`,
         lastActionLine,
       ]

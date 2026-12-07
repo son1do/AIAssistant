@@ -128,6 +128,15 @@ describe("petManager", () => {
 
       const embed = buildPetEmbed(evoRes.pet, evoRes.eventMessage).toJSON();
       assert.ok(embed.title?.includes("たまごっち"));
+      assert.ok(
+        embed.fields?.some(
+          (f) =>
+            f.name.includes("関連コマンド") &&
+            f.value.includes("/pet talk") &&
+            f.value.includes("/pet color") &&
+            f.value.includes("/pet gallery"),
+        ),
+      );
       for (const f of embed.fields ?? []) {
         assert.ok(f.value.length <= 1024);
       }

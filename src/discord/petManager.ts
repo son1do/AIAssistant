@@ -945,6 +945,15 @@ export function buildPetEmbed(
         name: "🏅 お世話ランキング Top 3",
         value: carerText,
       },
+      {
+        name: "📖 関連コマンド",
+        value: [
+          "• **交流・遊ぶ**: `/pet talk` `/pet game` `/pet gift`",
+          "• **育成・冒険**: `/pet adventure` `/pet treat` `/pet achievements`",
+          "• **着せ替え**: `/pet room` `/pet color` `/pet accessory` `/pet decor` `/pet buddy` `/pet season`",
+          "• **記録・管理**: `/pet gallery` `/pet graduate` `/pet rename`",
+        ].join("\n"),
+      },
     )
     .setFooter({
       text: "みんなで交代でお世話しよう！（1人あたり30秒クールダウン）",

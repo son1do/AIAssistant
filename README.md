@@ -196,3 +196,5 @@ docker compose up -d --build
 - `npm run typecheck`（TypeScript 型チェック）
 - `npm test`（ユニットテスト全件）
 - `npm run build`（本番ビルド確認）
+
+あわせて `.github/dependabot.yml` により、npm パッケージと GitHub Actions の更新を毎週月曜 9:00（JST）に自動 PR 化します。

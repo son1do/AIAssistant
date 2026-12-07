@@ -45,6 +45,7 @@ import {
   renderPetCardPng,
   resolveEffectiveSeason,
   resolvePetMood,
+  resolvePetSpeechBubbleText,
   resolvePetTimeOfDay,
 } from "../src/discord/petRenderer.js";
 import {
@@ -1248,6 +1249,38 @@ describe("petManager", () => {
     } finally {
       removeGuildPet(guildId);
       clearGuildPetHallOfFame(guildId);
+    }
+  });
+
+  it("レトロゲーム風ドット吹き出しセリフが状態・アクション別に選定されGIFに合成される", () => {
+    const base = {
+      ...createInitialGuildPet("guild-bubble", "ドットまる", "cat", 1_700_000_000_000, () => 0.9),
+      level: 5,
+    };
+
+    assert.equal(resolvePetSpeechBubbleText(base, "hungry"), "おなかすいた");
+    assert.equal(resolvePetSpeechBubbleText(base, "normal", "play"), "ヤッター!");
+    assert.equal(resolvePetSpeechBubbleText(base, "normal", "feed"), "おいしー!");
+    assert.equal(resolvePetSpeechBubbleText(base, "normal", "clean"), "ピカピカ!");
+    assert.equal(resolvePetSpeechBubbleText(base, "normal", "celebrate"), "おめでとう!");
+    assert.equal(
+      resolvePetSpeechBubbleText({ ...base, isSick: true }, "normal"),
+      "ゴホッ…",
+    );
+    assert.equal(
+      resolvePetSpeechBubbleText(base, "normal", undefined, true),
+      "すやすや…",
+    );
+    assert.equal(
+      resolvePetSpeechBubbleText({ ...base, weatherCondition: "snow" }, "normal"),
+      "ゆきだるま!",
+    );
+
+    // 吹き出し合成済みGIFが全アクションで正常生成される
+    for (const effect of [undefined, "feed", "play", "clean", "celebrate"] as const) {
+      const gif = renderPetCardGif(base, effect);
+      assert.equal(gif.subarray(0, 6).toString("ascii"), "GIF89a");
+      assert.equal(gif[gif.length - 1], 0x3b);
     }
   });
 });

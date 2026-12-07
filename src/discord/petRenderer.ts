@@ -2046,6 +2046,150 @@ function drawEvolutionRouteAura(
   }
 }
 
+const PIXEL_GLYPHS_5X5: Record<string, string[]> = {
+  // ひらがな
+  お: ["..#..", "#####", ".#.#.", "#..#.", ".##.#"],
+  な: [".#...", "###.#", ".#..#", "#.##.", "..##."],
+  か: [".#...", "####.", ".#..#", ".#.#.", "#..#."],
+  す: ["..#..", "#####", "..##.", "..##.", ".#..."],
+  い: ["#...#", "#...#", "#...#", "#..#.", ".##.."],
+  た: [".#...", "####.", ".#..#", "#..##", "#...."],
+  し: [".#...", ".#...", ".#...", ".#..#", "..##."],
+  ん: [".#...", ".#...", "#.##.", "#..#.", "#..##"],
+  め: [".#.#.", "#.###", "#.#.#", "#.#.#", ".#.#."],
+  で: ["#####", "...#.", "..#.#", "..#..", "...##"],
+  と: [".#...", ".#.#.", ".##..", ".#...", "..###"],
+  う: [".###.", ".....", ".###.", "....#", ".###."],
+  や: [".#.#.", "#####", ".#..#", ".#.#.", "..#.."],
+  そ: ["###..", "..#..", "#####", "..#..", "...##"],
+  じ: [".#.#.", ".#...", ".#...", ".#..#", "..##."],
+  て: ["#####", "...#.", "..#..", "..#..", "...##"],
+  あ: ["..#..", "#####", "..#.#", ".#.#.", ".##.#"],
+  ぼ: ["#.#.#", "#####", "#.#..", "#.##.", "#.##."],
+  け: ["#..#.", "#.###", "#..#.", "#..#.", ".#.#."],
+  ち: ["..#..", "#####", ".###.", "...#.", ".##.."],
+  ゅ: [".....", ".#.#.", ".###.", ".#.#.", "..###"],
+  せ: [".#.#.", "#####", ".#.#.", ".#...", "..###"],
+  ぱ: ["#.#.#", "#.###", "#..#.", "#.##.", "#.##."],
+  だ: [".#.#.", "####.", ".#..#", "#..##", "#...."],
+  ゆ: [".#.#.", "#.###", "#.#.#", "#.##.", "...#."],
+  き: ["#####", "..#..", "#####", "...#.", ".##.."],
+  る: [".###.", "...#.", "..##.", "#..#.", ".##.."],
+  ま: ["#####", "..#..", "#####", ".##..", ".##.#"],
+  ふ: ["..#..", ".###.", "....#", "#.#.#", ".#.#."],
+  り: ["#..#.", "#..#.", "#..#.", "...#.", "..#.."],
+  さ: ["#####", "..#..", ".###.", "#....", ".###."],
+  こ: [".###.", ".....", ".....", "#...#", ".###."],
+  げ: ["#.#.#", "#.###", "#..#.", "#..#.", ".#.#."],
+  よ: ["..#..", "..###", "..#..", ".##..", ".##.#"],
+  わ: [".#...", "####.", ".#..#", "#...#", "#..#."],
+  // カタカナ
+  ヤ: [".#...", "#####", ".#.#.", "..#..", "..#.."],
+  ッ: [".....", "#.#.#", "...#.", "..#..", ".#..."],
+  タ: [".###.", "#..#.", ".##..", "..#..", ".#..."],
+  ピ: ["#..#.", "####.", "#....", "#....", ".###."],
+  カ: ["..#..", "#####", "..#.#", ".#..#", "#..#."],
+  ゴ: ["###.#", "...#.", "...#.", "...#.", "####."],
+  ホ: ["..#..", "#####", "..#..", "#.#.#", "#.#.#"],
+  キ: ["#####", "..#..", "#####", "..#..", "..#.."],
+  // 記号
+  "!": ["..#..", "..#..", "..#..", ".....", "..#.."],
+  "ー": [".....", ".....", "#####", ".....", "....."],
+  "…": [".....", ".....", "#.#.#", ".....", "....."],
+  " ": [".....", ".....", ".....", ".....", "....."],
+};
+
+export function resolvePetSpeechBubbleText(
+  pet: GuildPetState,
+  mood: PetMood,
+  effect?: PetEffectKind,
+  isSleeping = false,
+): string {
+  const stage = resolveStageFromLevel(pet.level);
+  if (effect === "celebrate") return "おめでとう!";
+  if (effect === "evolve") return "しんかした!";
+  if (effect === "feed") return "おいしー!";
+  if (effect === "play") return "ヤッター!";
+  if (effect === "clean") return "ピカピカ!";
+  if (pet.isSick) return "ゴホッ…";
+  if (isSleeping) return "すやすや…";
+  if (pet.activeAdventure) return "ぼうけんちゅう!";
+  if (pet.visitingAlumni) return "せんぱいだ!";
+  if (pet.weatherCondition === "rain") return "あめふり!";
+  if (pet.weatherCondition === "snow") return "ゆきだるま!";
+  if (stage === 0) return "ピキッ…";
+  if (mood === "hungry") return "おなかすいた";
+  if (mood === "dirty") return "そうじして";
+  if (mood === "sulky") return "あそんでー";
+  if (mood === "ecstatic") return "さいこう!";
+  return "げんきだよ!";
+}
+
+function drawSpeechBubble(
+  canvas: PixelCanvas,
+  text: string,
+  animFrame: number,
+): void {
+  const chars = Array.from(text).slice(0, 9);
+  if (chars.length === 0) return;
+
+  const charW = 5;
+  const charGap = 1;
+  const textW = chars.length * (charW + charGap) - charGap;
+  const padX = 4;
+  const padY = 2;
+  const boxW = textW + padX * 2;
+  const boxH = 5 + padY * 2; // 9px
+
+  const bx = Math.max(6, Math.min(LOGICAL_W - boxW - 6, Math.floor((LOGICAL_W - boxW) / 2)));
+  const by = 5 + (animFrame % 2 === 0 ? 0 : 1);
+
+  const bg: RGBA = [254, 253, 246, 245];
+  const border: RGBA = [44, 38, 56, 255];
+  const ink: RGBA = [44, 38, 56, 255];
+
+  // レトロゲーム風ドット吹き出し本体（角丸1px欠け）
+  canvas.fillRect(bx + 1, by, boxW - 2, boxH, bg);
+  canvas.fillRect(bx, by + 1, boxW, boxH - 2, bg);
+  // 外枠
+  canvas.fillRect(bx + 1, by, boxW - 2, 1, border);
+  canvas.fillRect(bx + 1, by + boxH - 1, boxW - 2, 1, border);
+  canvas.fillRect(bx, by + 1, 1, boxH - 2, border);
+  canvas.fillRect(bx + boxW - 1, by + 1, 1, boxH - 2, border);
+
+  // 吹き出しのしっぽ（ペット側・中央下向き）
+  const tailX = Math.floor(LOGICAL_W / 2) - 1;
+  canvas.fillRect(tailX, by + boxH - 1, 3, 1, bg);
+  canvas.fillRect(tailX - 1, by + boxH, 1, 1, border);
+  canvas.fillRect(tailX, by + boxH, 3, 1, bg);
+  canvas.fillRect(tailX + 3, by + boxH, 1, 1, border);
+  canvas.fillRect(tailX, by + boxH + 1, 1, 1, border);
+  canvas.fillRect(tailX + 1, by + boxH + 1, 1, 1, bg);
+  canvas.fillRect(tailX + 2, by + boxH + 1, 1, 1, border);
+  canvas.fillRect(tailX + 1, by + boxH + 2, 1, 1, border);
+
+  // 5x5 ドット文字描画
+  let cursorX = bx + padX;
+  const textY = by + padY;
+  for (const ch of chars) {
+    const glyph = PIXEL_GLYPHS_5X5[ch];
+    if (glyph) {
+      for (let gy = 0; gy < glyph.length; gy++) {
+        const row = glyph[gy];
+        for (let gx = 0; gx < row.length; gx++) {
+          if (row[gx] === "#") {
+            canvas.setPixel(cursorX + gx, textY + gy, ink);
+          }
+        }
+      }
+    } else {
+      // 未登録文字は小さなドットで表現
+      canvas.fillRect(cursorX + 1, textY + 2, 2, 2, ink);
+    }
+    cursorX += charW + charGap;
+  }
+}
+
 function drawVisitingAlumni(
   canvas: PixelCanvas,
   alumni: GuildPetHomecomingVisit | undefined,
@@ -2315,6 +2459,8 @@ function renderPetFrameCanvas(
   drawWeatherEventOverlay(canvas, pet.weatherCondition, petX, petY, stage, frame);
   drawSeasonOverlay(canvas, effectiveSeason, frame);
   drawStatusEffects(canvas, mood, isShiny, effect, frame);
+  const bubbleText = resolvePetSpeechBubbleText(pet, mood, effect, isSleeping);
+  drawSpeechBubble(canvas, bubbleText, frame);
   drawCardFrame(canvas, pet.frame ?? "none", frame);
 
   return canvas;

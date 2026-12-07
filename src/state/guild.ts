@@ -14,6 +14,7 @@ import type {
   GuildPetAdventureState,
   GuildPetBuddy,
   GuildPetDecor,
+  GuildPetHallOfFameEntry,
   GuildPetRoomTheme,
   GuildPetSeason,
   GuildPetSpecies,
@@ -596,6 +597,30 @@ export function removeGuildPet(guildId: string): boolean {
   return deleted;
 }
 
+// --- サーバー共有ペット 殿堂入りギャラリー (/pet gallery) ---
+const guildPetHallOfFameStore = new Map<string, GuildPetHallOfFameEntry[]>();
+
+export function getGuildPetHallOfFame(
+  guildId: string,
+): GuildPetHallOfFameEntry[] {
+  return (guildPetHallOfFameStore.get(guildId) ?? []).map((e) => ({ ...e }));
+}
+
+export function addGuildPetHallOfFame(
+  guildId: string,
+  entry: GuildPetHallOfFameEntry,
+): void {
+  const list = [...(guildPetHallOfFameStore.get(guildId) ?? []), { ...entry }];
+  guildPetHallOfFameStore.set(guildId, list);
+  persistState();
+}
+
+export function clearGuildPetHallOfFame(guildId: string): void {
+  if (guildPetHallOfFameStore.delete(guildId)) {
+    persistState();
+  }
+}
+
 // --- サーバー内通貨＆ガチャ (/coin / /gacha) ---
 const guildCoinStore = new Map<string, Record<string, GuildCoinUserEntry>>();
 
@@ -769,6 +794,7 @@ registerStateSlice({
     botPresence: botPresenceConfig,
     guildActivityDaily: Object.fromEntries(guildActivityDailyStore),
     guildPets: Object.fromEntries(guildPetStore),
+    guildPetHallOfFame: Object.fromEntries(guildPetHallOfFameStore),
     guildCoins: Object.fromEntries(guildCoinStore),
     guildSuggestConfigs: Object.fromEntries(guildSuggestConfigStore),
     guildSuggestions: Object.fromEntries(guildSuggestionStore),
@@ -1419,6 +1445,81 @@ registerStateSlice({
             careCounts,
             createdAt: typeof p.createdAt === "number" ? p.createdAt : Date.now(),
           });
+        }
+      }
+    }
+
+    if (
+      parsed.guildPetHallOfFame &&
+      typeof parsed.guildPetHallOfFame === "object"
+    ) {
+      const validSpecies = new Set<GuildPetSpecies>([
+        "cat",
+        "dog",
+        "dragon",
+        "slime",
+        "penguin",
+        "rabbit",
+        "fox",
+        "panda",
+        "owl",
+        "robot",
+      ]);
+      for (const [guildId, list] of Object.entries(parsed.guildPetHallOfFame)) {
+        if (!Array.isArray(list)) continue;
+        const valid: GuildPetHallOfFameEntry[] = [];
+        for (const e of list) {
+          if (
+            e &&
+            typeof e === "object" &&
+            typeof e.name === "string" &&
+            typeof e.species === "string" &&
+            validSpecies.has(e.species as GuildPetSpecies)
+          ) {
+            valid.push({
+              generation:
+                typeof e.generation === "number" && e.generation >= 1
+                  ? Math.floor(e.generation)
+                  : valid.length + 1,
+              name: e.name,
+              species: e.species as GuildPetSpecies,
+              stageTitle:
+                typeof e.stageTitle === "string" ? e.stageTitle : "最終進化",
+              stageEmoji:
+                typeof e.stageEmoji === "string" ? e.stageEmoji : "👑",
+              level:
+                typeof e.level === "number" && e.level >= 1
+                  ? Math.floor(e.level)
+                  : 15,
+              xp: typeof e.xp === "number" && e.xp >= 0 ? Math.floor(e.xp) : 0,
+              isShiny: Boolean(e.isShiny),
+              daysTogether:
+                typeof e.daysTogether === "number" && e.daysTogether >= 1
+                  ? Math.floor(e.daysTogether)
+                  : 1,
+              totalCare:
+                typeof e.totalCare === "number" && e.totalCare >= 0
+                  ? Math.floor(e.totalCare)
+                  : 0,
+              adventureCount:
+                typeof e.adventureCount === "number" && e.adventureCount >= 0
+                  ? Math.floor(e.adventureCount)
+                  : 0,
+              mvpCarerName:
+                typeof e.mvpCarerName === "string" ? e.mvpCarerName : undefined,
+              mvpCarerCount:
+                typeof e.mvpCarerCount === "number"
+                  ? Math.floor(e.mvpCarerCount)
+                  : undefined,
+              adoptedAt:
+                typeof e.adoptedAt === "number" ? e.adoptedAt : Date.now(),
+              graduatedAt:
+                typeof e.graduatedAt === "number" ? e.graduatedAt : Date.now(),
+            });
+          }
+        }
+        if (valid.length > 0) {
+          guildPetHallOfFameStore.set(guildId, valid);
         }
       }
     }

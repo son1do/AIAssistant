@@ -564,6 +564,24 @@ export interface GuildPetState {
   createdAt: number;
 }
 
+export interface GuildPetHallOfFameEntry {
+  generation: number;
+  name: string;
+  species: GuildPetSpecies;
+  stageTitle: string;
+  stageEmoji: string;
+  level: number;
+  xp: number;
+  isShiny: boolean;
+  daysTogether: number;
+  totalCare: number;
+  adventureCount: number;
+  mvpCarerName?: string;
+  mvpCarerCount?: number;
+  adoptedAt: number;
+  graduatedAt: number;
+}
+
 export interface GuildCoinUserEntry {
   userId: string;
   userName: string;
@@ -663,6 +681,7 @@ export interface PersistedState {
   botPresence?: BotPresenceConfig;
   guildActivityDaily?: Record<string, Record<string, GuildDailyActivityBucket>>;
   guildPets?: Record<string, GuildPetState>;
+  guildPetHallOfFame?: Record<string, GuildPetHallOfFameEntry[]>;
   guildCoins?: Record<string, Record<string, GuildCoinUserEntry>>;
   guildSuggestConfigs?: Record<string, GuildSuggestConfig>;
   guildSuggestions?: Record<string, GuildSuggestionEntry>;

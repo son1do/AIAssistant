@@ -10,7 +10,10 @@ import {
 import { generateWithRetry } from "../gemini.js";
 import {
   addGuildCoins,
+  addGuildPetHallOfFame,
   getGuildPet,
+  getGuildPetHallOfFame,
+  removeGuildPet,
   setGuildPet,
   upsertGuildCoinUser,
 } from "../state.js";
@@ -19,6 +22,7 @@ import type {
   GuildPetAdventureCourse,
   GuildPetBuddy,
   GuildPetDecor,
+  GuildPetHallOfFameEntry,
   GuildPetRoomTheme,
   GuildPetSeason,
   GuildPetSpecies,
@@ -1418,6 +1422,112 @@ export function buildPetGameComponents(
         .setStyle(ButtonStyle.Danger),
     ),
   ];
+}
+
+export const PET_GRADUATE_MIN_LEVEL = 15;
+
+export interface PetGraduateResult {
+  ok: boolean;
+  reason?: string;
+  entry?: GuildPetHallOfFameEntry;
+}
+
+export function graduateGuildPet(
+  pet: GuildPetState,
+  now = Date.now(),
+): PetGraduateResult {
+  if (pet.level < PET_GRADUATE_MIN_LEVEL) {
+    return {
+      ok: false,
+      reason: `殿堂入り（卒業）は最終進化（**Lv.${PET_GRADUATE_MIN_LEVEL}**）到達後に実行できます（現在 **Lv.${pet.level}**）。もう少し育ててあげよう！`,
+    };
+  }
+
+  const stage = getPetStageInfo(pet.species, pet.level);
+  const existing = getGuildPetHallOfFame(pet.guildId);
+  const generation = existing.length + 1;
+  const totalCare = Object.values(pet.careCounts).reduce(
+    (sum, c) => sum + c.count,
+    0,
+  );
+  const topCarer = Object.values(pet.careCounts).sort(
+    (a, b) => b.count - a.count,
+  )[0];
+  const daysTogether = Math.max(
+    1,
+    Math.floor((now - pet.createdAt) / (24 * 60 * 60 * 1000)) + 1,
+  );
+
+  const entry: GuildPetHallOfFameEntry = {
+    generation,
+    name: pet.name,
+    species: pet.species,
+    stageTitle: stage.title,
+    stageEmoji: stage.emoji,
+    level: pet.level,
+    xp: pet.xp,
+    isShiny: Boolean(pet.isShiny),
+    daysTogether,
+    totalCare,
+    adventureCount: pet.adventureCount ?? 0,
+    mvpCarerName: topCarer?.name,
+    mvpCarerCount: topCarer?.count,
+    adoptedAt: pet.createdAt,
+    graduatedAt: now,
+  };
+
+  addGuildPetHallOfFame(pet.guildId, entry);
+  removeGuildPet(pet.guildId);
+
+  return { ok: true, entry };
+}
+
+export function buildPetGalleryEmbed(
+  guildName: string,
+  guildId: string,
+  currentPet?: GuildPetState,
+): EmbedBuilder {
+  const list = getGuildPetHallOfFame(guildId);
+  const currentGen = list.length + 1;
+
+  const lines =
+    list.length > 0
+      ? [...list]
+          .reverse()
+          .slice(0, 12)
+          .map((e) => {
+            const shiny = e.isShiny ? " ✨色違い" : "";
+            const mvp = e.mvpCarerName
+              ? ` / MVP: **${e.mvpCarerName}**(${e.mvpCarerCount ?? 0}回)`
+              : "";
+            const gradUnix = Math.floor(e.graduatedAt / 1000);
+            return `🏆 **第${e.generation}世代** ${e.stageEmoji} **${e.name}**（${e.stageTitle}${shiny}）\n　└ Lv.${e.level} / ${e.daysTogether}日間 / お世話 ${e.totalCare}回 / 冒険 ${e.adventureCount}回${mvp}・<t:${gradUnix}:D>卒業`;
+          })
+      : [
+          "まだ殿堂入りしたペットはいません。",
+          `現在のペットを最終進化（**Lv.${PET_GRADUATE_MIN_LEVEL}**）まで育てると、\`/pet graduate\` で殿堂入り＆2代目へバトンタッチできます！`,
+        ];
+
+  const embed = new EmbedBuilder()
+    .setColor(0xf1c40f)
+    .setTitle(`🏛️ ${guildName} 歴代ペット殿堂入りギャラリー（全 ${list.length} 世代）`)
+    .setDescription(lines.join("\n\n").slice(0, 4000))
+    .setTimestamp();
+
+  if (currentPet) {
+    const stage = getPetStageInfo(currentPet.species, currentPet.level);
+    embed.addFields({
+      name: `🐾 現在育成中（第${currentGen}世代）`,
+      value: `${stage.emoji} **${currentPet.name}**（${stage.title}${currentPet.isShiny ? " ✨色違い" : ""} / **Lv.${currentPet.level}**・${currentPet.xp} XP）`,
+    });
+  } else {
+    embed.addFields({
+      name: `🥚 次の世代（第${currentGen}世代）`,
+      value: "`/pet adopt` で新しいタマゴをお迎えできます！",
+    });
+  }
+
+  return embed;
 }
 
 export function buildPetAchievementsEmbed(

@@ -7,11 +7,13 @@ import {
 import {
   applyPetDecay,
   buildPetAchievementsEmbed,
+  buildPetGalleryEmbed,
   buildPetGameComponents,
   buildPetMessagePayload,
   claimPetAdventure,
   createInitialGuildPet,
   givePetTreat,
+  graduateGuildPet,
   PET_ACCESSORY_LABELS,
   PET_BUDDY_LABELS,
   PET_DECOR_LABELS,
@@ -25,7 +27,12 @@ import {
   type PetTreatId,
 } from "../discord/petManager.js";
 import { formatErrorMessage } from "../discord/stream.js";
-import { getGuildPet, removeGuildPet, setGuildPet } from "../state.js";
+import {
+  getGuildPet,
+  getGuildPetHallOfFame,
+  removeGuildPet,
+  setGuildPet,
+} from "../state.js";
 import type {
   GuildPetAccessory,
   GuildPetAdventureCourse,
@@ -253,6 +260,16 @@ export const petCommand: SlashCommand = {
     )
     .addSubcommand((sub) =>
       sub
+        .setName("graduate")
+        .setDescription("最終進化（Lv.15）したペットを殿堂入りさせて卒業し、次世代をお迎え可能にします（要管理権限）"),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("gallery")
+        .setDescription("このサーバーの歴代殿堂入りペット一覧（第1世代〜）を表示します"),
+    )
+    .addSubcommand((sub) =>
+      sub
         .setName("rename")
         .setDescription("ペットの名前を変更します")
         .addStringOption((opt) =>
@@ -280,6 +297,20 @@ export const petCommand: SlashCommand = {
 
     const sub = interaction.options.getSubcommand();
 
+    if (sub === "gallery") {
+      const currentPet = getGuildPet(interaction.guildId);
+      await interaction.reply({
+        embeds: [
+          buildPetGalleryEmbed(
+            interaction.guild?.name ?? "サーバー",
+            interaction.guildId,
+            currentPet,
+          ),
+        ],
+      });
+      return;
+    }
+
     if (sub === "adopt") {
       const existing = getGuildPet(interaction.guildId);
       if (existing) {
@@ -303,13 +334,14 @@ export const petCommand: SlashCommand = {
       const pet = createInitialGuildPet(interaction.guildId, name, species);
       setGuildPet(pet);
 
+      const gen = getGuildPetHallOfFame(interaction.guildId).length + 1;
       const shinyNotice = pet.isShiny
         ? " 🌟 **超レア！色違いのタマゴが誕生しました！！**"
         : "";
       await interaction.reply(
         buildPetMessagePayload(
           pet,
-          `🥚 **${pet.name}**（${PET_SPECIES_LABELS[species]}）をお迎えしました！みんなで育てよう！${shinyNotice}`,
+          `🥚 **第${gen}世代** **${pet.name}**（${PET_SPECIES_LABELS[species]}）をお迎えしました！みんなで育てよう！${shinyNotice}`,
           pet.isShiny ? "evolve" : undefined,
         ),
       );
@@ -538,6 +570,42 @@ export const petCommand: SlashCommand = {
       setGuildPet(decayed);
       await interaction.reply({
         embeds: [buildPetAchievementsEmbed(decayed)],
+      });
+      return;
+    }
+
+    if (sub === "graduate") {
+      const hasAdmin =
+        interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) ||
+        interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild);
+      if (!hasAdmin) {
+        await interaction.reply({
+          content: "🔐 ペットの殿堂入り（卒業）にはサーバー管理権限が必要です。",
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
+      const res = graduateGuildPet(current);
+      if (!res.ok || !res.entry) {
+        await interaction.reply({
+          content: `⚠️ ${res.reason}`,
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
+      const e = res.entry;
+      await interaction.reply({
+        content: [
+          `🏆 **祝・殿堂入り！！（第${e.generation}世代）**`,
+          `${e.stageEmoji} **${e.name}**（${e.stageTitle}${e.isShiny ? " ✨色違い" : ""} / **Lv.${e.level}**）が立派に成長し、殿堂入りギャラリーへ刻まれました！`,
+          `• 一緒に過ごした日数: **${e.daysTogether} 日間** / 総お世話: **${e.totalCare} 回** / 冒険帰還: **${e.adventureCount} 回**`,
+          e.mvpCarerName
+            ? `• 🥇 MVP 飼育員: **${e.mvpCarerName}** さん（${e.mvpCarerCount ?? 0}回）`
+            : "",
+          `✨ \`/pet gallery\` でいつでも振り返れます。また \`/pet adopt\` で **第${e.generation + 1}世代** のタマゴをお迎えしましょう！`,
+        ]
+          .filter(Boolean)
+          .join("\n"),
       });
       return;
     }

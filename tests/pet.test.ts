@@ -5,6 +5,7 @@ import {
   buildPetAchievementsEmbed,
   buildPetComponents,
   buildPetEmbed,
+  buildPetGalleryEmbed,
   buildPetGameComponents,
   buildPetTalkSystemInstruction,
   claimPetAdventure,
@@ -16,6 +17,7 @@ import {
   getPetLevelFromXp,
   getPetStageInfo,
   givePetTreat,
+  graduateGuildPet,
   performPetCareAction,
   playPetRpsGame,
   playPetTreasureGame,
@@ -36,8 +38,10 @@ import {
 import {
   addGuildCoins,
   clearGuildCoins,
+  clearGuildPetHallOfFame,
   getGuildCoinUser,
   getGuildPet,
+  getGuildPetHallOfFame,
   removeGuildPet,
   setGuildPet,
 } from "../src/state.js";
@@ -503,6 +507,52 @@ describe("petManager", () => {
       removeGuildPet(guildId);
       clearGuildCoins(guildId);
       clearPetGameCooldownsForTest();
+    }
+  });
+
+  it("殿堂入り(/pet graduate)と歴代ギャラリー(/pet gallery)が世代連番で正しく動く", () => {
+    const guildId = `guild-pet-grad-${Date.now()}`;
+    const t0 = 1_700_000_000_000;
+    try {
+      removeGuildPet(guildId);
+      clearGuildPetHallOfFame(guildId);
+
+      const young = {
+        ...createInitialGuildPet(guildId, "ちゃしろ", "cat", t0, () => 0.01),
+        level: 10,
+      };
+      setGuildPet(young);
+
+      // Lv.15未満は卒業不可
+      const tooEarly = graduateGuildPet(young, t0 + 86400 * 1000);
+      assert.equal(tooEarly.ok, false);
+
+      // Lv.15到達で第1世代として殿堂入り
+      const mastered = {
+        ...young,
+        level: 15,
+        xp: 5000,
+        careCounts: { u1: { name: "Alice", count: 42 } },
+        adventureCount: 5,
+      };
+      setGuildPet(mastered);
+
+      const grad = graduateGuildPet(mastered, t0 + 10 * 86400 * 1000);
+      assert.equal(grad.ok, true);
+      assert.equal(grad.entry?.generation, 1);
+      assert.equal(grad.entry?.isShiny, true);
+      assert.equal(grad.entry?.mvpCarerName, "Alice");
+      assert.equal(grad.entry?.daysTogether, 11);
+      assert.equal(getGuildPet(guildId), undefined);
+      assert.equal(getGuildPetHallOfFame(guildId).length, 1);
+
+      const galleryEmbed = buildPetGalleryEmbed("テストサーバー", guildId).toJSON();
+      assert.ok(galleryEmbed.title?.includes("全 1 世代"));
+      assert.ok(galleryEmbed.description?.includes("ちゃしろ"));
+      assert.ok(galleryEmbed.description?.includes("Alice"));
+    } finally {
+      removeGuildPet(guildId);
+      clearGuildPetHallOfFame(guildId);
     }
   });
 });

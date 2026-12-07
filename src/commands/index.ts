@@ -46,6 +46,7 @@ import { ogiriCommand } from "./ogiri.js";
 import { personaCommand } from "./persona.js";
 import { priceCommand } from "./price.js";
 import { profileCommand } from "./profile.js";
+import { purgeCommand } from "./purge.js";
 import { quakeCommand } from "./quake.js";
 import { quizCommand } from "./quiz.js";
 import { quoteCommand } from "./quote.js";
@@ -104,6 +105,7 @@ const commandList: SlashCommand[] = [
   automodCommand,
   tempvcCommand,
   ticketCommand,
+  purgeCommand,
   translateBridgeCommand,
   threadCommand,
   quizCommand,

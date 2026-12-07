@@ -12,6 +12,7 @@ import {
   checkAndCelebratePetAnniversary,
   claimDailyPetGift,
   claimPetAdventure,
+  classifyPetWeatherFromCode,
   clearPetCooldownsForTest,
   clearPetGameCooldownsForTest,
   createInitialGuildPet,
@@ -31,6 +32,7 @@ import {
   rememberPetPanelMessage,
   replyOrUpdatePetPanel,
   startPetAdventure,
+  syncGuildPetWeather,
 } from "../src/discord/petManager.js";
 import {
   isPetSleepingTime,
@@ -1086,6 +1088,94 @@ describe("petManager", () => {
       const personalityEmbed = buildPetPersonalityEmbed(gourmetPet).toJSON();
       assert.match(personalityEmbed.title ?? "", /くいしんぼう/);
       assert.ok((personalityEmbed.fields?.length ?? 0) >= 1);
+    } finally {
+      removeGuildPet(guildId);
+      clearGuildCoins(guildId);
+    }
+  });
+
+  it("天気連動イベント（雨:カッパ&室内ボーナス / 晴れ:冒険大成功UP / 雪:雪だるま出現）が正しく動く", async () => {
+    const guildId = `guild-pet-weather-${Date.now()}`;
+    const t0 = 1_700_000_000_000;
+    try {
+      clearPetCooldownsForTest();
+      removeGuildPet(guildId);
+      clearGuildCoins(guildId);
+
+      // 天気コード分類
+      assert.equal(classifyPetWeatherFromCode(0), "clear");
+      assert.equal(classifyPetWeatherFromCode(3), "cloudy");
+      assert.equal(classifyPetWeatherFromCode(63), "rain");
+      assert.equal(classifyPetWeatherFromCode(73), "snow");
+
+      const base = {
+        ...createInitialGuildPet(guildId, "てるてる", "cat", t0, () => 0.9),
+        level: 5,
+        hunger: 50,
+        happiness: 50,
+        cleanliness: 50,
+      };
+      setGuildPet(base);
+
+      // 1) 雨の日同期 -> カッパGIF描画 & 室内お世話ボーナス (XP+25%, ご機嫌+5追加)
+      const rainSynced = await syncGuildPetWeather(base, undefined, {
+        areaKey: "tokyo",
+        force: true,
+        now: t0,
+        fetcher: async (area) => ({
+          area,
+          weatherCode: 63,
+          currentPrecipitationMm: 2.4,
+          weatherLabel: "🌧️ 雨",
+          rainSummary: { shouldAlert: true, maxProbability: 90, maxPrecipitationMm: 3 },
+          dailyUmbrella: { needLevel: "required", label: "傘必須", maxProbability: 90, slots: [] },
+          activeWarnings: [],
+        }),
+      });
+      assert.equal(rainSynced.synced, true);
+      assert.equal(rainSynced.pet.weatherCondition, "rain");
+
+      const rainCare = performPetCareAction(rainSynced.pet, "feed", "u1", "Alice", t0);
+      assert.equal(rainCare.ok, true);
+      assert.equal(rainCare.pet.xp, Math.round(15 * 1.25));
+      assert.equal(rainCare.pet.happiness, 50 + 5 + 5);
+      assert.match(rainCare.eventMessage ?? "", /雨の日室内ボーナス/);
+
+      // 30分以内の再同期はキャッシュヒットでスキップ
+      const cached = await syncGuildPetWeather(rainSynced.pet, undefined, {
+        areaKey: "tokyo",
+        now: t0 + 5 * 60 * 1000,
+        fetcher: async () => {
+          throw new Error("should not be called");
+        },
+      });
+      assert.equal(cached.synced, false);
+
+      // 2) 晴れの日 -> 冒険大成功確率 +25% (通常 0.20 -> 0.45 なので rng=0.35 で大成功になる)
+      const sunnyPet = { ...base, weatherCondition: "clear" as const, weatherAreaKey: "osaka" };
+      const advStart = startPetAdventure(sunnyPet, "park", "u1", "Alice", t0);
+      assert.equal(advStart.ok, true);
+      const advClaim = claimPetAdventure(
+        advStart.pet!,
+        "u1",
+        "Alice",
+        advStart.pet!.activeAdventure!.endsAt + 1000,
+        () => 0.35,
+      );
+      assert.equal(advClaim.ok, true);
+      assert.equal(advClaim.greatSuccess, true);
+
+      // 3) 雪の日 -> 雪だるま付き GIF 描画 & Embed・AI口調反映
+      const snowPet = { ...base, weatherCondition: "snow" as const, weatherAreaKey: "sapporo" };
+      for (const wp of [rainSynced.pet, sunnyPet, snowPet]) {
+        const gif = renderPetCardGif(wp);
+        assert.equal(gif.subarray(0, 6).toString("ascii"), "GIF89a");
+        assert.equal(gif[gif.length - 1], 0x3b);
+      }
+      const snowEmbed = buildPetEmbed(snowPet).toJSON();
+      assert.match(snowEmbed.description ?? "", /雪だるま/);
+      const rainTalk = buildPetTalkSystemInstruction(rainSynced.pet, "Alice", 5);
+      assert.match(rainTalk, /カッパ/);
     } finally {
       removeGuildPet(guildId);
       clearGuildCoins(guildId);

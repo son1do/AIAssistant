@@ -233,6 +233,7 @@ export function evaluateDailyUmbrellaForecast(
 
 export interface AreaWeatherSnapshot {
   area: WeatherAreaSpec;
+  weatherCode?: number;
   temperatureC?: number;
   tempMaxC?: number;
   tempMinC?: number;
@@ -282,6 +283,7 @@ export async function fetchAreaWeatherSnapshot(
 
   return {
     area,
+    weatherCode: meteo.current?.weather_code,
     temperatureC: meteo.current?.temperature_2m,
     tempMaxC: meteo.daily?.temperature_2m_max?.[0],
     tempMinC: meteo.daily?.temperature_2m_min?.[0],

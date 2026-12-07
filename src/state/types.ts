@@ -520,6 +520,8 @@ export type GuildPetPersonality =
   | "adventurer"
   | "affectionate";
 
+export type GuildPetWeatherCondition = "clear" | "cloudy" | "rain" | "snow";
+
 export interface GuildPetActionStats {
   feed?: number;
   play?: number;
@@ -598,6 +600,9 @@ export interface GuildPetState {
   miniGameCount?: number;
   treatCount?: number;
   actionStats?: GuildPetActionStats;
+  weatherAreaKey?: string;
+  weatherCondition?: GuildPetWeatherCondition;
+  weatherUpdatedAt?: number;
   unlockedRooms?: GuildPetRoomTheme[];
   unlockedAccessories?: GuildPetAccessory[];
   lastGiftDateByUser?: Record<string, string>; // userId -> "YYYY-MM-DD"

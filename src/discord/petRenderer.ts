@@ -10,6 +10,7 @@ import type {
   GuildPetSeason,
   GuildPetSpecies,
   GuildPetState,
+  GuildPetWeatherCondition,
 } from "../state/types.js";
 import { encodeAnimatedGif, type GifFrameInput } from "./gifEncoder.js";
 
@@ -2044,6 +2045,86 @@ function drawEvolutionRouteAura(
   }
 }
 
+function drawWeatherEventOverlay(
+  canvas: PixelCanvas,
+  weather: GuildPetWeatherCondition | undefined,
+  petX: number,
+  petY: number,
+  stage: number,
+  animFrame: number,
+): void {
+  if (!weather || weather === "cloudy") return;
+
+  if (weather === "rain") {
+    // 雨の日は黄色いカッパ（フード＆ポンチョ）を自動装備
+    if (stage >= 1) {
+      const coat: RGBA = [252, 212, 46, 255];
+      const coatShade: RGBA = [226, 176, 22, 255];
+      const button: RGBA = [244, 112, 52, 255];
+      // フード上部
+      canvas.fillRect(petX + 6, petY + 3, 20, 4, coat);
+      canvas.fillRect(petX + 5, petY + 6, 3, 8, coat);
+      canvas.fillRect(petX + 24, petY + 6, 3, 8, coat);
+      canvas.fillRect(petX + 7, petY + 2, 18, 1, coatShade);
+      // ポンチョ胴体カバー
+      canvas.fillRect(petX + 5, petY + 21, 22, 7, coat);
+      canvas.fillRect(petX + 5, petY + 27, 22, 1, coatShade);
+      canvas.fillRect(petX + 15, petY + 22, 2, 2, button);
+      canvas.fillRect(petX + 15, petY + 25, 2, 2, button);
+    }
+    // 雨しずくアニメーション
+    const drop: RGBA = [118, 184, 248, 210];
+    const dy = (animFrame * 4) % 12;
+    for (let x = 10; x < LOGICAL_W - 8; x += 14) {
+      const y = 8 + ((x * 3 + dy) % 44);
+      canvas.fillRect(x, y, 1, 4, drop);
+      canvas.fillRect(x - 1, y + 3, 1, 2, drop);
+    }
+  } else if (weather === "snow") {
+    // 雪の日はお部屋に雪だるまが出現！
+    const sx = 16;
+    const sy = 40;
+    const snow: RGBA = [248, 252, 255, 255];
+    const snowShade: RGBA = [212, 226, 242, 255];
+    const scarf: RGBA = [232, 62, 78, 255];
+    const hat: RGBA = [72, 118, 188, 255];
+    const eye: RGBA = [36, 40, 52, 255];
+    const carrot: RGBA = [248, 134, 42, 255];
+    // 影
+    canvas.fillRect(sx, sy + 18, 12, 2, [120, 110, 120, 95]);
+    // 下の雪玉
+    canvas.fillRect(sx + 1, sy + 10, 10, 8, snow);
+    canvas.fillRect(sx + 2, sy + 17, 8, 1, snowShade);
+    // 上の雪玉（頭）
+    canvas.fillRect(sx + 2, sy + 3, 8, 7, snow);
+    // バケツ帽子
+    canvas.fillRect(sx + 3, sy, 6, 3, hat);
+    canvas.fillRect(sx + 2, sy + 2, 8, 1, hat);
+    // 目＆にんじん鼻
+    canvas.fillRect(sx + 4, sy + 5, 1, 1, eye);
+    canvas.fillRect(sx + 7, sy + 5, 1, 1, eye);
+    canvas.fillRect(sx + 5, sy + 6, 3, 1, carrot);
+    // 赤いマフラー（ゆらゆら）
+    canvas.fillRect(sx + 2, sy + 9, 8, 2, scarf);
+    canvas.fillRect(sx + (animFrame % 2 === 0 ? 8 : 9), sy + 11, 2, 3, scarf);
+
+    // 舞い落ちる雪の結晶
+    const flake: RGBA = [250, 252, 255, 235];
+    const dy = (animFrame * 3) % 16;
+    for (let x = 8; x < LOGICAL_W - 6; x += 15) {
+      const y = 6 + ((x * 5 + dy) % 48);
+      const drift = animFrame % 2 === 0 ? 0 : 1;
+      canvas.fillRect(x + drift, y, 2, 2, flake);
+    }
+  } else if (weather === "clear") {
+    // 晴れの日のきらめく日差し
+    const sunRay: RGBA = [255, 244, 152, animFrame % 2 === 0 ? 110 : 145];
+    canvas.fillRect(98, 6, 16, 4, sunRay);
+    canvas.fillRect(92, 10, 14, 4, sunRay);
+    canvas.fillRect(86, 14, 12, 4, sunRay);
+  }
+}
+
 function drawSleepZzz(canvas: PixelCanvas, frame = 0): void {
   const zColor: RGBA = [176, 212, 255, 255];
   const zMini = ["zzz", "..z", ".z.", "zzz"];
@@ -2178,6 +2259,7 @@ function renderPetFrameCanvas(
   }
 
   drawBuddy(canvas, buddy, frame);
+  drawWeatherEventOverlay(canvas, pet.weatherCondition, petX, petY, stage, frame);
   drawSeasonOverlay(canvas, effectiveSeason, frame);
   drawStatusEffects(canvas, mood, isShiny, effect, frame);
   drawCardFrame(canvas, pet.frame ?? "none", frame);

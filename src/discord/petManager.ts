@@ -16,6 +16,7 @@ import { generateWithRetry } from "../gemini.js";
 import {
   addGuildCoins,
   addGuildPetHallOfFame,
+  getChannelWeatherAlert,
   getGuildPet,
   getGuildPetHallOfFame,
   removeGuildPet,
@@ -36,10 +37,18 @@ import type {
   GuildPetSeason,
   GuildPetSpecies,
   GuildPetState,
+  GuildPetWeatherCondition,
 } from "../state/types.js";
 import { getOrCreateCoinProfile } from "./coinManager.js";
 import { renderPetCardGif, type PetEffectKind } from "./petRenderer.js";
 import { formatErrorMessage } from "./stream.js";
+import {
+  fetchAreaWeatherSnapshot,
+  findWeatherArea,
+  WEATHER_AREAS,
+  type AreaWeatherSnapshot,
+  type WeatherAreaSpec,
+} from "./weatherAlert.js";
 
 export const PET_BUTTON_PREFIX = "pet:";
 export const PET_TALK_MODAL_ID = "pet:talk_modal_submit";
@@ -580,6 +589,113 @@ export function determinePetPersonality(
   return topTrait;
 }
 
+export interface PetWeatherMeta {
+  emoji: string;
+  label: string;
+  bonusSummary: string;
+  talkHint: string;
+}
+
+export const PET_WEATHER_INFO: Record<GuildPetWeatherCondition, PetWeatherMeta> = {
+  clear: {
+    emoji: "☀️",
+    label: "晴れ",
+    bonusSummary: "冒険の大成功確率 +25% UP！",
+    talkHint: "外は気持ちいい晴れ模様でお出かけや冒険にワクワクしている",
+  },
+  cloudy: {
+    emoji: "☁️",
+    label: "くもり",
+    bonusSummary: "のんびり通常モード",
+    talkHint: "曇り空の下でお部屋でのんびりくつろいでいる",
+  },
+  rain: {
+    emoji: "🌧️",
+    label: "雨",
+    bonusSummary: "黄色いカッパ装備＆室内お世話 XP+25% / ご機嫌+5！",
+    talkHint: "雨が降っているのでお気に入りの黄色いカッパを着て室内で遊んでいる",
+  },
+  snow: {
+    emoji: "❄️",
+    label: "雪",
+    bonusSummary: "お部屋に雪だるま出現＆室内お世話 XP+15%！",
+    talkHint: "雪が降ってお部屋に作った可愛い雪だるまを嬉しそうに眺めている",
+  },
+};
+
+export function classifyPetWeatherFromCode(
+  code?: number,
+  precipitationMm?: number,
+): GuildPetWeatherCondition {
+  if (
+    code !== undefined &&
+    ((code >= 71 && code <= 77) || code === 85 || code === 86)
+  ) {
+    return "snow";
+  }
+  if (
+    (code !== undefined &&
+      ((code >= 51 && code <= 67) || (code >= 80 && code <= 82) || code >= 95)) ||
+    (precipitationMm !== undefined && precipitationMm >= 0.5)
+  ) {
+    return "rain";
+  }
+  if (code !== undefined && code >= 0 && code <= 2) {
+    return "clear";
+  }
+  return "cloudy";
+}
+
+const PET_WEATHER_CACHE_MS = 30 * 60 * 1000;
+
+export async function syncGuildPetWeather(
+  pet: GuildPetState,
+  channelId?: string,
+  options?: {
+    areaKey?: string;
+    force?: boolean;
+    now?: number;
+    fetcher?: (area: WeatherAreaSpec) => Promise<AreaWeatherSnapshot>;
+  },
+): Promise<{ pet: GuildPetState; synced: boolean; area?: WeatherAreaSpec }> {
+  const now = options?.now ?? Date.now();
+  const force = Boolean(options?.force);
+
+  const channelAlert = channelId ? getChannelWeatherAlert(channelId) : undefined;
+  const targetAreaKey =
+    options?.areaKey ?? pet.weatherAreaKey ?? channelAlert?.areaKey ?? "tokyo";
+  const area = findWeatherArea(targetAreaKey) ?? WEATHER_AREAS[3]; // 既定: 東京
+
+  if (
+    !force &&
+    pet.weatherCondition &&
+    pet.weatherAreaKey === area.key &&
+    pet.weatherUpdatedAt &&
+    now - pet.weatherUpdatedAt < PET_WEATHER_CACHE_MS
+  ) {
+    return { pet, synced: false, area };
+  }
+
+  try {
+    const fetchFn = options?.fetcher ?? fetchAreaWeatherSnapshot;
+    const snap = await fetchFn(area);
+    const condition = classifyPetWeatherFromCode(
+      snap.weatherCode,
+      snap.currentPrecipitationMm,
+    );
+    const updated: GuildPetState = {
+      ...pet,
+      weatherAreaKey: area.key,
+      weatherCondition: condition,
+      weatherUpdatedAt: now,
+    };
+    setGuildPet(updated);
+    return { pet: updated, synced: true, area };
+  } catch {
+    return { pet, synced: false, area };
+  }
+}
+
 export function getPetStageInfo(
   species: GuildPetSpecies,
   level: number,
@@ -863,6 +979,15 @@ export function performPetCareAction(
     actionLabel = "🧹 お部屋をお掃除した";
   }
 
+  if (decayed.weatherCondition === "rain") {
+    gainedXp = Math.round(gainedXp * 1.25);
+    happiness = clampStat(happiness + 5);
+    bonusTag += " 🌧️雨の日室内ボーナス!";
+  } else if (decayed.weatherCondition === "snow") {
+    gainedXp = Math.round(gainedXp * 1.15);
+    bonusTag += " ❄️雪見ボーナス!";
+  }
+
   const nextXp = decayed.xp + gainedXp;
   const nextLevel = getPetLevelFromXp(nextXp);
 
@@ -1138,9 +1263,11 @@ export function claimPetAdventure(
   const prevLevel = decayed.level;
   const prevStage = getPetStageInfo(decayed.species, prevLevel);
 
-  // 絶好調ボーナスで大成功確率アップ
-  const greatSuccessRate =
+  // 絶好調ボーナス＆晴れの日天気連動ボーナスで大成功確率アップ
+  const baseGreatRate =
     decayed.hunger >= 80 && decayed.happiness >= 80 ? 0.35 : 0.2;
+  const sunnyBonus = decayed.weatherCondition === "clear" ? 0.25 : 0;
+  const greatSuccessRate = Math.min(0.9, baseGreatRate + sunnyBonus);
   const greatSuccess = rng() < greatSuccessRate;
   const mult = greatSuccess ? 1.5 : 1;
 
@@ -1337,6 +1464,15 @@ export function buildPetEmbed(
         ? `• **Lv.15 進化傾向**: 🔮 ${predictedRoute.emoji} **${predictedRoute.name}** 寄り（お世話＝☀️太陽 / ミニゲーム＝🌙月 / 冒険・万能＝🌟伝説）`
         : "";
   const personalityLine = `• **性格**: ${personalityMeta.emoji} **${personalityMeta.name}**（${personalityMeta.bonusSummary}・\`/pet personality\`）`;
+  const weatherLine = pet.weatherCondition
+    ? (() => {
+        const w = PET_WEATHER_INFO[pet.weatherCondition];
+        const areaName = pet.weatherAreaKey
+          ? (findWeatherArea(pet.weatherAreaKey)?.name ?? pet.weatherAreaKey)
+          : "連動地域";
+        return `• **天気連動**: ${w.emoji} **${w.label}**（${areaName}）— ${w.bonusSummary}`;
+      })()
+    : "";
   const colorBadge =
     pet.colorVariant && pet.colorVariant !== "default"
       ? ` / ${PET_COLOR_LABELS[pet.colorVariant]}`
@@ -1369,6 +1505,7 @@ export function buildPetEmbed(
         `• **種族**: ${PET_SPECIES_LABELS[pet.species]}${shinyBadge}${colorBadge} / **Lv.${pet.level}**（${evoText}）`,
         personalityLine,
         routeLine,
+        weatherLine,
         `• **お部屋**: ${roomLabel} / **家具**: ${decorLabel}`,
         `• **装備**: ${accLabel} / **おともだち**: ${buddyLabel} / **季節**: ${seasonLabel}`,
         `• **成長XP**: \`${buildGauge(xpRatio, 10).slice(0, 10)}\` ${pet.xp} XP（次まであと ${Math.max(0, nextLvXp - pet.xp)} XP）`,
@@ -1455,12 +1592,17 @@ export async function replyOrUpdatePetPanel(
           ...payload,
           attachments: [],
         });
-        await interaction.reply({
-          content: notice
-            ? `${notice}\n*(既存のペット画面を更新しました)*`
-            : "✨ 既存のペット画面を更新しました！",
-          flags: MessageFlags.Ephemeral,
-        });
+        const replyContent = notice
+          ? `${notice}\n*(既存のペット画面を更新しました)*`
+          : "✨ 既存のペット画面を更新しました！";
+        if (interaction.deferred || interaction.replied) {
+          await interaction.editReply({ content: replyContent });
+        } else {
+          await interaction.reply({
+            content: replyContent,
+            flags: MessageFlags.Ephemeral,
+          });
+        }
         return { updatedExisting: true, pet };
       }
     } catch {
@@ -1468,7 +1610,11 @@ export async function replyOrUpdatePetPanel(
     }
   }
 
-  await interaction.reply(payload);
+  if (interaction.deferred || interaction.replied) {
+    await interaction.editReply(payload);
+  } else {
+    await interaction.reply(payload);
+  }
   const sent = await interaction.fetchReply().catch(() => null);
   if (sent) {
     const saved = rememberPetPanelMessage(pet, sent.channelId, sent.id);
@@ -1628,6 +1774,9 @@ export function buildPetTalkSystemInstruction(
   if (pet.activeAdventure) {
     const c = PET_ADVENTURE_COURSES[pet.activeAdventure.course];
     moodHints.push(`現在「${c.name}」へ冒険中（通信越しに元気に返事している）`);
+  }
+  if (pet.weatherCondition) {
+    moodHints.push(PET_WEATHER_INFO[pet.weatherCondition].talkHint);
   }
 
   const personality = determinePetPersonality(pet);

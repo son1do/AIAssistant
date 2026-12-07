@@ -28,14 +28,17 @@ import {
   PET_SEASON_LABELS,
   PET_SPECIES_LABELS,
   PET_TREAT_ITEMS,
+  PET_WEATHER_INFO,
   rememberPetPanelMessage,
   replyOrUpdatePetPanel,
   startPetAdventure,
+  syncGuildPetWeather,
   talkToGuildPet,
   type PetGameMode,
   type PetTreatId,
 } from "../discord/petManager.js";
 import { formatErrorMessage } from "../discord/stream.js";
+import { WEATHER_AREAS } from "../discord/weatherAlert.js";
 import {
   getGuildPet,
   getGuildPetHallOfFame,
@@ -322,6 +325,23 @@ export const petCommand: SlashCommand = {
       sub
         .setName("personality")
         .setDescription("お世話傾向から育ったペットの現在の性格・得意ボーナス・育成傾向グラフを表示します"),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("weather")
+        .setDescription("現実の天気と連動させます（雨: カッパ＋室内ボーナス / 晴れ: 冒険大成功UP / 雪: 雪だるま）")
+        .addStringOption((opt) =>
+          opt
+            .setName("area")
+            .setDescription("連動する地域（省略時は /weather 設定地域または東京）")
+            .addChoices(
+              ...WEATHER_AREAS.map((a) => ({
+                name: a.name,
+                value: a.key,
+              })),
+            )
+            .setRequired(false),
+        ),
     )
     .addSubcommand((sub) =>
       sub
@@ -732,6 +752,30 @@ export const petCommand: SlashCommand = {
       return;
     }
 
+    if (sub === "weather") {
+      const areaKey = interaction.options.getString("area") ?? undefined;
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      const decayed = applyPetDecay(current);
+      const res = await syncGuildPetWeather(decayed, interaction.channelId, {
+        areaKey,
+        force: true,
+      });
+      if (!res.pet.weatherCondition) {
+        await interaction.editReply(
+          "⚠️ 天気情報の取得に失敗しました。少し時間をおいて再度お試しください。",
+        );
+        return;
+      }
+      const w = PET_WEATHER_INFO[res.pet.weatherCondition];
+      const areaName = res.area?.name ?? res.pet.weatherAreaKey ?? "連動地域";
+      await replyOrUpdatePetPanel(
+        interaction,
+        res.pet,
+        `${w.emoji} **天気連動（${areaName}）**: 現在は **${w.label}** です！\n✨ ${w.bonusSummary}`,
+      );
+      return;
+    }
+
     if (sub === "graduate") {
       const hasAdmin =
         interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) ||
@@ -821,16 +865,20 @@ export const petCommand: SlashCommand = {
     if (!anniv.celebrated) {
       setGuildPet(decayed);
     }
+    const weatherSynced = await syncGuildPetWeather(
+      anniv.pet,
+      interaction.channelId,
+    );
     await interaction.reply(
       buildPetMessagePayload(
-        anniv.pet,
+        weatherSynced.pet,
         anniv.eventMessage,
         anniv.celebrated ? "celebrate" : undefined,
       ),
     );
     const sent = await interaction.fetchReply().catch(() => null);
     if (sent) {
-      rememberPetPanelMessage(anniv.pet, sent.channelId, sent.id);
+      rememberPetPanelMessage(weatherSynced.pet, sent.channelId, sent.id);
     }
   },
 };

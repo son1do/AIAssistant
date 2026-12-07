@@ -17,6 +17,50 @@ export interface YouTubeFeedItem {
   author: string;
   published?: string;
   thumbnailUrl: string;
+  isShort?: boolean;
+}
+
+export function isYouTubeShortsLink(link: string): boolean {
+  try {
+    const u = new URL(link);
+    return (
+      u.hostname.toLowerCase().includes("youtube.com") &&
+      /^\/shorts\/[A-Za-z0-9_-]+/i.test(u.pathname)
+    );
+  } catch {
+    return /\/shorts\/[A-Za-z0-9_-]+/i.test(link);
+  }
+}
+
+export async function isYouTubeShortVideo(
+  videoId: string,
+  link?: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<boolean> {
+  if (link && isYouTubeShortsLink(link)) return true;
+  if (!/^[A-Za-z0-9_-]{6,20}$/.test(videoId)) return false;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const res = await fetchImpl(
+      `https://www.youtube.com/shorts/${encodeURIComponent(videoId)}`,
+      {
+        method: "HEAD",
+        redirect: "manual",
+        signal: controller.signal,
+        headers: {
+          "User-Agent": "Mozilla/5.0",
+        },
+      },
+    );
+    // Shorts 動画は /shorts/<id> で 200 を返し、通常動画は 303 等で /watch へリダイレクトされる
+    return res.status === 200;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export interface TwitchLiveStatus {
@@ -134,6 +178,7 @@ export function parseYouTubeAtomFeed(xml: string): {
       author,
       published: publishedMatch?.[1]?.trim(),
       thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+      isShort: isYouTubeShortsLink(link),
     },
   };
 }
@@ -258,9 +303,16 @@ export async function resolveWatchTarget(
 export async function checkSingleWatchSubscription(
   client: Client,
   sub: WatchSubscription,
+  deps?: {
+    fetchText?: (url: string) => Promise<string>;
+    isShortVideo?: (videoId: string, link?: string) => Promise<boolean>;
+  },
 ): Promise<{ notified: boolean; detail: string }> {
+  const fetchText = deps?.fetchText ?? fetchTextWithTimeout;
+  const checkShort = deps?.isShortVideo ?? isYouTubeShortVideo;
+
   if (sub.platform === "youtube") {
-    const feedXml = await fetchTextWithTimeout(
+    const feedXml = await fetchText(
       `https://www.youtube.com/feeds/videos.xml?channel_id=${sub.targetId}`,
     );
     const feed = parseYouTubeAtomFeed(feedXml);
@@ -274,6 +326,21 @@ export async function checkSingleWatchSubscription(
 
     if (latest.videoId === sub.lastItemId) {
       return { notified: false, detail: "新着なし" };
+    }
+
+    // Shorts 除外設定（includeShorts === false）の場合は通知をスキップして lastItemId のみ更新
+    if (sub.includeShorts === false) {
+      const isShort =
+        Boolean(latest.isShort) ||
+        (await checkShort(latest.videoId, latest.link));
+      if (isShort) {
+        saveWatchSubscription({
+          ...sub,
+          displayName: latest.author || sub.displayName,
+          lastItemId: latest.videoId,
+        });
+        return { notified: false, detail: `Shorts のためスキップ: ${latest.title}` };
+      }
     }
 
     // 新着動画・配信を検知！
@@ -304,7 +371,7 @@ export async function checkSingleWatchSubscription(
   }
 
   // twitch
-  const html = await fetchTextWithTimeout(sub.url);
+  const html = await fetchText(sub.url);
   const status = parseTwitchLiveHtml(html, sub.targetId);
   const wasLive = Boolean(sub.isLive);
 

@@ -82,6 +82,14 @@ export const watchCommand: SlashCommand = {
             .setName("role")
             .setDescription("通知時にメンションするロール（任意）")
             .setRequired(false),
+        )
+        .addBooleanOption((option) =>
+          option
+            .setName("include_shorts")
+            .setDescription(
+              "YouTube Shorts も通知に含めるか（YouTube用・既定: 含めない）",
+            )
+            .setRequired(false),
         ),
     )
     .addSubcommand((sub) =>
@@ -139,6 +147,10 @@ export const watchCommand: SlashCommand = {
       ) as WatchPlatform;
       const target = interaction.options.getString("target", true);
       const role = interaction.options.getRole("role");
+      const includeShorts =
+        platform === "youtube"
+          ? (interaction.options.getBoolean("include_shorts") ?? false)
+          : undefined;
 
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       try {
@@ -162,20 +174,27 @@ export const watchCommand: SlashCommand = {
           url: resolved.url,
           lastItemId: resolved.lastItemId,
           isLive: resolved.isLive,
+          includeShorts,
           mentionRoleId: role?.id,
           createdAt: Date.now(),
         };
         saveWatchSubscription(entry);
 
         const icon = platform === "youtube" ? "📺 YouTube" : "🟣 Twitch";
-        await interaction.editReply(
-          [
-            `✅ ${icon} の監視を登録しました！（ID: \`${entry.id}\`）`,
-            `• **対象**: [${entry.displayName}](<${entry.url}>)`,
-            `• **通知ロール**: ${role ? `<@&${role.id}>` : "なし"}`,
-            `• **チェック間隔**: 3 分おき（次回の新着・配信開始から自動通知します）`,
-          ].join("\n"),
+        const replyLines = [
+          `✅ ${icon} の監視を登録しました！（ID: \`${entry.id}\`）`,
+          `• **対象**: [${entry.displayName}](<${entry.url}>)`,
+          `• **通知ロール**: ${role ? `<@&${role.id}>` : "なし"}`,
+        ];
+        if (platform === "youtube") {
+          replyLines.push(
+            `• **Shorts 通知**: ${includeShorts ? "あり（Shorts も通知）" : "なし（通常動画・配信のみ）"}`,
+          );
+        }
+        replyLines.push(
+          `• **チェック間隔**: 3 分おき（次回の新着・配信開始から自動通知します）`,
         );
+        await interaction.editReply(replyLines.join("\n"));
       } catch (error) {
         const msg =
           error instanceof Error
@@ -201,7 +220,13 @@ export const watchCommand: SlashCommand = {
         const icon = w.platform === "youtube" ? "📺" : "🟣";
         const roleTag = w.mentionRoleId ? ` / 通知:<@&${w.mentionRoleId}>` : "";
         const statusTag =
-          w.platform === "twitch" ? (w.isLive ? " 🔴配信中" : " ⚪オフライン") : "";
+          w.platform === "twitch"
+            ? w.isLive
+              ? " 🔴配信中"
+              : " ⚪オフライン"
+            : w.includeShorts === false
+              ? " 🚫Shorts除外"
+              : " 📱Shorts含む";
         return `• \`${w.id}\` ${icon} **[${w.displayName}](<${w.url}>)**${statusTag}${roleTag}`;
       });
 

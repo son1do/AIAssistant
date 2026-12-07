@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { buildWatchChoices } from "../src/commands/watch.js";
+import { buildWatchChoices, watchCommand } from "../src/commands/watch.js";
 import {
+  checkSingleWatchSubscription,
   extractYouTubeChannelIdFromHtml,
+  isYouTubeShortsLink,
+  isYouTubeShortVideo,
   parseTwitchLiveHtml,
   parseWatchInput,
   parseYouTubeAtomFeed,
@@ -142,6 +145,109 @@ describe("watchNotifier", () => {
       assert.equal(getChannelWatchSubscriptions("__test_watch_ch__").length, 0);
     } finally {
       removeWatchSubscription("__test_watch_01__");
+    }
+  });
+
+  it("YouTube Shorts の URL・HEAD ステータス判定と includeShorts 設定による通知制御が正しく動く", async () => {
+    assert.equal(
+      isYouTubeShortsLink("https://www.youtube.com/shorts/abc123XYZ00"),
+      true,
+    );
+    assert.equal(
+      isYouTubeShortsLink("https://www.youtube.com/watch?v=abc123XYZ00"),
+      false,
+    );
+
+    // HEAD 200 -> Shorts、HEAD 303 -> 通常動画
+    const shortRes = await isYouTubeShortVideo(
+      "abc123XYZ00",
+      "https://www.youtube.com/watch?v=abc123XYZ00",
+      (async () => ({ status: 200 }) as Response) as typeof fetch,
+    );
+    assert.equal(shortRes, true);
+
+    const normalRes = await isYouTubeShortVideo(
+      "abc123XYZ00",
+      "https://www.youtube.com/watch?v=abc123XYZ00",
+      (async () => ({ status: 303 }) as Response) as typeof fetch,
+    );
+    assert.equal(normalRes, false);
+
+    // /watch add に include_shorts オプションが存在する
+    const json = watchCommand.data.toJSON() as {
+      options?: Array<{ name: string; options?: Array<{ name: string }> }>;
+    };
+    const addSub = json.options?.find((o) => o.name === "add");
+    assert.ok(addSub?.options?.some((o) => o.name === "include_shorts"));
+
+    // checkSingleWatchSubscription の通知スキップ & 許可を検証
+    const shortsFeedXml = `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015">
+  <title>テストチャンネル</title>
+  <entry>
+    <yt:videoId>SHORT_ID_01</yt:videoId>
+    <title>ショート動画テスト #shorts</title>
+    <link rel="alternate" href="https://www.youtube.com/shorts/SHORT_ID_01"/>
+    <author><name>テストチャンネル</name></author>
+    <published>2026-12-08T00:00:00+00:00</published>
+  </entry>
+</feed>`;
+
+    const subId = "__test_watch_shorts_01__";
+    const chId = "__test_watch_shorts_ch__";
+    let sentCount = 0;
+    const mockClient = {
+      channels: {
+        fetch: async () => ({
+          isTextBased: () => true,
+          send: async () => {
+            sentCount++;
+          },
+        }),
+      },
+    } as unknown as Parameters<typeof checkSingleWatchSubscription>[0];
+
+    try {
+      const subNoShorts: WatchSubscription = {
+        id: subId,
+        channelId: chId,
+        platform: "youtube",
+        targetId: "UC1234567890123456789012",
+        displayName: "テストチャンネル",
+        url: "https://www.youtube.com/channel/UC1234567890123456789012",
+        lastItemId: "OLD_VIDEO_00",
+        includeShorts: false,
+        createdAt: 1_700_000_000_000,
+      };
+      saveWatchSubscription(subNoShorts);
+
+      // includeShorts: false -> Shorts はスキップされ lastItemId のみ進む
+      const skipped = await checkSingleWatchSubscription(mockClient, subNoShorts, {
+        fetchText: async () => shortsFeedXml,
+        isShortVideo: async () => true,
+      });
+      assert.equal(skipped.notified, false);
+      assert.equal(sentCount, 0);
+      assert.equal(
+        getChannelWatchSubscriptions(chId)[0]?.lastItemId,
+        "SHORT_ID_01",
+      );
+
+      // includeShorts: true -> Shorts でも通知される
+      const subWithShorts: WatchSubscription = {
+        ...subNoShorts,
+        lastItemId: "OLD_VIDEO_00",
+        includeShorts: true,
+      };
+      saveWatchSubscription(subWithShorts);
+      const allowed = await checkSingleWatchSubscription(mockClient, subWithShorts, {
+        fetchText: async () => shortsFeedXml,
+        isShortVideo: async () => true,
+      });
+      assert.equal(allowed.notified, true);
+      assert.equal(sentCount, 1);
+    } finally {
+      removeWatchSubscription(subId);
     }
   });
 });

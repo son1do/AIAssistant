@@ -216,6 +216,7 @@ export interface WatchSubscription {
   url: string;
   lastItemId?: string;
   isLive?: boolean;
+  includeShorts?: boolean;
   mentionRoleId?: string;
   createdAt: number;
 }
@@ -509,6 +510,8 @@ export type GuildPetFrame =
   | "gold"
   | "neon";
 
+export type GuildPetEvolutionRoute = "sun" | "moon" | "legend";
+
 export type GuildPetAdventureCourse = "park" | "forest" | "ruins";
 
 export interface GuildPetAdventureState {
@@ -569,11 +572,13 @@ export interface GuildPetState {
   buddy?: GuildPetBuddy;
   colorVariant?: GuildPetColorVariant;
   frame?: GuildPetFrame;
+  evolutionRoute?: GuildPetEvolutionRoute;
   isShiny?: boolean;
   isSick?: boolean;
   activeAdventure?: GuildPetAdventureState;
   souvenirs?: Record<string, number>;
   adventureCount?: number;
+  miniGameCount?: number;
   treatCount?: number;
   unlockedRooms?: GuildPetRoomTheme[];
   unlockedAccessories?: GuildPetAccessory[];
@@ -594,6 +599,7 @@ export interface GuildPetHallOfFameEntry {
   species: GuildPetSpecies;
   stageTitle: string;
   stageEmoji: string;
+  evolutionRoute?: GuildPetEvolutionRoute;
   level: number;
   xp: number;
   isShiny: boolean;

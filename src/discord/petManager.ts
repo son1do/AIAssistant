@@ -28,6 +28,7 @@ import type {
   GuildPetBuddy,
   GuildPetColorVariant,
   GuildPetDecor,
+  GuildPetEvolutionRoute,
   GuildPetFrame,
   GuildPetHallOfFameEntry,
   GuildPetRoomTheme,
@@ -393,9 +394,92 @@ export function getXpForPetLevel(level: number): number {
   return (safeLevel - 1) * (safeLevel - 1) * 25;
 }
 
+export interface PetEvolutionRouteMeta {
+  emoji: string;
+  name: string;
+  titlePrefix: string;
+  description: string;
+  color: number;
+}
+
+export const PET_EVOLUTION_ROUTE_INFO: Record<
+  GuildPetEvolutionRoute,
+  PetEvolutionRouteMeta
+> = {
+  sun: {
+    emoji: "☀️",
+    name: "太陽ルート",
+    titlePrefix: "陽光の",
+    description: "愛情たっぷりのお世話で開花",
+    color: 0xf39c12,
+  },
+  moon: {
+    emoji: "🌙",
+    name: "月ルート",
+    titlePrefix: "蒼月の",
+    description: "ミニゲームと遊び心で開花",
+    color: 0x5865f2,
+  },
+  legend: {
+    emoji: "🌟",
+    name: "伝説ルート",
+    titlePrefix: "天翔る",
+    description: "冒険と万能育成で開花",
+    color: 0xf1c40f,
+  },
+};
+
+export function determinePetEvolutionRoute(
+  pet: GuildPetState,
+): GuildPetEvolutionRoute {
+  const careCount = Object.values(pet.careCounts).reduce(
+    (sum, c) => sum + c.count,
+    0,
+  );
+  const careScore = careCount + (pet.treatCount ?? 0) * 2;
+  const advCount = pet.adventureCount ?? 0;
+  const advScore = advCount * 4;
+  const gameCount = pet.miniGameCount ?? 0;
+  const gameScore = gameCount * 3;
+
+  // 冒険特化、またはお世話・冒険・ミニゲームがバランス良く高水準なら伝説ルート
+  if (advScore > 0 && advScore >= careScore && advScore >= gameScore) {
+    return "legend";
+  }
+  const maxScore = Math.max(careScore, advScore, gameScore);
+  const minScore = Math.min(careScore, advScore, gameScore);
+  if (
+    careScore >= 6 &&
+    advCount >= 2 &&
+    gameCount >= 2 &&
+    maxScore > 0 &&
+    minScore >= maxScore * 0.4
+  ) {
+    return "legend";
+  }
+
+  // ミニゲーム・遊び心特化なら月ルート
+  if (gameScore > careScore) {
+    return "moon";
+  }
+
+  // お世話・愛情中心なら太陽ルート
+  return "sun";
+}
+
+function resolveEvolutionRouteOnLevel(
+  pet: GuildPetState,
+  nextLevel: number,
+): GuildPetEvolutionRoute | undefined {
+  if (pet.evolutionRoute) return pet.evolutionRoute;
+  if (nextLevel >= 15) return determinePetEvolutionRoute(pet);
+  return undefined;
+}
+
 export function getPetStageInfo(
   species: GuildPetSpecies,
   level: number,
+  route?: GuildPetEvolutionRoute,
 ): PetStageInfo {
   const stages = PET_EVOLUTIONS[species] ?? PET_EVOLUTIONS.cat;
   let current = stages[0];
@@ -403,6 +487,13 @@ export function getPetStageInfo(
     if (level >= s.minLevel) {
       current = s;
     }
+  }
+  if (current.stage === 3 && route) {
+    const info = PET_EVOLUTION_ROUTE_INFO[route];
+    return {
+      ...current,
+      title: `${info.titlePrefix}${current.title}`,
+    };
   }
   return current;
 }
@@ -532,20 +623,21 @@ export function healGuildPet(
 
   const nextXp = pet.xp + gainedXp;
   const nextLevel = getPetLevelFromXp(nextXp);
-  const nextStage = getPetStageInfo(pet.species, nextLevel);
-
   const careCounts = { ...pet.careCounts };
   const prevCare = careCounts[userId];
   careCounts[userId] = {
     name: userName || prevCare?.name || userId,
     count: (prevCare?.count ?? 0) + 1,
   };
+  const nextRoute = resolveEvolutionRouteOnLevel({ ...pet, careCounts }, nextLevel);
+  const nextStage = getPetStageInfo(pet.species, nextLevel, nextRoute);
 
   const updated: GuildPetState = {
     ...pet,
     isSick: false,
     xp: nextXp,
     level: nextLevel,
+    evolutionRoute: nextRoute,
     hunger: Math.max(65, clampStat(pet.hunger + 30)),
     happiness: Math.max(70, clampStat(pet.happiness + 35)),
     cleanliness: Math.max(70, clampStat(pet.cleanliness + 35)),
@@ -558,13 +650,17 @@ export function healGuildPet(
 
   const leveledUp = nextLevel > prevLevel;
   const evolved = nextStage.stage > prevStage.stage;
+  const routeNote =
+    evolved && nextStage.stage === 3 && nextRoute
+      ? `【${PET_EVOLUTION_ROUTE_INFO[nextRoute].emoji} ${PET_EVOLUTION_ROUTE_INFO[nextRoute].name}】`
+      : "";
   const lines = [
     `💊 **${userName}** さんが **${updated.name}** にお薬をあげて看病しました！`,
     `✨ 「ありがとう〜！すっかり元気になったよ！」（感謝の **+${gainedXp} XP / +${gainedCoins} コイン**）`,
   ];
   if (evolved) {
     lines.push(
-      `🎉 **進化！！** ${updated.name} は **${nextStage.emoji} ${nextStage.title}** に進化しました！（Lv.${nextLevel}）`,
+      `🎉 **進化！！** ${routeNote}${updated.name} は **${nextStage.emoji} ${nextStage.title}** に進化しました！（Lv.${nextLevel}）`,
     );
   } else if (leveledUp) {
     lines.push(
@@ -652,7 +748,6 @@ export function performPetCareAction(
 
   const nextXp = decayed.xp + gainedXp;
   const nextLevel = getPetLevelFromXp(nextXp);
-  const nextStage = getPetStageInfo(decayed.species, nextLevel);
 
   const careCounts = { ...decayed.careCounts };
   const prevCare = careCounts[userId];
@@ -660,11 +755,17 @@ export function performPetCareAction(
     name: userName || prevCare?.name || userId,
     count: (prevCare?.count ?? 0) + 1,
   };
+  const nextRoute = resolveEvolutionRouteOnLevel(
+    { ...decayed, careCounts },
+    nextLevel,
+  );
+  const nextStage = getPetStageInfo(decayed.species, nextLevel, nextRoute);
 
   const updated: GuildPetState = {
     ...decayed,
     xp: nextXp,
     level: nextLevel,
+    evolutionRoute: nextRoute,
     hunger,
     happiness,
     cleanliness,
@@ -677,9 +778,13 @@ export function performPetCareAction(
 
   const leveledUp = nextLevel > prevLevel;
   const evolved = nextStage.stage > prevStage.stage;
+  const routeNote =
+    evolved && nextStage.stage === 3 && nextRoute
+      ? `【${PET_EVOLUTION_ROUTE_INFO[nextRoute].emoji} ${PET_EVOLUTION_ROUTE_INFO[nextRoute].name}】`
+      : "";
   let eventMessage = `${userName} さんが ${actionLabel}！（+${gainedXp} XP）`;
   if (evolved) {
-    eventMessage = `🎉 **進化！！** ${updated.name} は **${nextStage.emoji} ${nextStage.title}** に進化しました！（Lv.${nextLevel}）`;
+    eventMessage = `🎉 **進化！！** ${routeNote}${updated.name} は **${nextStage.emoji} ${nextStage.title}** に進化しました！（Lv.${nextLevel}）`;
   } else if (leveledUp) {
     eventMessage = `⬆️ **レベルアップ！** ${updated.name} は **Lv.${nextLevel}** になりました！`;
   }
@@ -755,7 +860,6 @@ export function givePetTreat(
 
   const nextXp = decayed.xp + treat.xp;
   const nextLevel = getPetLevelFromXp(nextXp);
-  const nextStage = getPetStageInfo(decayed.species, nextLevel);
 
   const careCounts = { ...decayed.careCounts };
   const prevCare = careCounts[userId];
@@ -763,15 +867,22 @@ export function givePetTreat(
     name: userName || prevCare?.name || userId,
     count: (prevCare?.count ?? 0) + 1,
   };
+  const nextTreatCount = (decayed.treatCount ?? 0) + 1;
+  const nextRoute = resolveEvolutionRouteOnLevel(
+    { ...decayed, careCounts, treatCount: nextTreatCount },
+    nextLevel,
+  );
+  const nextStage = getPetStageInfo(decayed.species, nextLevel, nextRoute);
 
   const updated: GuildPetState = {
     ...decayed,
     xp: nextXp,
     level: nextLevel,
+    evolutionRoute: nextRoute,
     hunger,
     happiness,
     cleanliness,
-    treatCount: (decayed.treatCount ?? 0) + 1,
+    treatCount: nextTreatCount,
     lastActionBy: userName,
     lastActionText: `${treat.emoji} ${treat.name}をプレゼント (+${treat.xp} XP)`,
     lastActionAt: now,
@@ -781,9 +892,13 @@ export function givePetTreat(
 
   const leveledUp = nextLevel > prevLevel;
   const evolved = nextStage.stage > prevStage.stage;
+  const routeNote =
+    evolved && nextStage.stage === 3 && nextRoute
+      ? `【${PET_EVOLUTION_ROUTE_INFO[nextRoute].emoji} ${PET_EVOLUTION_ROUTE_INFO[nextRoute].name}】`
+      : "";
   let eventMessage = `${treat.emoji} **${userName}** さんが **${treat.name}**（${treat.price}C）をプレゼント！（+${treat.xp} XP / 残高 ${nextBalance.toLocaleString()}C）`;
   if (evolved) {
-    eventMessage += `\n🎉 **進化！！** ${updated.name} は **${nextStage.emoji} ${nextStage.title}** に進化しました！（Lv.${nextLevel}）`;
+    eventMessage += `\n🎉 **進化！！** ${routeNote}${updated.name} は **${nextStage.emoji} ${nextStage.title}** に進化しました！（Lv.${nextLevel}）`;
   } else if (leveledUp) {
     eventMessage += `\n⬆️ **レベルアップ！** ${updated.name} は **Lv.${nextLevel}** になりました！`;
   }
@@ -934,7 +1049,12 @@ export function claimPetAdventure(
 
   const nextXp = decayed.xp + gainedXp;
   const nextLevel = getPetLevelFromXp(nextXp);
-  const nextStage = getPetStageInfo(decayed.species, nextLevel);
+  const nextAdventureCount = (decayed.adventureCount ?? 0) + 1;
+  const nextRoute = resolveEvolutionRouteOnLevel(
+    { ...decayed, adventureCount: nextAdventureCount },
+    nextLevel,
+  );
+  const nextStage = getPetStageInfo(decayed.species, nextLevel, nextRoute);
 
   const souvenirs = { ...(decayed.souvenirs ?? {}) };
   souvenirs[souvenir] = (souvenirs[souvenir] ?? 0) + 1;
@@ -943,10 +1063,11 @@ export function claimPetAdventure(
     ...decayed,
     xp: nextXp,
     level: nextLevel,
+    evolutionRoute: nextRoute,
     happiness: clampStat(decayed.happiness + 15),
     activeAdventure: undefined,
     souvenirs,
-    adventureCount: (decayed.adventureCount ?? 0) + 1,
+    adventureCount: nextAdventureCount,
     lastActionBy: claimerName,
     lastActionText: `${course.emoji} ${course.name}から帰還 (+${gainedXp} XP / ${souvenir})`,
     lastActionAt: now,
@@ -955,6 +1076,10 @@ export function claimPetAdventure(
 
   const leveledUp = nextLevel > prevLevel;
   const evolved = nextStage.stage > prevStage.stage;
+  const routeNote =
+    evolved && nextStage.stage === 3 && nextRoute
+      ? `【${PET_EVOLUTION_ROUTE_INFO[nextRoute].emoji} ${PET_EVOLUTION_ROUTE_INFO[nextRoute].name}】`
+      : "";
   const header = greatSuccess
     ? `✨ **大成功！！** ${updated.name} が **${course.emoji} ${course.name}** から大満足で帰還しました！`
     : `🎒 ${updated.name} が **${course.emoji} ${course.name}** から無事帰還しました！`;
@@ -966,7 +1091,7 @@ export function claimPetAdventure(
   ];
   if (evolved) {
     lines.push(
-      `🎉 **進化！！** ${updated.name} は **${nextStage.emoji} ${nextStage.title}** に進化しました！（Lv.${nextLevel}）`,
+      `🎉 **進化！！** ${routeNote}${updated.name} は **${nextStage.emoji} ${nextStage.title}** に進化しました！（Lv.${nextLevel}）`,
     );
   } else if (leveledUp) {
     lines.push(
@@ -1022,7 +1147,7 @@ export function buildPetEmbed(
   pet: GuildPetState,
   notice?: string,
 ): EmbedBuilder {
-  const stage = getPetStageInfo(pet.species, pet.level);
+  const stage = getPetStageInfo(pet.species, pet.level, pet.evolutionRoute);
   const nextEvoLv = getNextEvolutionLevel(pet.species, pet.level);
   const curLvXp = getXpForPetLevel(pet.level);
   const nextLvXp = getXpForPetLevel(pet.level + 1);
@@ -1041,7 +1166,18 @@ export function buildPetEmbed(
           .join(" / ")
       : "まだ記録がありません";
 
-  const evoText = nextEvoLv ? `次の進化: **Lv.${nextEvoLv}**` : "🌟 **最終進化達成！**";
+  const routeMeta = pet.evolutionRoute
+    ? PET_EVOLUTION_ROUTE_INFO[pet.evolutionRoute]
+    : null;
+  const predictedRoute =
+    stage.stage < 3
+      ? PET_EVOLUTION_ROUTE_INFO[determinePetEvolutionRoute(pet)]
+      : null;
+  const evoText = nextEvoLv
+    ? `次の進化: **Lv.${nextEvoLv}**`
+    : routeMeta
+      ? `${routeMeta.emoji} **最終進化（${routeMeta.name}）**`
+      : "🌟 **最終進化達成！**";
   const lastActionLine =
     pet.lastActionBy && pet.lastActionText
       ? `• 最後のお世話: **${pet.lastActionBy}** さん（${pet.lastActionText}）`
@@ -1052,11 +1188,21 @@ export function buildPetEmbed(
     : pet.hunger < 25 || pet.happiness < 25 || pet.cleanliness < 25
       ? 0xe67e22
       : stage.stage === 3
-        ? 0xf1c40f
+        ? (routeMeta?.color ?? 0xf1c40f)
         : 0x57f287;
 
   const shinyBadge = pet.isShiny ? " ✨色違い" : "";
   const sickBadge = pet.isSick ? " 🤒風邪気味" : "";
+  const routeBadge =
+    stage.stage === 3 && routeMeta
+      ? ` ${routeMeta.emoji}${routeMeta.name}`
+      : "";
+  const routeLine =
+    stage.stage === 3 && routeMeta
+      ? `• **進化ルート**: ${routeMeta.emoji} **${routeMeta.name}**（${routeMeta.description}）`
+      : predictedRoute
+        ? `• **Lv.15 進化傾向**: 🔮 ${predictedRoute.emoji} **${predictedRoute.name}** 寄り（お世話＝☀️太陽 / ミニゲーム＝🌙月 / 冒険・万能＝🌟伝説）`
+        : "";
   const colorBadge =
     pet.colorVariant && pet.colorVariant !== "default"
       ? ` / ${PET_COLOR_LABELS[pet.colorVariant]}`
@@ -1080,20 +1226,21 @@ export function buildPetEmbed(
 
   return new EmbedBuilder()
     .setColor(color)
-    .setTitle(`${stage.emoji} ${pet.name}（${stage.title}）${shinyBadge}${sickBadge}`)
+    .setTitle(`${stage.emoji} ${pet.name}（${stage.title}）${routeBadge}${shinyBadge}${sickBadge}`)
     .setDescription(
       [
         notice ? `> ${notice}\n` : "",
         getPetMoodMessage(pet),
         "",
         `• **種族**: ${PET_SPECIES_LABELS[pet.species]}${shinyBadge}${colorBadge} / **Lv.${pet.level}**（${evoText}）`,
+        routeLine,
         `• **お部屋**: ${roomLabel} / **家具**: ${decorLabel}`,
         `• **装備**: ${accLabel} / **おともだち**: ${buddyLabel} / **季節**: ${seasonLabel}`,
         `• **成長XP**: \`${buildGauge(xpRatio, 10).slice(0, 10)}\` ${pet.xp} XP（次まであと ${Math.max(0, nextLvXp - pet.xp)} XP）`,
         advLine,
         lastActionLine,
       ]
-        .filter((line, idx) => !(idx === 0 && line === ""))
+        .filter((line, idx) => !(idx === 0 && line === "") && line !== "")
         .join("\n"),
     )
     .addFields(
@@ -1406,10 +1553,12 @@ export async function talkToGuildPet(
     gainedXp = 5;
     const nextXp = decayed.xp + gainedXp;
     const nextLevel = getPetLevelFromXp(nextXp);
+    const nextRoute = resolveEvolutionRouteOnLevel(decayed, nextLevel);
     updated = {
       ...decayed,
       xp: nextXp,
       level: nextLevel,
+      evolutionRoute: nextRoute,
       happiness: clampStat(decayed.happiness + 4),
       lastActionBy: speakerName,
       lastActionText: `💬 おしゃべりした (+${gainedXp} XP)`,
@@ -1506,12 +1655,19 @@ export function playPetRpsGame(
 
   const nextXp = decayed.xp + rewards.xp;
   const nextLevel = getPetLevelFromXp(nextXp);
-  const nextStage = getPetStageInfo(decayed.species, nextLevel);
+  const nextMiniGameCount = (decayed.miniGameCount ?? 0) + 1;
+  const nextRoute = resolveEvolutionRouteOnLevel(
+    { ...decayed, miniGameCount: nextMiniGameCount },
+    nextLevel,
+  );
+  const nextStage = getPetStageInfo(decayed.species, nextLevel, nextRoute);
 
   const updated: GuildPetState = {
     ...decayed,
     xp: nextXp,
     level: nextLevel,
+    evolutionRoute: nextRoute,
+    miniGameCount: nextMiniGameCount,
     happiness: clampStat(decayed.happiness + rewards.happy),
     lastActionBy: userName,
     lastActionText: `🎲 じゃんけん勝負 (+${rewards.xp} XP)`,
@@ -1521,13 +1677,17 @@ export function playPetRpsGame(
 
   const leveledUp = nextLevel > prevLevel;
   const evolved = nextStage.stage > prevStage.stage;
+  const routeNote =
+    evolved && nextStage.stage === 3 && nextRoute
+      ? `【${PET_EVOLUTION_ROUTE_INFO[nextRoute].emoji} ${PET_EVOLUTION_ROUTE_INFO[nextRoute].name}】`
+      : "";
   const lines = [
     `🎲 **じゃんけん結果**: ${userName} ${RPS_LABELS[userHand]} vs ${updated.name} ${RPS_LABELS[petHand]}`,
     `${rewards.label}（**+${rewards.xp} XP / +${rewards.coins} コイン**）`,
   ];
   if (evolved) {
     lines.push(
-      `🎉 **進化！！** ${updated.name} は **${nextStage.emoji} ${nextStage.title}** に進化しました！（Lv.${nextLevel}）`,
+      `🎉 **進化！！** ${routeNote}${updated.name} は **${nextStage.emoji} ${nextStage.title}** に進化しました！（Lv.${nextLevel}）`,
     );
   } else if (leveledUp) {
     lines.push(
@@ -1593,12 +1753,19 @@ export function playPetTreasureGame(
 
   const nextXp = decayed.xp + rewards.xp;
   const nextLevel = getPetLevelFromXp(nextXp);
-  const nextStage = getPetStageInfo(decayed.species, nextLevel);
+  const nextMiniGameCount = (decayed.miniGameCount ?? 0) + 1;
+  const nextRoute = resolveEvolutionRouteOnLevel(
+    { ...decayed, miniGameCount: nextMiniGameCount },
+    nextLevel,
+  );
+  const nextStage = getPetStageInfo(decayed.species, nextLevel, nextRoute);
 
   const updated: GuildPetState = {
     ...decayed,
     xp: nextXp,
     level: nextLevel,
+    evolutionRoute: nextRoute,
+    miniGameCount: nextMiniGameCount,
     happiness: clampStat(decayed.happiness + rewards.happy),
     lastActionBy: userName,
     lastActionText: `🎁 宝探しミニゲーム (+${rewards.xp} XP)`,
@@ -1608,13 +1775,17 @@ export function playPetTreasureGame(
 
   const leveledUp = nextLevel > prevLevel;
   const evolved = nextStage.stage > prevStage.stage;
+  const routeNote =
+    evolved && nextStage.stage === 3 && nextRoute
+      ? `【${PET_EVOLUTION_ROUTE_INFO[nextRoute].emoji} ${PET_EVOLUTION_ROUTE_INFO[nextRoute].name}】`
+      : "";
   const lines = [
     `🎁 **宝探し結果**: ${userName} さんは **${boxNames[chosenIndex] ?? "宝箱"}** を開けた！`,
     `${rewards.label}（**+${rewards.xp} XP / +${rewards.coins} コイン**）`,
   ];
   if (evolved) {
     lines.push(
-      `🎉 **進化！！** ${updated.name} は **${nextStage.emoji} ${nextStage.title}** に進化しました！（Lv.${nextLevel}）`,
+      `🎉 **進化！！** ${routeNote}${updated.name} は **${nextStage.emoji} ${nextStage.title}** に進化しました！（Lv.${nextLevel}）`,
     );
   } else if (leveledUp) {
     lines.push(
@@ -1786,12 +1957,14 @@ export function claimDailyPetGift(
 
   const nextXp = decayed.xp + gainedXp;
   const nextLevel = getPetLevelFromXp(nextXp);
-  const nextStage = getPetStageInfo(decayed.species, nextLevel);
+  const nextRoute = resolveEvolutionRouteOnLevel(decayed, nextLevel);
+  const nextStage = getPetStageInfo(decayed.species, nextLevel, nextRoute);
 
   const updated: GuildPetState = {
     ...decayed,
     xp: nextXp,
     level: nextLevel,
+    evolutionRoute: nextRoute,
     happiness: clampStat(decayed.happiness + 8),
     souvenirs,
     lastGiftDateByUser: giftMap,
@@ -1803,6 +1976,10 @@ export function claimDailyPetGift(
 
   const leveledUp = nextLevel > prevLevel;
   const evolved = nextStage.stage > prevStage.stage;
+  const routeNote =
+    evolved && nextStage.stage === 3 && nextRoute
+      ? `【${PET_EVOLUTION_ROUTE_INFO[nextRoute].emoji} ${PET_EVOLUTION_ROUTE_INFO[nextRoute].name}】`
+      : "";
   const souvenirNote = souvenir ? ` / レアお土産 **${souvenir}**` : "";
   const lines = [
     `🎁 **${userName}** さんが **${updated.name}** をなでなでしました！`,
@@ -1811,7 +1988,7 @@ export function claimDailyPetGift(
   ];
   if (evolved) {
     lines.push(
-      `🎉 **進化！！** ${updated.name} は **${nextStage.emoji} ${nextStage.title}** に進化しました！（Lv.${nextLevel}）`,
+      `🎉 **進化！！** ${routeNote}${updated.name} は **${nextStage.emoji} ${nextStage.title}** に進化しました！（Lv.${nextLevel}）`,
     );
   } else if (leveledUp) {
     lines.push(
@@ -1884,7 +2061,8 @@ export function checkAndCelebratePetAnniversary(
   const prevStage = getPetStageInfo(pet.species, prevLevel);
   const nextXp = pet.xp + target.bonusXp;
   const nextLevel = getPetLevelFromXp(nextXp);
-  const nextStage = getPetStageInfo(pet.species, nextLevel);
+  const nextRoute = resolveEvolutionRouteOnLevel(pet, nextLevel);
+  const nextStage = getPetStageInfo(pet.species, nextLevel, nextRoute);
 
   // 記念コインを上位お世話メンバー最大3名＋実行者へ配布
   const rewardedIds = new Set<string>();
@@ -1909,6 +2087,7 @@ export function checkAndCelebratePetAnniversary(
     ...pet,
     xp: nextXp,
     level: nextLevel,
+    evolutionRoute: nextRoute,
     hunger: 100,
     happiness: 100,
     cleanliness: 100,
@@ -1921,6 +2100,10 @@ export function checkAndCelebratePetAnniversary(
 
   const leveledUp = nextLevel > prevLevel;
   const evolved = nextStage.stage > prevStage.stage;
+  const routeNote =
+    evolved && nextStage.stage === 3 && nextRoute
+      ? `【${PET_EVOLUTION_ROUTE_INFO[nextRoute].emoji} ${PET_EVOLUTION_ROUTE_INFO[nextRoute].name}】`
+      : "";
   const lines = [
     `${target.emoji} **ハッピーアニバーサリー！！【${target.label}（${daysTogether}日目）】**`,
     `🎂 **${updated.name}** をお迎えしてから **${target.days} 日** を突破しました！`,
@@ -1928,7 +2111,7 @@ export function checkAndCelebratePetAnniversary(
   ];
   if (evolved) {
     lines.push(
-      `🎉 **進化！！** ${updated.name} は **${nextStage.emoji} ${nextStage.title}** に進化しました！（Lv.${nextLevel}）`,
+      `🎉 **進化！！** ${routeNote}${updated.name} は **${nextStage.emoji} ${nextStage.title}** に進化しました！（Lv.${nextLevel}）`,
     );
   } else if (leveledUp) {
     lines.push(
@@ -1965,7 +2148,8 @@ export function graduateGuildPet(
     };
   }
 
-  const stage = getPetStageInfo(pet.species, pet.level);
+  const route = pet.evolutionRoute ?? determinePetEvolutionRoute(pet);
+  const stage = getPetStageInfo(pet.species, pet.level, route);
   const existing = getGuildPetHallOfFame(pet.guildId);
   const generation = existing.length + 1;
   const totalCare = Object.values(pet.careCounts).reduce(
@@ -1986,6 +2170,7 @@ export function graduateGuildPet(
     species: pet.species,
     stageTitle: stage.title,
     stageEmoji: stage.emoji,
+    evolutionRoute: route,
     level: pet.level,
     xp: pet.xp,
     isShiny: Boolean(pet.isShiny),
@@ -2019,11 +2204,14 @@ export function buildPetGalleryEmbed(
           .slice(0, 12)
           .map((e) => {
             const shiny = e.isShiny ? " ✨色違い" : "";
+            const routeTag = e.evolutionRoute
+              ? ` ${PET_EVOLUTION_ROUTE_INFO[e.evolutionRoute].emoji}${PET_EVOLUTION_ROUTE_INFO[e.evolutionRoute].name}`
+              : "";
             const mvp = e.mvpCarerName
               ? ` / MVP: **${e.mvpCarerName}**(${e.mvpCarerCount ?? 0}回)`
               : "";
             const gradUnix = Math.floor(e.graduatedAt / 1000);
-            return `🏆 **第${e.generation}世代** ${e.stageEmoji} **${e.name}**（${e.stageTitle}${shiny}）\n　└ Lv.${e.level} / ${e.daysTogether}日間 / お世話 ${e.totalCare}回 / 冒険 ${e.adventureCount}回${mvp}・<t:${gradUnix}:D>卒業`;
+            return `🏆 **第${e.generation}世代** ${e.stageEmoji} **${e.name}**（${e.stageTitle}${routeTag}${shiny}）\n　└ Lv.${e.level} / ${e.daysTogether}日間 / お世話 ${e.totalCare}回 / 冒険 ${e.adventureCount}回${mvp}・<t:${gradUnix}:D>卒業`;
           })
       : [
           "まだ殿堂入りしたペットはいません。",
@@ -2056,7 +2244,7 @@ export function buildPetAchievementsEmbed(
   pet: GuildPetState,
   now = Date.now(),
 ): EmbedBuilder {
-  const stage = getPetStageInfo(pet.species, pet.level);
+  const stage = getPetStageInfo(pet.species, pet.level, pet.evolutionRoute);
   const achievements = evaluatePetAchievements(pet);
   const unlockedCount = achievements.filter((a) => a.unlocked).length;
   const pct = Math.round((unlockedCount / achievements.length) * 100);

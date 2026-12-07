@@ -14,10 +14,12 @@ import {
   clearPetCooldownsForTest,
   clearPetGameCooldownsForTest,
   createInitialGuildPet,
+  determinePetEvolutionRoute,
   evaluatePetAchievements,
   getNextEvolutionLevel,
   getPetLevelFromXp,
   getPetStageInfo,
+  getXpForPetLevel,
   givePetTreat,
   graduateGuildPet,
   healGuildPet,
@@ -929,6 +931,102 @@ describe("petManager", () => {
       assert.equal(fallbackRes.pet.panelMessageId, "msg-300");
     } finally {
       removeGuildPet(guildId);
+    }
+  });
+
+  it("Lv.15 分岐進化（太陽・月・伝説ルート）が育成傾向に応じて確定し、称号・Embed・殿堂入り・オーラGIFに反映される", () => {
+    const guildId = `guild-pet-route-${Date.now()}`;
+    const t0 = 1_700_000_000_000;
+    try {
+      clearPetCooldownsForTest();
+      clearPetGameCooldownsForTest();
+      removeGuildPet(guildId);
+      clearGuildCoins(guildId);
+      clearGuildPetHallOfFame(guildId);
+
+      const base = createInitialGuildPet(guildId, "ルーター", "cat", t0, () => 0.9);
+      const nearLv15Xp = getXpForPetLevel(15) - 10;
+
+      // 1) お世話中心 -> 太陽ルート (sun)
+      const sunCandidate = {
+        ...base,
+        xp: nearLv15Xp,
+        level: 14,
+        careCounts: { u1: { name: "Alice", count: 12 } },
+      };
+      assert.equal(determinePetEvolutionRoute(sunCandidate), "sun");
+      const sunEvo = performPetCareAction(sunCandidate, "feed", "u1", "Alice", t0);
+      assert.equal(sunEvo.ok, true);
+      assert.equal(sunEvo.evolved, true);
+      assert.equal(sunEvo.pet.evolutionRoute, "sun");
+      assert.match(sunEvo.eventMessage ?? "", /太陽ルート/);
+      assert.match(getPetStageInfo("cat", 15, "sun").title, /^陽光の/);
+
+      // 2) ミニゲーム中心 -> 月ルート (moon)
+      clearPetGameCooldownsForTest();
+      const moonCandidate = {
+        ...base,
+        xp: nearLv15Xp,
+        level: 14,
+        careCounts: { u1: { name: "Alice", count: 2 } },
+        miniGameCount: 5,
+      };
+      assert.equal(determinePetEvolutionRoute(moonCandidate), "moon");
+      const moonEvo = playPetRpsGame(moonCandidate, "rock", "u1", "Alice", t0, () => 0.5);
+      assert.equal(moonEvo.ok, true);
+      assert.equal(moonEvo.pet?.evolutionRoute, "moon");
+      assert.equal(moonEvo.pet?.miniGameCount, 6);
+      assert.match(moonEvo.eventMessage ?? "", /月ルート/);
+      assert.match(getPetStageInfo("cat", 15, "moon").title, /^蒼月の/);
+
+      // 3) 冒険中心 -> 伝説ルート (legend)
+      const legendCandidate = {
+        ...base,
+        xp: nearLv15Xp,
+        level: 14,
+        careCounts: { u1: { name: "Alice", count: 3 } },
+        adventureCount: 5,
+      };
+      assert.equal(determinePetEvolutionRoute(legendCandidate), "legend");
+      assert.match(getPetStageInfo("cat", 15, "legend").title, /^天翔る/);
+
+      // 4) お世話・冒険・ミニゲームの万能バランス育成でも伝説ルート (legend)
+      const balancedCandidate = {
+        ...base,
+        careCounts: { u1: { name: "Alice", count: 8 } },
+        adventureCount: 2,
+        miniGameCount: 3,
+      };
+      assert.equal(determinePetEvolutionRoute(balancedCandidate), "legend");
+
+      // 5) 3ルートそれぞれのオーラ付き GIF & Embed & 殿堂入り記録を確認
+      for (const route of ["sun", "moon", "legend"] as const) {
+        const evolvedPet = {
+          ...base,
+          xp: getXpForPetLevel(15),
+          level: 15,
+          evolutionRoute: route,
+        };
+        const gif = renderPetCardGif(evolvedPet);
+        assert.equal(gif.subarray(0, 6).toString("ascii"), "GIF89a");
+        assert.equal(gif[gif.length - 1], 0x3b);
+        const embedJson = buildPetEmbed(evolvedPet).toJSON();
+        assert.match(embedJson.title ?? "", /太陽ルート|月ルート|伝説ルート/);
+      }
+
+      // Lv.14 時点では進化傾向予測が Embed に表示される
+      const preEmbed = buildPetEmbed(moonCandidate).toJSON();
+      assert.match(preEmbed.description ?? "", /Lv\.15 進化傾向/);
+
+      // 殿堂入りにも evolutionRoute が記録される
+      setGuildPet(sunEvo.pet);
+      const grad = graduateGuildPet(sunEvo.pet, t0 + 1000);
+      assert.equal(grad.ok, true);
+      assert.equal(grad.entry?.evolutionRoute, "sun");
+    } finally {
+      removeGuildPet(guildId);
+      clearGuildCoins(guildId);
+      clearGuildPetHallOfFame(guildId);
     }
   });
 });

@@ -4,6 +4,7 @@ import type {
   GuildPetBuddy,
   GuildPetColorVariant,
   GuildPetDecor,
+  GuildPetEvolutionRoute,
   GuildPetFrame,
   GuildPetRoomTheme,
   GuildPetSeason,
@@ -1968,6 +1969,81 @@ function drawSickOverlay(
   canvas.fillRect(85, ty + 3, 1, 7, [238, 64, 78, 255]); // 水銀柱
 }
 
+function drawEvolutionRouteAura(
+  canvas: PixelCanvas,
+  route: GuildPetEvolutionRoute,
+  animFrame: number,
+): void {
+  const pulse = animFrame % 2 === 0;
+  if (route === "sun") {
+    // 太陽ルート：黄金の光輪＆放射光芒
+    const outer: RGBA = pulse ? [255, 214, 72, 110] : [255, 184, 52, 130];
+    const inner: RGBA = [255, 244, 168, 125];
+    canvas.fillRect(42, 22, 44, 34, outer);
+    canvas.fillRect(48, 26, 32, 26, inner);
+    const ray: RGBA = [255, 232, 92, 255];
+    // 頭上・左右の太陽光線ドット
+    canvas.fillRect(63, pulse ? 10 : 12, 2, 7, ray);
+    canvas.fillRect(pulse ? 33 : 35, 36, 7, 2, ray);
+    canvas.fillRect(pulse ? 88 : 86, 36, 7, 2, ray);
+    canvas.fillRect(43, pulse ? 16 : 18, 3, 3, ray);
+    canvas.fillRect(82, pulse ? 16 : 18, 3, 3, ray);
+  } else if (route === "moon") {
+    // 月ルート：蒼月の幻想オーラ＋三日月＆星くず
+    const outer: RGBA = pulse ? [92, 132, 242, 110] : [134, 108, 248, 125];
+    const inner: RGBA = [184, 214, 255, 115];
+    canvas.fillRect(42, 22, 44, 34, outer);
+    canvas.fillRect(48, 26, 32, 26, inner);
+    // 右上に浮かぶ三日月
+    const moonY = pulse ? 13 : 14;
+    const moonGold: RGBA = [248, 242, 178, 255];
+    canvas.fillRect(86, moonY, 5, 1, moonGold);
+    canvas.fillRect(84, moonY + 1, 4, 2, moonGold);
+    canvas.fillRect(83, moonY + 3, 3, 3, moonGold);
+    canvas.fillRect(84, moonY + 6, 4, 2, moonGold);
+    canvas.fillRect(86, moonY + 8, 5, 1, moonGold);
+    // きらめく星くず
+    const star: RGBA = [226, 240, 255, 255];
+    canvas.fillRect(36, pulse ? 18 : 20, 2, 2, star);
+    canvas.fillRect(92, pulse ? 28 : 26, 2, 2, star);
+    canvas.fillRect(40, pulse ? 44 : 42, 1, 3, star);
+    canvas.fillRect(39, pulse ? 45 : 43, 3, 1, star);
+  } else {
+    // 伝説ルート：虹色＆神聖ゴールドオーラ＋舞い上がる星
+    const rainbow: RGBA[] = [
+      [255, 116, 152, 115],
+      [255, 214, 78, 115],
+      [98, 232, 198, 115],
+      [152, 124, 255, 115],
+    ];
+    const outer = rainbow[animFrame % rainbow.length];
+    const inner = rainbow[(animFrame + 1) % rainbow.length];
+    canvas.fillRect(40, 20, 48, 38, outer);
+    canvas.fillRect(46, 24, 36, 30, inner);
+    const sparkle: RGBA = [255, 252, 224, 255];
+    const gold: RGBA = [255, 216, 72, 255];
+    const pts: Array<[number, number]> = pulse
+      ? [
+          [38, 18],
+          [88, 18],
+          [34, 38],
+          [92, 38],
+          [63, 11],
+        ]
+      : [
+          [42, 15],
+          [84, 15],
+          [36, 33],
+          [90, 33],
+          [63, 13],
+        ];
+    for (const [sx, sy] of pts) {
+      canvas.fillRect(sx, sy - 1, 1, 3, sparkle);
+      canvas.fillRect(sx - 1, sy, 3, 1, gold);
+    }
+  }
+}
+
 function drawSleepZzz(canvas: PixelCanvas, frame = 0): void {
   const zColor: RGBA = [176, 212, 255, 255];
   const zMini = ["zzz", "..z", ".z.", "zzz"];
@@ -2020,6 +2096,10 @@ function renderPetFrameCanvas(
     canvas.fillRect(54, 60, 20, 3, [120, 100, 96, 95]);
   } else {
     canvas.fillRect(48, 59, 32, 4, [120, 100, 96, 110]);
+  }
+
+  if (stage === 3 && pet.evolutionRoute) {
+    drawEvolutionRouteAura(canvas, pet.evolutionRoute, frame);
   }
 
   const colorVariant: GuildPetColorVariant = pet.colorVariant ?? "default";

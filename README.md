@@ -55,7 +55,7 @@ Discord上で Google Gemini に問い合わせできる Bot です（TypeScript 
   - `/synchro start|cancel` — ブラウザの全員一致ゲーム風に、秘密回答 → せーので一斉オープン＆AI 表記揺れ統一判定で連続プレイ
   - `/leaderboard [user]` — 大喜利・ランキング・シンクロの通算戦績を横断集計し、サーバー最強プレイヤー＆部門別チャンピオンを表彰
   - `/rank me|top|rewards|config|reward-set|reward-remove` — 発言やゲーム・コマンド参加で XP が貯まり、レベルアップで称号や指定ロールを自動解放するサーバー内レベルシステム（連投稼ぎ防止クールダウン・レベルアップ通知 ON/OFF 切替対応）
-  - `/pet show|adopt|gift|game|talk|adventure|treat|heal|achievements|graduate|gallery|room|buddy|color|frame|accessory|decor|season|rename|release` — サーバー共有の育成マスコット（全 10 種族 × 4 段階進化＋5% でレア色違い誕生＋7 種のカスタム毛色チェンジ＋4 種の額縁/携帯ゲーム機フレーム）。風邪発症（マスク＆冷えピタ＆体温計ドット絵）＆お薬看病ケア（感謝の +80 XP＆+50 コイン）、お迎え 7日/30日/100日/1周年の自動記念日お祝い（クラッカー＆2段ケーキ演出）、1 日 1 回のなでなでお返しギフト、最終進化（Lv.15）後の殿堂入り＆歴代ギャラリー、ボタン式ミニゲーム（じゃんけん／宝探し）、Gemini 連動おしゃべり、おさんぽ・冒険派遣、`/coin` 連動の高級おやつ、成長アルバム＆全 10 種のサーバー実績バッジ、**ループアニメーション GIF**、時間帯連動の空・深夜睡眠ポーズ・10 種の部屋テーマ・5 種のおともだち・5 種の家具デコ・6 種の季節演出・12 種のアクセサリー着せ替えに対応
+  - `/pet show|adopt|gift|game|talk|adventure|treat|heal|achievements|graduate|gallery|room|buddy|color|frame|accessory|decor|season|rename|release` — サーバー共有の育成マスコット（全 10 種族 × 4 段階進化＋Lv.15 分岐進化〔☀️太陽／🌙月／🌟伝説の3ルートで専用称号＆オーラ演出〕＋5% でレア色違い誕生＋7 種のカスタム毛色チェンジ＋4 種の額縁/携帯ゲーム機フレーム）。風邪発症（マスク＆冷えピタ＆体温計ドット絵）＆お薬看病ケア（感謝の +80 XP＆+50 コイン）、お迎え 7日/30日/100日/1周年の自動記念日お祝い（クラッカー＆2段ケーキ演出）、1 日 1 回のなでなでお返しギフト、最終進化（Lv.15）後の殿堂入り＆歴代ギャラリー、ボタン式ミニゲーム（じゃんけん／宝探し）、Gemini 連動おしゃべり、おさんぽ・冒険派遣、`/coin` 連動の高級おやつ、成長アルバム＆全 10 種のサーバー実績バッジ、**ループアニメーション GIF**、時間帯連動の空・深夜睡眠ポーズ・10 種の部屋テーマ・5 種のおともだち・5 種の家具デコ・6 種の季節演出・12 種のアクセサリー着せ替えに対応
   - `/coin daily|balance|top|pay|shop|buy|equip` — サーバー内通貨システム（連続ログインボーナス付きデイリー報酬・コマンド利用ボーナス・メンバー間送金・富豪ランキング Top 10・称号ショップ購入＆装備）
   - `/gacha single|multi|collection|rates` — サーバー内コインで回せるランダムガチャ（単発 100C / 10 連 900C で SR 以上 1 枠確定・ダブり還元ボーナス・UR 初獲得時の限定称号解放・図鑑コンプリート率表示・連続ガチャボタン付き）
   - `/fortune [focus] [public]` — 1日1回引ける AI おみくじ（超大吉〜大凶・仕事/対人/金運・ラッキーアイテム＆カラー・ひとこと助言を毎回生成）
@@ -72,7 +72,7 @@ Discord上で Google Gemini に問い合わせできる Bot です（TypeScript 
   - `/insider start|cancel` — インサイダーゲーム（専用スレッド・AI がマスター役で全員が庶民/インサイダーとして参加）
   - `/remind add|list|cancel` — 単発（`30m`, `21:00`, `12/01 09:00` 等）および繰り返し（`毎日 22:00`, `毎週月曜 09:00`, `毎月25日` または `repeat` オプション）でメンション通知
   - `/digest set|status|now|off` — 毎日指定時刻（例: `08:00`）に Google 検索で最新ニュース・天気を自動投稿
-  - `/watch add|list|remove|check` — YouTube チャンネルの新着動画／配信、Twitch の配信開始を 3 分おきに自動チェックして通知（追加 API キー不要・ロールメンション対応）
+  - `/watch add|list|remove|check` — YouTube チャンネルの新着動画／配信、Twitch の配信開始を 3 分おきに自動チェックして通知（YouTube Shorts 通知 ON/OFF 選択対応・追加 API キー不要・ロールメンション対応）
   - `/github add|list|remove|check` — GitHub リポジトリの最新リリース（タグ）または新着 PR を 10 分おきに自動通知（Webhook 不要・任意の `GITHUB_TOKEN` でプライベートリポジトリにも対応）
   - `/rss add|list|remove|check` — 公式ブログ・ゲームパッチノート・note・Zenn・Qiita などの RSS / Atom フィード（トップ URL からの自動検出対応）を 10 分おきに監視し、新着記事を AI 3 行要約付きで自動通知
   - `/steam check|watch|list|remove|poll` — Steam ゲームの日本円価格・割引率の確認、およびセール開始・最安値更新・100% OFF 無料配布の 30 分おき自動通知（ゲーム名検索・URL・AppID 対応・API キー不要）

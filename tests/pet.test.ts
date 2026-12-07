@@ -12,16 +12,20 @@ import {
   performPetCareAction,
 } from "../src/discord/petManager.js";
 import {
+  isPetSleepingTime,
   PET_IMAGE_HEIGHT,
   PET_IMAGE_WIDTH,
   renderPetCardPng,
+  resolveEffectiveSeason,
   resolvePetMood,
   resolvePetTimeOfDay,
 } from "../src/discord/petRenderer.js";
 import { getGuildPet, removeGuildPet, setGuildPet } from "../src/state.js";
 import type {
   GuildPetAccessory,
+  GuildPetDecor,
   GuildPetRoomTheme,
+  GuildPetSeason,
   GuildPetSpecies,
 } from "../src/state/types.js";
 
@@ -192,5 +196,66 @@ describe("petManager", () => {
     assert.equal(renderPetCardPng(hungryPet).subarray(0, 8).equals(pngSig), true);
     assert.equal(renderPetCardPng(dirtyPet).subarray(0, 8).equals(pngSig), true);
     assert.equal(renderPetCardPng(sulkyPet).subarray(0, 8).equals(pngSig), true);
+  });
+
+  it("全12アクセサリー・5家具・6季節演出・深夜睡眠ポーズ・泡/ジャンプ演出で有効なPNGを生成できる", () => {
+    const pngSig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+    const allAccessories: GuildPetAccessory[] = [
+      "ribbon",
+      "tophat",
+      "sunglasses",
+      "scarf",
+      "flower",
+      "halo",
+      "horns",
+      "headphones",
+      "wizard",
+      "glasses",
+      "cape",
+      "crown",
+    ];
+    const allDecors: GuildPetDecor[] = [
+      "arcade",
+      "aquarium",
+      "bookshelf",
+      "plushie",
+      "cake",
+    ];
+    const allSeasons: GuildPetSeason[] = [
+      "sakura",
+      "rain",
+      "autumn",
+      "snow",
+      "halloween",
+      "christmas",
+    ];
+
+    assert.equal(resolveEffectiveSeason("auto", new Date(2026, 3, 10)), "sakura");
+    assert.equal(resolveEffectiveSeason("auto", new Date(2026, 5, 15)), "rain");
+    assert.equal(resolveEffectiveSeason("auto", new Date(2026, 9, 31)), "halloween");
+    assert.equal(resolveEffectiveSeason("auto", new Date(2026, 11, 25)), "christmas");
+    assert.equal(isPetSleepingTime(new Date(2026, 11, 7, 23, 30)), true);
+    assert.equal(isPetSleepingTime(new Date(2026, 11, 7, 14, 0)), false);
+
+    for (let i = 0; i < allAccessories.length; i++) {
+      const pet = {
+        ...createInitialGuildPet("g-extra", "おしゃれ", "rabbit", Date.now(), () => 0.9),
+        level: 8,
+        accessory: allAccessories[i],
+        decor: allDecors[i % allDecors.length],
+        season: allSeasons[i % allSeasons.length],
+      };
+      const png = renderPetCardPng(pet, i % 2 === 0 ? "clean" : "play", new Date(2026, 11, 7, 14, 0));
+      assert.equal(png.subarray(0, 8).equals(pngSig), true);
+    }
+
+    // 深夜睡眠ポーズ
+    const sleepyPet = {
+      ...createInitialGuildPet("g-sleep", "ねむねむ", "cat", Date.now(), () => 0.9),
+      level: 5,
+      accessory: "crown" as GuildPetAccessory,
+    };
+    const sleepPng = renderPetCardPng(sleepyPet, undefined, new Date(2026, 11, 7, 1, 0));
+    assert.equal(sleepPng.subarray(0, 8).equals(pngSig), true);
   });
 });

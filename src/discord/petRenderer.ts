@@ -1,7 +1,9 @@
 import zlib from "node:zlib";
 import type {
   GuildPetAccessory,
+  GuildPetDecor,
   GuildPetRoomTheme,
+  GuildPetSeason,
   GuildPetSpecies,
   GuildPetState,
 } from "../state/types.js";
@@ -174,6 +176,26 @@ export function resolvePetTimeOfDay(now: Date = new Date()): PetTimeOfDay {
   if (hour >= 11 && hour <= 15) return "day";
   if (hour >= 16 && hour <= 18) return "evening";
   return "night";
+}
+
+export function isPetSleepingTime(now: Date = new Date()): boolean {
+  const hour = now.getHours();
+  return hour >= 23 || hour < 5;
+}
+
+export function resolveEffectiveSeason(
+  setting: GuildPetSeason | undefined,
+  now: Date = new Date(),
+): Exclude<GuildPetSeason, "auto"> {
+  if (setting && setting !== "auto") return setting;
+  const month = now.getMonth() + 1;
+  if (month === 3 || month === 4) return "sakura";
+  if (month === 6) return "rain";
+  if (month === 10) return "halloween";
+  if (month === 11) return "autumn";
+  if (month === 12) return "christmas";
+  if (month === 1 || month === 2) return "snow";
+  return "none";
 }
 
 function resolveStageFromLevel(level: number): number {
@@ -1137,13 +1159,167 @@ function drawRoomBackground(
   }
 }
 
+function drawRoomDecor(canvas: PixelCanvas, decor: GuildPetDecor): void {
+  if (decor === "none") return;
+
+  if (decor === "arcade") {
+    // レトロゲーム筐体（左奥）
+    canvas.fillRect(10, 32, 16, 22, [64, 72, 118, 255]);
+    canvas.fillRect(12, 35, 12, 9, [26, 32, 48, 255]);
+    canvas.fillRect(13, 36, 10, 7, [76, 232, 212, 255]);
+    canvas.fillRect(15, 38, 3, 3, [255, 92, 128, 255]);
+    canvas.fillRect(12, 46, 12, 2, [238, 86, 98, 255]);
+    canvas.fillRect(14, 45, 2, 2, [255, 224, 72, 255]);
+  } else if (decor === "aquarium") {
+    // アクアリウム水槽（左奥）
+    canvas.fillRect(8, 38, 22, 14, [82, 96, 116, 255]);
+    canvas.fillRect(10, 40, 18, 10, [68, 186, 242, 255]);
+    canvas.fillRect(10, 48, 18, 2, [234, 212, 152, 255]); // 砂利
+    canvas.fillRect(13, 43, 4, 2, [255, 146, 56, 255]); // 熱帯魚1
+    canvas.fillRect(20, 45, 4, 2, [255, 224, 72, 255]); // 熱帯魚2
+    canvas.setPixel(16, 41, [234, 252, 255, 255]);
+    canvas.setPixel(22, 42, [234, 252, 255, 255]);
+  } else if (decor === "bookshelf") {
+    // カラフルな本棚（左奥）
+    canvas.fillRect(8, 30, 18, 22, [142, 96, 58, 255]);
+    canvas.fillRect(10, 32, 14, 7, [98, 66, 40, 255]);
+    canvas.fillRect(10, 41, 14, 7, [98, 66, 40, 255]);
+    // 本
+    canvas.fillRect(11, 33, 3, 6, [232, 82, 92, 255]);
+    canvas.fillRect(15, 34, 3, 5, [76, 178, 232, 255]);
+    canvas.fillRect(19, 33, 4, 6, [92, 198, 112, 255]);
+    canvas.fillRect(11, 42, 4, 6, [248, 196, 68, 255]);
+    canvas.fillRect(16, 43, 3, 5, [178, 108, 232, 255]);
+    canvas.fillRect(20, 42, 3, 6, [242, 126, 76, 255]);
+  } else if (decor === "plushie") {
+    // くまのぬいぐるみ（右前）
+    canvas.fillRect(92, 46, 12, 12, [196, 134, 82, 255]);
+    canvas.fillRect(91, 44, 4, 4, [196, 134, 82, 255]);
+    canvas.fillRect(101, 44, 4, 4, [196, 134, 82, 255]);
+    canvas.fillRect(94, 52, 8, 5, [238, 198, 154, 255]);
+    canvas.setPixel(95, 49, [48, 32, 22, 255]);
+    canvas.setPixel(100, 49, [48, 32, 22, 255]);
+    canvas.fillRect(96, 50, 4, 2, [238, 198, 154, 255]);
+    canvas.fillRect(97, 50, 2, 1, [48, 32, 22, 255]);
+  } else if (decor === "cake") {
+    // イチゴのケーキ台（右前）
+    canvas.fillRect(92, 54, 14, 3, [238, 242, 248, 255]);
+    canvas.fillRect(97, 57, 4, 3, [212, 218, 228, 255]);
+    canvas.fillRect(94, 47, 10, 7, [255, 248, 242, 255]);
+    canvas.fillRect(94, 50, 10, 2, [255, 134, 158, 255]);
+    canvas.fillRect(95, 45, 2, 2, [238, 58, 72, 255]);
+    canvas.fillRect(98, 45, 2, 2, [238, 58, 72, 255]);
+    canvas.fillRect(101, 45, 2, 2, [238, 58, 72, 255]);
+  }
+}
+
+function drawSeasonOverlay(
+  canvas: PixelCanvas,
+  season: Exclude<GuildPetSeason, "auto">,
+): void {
+  if (season === "none") return;
+
+  if (season === "sakura") {
+    const petalA: RGBA = [255, 182, 212, 230];
+    const petalB: RGBA = [255, 216, 232, 230];
+    const spots = [
+      [14, 10], [34, 18], [56, 8], [78, 14], [102, 10],
+      [22, 34], [92, 28], [114, 24], [42, 60], [88, 62],
+    ];
+    for (let i = 0; i < spots.length; i++) {
+      const [x, y] = spots[i];
+      canvas.fillRect(x, y, 2, 2, i % 2 === 0 ? petalA : petalB);
+    }
+  } else if (season === "rain") {
+    const drop: RGBA = [124, 194, 255, 190];
+    const drops = [
+      [12, 6], [28, 14], [44, 8], [66, 12], [84, 6], [104, 16],
+      [18, 28], [38, 34], [94, 30], [116, 26], [30, 52], [100, 50],
+    ];
+    for (const [x, y] of drops) {
+      canvas.setPixel(x, y, drop);
+      canvas.setPixel(x - 1, y + 1, drop);
+      canvas.setPixel(x - 2, y + 2, drop);
+    }
+  } else if (season === "autumn") {
+    const colors: RGBA[] = [
+      [232, 82, 52, 235],
+      [246, 148, 48, 235],
+      [242, 196, 62, 235],
+    ];
+    const spots = [
+      [16, 12], [38, 10], [64, 16], [88, 10], [110, 18],
+      [24, 36], [96, 34], [32, 60], [92, 62],
+    ];
+    for (let i = 0; i < spots.length; i++) {
+      const [x, y] = spots[i];
+      canvas.fillRect(x, y, 3, 2, colors[i % colors.length]);
+    }
+  } else if (season === "snow") {
+    const snow: RGBA = [255, 255, 255, 235];
+    const flakes = [
+      [10, 8], [26, 16], [48, 6], [70, 12], [92, 8], [114, 14],
+      [18, 32], [40, 24], [88, 26], [108, 32],
+    ];
+    for (const [x, y] of flakes) {
+      canvas.fillRect(x, y, 2, 2, snow);
+    }
+    // 小さな雪だるま（右端）
+    canvas.fillRect(108, 52, 10, 8, [246, 250, 255, 255]);
+    canvas.fillRect(110, 46, 6, 6, [255, 255, 255, 255]);
+    canvas.fillRect(110, 51, 6, 1, [232, 68, 76, 255]); // マフラー
+    canvas.setPixel(111, 48, [34, 38, 48, 255]);
+    canvas.setPixel(114, 48, [34, 38, 48, 255]);
+    canvas.fillRect(112, 49, 2, 1, [246, 142, 46, 255]);
+  } else if (season === "halloween") {
+    // ジャック・オ・ランタン（右端）
+    canvas.fillRect(106, 48, 12, 10, [242, 126, 34, 255]);
+    canvas.fillRect(111, 45, 2, 3, [68, 134, 58, 255]);
+    canvas.fillRect(108, 51, 2, 2, [255, 236, 98, 255]);
+    canvas.fillRect(114, 51, 2, 2, [255, 236, 98, 255]);
+    canvas.fillRect(109, 55, 6, 2, [255, 236, 98, 255]);
+    // コウモリシルエット
+    canvas.fillRect(82, 10, 6, 2, [48, 32, 64, 255]);
+    canvas.fillRect(84, 9, 2, 3, [48, 32, 64, 255]);
+  } else if (season === "christmas") {
+    // クリスマスツリー（右端）
+    canvas.fillRect(111, 53, 4, 6, [122, 76, 44, 255]);
+    canvas.fillRect(105, 47, 16, 6, [44, 138, 72, 255]);
+    canvas.fillRect(107, 41, 12, 6, [52, 154, 82, 255]);
+    canvas.fillRect(109, 36, 8, 5, [62, 168, 92, 255]);
+    canvas.fillRect(112, 33, 2, 3, [255, 224, 72, 255]); // トップスター
+    // オーナメント
+    canvas.setPixel(109, 49, [255, 76, 92, 255]);
+    canvas.setPixel(116, 48, [255, 224, 72, 255]);
+    canvas.setPixel(111, 43, [96, 198, 255, 255]);
+    canvas.setPixel(114, 39, [255, 76, 92, 255]);
+    // 雪
+    canvas.fillRect(20, 10, 2, 2, [255, 255, 255, 220]);
+    canvas.fillRect(58, 8, 2, 2, [255, 255, 255, 220]);
+    canvas.fillRect(92, 14, 2, 2, [255, 255, 255, 220]);
+  }
+}
+
+function drawPetAccessoryBehind(
+  canvas: PixelCanvas,
+  accessory: GuildPetAccessory,
+  petX: number,
+  petY: number,
+): void {
+  if (accessory === "cape") {
+    canvas.fillRect(petX + 3, petY + 18, 26, 13, [212, 48, 62, 255]);
+    canvas.fillRect(petX + 5, petY + 20, 22, 10, [236, 68, 82, 255]);
+    canvas.fillRect(petX + 3, petY + 30, 26, 2, [255, 214, 72, 255]);
+  }
+}
+
 function drawPetAccessory(
   canvas: PixelCanvas,
   accessory: GuildPetAccessory,
   petX: number,
   petY: number,
 ): void {
-  if (accessory === "none") return;
+  if (accessory === "none" || accessory === "cape") return;
 
   if (accessory === "ribbon") {
     const ribbon = [
@@ -1191,6 +1367,47 @@ function drawPetAccessory(
       },
       2,
     );
+  } else if (accessory === "halo") {
+    canvas.fillRect(petX + 9, petY - 6, 14, 2, [255, 232, 92, 255]);
+    canvas.fillRect(petX + 7, petY - 5, 2, 2, [255, 232, 92, 255]);
+    canvas.fillRect(petX + 23, petY - 5, 2, 2, [255, 232, 92, 255]);
+    canvas.fillRect(petX + 9, petY - 4, 14, 1, [255, 248, 178, 255]);
+  } else if (accessory === "horns") {
+    canvas.fillRect(petX + 8, petY - 3, 4, 4, [212, 48, 68, 255]);
+    canvas.fillRect(petX + 7, petY - 5, 2, 3, [212, 48, 68, 255]);
+    canvas.fillRect(petX + 20, petY - 3, 4, 4, [212, 48, 68, 255]);
+    canvas.fillRect(petX + 23, petY - 5, 2, 3, [212, 48, 68, 255]);
+  } else if (accessory === "headphones") {
+    canvas.fillRect(petX + 6, petY + 1, 20, 2, [48, 56, 78, 255]);
+    canvas.fillRect(petX + 4, petY + 3, 2, 12, [48, 56, 78, 255]);
+    canvas.fillRect(petX + 26, petY + 3, 2, 12, [48, 56, 78, 255]);
+    canvas.fillRect(petX + 3, petY + 10, 4, 7, [76, 212, 248, 255]);
+    canvas.fillRect(petX + 25, petY + 10, 4, 7, [76, 212, 248, 255]);
+  } else if (accessory === "wizard") {
+    canvas.fillRect(petX + 5, petY, 22, 2, [68, 52, 138, 255]);
+    canvas.fillRect(petX + 9, petY - 4, 14, 4, [78, 60, 158, 255]);
+    canvas.fillRect(petX + 12, petY - 8, 8, 4, [88, 68, 176, 255]);
+    canvas.fillRect(petX + 14, petY - 11, 4, 3, [98, 76, 194, 255]);
+    canvas.fillRect(petX + 10, petY - 2, 12, 2, [255, 216, 72, 255]);
+    canvas.setPixel(petX + 15, petY - 6, [255, 242, 128, 255]);
+  } else if (accessory === "glasses") {
+    const rim: RGBA = [58, 44, 36, 255];
+    canvas.fillRect(petX + 8, petY + 12, 6, 1, rim);
+    canvas.fillRect(petX + 8, petY + 16, 6, 1, rim);
+    canvas.fillRect(petX + 8, petY + 12, 1, 5, rim);
+    canvas.fillRect(petX + 13, petY + 12, 1, 5, rim);
+    canvas.fillRect(petX + 18, petY + 12, 6, 1, rim);
+    canvas.fillRect(petX + 18, petY + 16, 6, 1, rim);
+    canvas.fillRect(petX + 18, petY + 12, 1, 5, rim);
+    canvas.fillRect(petX + 23, petY + 12, 1, 5, rim);
+    canvas.fillRect(petX + 14, petY + 14, 4, 1, rim);
+  } else if (accessory === "crown") {
+    const gold: RGBA = [255, 212, 58, 255];
+    canvas.fillRect(petX + 10, petY - 3, 12, 4, gold);
+    canvas.fillRect(petX + 10, petY - 6, 2, 3, gold);
+    canvas.fillRect(petX + 15, petY - 7, 2, 4, gold);
+    canvas.fillRect(petX + 20, petY - 6, 2, 3, gold);
+    canvas.fillRect(petX + 15, petY - 2, 2, 2, [238, 64, 86, 255]);
   }
 }
 
@@ -1250,12 +1467,29 @@ function drawStatusEffects(
   } else if (effect === "play") {
     canvas.fillRect(86, 54, 6, 6, [255, 212, 64, 255]);
     canvas.fillRect(87, 55, 2, 2, [255, 246, 184, 255]);
-    canvas.drawSprite(86, 18, sparkle, sparklePalette, 1);
+    canvas.drawSprite(86, 14, sparkle, sparklePalette, 1);
   } else if (effect === "clean") {
-    canvas.drawSprite(38, 20, sparkle, sparklePalette, 1);
-    canvas.drawSprite(86, 18, sparkle, sparklePalette, 1);
-    canvas.drawSprite(92, 40, sparkle, sparklePalette, 1);
+    // シャボン玉まみれ
+    const bubbles = [
+      [38, 22, 5],
+      [84, 18, 6],
+      [90, 42, 4],
+      [42, 44, 4],
+    ];
+    for (const [bx, by, bs] of bubbles) {
+      canvas.fillRect(bx, by, bs, bs, [168, 232, 255, 175]);
+      canvas.fillRect(bx + 1, by + 1, 1, 1, [255, 255, 255, 255]);
+    }
+    canvas.drawSprite(38, 16, sparkle, sparklePalette, 1);
+    canvas.drawSprite(88, 28, sparkle, sparklePalette, 1);
   }
+}
+
+function drawSleepZzz(canvas: PixelCanvas): void {
+  const zColor: RGBA = [176, 212, 255, 255];
+  const zMini = ["zzz", "..z", ".z.", "zzz"];
+  canvas.drawSprite(82, 22, zMini, { z: zColor }, 1);
+  canvas.drawSprite(88, 14, zMini, { z: [212, 232, 255, 255] }, 1);
 }
 
 export function renderPetCardPng(
@@ -1269,7 +1503,10 @@ export function renderPetCardPng(
   const timeOfDay = resolvePetTimeOfDay(now);
   const theme: GuildPetRoomTheme = pet.roomTheme ?? "default";
   const accessory: GuildPetAccessory = pet.accessory ?? "none";
+  const decor: GuildPetDecor = pet.decor ?? "none";
+  const effectiveSeason = resolveEffectiveSeason(pet.season, now);
   const isShiny = Boolean(pet.isShiny);
+  const isSleeping = stage >= 1 && isPetSleepingTime(now) && !effect;
 
   drawRoomBackground(
     canvas,
@@ -1280,8 +1517,18 @@ export function renderPetCardPng(
     pet.cleanliness,
     pet.hunger,
   );
+  drawRoomDecor(canvas, decor);
 
-  canvas.fillRect(48, 59, 32, 4, [120, 100, 96, 110]);
+  // 睡眠時はお布団＆枕を敷く
+  if (isSleeping) {
+    canvas.fillRect(42, 54, 44, 10, [132, 166, 232, 255]);
+    canvas.fillRect(44, 52, 12, 5, [255, 252, 244, 255]); // 枕
+  } else if (effect === "play") {
+    // ジャンプ中は影を小さく
+    canvas.fillRect(54, 60, 20, 3, [120, 100, 96, 95]);
+  } else {
+    canvas.fillRect(48, 59, 32, 4, [120, 100, 96, 110]);
+  }
 
   const colors = isShiny
     ? (SHINY_COLORS[pet.species] ?? SHINY_COLORS.cat)
@@ -1320,11 +1567,24 @@ export function renderPetCardPng(
   }
 
   const petX = 48;
-  const petY = 28;
+  const petY = effect === "play" ? 23 : isSleeping ? 30 : 28;
+
+  if (stage >= 1) {
+    drawPetAccessoryBehind(canvas, accessory, petX, petY);
+  }
+
   canvas.drawSprite(petX, petY, sprite, palette, 2);
 
   if (stage >= 1) {
-    if (mood === "ecstatic") {
+    if (isSleeping) {
+      // すやすや閉じ目＋掛け布団
+      canvas.fillRect(petX + 8, petY + 12, 16, 4, colors.main);
+      canvas.fillRect(petX + 9, petY + 15, 4, 1, colors.dark);
+      canvas.fillRect(petX + 19, petY + 15, 4, 1, colors.dark);
+      canvas.fillRect(44, 56, 40, 8, [164, 194, 248, 255]);
+      canvas.fillRect(44, 56, 40, 2, [255, 255, 255, 255]);
+      drawSleepZzz(canvas);
+    } else if (mood === "ecstatic") {
       canvas.fillRect(petX + 10, petY + 14, 2, 2, [255, 255, 255, 255]);
       canvas.fillRect(petX + 20, petY + 14, 2, 2, [255, 255, 255, 255]);
     } else if (mood === "sulky") {
@@ -1333,6 +1593,7 @@ export function renderPetCardPng(
     drawPetAccessory(canvas, accessory, petX, petY);
   }
 
+  drawSeasonOverlay(canvas, effectiveSeason);
   drawStatusEffects(canvas, mood, isShiny, effect);
 
   return canvas.toUpscaledPng(SCALE);

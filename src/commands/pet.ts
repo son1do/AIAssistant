@@ -9,13 +9,17 @@ import {
   buildPetMessagePayload,
   createInitialGuildPet,
   PET_ACCESSORY_LABELS,
+  PET_DECOR_LABELS,
   PET_ROOM_LABELS,
+  PET_SEASON_LABELS,
   PET_SPECIES_LABELS,
 } from "../discord/petManager.js";
 import { getGuildPet, removeGuildPet, setGuildPet } from "../state.js";
 import type {
   GuildPetAccessory,
+  GuildPetDecor,
   GuildPetRoomTheme,
+  GuildPetSeason,
   GuildPetSpecies,
 } from "../state/types.js";
 import type { SlashCommand } from "./index.js";
@@ -94,6 +98,53 @@ export const petCommand: SlashCommand = {
               { name: "🕶️ サングラス", value: "sunglasses" },
               { name: "🧣 マフラー", value: "scarf" },
               { name: "🌸 花かんむり", value: "flower" },
+              { name: "😇 天使の輪", value: "halo" },
+              { name: "😈 悪魔の角", value: "horns" },
+              { name: "🎧 ヘッドホン", value: "headphones" },
+              { name: "🧙 魔法使い帽子", value: "wizard" },
+              { name: "👓 丸メガネ", value: "glasses" },
+              { name: "🦸 マント", value: "cape" },
+              { name: "👑 ミニ王冠", value: "crown" },
+            )
+            .setRequired(true),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("decor")
+        .setDescription("お部屋に置く家具・おもちゃを飾ります")
+        .addStringOption((opt) =>
+          opt
+            .setName("item")
+            .setDescription("配置する家具")
+            .addChoices(
+              { name: "片付ける（なし）", value: "none" },
+              { name: "🎮 レトロゲーム機", value: "arcade" },
+              { name: "🐠 アクアリウム水槽", value: "aquarium" },
+              { name: "📚 カラフル本棚", value: "bookshelf" },
+              { name: "🧸 くまのぬいぐるみ", value: "plushie" },
+              { name: "🎂 イチゴケーキ台", value: "cake" },
+            )
+            .setRequired(true),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("season")
+        .setDescription("桜・雨・雪・ハロウィン・クリスマスなどの季節演出を切り替えます")
+        .addStringOption((opt) =>
+          opt
+            .setName("effect")
+            .setDescription("季節・天気エフェクト")
+            .addChoices(
+              { name: "🗓️ 自動（現在の月に連動）", value: "auto" },
+              { name: "演出なし", value: "none" },
+              { name: "🌸 桜吹雪", value: "sakura" },
+              { name: "☔ 雨の日", value: "rain" },
+              { name: "🍁 紅葉", value: "autumn" },
+              { name: "❄️ 雪＆雪だるま", value: "snow" },
+              { name: "🎃 ハロウィン", value: "halloween" },
+              { name: "🎄 クリスマス", value: "christmas" },
             )
             .setRequired(true),
         ),
@@ -204,6 +255,36 @@ export const petCommand: SlashCommand = {
           ? "アクセサリーを外しました。"
           : `✨ **${PET_ACCESSORY_LABELS[item]}** を装備しました！（タマゴから孵化すると表示されます）`;
       await interaction.reply(buildPetMessagePayload(updated, note));
+      return;
+    }
+
+    if (sub === "decor") {
+      const item = interaction.options.getString("item", true) as GuildPetDecor;
+      const decayed = applyPetDecay(current);
+      const updated = { ...decayed, decor: item };
+      setGuildPet(updated);
+      const note =
+        item === "none"
+          ? "お部屋の家具を片付けました。"
+          : `🛋️ お部屋に **${PET_DECOR_LABELS[item]}** を飾りました！`;
+      await interaction.reply(buildPetMessagePayload(updated, note));
+      return;
+    }
+
+    if (sub === "season") {
+      const effect = interaction.options.getString(
+        "effect",
+        true,
+      ) as GuildPetSeason;
+      const decayed = applyPetDecay(current);
+      const updated = { ...decayed, season: effect };
+      setGuildPet(updated);
+      await interaction.reply(
+        buildPetMessagePayload(
+          updated,
+          `🗓️ 季節演出を **${PET_SEASON_LABELS[effect]}** に変更しました！`,
+        ),
+      );
       return;
     }
 

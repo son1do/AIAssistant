@@ -485,7 +485,32 @@ export type GuildPetAccessory =
   | "tophat"
   | "sunglasses"
   | "scarf"
-  | "flower";
+  | "flower"
+  | "halo"
+  | "horns"
+  | "headphones"
+  | "wizard"
+  | "glasses"
+  | "cape"
+  | "crown";
+
+export type GuildPetDecor =
+  | "none"
+  | "arcade"
+  | "aquarium"
+  | "bookshelf"
+  | "plushie"
+  | "cake";
+
+export type GuildPetSeason =
+  | "auto"
+  | "none"
+  | "sakura"
+  | "rain"
+  | "autumn"
+  | "snow"
+  | "halloween"
+  | "christmas";
 
 export interface GuildPetState {
   guildId: string;
@@ -499,6 +524,8 @@ export interface GuildPetState {
   lastDecayAt: number;
   roomTheme?: GuildPetRoomTheme;
   accessory?: GuildPetAccessory;
+  decor?: GuildPetDecor;
+  season?: GuildPetSeason;
   isShiny?: boolean;
   lastActionBy?: string;
   lastActionText?: string;

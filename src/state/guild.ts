@@ -10,7 +10,9 @@ import type {
   GuildDailyActivityBucket,
   GuildEventEntry,
   GuildPetAccessory,
+  GuildPetDecor,
   GuildPetRoomTheme,
+  GuildPetSeason,
   GuildPetSpecies,
   GuildPetState,
   GuildQuoteConfig,
@@ -1229,6 +1231,31 @@ registerStateSlice({
         "sunglasses",
         "scarf",
         "flower",
+        "halo",
+        "horns",
+        "headphones",
+        "wizard",
+        "glasses",
+        "cape",
+        "crown",
+      ]);
+      const validDecors = new Set<GuildPetDecor>([
+        "none",
+        "arcade",
+        "aquarium",
+        "bookshelf",
+        "plushie",
+        "cake",
+      ]);
+      const validSeasons = new Set<GuildPetSeason>([
+        "auto",
+        "none",
+        "sakura",
+        "rain",
+        "autumn",
+        "snow",
+        "halloween",
+        "christmas",
       ]);
       for (const [guildId, p] of Object.entries(parsed.guildPets)) {
         if (
@@ -1284,6 +1311,16 @@ registerStateSlice({
               validAccessories.has(p.accessory as GuildPetAccessory)
                 ? (p.accessory as GuildPetAccessory)
                 : "none",
+            decor:
+              typeof p.decor === "string" &&
+              validDecors.has(p.decor as GuildPetDecor)
+                ? (p.decor as GuildPetDecor)
+                : "none",
+            season:
+              typeof p.season === "string" &&
+              validSeasons.has(p.season as GuildPetSeason)
+                ? (p.season as GuildPetSeason)
+                : "auto",
             isShiny: Boolean(p.isShiny),
             lastActionBy:
               typeof p.lastActionBy === "string" ? p.lastActionBy : undefined,

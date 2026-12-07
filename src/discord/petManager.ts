@@ -10,7 +10,9 @@ import {
 import { getGuildPet, setGuildPet } from "../state.js";
 import type {
   GuildPetAccessory,
+  GuildPetDecor,
   GuildPetRoomTheme,
+  GuildPetSeason,
   GuildPetSpecies,
   GuildPetState,
 } from "../state/types.js";
@@ -57,6 +59,33 @@ export const PET_ACCESSORY_LABELS: Record<GuildPetAccessory, string> = {
   sunglasses: "🕶️ サングラス",
   scarf: "🧣 マフラー",
   flower: "🌸 花かんむり",
+  halo: "😇 天使の輪",
+  horns: "😈 悪魔の角",
+  headphones: "🎧 ヘッドホン",
+  wizard: "🧙 魔法使い帽子",
+  glasses: "👓 丸メガネ",
+  cape: "🦸 マント",
+  crown: "👑 ミニ王冠",
+};
+
+export const PET_DECOR_LABELS: Record<GuildPetDecor, string> = {
+  none: "なし",
+  arcade: "🎮 レトロゲーム機",
+  aquarium: "🐠 アクアリウム水槽",
+  bookshelf: "📚 カラフル本棚",
+  plushie: "🧸 くまのぬいぐるみ",
+  cake: "🎂 イチゴケーキ台",
+};
+
+export const PET_SEASON_LABELS: Record<GuildPetSeason, string> = {
+  auto: "🗓️ 自動（季節に連動）",
+  none: "なし",
+  sakura: "🌸 桜吹雪",
+  rain: "☔ 雨の日",
+  autumn: "🍁 紅葉",
+  snow: "❄️ 雪＆雪だるま",
+  halloween: "🎃 ハロウィン",
+  christmas: "🎄 クリスマス",
 };
 
 export const SHINY_SPAWN_RATE = 0.05;
@@ -187,6 +216,8 @@ export function createInitialGuildPet(
     lastDecayAt: now,
     roomTheme: "default",
     accessory: "none",
+    decor: "none",
+    season: "auto",
     isShiny: rng() < SHINY_SPAWN_RATE,
     careCounts: {},
     createdAt: now,
@@ -377,6 +408,8 @@ export function buildPetEmbed(
   const shinyBadge = pet.isShiny ? " ✨色違い" : "";
   const roomLabel = PET_ROOM_LABELS[pet.roomTheme ?? "default"];
   const accLabel = PET_ACCESSORY_LABELS[pet.accessory ?? "none"];
+  const decorLabel = PET_DECOR_LABELS[pet.decor ?? "none"];
+  const seasonLabel = PET_SEASON_LABELS[pet.season ?? "auto"];
 
   return new EmbedBuilder()
     .setColor(color)
@@ -387,7 +420,8 @@ export function buildPetEmbed(
         getPetMoodMessage(pet),
         "",
         `• **種族**: ${PET_SPECIES_LABELS[pet.species]}${shinyBadge} / **Lv.${pet.level}**（${evoText}）`,
-        `• **お部屋**: ${roomLabel} / **装備**: ${accLabel}`,
+        `• **お部屋**: ${roomLabel} / **家具**: ${decorLabel}`,
+        `• **装備**: ${accLabel} / **季節演出**: ${seasonLabel}`,
         `• **成長XP**: \`${buildGauge(xpRatio, 10).slice(0, 10)}\` ${pet.xp} XP（次まであと ${Math.max(0, nextLvXp - pet.xp)} XP）`,
         lastActionLine,
       ]

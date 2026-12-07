@@ -460,6 +460,25 @@ export interface GuildDailyActivityBucket {
   byUser: Record<string, { name: string; count: number }>;
 }
 
+export type GuildPetSpecies = "cat" | "dog" | "dragon" | "slime" | "penguin";
+
+export interface GuildPetState {
+  guildId: string;
+  name: string;
+  species: GuildPetSpecies;
+  xp: number;
+  level: number;
+  hunger: number; // 0-100
+  happiness: number; // 0-100
+  cleanliness: number; // 0-100
+  lastDecayAt: number;
+  lastActionBy?: string;
+  lastActionText?: string;
+  lastActionAt?: number;
+  careCounts: Record<string, { name: string; count: number }>;
+  createdAt: number;
+}
+
 export interface UsageNotifyConfig {
   id: string;
   targetType: UsageNotifyTargetType;
@@ -516,4 +535,5 @@ export interface PersistedState {
   guildWelcomes?: Record<string, GuildWelcomeConfig>;
   botPresence?: BotPresenceConfig;
   guildActivityDaily?: Record<string, Record<string, GuildDailyActivityBucket>>;
+  guildPets?: Record<string, GuildPetState>;
 }

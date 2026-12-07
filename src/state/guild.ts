@@ -8,6 +8,8 @@ import type {
   GuildBirthdayEntry,
   GuildDailyActivityBucket,
   GuildEventEntry,
+  GuildPetSpecies,
+  GuildPetState,
   GuildQuoteConfig,
   GuildQuoteEntry,
   GuildRankConfig,
@@ -541,6 +543,36 @@ export function clearGuildActivityDaily(guildId: string): void {
   }
 }
 
+// --- サーバー共有ペット (/pet) ---
+const guildPetStore = new Map<string, GuildPetState>();
+
+export function getGuildPet(guildId: string): GuildPetState | undefined {
+  const pet = guildPetStore.get(guildId);
+  if (!pet) return undefined;
+  return {
+    ...pet,
+    careCounts: Object.fromEntries(
+      Object.entries(pet.careCounts).map(([uid, entry]) => [uid, { ...entry }]),
+    ),
+  };
+}
+
+export function setGuildPet(pet: GuildPetState): void {
+  guildPetStore.set(pet.guildId, {
+    ...pet,
+    careCounts: Object.fromEntries(
+      Object.entries(pet.careCounts).map(([uid, entry]) => [uid, { ...entry }]),
+    ),
+  });
+  persistState();
+}
+
+export function removeGuildPet(guildId: string): boolean {
+  const deleted = guildPetStore.delete(guildId);
+  if (deleted) persistState();
+  return deleted;
+}
+
 
 registerStateSlice({
   serialize: () => ({
@@ -562,6 +594,7 @@ registerStateSlice({
     guildWelcomes: Object.fromEntries(guildWelcomeStore),
     botPresence: botPresenceConfig,
     guildActivityDaily: Object.fromEntries(guildActivityDailyStore),
+    guildPets: Object.fromEntries(guildPetStore),
   }),
   hydrate: (parsed) => {
     if (parsed.guildQuotes && typeof parsed.guildQuotes === "object") {
@@ -1005,6 +1038,71 @@ registerStateSlice({
         }
         if (Object.keys(validByDate).length > 0) {
           guildActivityDailyStore.set(guildId, validByDate);
+        }
+      }
+    }
+
+    if (parsed.guildPets && typeof parsed.guildPets === "object") {
+      const validSpecies = new Set<GuildPetSpecies>([
+        "cat",
+        "dog",
+        "dragon",
+        "slime",
+        "penguin",
+      ]);
+      for (const [guildId, p] of Object.entries(parsed.guildPets)) {
+        if (
+          p &&
+          typeof p === "object" &&
+          typeof p.name === "string" &&
+          typeof p.species === "string" &&
+          validSpecies.has(p.species as GuildPetSpecies)
+        ) {
+          const careCounts: Record<string, { name: string; count: number }> = {};
+          if (p.careCounts && typeof p.careCounts === "object") {
+            for (const [uid, entry] of Object.entries(p.careCounts)) {
+              if (
+                entry &&
+                typeof entry === "object" &&
+                typeof entry.count === "number" &&
+                entry.count > 0
+              ) {
+                careCounts[uid] = {
+                  name: typeof entry.name === "string" && entry.name ? entry.name : uid,
+                  count: entry.count,
+                };
+              }
+            }
+          }
+          guildPetStore.set(guildId, {
+            guildId,
+            name: p.name,
+            species: p.species as GuildPetSpecies,
+            xp: typeof p.xp === "number" && p.xp >= 0 ? p.xp : 0,
+            level: typeof p.level === "number" && p.level >= 1 ? p.level : 1,
+            hunger:
+              typeof p.hunger === "number"
+                ? Math.max(0, Math.min(100, p.hunger))
+                : 80,
+            happiness:
+              typeof p.happiness === "number"
+                ? Math.max(0, Math.min(100, p.happiness))
+                : 80,
+            cleanliness:
+              typeof p.cleanliness === "number"
+                ? Math.max(0, Math.min(100, p.cleanliness))
+                : 80,
+            lastDecayAt:
+              typeof p.lastDecayAt === "number" ? p.lastDecayAt : Date.now(),
+            lastActionBy:
+              typeof p.lastActionBy === "string" ? p.lastActionBy : undefined,
+            lastActionText:
+              typeof p.lastActionText === "string" ? p.lastActionText : undefined,
+            lastActionAt:
+              typeof p.lastActionAt === "number" ? p.lastActionAt : undefined,
+            careCounts,
+            createdAt: typeof p.createdAt === "number" ? p.createdAt : Date.now(),
+          });
         }
       }
     }

@@ -156,6 +156,7 @@ export function buildHelpEmbed(
             "• **`/profile [user] [style]`**: サーバー内の発言からキャラ紹介カードを自動生成",
             "• **`/appraise image [appraiser] [note]`**: AIなんでも鑑定団（写真・スクショ査定）",
             "• **`/leaderboard [user]`**: 大喜利・ランキング・シンクロ横断の総合ゲームランキング",
+            "• **`/pet show|adopt|rename|release`**: サーバーみんなで餌やり・遊び・お掃除して進化させる共有ペット",
             "• **`/fortune [focus]`**: 1日1回引ける AI おみくじ（ラッキーアイテム・助言付き）",
           ].join("\n"),
         },

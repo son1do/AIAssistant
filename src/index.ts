@@ -58,6 +58,7 @@ import { awardCommandXp, awardMessageXp } from "./discord/rankSystem.js";
 import { startRecapScheduler } from "./discord/recapGenerator.js";
 import { startReminderScheduler } from "./discord/reminders.js";
 import { startPresenceScheduler } from "./discord/presenceManager.js";
+import { handlePetButton } from "./discord/petManager.js";
 import { handleReplyActionButton } from "./discord/replyActions.js";
 import { handleRolePanelButton } from "./discord/rolePanel.js";
 import { startRssNotifierScheduler } from "./discord/rssNotifier.js";
@@ -308,6 +309,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
         if (await handleTicketButton(interaction)) return;
         if (await handleVerifyButton(interaction)) return;
         if (await handleStatsButton(interaction)) return;
+        if (await handlePetButton(interaction)) return;
         await handleIntroButton(interaction);
         return;
       }

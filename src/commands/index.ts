@@ -44,6 +44,7 @@ import { muteCommand } from "./mute.js";
 import { nazoCommand } from "./nazo.js";
 import { ogiriCommand } from "./ogiri.js";
 import { personaCommand } from "./persona.js";
+import { petCommand } from "./pet.js";
 import { priceCommand } from "./price.js";
 import { profileCommand } from "./profile.js";
 import { purgeCommand } from "./purge.js";
@@ -141,6 +142,7 @@ const commandList: SlashCommand[] = [
   leaderboardCommand,
   rankCommand,
   recapCommand,
+  petCommand,
   fortuneCommand,
   diceCommand,
   teamCommand,

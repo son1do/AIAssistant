@@ -4,6 +4,7 @@ import type {
   GuildPetBuddy,
   GuildPetColorVariant,
   GuildPetDecor,
+  GuildPetFrame,
   GuildPetRoomTheme,
   GuildPetSeason,
   GuildPetSpecies,
@@ -1809,6 +1810,102 @@ function drawStatusEffects(
   }
 }
 
+function drawCardFrame(
+  canvas: PixelCanvas,
+  frameStyle: GuildPetFrame,
+  animFrame: number,
+): void {
+  if (frameStyle === "none") return;
+
+  if (frameStyle === "handheld") {
+    // 携帯育成ゲーム機風ベゼル（たまごっち風）
+    const bodyA: RGBA = [255, 214, 102, 255];
+    const bodyB: RGBA = [232, 182, 68, 255];
+    const bezel: RGBA = [68, 76, 98, 255];
+    canvas.fillRect(0, 0, LOGICAL_W, 5, bodyA);
+    canvas.fillRect(0, LOGICAL_H - 9, LOGICAL_W, 9, bodyA);
+    canvas.fillRect(0, 0, 6, LOGICAL_H, bodyA);
+    canvas.fillRect(LOGICAL_W - 6, 0, 6, LOGICAL_H, bodyA);
+    // 立体ライン
+    canvas.fillRect(0, 0, LOGICAL_W, 1, bodyB);
+    canvas.fillRect(0, LOGICAL_H - 1, LOGICAL_W, 1, bodyB);
+    canvas.fillRect(5, 4, LOGICAL_W - 10, 1, bezel);
+    canvas.fillRect(5, LOGICAL_H - 10, LOGICAL_W - 10, 1, bezel);
+    canvas.fillRect(5, 4, 1, LOGICAL_H - 13, bezel);
+    canvas.fillRect(LOGICAL_W - 6, 4, 1, LOGICAL_H - 13, bezel);
+    // 左上電源LED（点滅）
+    canvas.fillRect(
+      2,
+      8,
+      2,
+      2,
+      animFrame % 2 === 0 ? [92, 242, 134, 255] : [48, 168, 86, 255],
+    );
+    // 下部 A / B / C 3つのボタン
+    canvas.fillRect(46, LOGICAL_H - 6, 5, 4, [242, 92, 118, 255]);
+    canvas.fillRect(61, LOGICAL_H - 6, 6, 4, [76, 184, 248, 255]);
+    canvas.fillRect(77, LOGICAL_H - 6, 5, 4, [104, 214, 122, 255]);
+  } else if (frameStyle === "polaroid") {
+    // ポラロイド写真風白枠
+    const white: RGBA = [250, 249, 245, 255];
+    const shadow: RGBA = [218, 214, 206, 255];
+    canvas.fillRect(0, 0, LOGICAL_W, 4, white);
+    canvas.fillRect(0, 0, 5, LOGICAL_H, white);
+    canvas.fillRect(LOGICAL_W - 5, 0, 5, LOGICAL_H, white);
+    canvas.fillRect(0, LOGICAL_H - 10, LOGICAL_W, 10, white);
+    canvas.fillRect(4, 3, LOGICAL_W - 8, 1, shadow);
+    canvas.fillRect(4, LOGICAL_H - 11, LOGICAL_W - 8, 1, shadow);
+    canvas.fillRect(4, 3, 1, LOGICAL_H - 13, shadow);
+    canvas.fillRect(LOGICAL_W - 5, 3, 1, LOGICAL_H - 13, shadow);
+    // 下部ワンポイントスタンプ
+    canvas.fillRect(10, LOGICAL_H - 6, 3, 2, [255, 112, 152, 255]);
+    canvas.fillRect(16, LOGICAL_H - 6, 2, 2, [255, 208, 72, 255]);
+    canvas.fillRect(LOGICAL_W - 18, LOGICAL_H - 6, 10, 2, [196, 192, 186, 255]);
+  } else if (frameStyle === "gold") {
+    // 豪華ゴールド額縁＋四隅の宝石
+    const goldDark: RGBA = [168, 118, 32, 255];
+    const goldMid: RGBA = [238, 192, 64, 255];
+    const goldHi: RGBA = [255, 236, 134, 255];
+    canvas.fillRect(0, 0, LOGICAL_W, 4, goldMid);
+    canvas.fillRect(0, LOGICAL_H - 4, LOGICAL_W, 4, goldMid);
+    canvas.fillRect(0, 0, 4, LOGICAL_H, goldMid);
+    canvas.fillRect(LOGICAL_W - 4, 0, 4, LOGICAL_H, goldMid);
+    canvas.fillRect(0, 0, LOGICAL_W, 1, goldDark);
+    canvas.fillRect(0, LOGICAL_H - 1, LOGICAL_W, 1, goldDark);
+    canvas.fillRect(0, 0, 1, LOGICAL_H, goldDark);
+    canvas.fillRect(LOGICAL_W - 1, 0, 1, LOGICAL_H, goldDark);
+    canvas.fillRect(3, 3, LOGICAL_W - 6, 1, goldDark);
+    canvas.fillRect(3, LOGICAL_H - 4, LOGICAL_W - 6, 1, goldDark);
+    canvas.fillRect(3, 3, 1, LOGICAL_H - 6, goldDark);
+    canvas.fillRect(LOGICAL_W - 4, 3, 1, LOGICAL_H - 6, goldDark);
+    canvas.fillRect(1, 1, LOGICAL_W - 2, 1, goldHi);
+    // 四隅のルビー宝石（フレームでキラッ）
+    const gem: RGBA =
+      animFrame % 2 === 0 ? [232, 52, 78, 255] : [255, 132, 154, 255];
+    canvas.fillRect(1, 1, 2, 2, gem);
+    canvas.fillRect(LOGICAL_W - 3, 1, 2, 2, gem);
+    canvas.fillRect(1, LOGICAL_H - 3, 2, 2, gem);
+    canvas.fillRect(LOGICAL_W - 3, LOGICAL_H - 3, 2, 2, gem);
+  } else if (frameStyle === "neon") {
+    // サイバーネオン枠（シアン⇔マゼンタ脈動）
+    const darkBg: RGBA = [18, 20, 38, 255];
+    const c1: RGBA =
+      animFrame % 2 === 0 ? [64, 242, 255, 255] : [255, 76, 198, 255];
+    const c2: RGBA =
+      animFrame % 2 === 0 ? [255, 76, 198, 255] : [64, 242, 255, 255];
+    canvas.fillRect(0, 0, LOGICAL_W, 4, darkBg);
+    canvas.fillRect(0, LOGICAL_H - 4, LOGICAL_W, 4, darkBg);
+    canvas.fillRect(0, 0, 4, LOGICAL_H, darkBg);
+    canvas.fillRect(LOGICAL_W - 4, 0, 4, LOGICAL_H, darkBg);
+    canvas.fillRect(1, 1, LOGICAL_W - 2, 1, c1);
+    canvas.fillRect(1, LOGICAL_H - 2, LOGICAL_W - 2, 1, c2);
+    canvas.fillRect(1, 1, 1, LOGICAL_H - 2, c1);
+    canvas.fillRect(LOGICAL_W - 2, 1, 1, LOGICAL_H - 2, c2);
+    canvas.fillRect(3, 3, LOGICAL_W - 6, 1, c2);
+    canvas.fillRect(3, LOGICAL_H - 4, LOGICAL_W - 6, 1, c1);
+  }
+}
+
 function drawSleepZzz(canvas: PixelCanvas, frame = 0): void {
   const zColor: RGBA = [176, 212, 255, 255];
   const zMini = ["zzz", "..z", ".z.", "zzz"];
@@ -1938,6 +2035,7 @@ function renderPetFrameCanvas(
   drawBuddy(canvas, buddy, frame);
   drawSeasonOverlay(canvas, effectiveSeason, frame);
   drawStatusEffects(canvas, mood, isShiny, effect);
+  drawCardFrame(canvas, pet.frame ?? "none", frame);
 
   return canvas;
 }

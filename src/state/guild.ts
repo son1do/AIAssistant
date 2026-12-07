@@ -15,6 +15,7 @@ import type {
   GuildPetBuddy,
   GuildPetColorVariant,
   GuildPetDecor,
+  GuildPetFrame,
   GuildPetHallOfFameEntry,
   GuildPetRoomTheme,
   GuildPetSeason,
@@ -1300,6 +1301,13 @@ registerStateSlice({
         "crimson",
         "snow",
       ]);
+      const validFrames = new Set<GuildPetFrame>([
+        "none",
+        "handheld",
+        "polaroid",
+        "gold",
+        "neon",
+      ]);
       const validAccessories = new Set<GuildPetAccessory>([
         "none",
         "ribbon",
@@ -1407,6 +1415,11 @@ registerStateSlice({
               validColors.has(p.colorVariant as GuildPetColorVariant)
                 ? (p.colorVariant as GuildPetColorVariant)
                 : "default",
+            frame:
+              typeof p.frame === "string" &&
+              validFrames.has(p.frame as GuildPetFrame)
+                ? (p.frame as GuildPetFrame)
+                : "none",
             isShiny: Boolean(p.isShiny),
             activeAdventure:
               p.activeAdventure &&

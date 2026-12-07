@@ -502,6 +502,13 @@ export type GuildPetColorVariant =
   | "crimson"
   | "snow";
 
+export type GuildPetFrame =
+  | "none"
+  | "handheld"
+  | "polaroid"
+  | "gold"
+  | "neon";
+
 export type GuildPetAdventureCourse = "park" | "forest" | "ruins";
 
 export interface GuildPetAdventureState {
@@ -561,6 +568,7 @@ export interface GuildPetState {
   season?: GuildPetSeason;
   buddy?: GuildPetBuddy;
   colorVariant?: GuildPetColorVariant;
+  frame?: GuildPetFrame;
   isShiny?: boolean;
   activeAdventure?: GuildPetAdventureState;
   souvenirs?: Record<string, number>;

@@ -23,6 +23,7 @@ import type {
   GuildPetBuddy,
   GuildPetColorVariant,
   GuildPetDecor,
+  GuildPetFrame,
   GuildPetHallOfFameEntry,
   GuildPetRoomTheme,
   GuildPetSeason,
@@ -89,6 +90,14 @@ export const PET_COLOR_LABELS: Record<GuildPetColorVariant, string> = {
   lavender: "💜 ラベンダー",
   crimson: "🔥 クリムゾンレッド",
   snow: "❄️ スノーホワイト",
+};
+
+export const PET_FRAME_LABELS: Record<GuildPetFrame, string> = {
+  none: "なし",
+  handheld: "🎮 携帯育成ゲーム機風",
+  polaroid: "📷 ポラロイド写真風",
+  gold: "👑 豪華ゴールド額縁",
+  neon: "🌃 サイバーネオン枠",
 };
 
 export const PET_ACCESSORY_LABELS: Record<GuildPetAccessory, string> = {
@@ -950,7 +959,7 @@ export function buildPetEmbed(
         value: [
           "• **交流・遊ぶ**: `/pet talk` `/pet game` `/pet gift`",
           "• **育成・冒険**: `/pet adventure` `/pet treat` `/pet achievements`",
-          "• **着せ替え**: `/pet room` `/pet color` `/pet accessory` `/pet decor` `/pet buddy` `/pet season`",
+          "• **着せ替え**: `/pet room` `/pet color` `/pet frame` `/pet accessory` `/pet decor` `/pet buddy` `/pet season`",
           "• **記録・管理**: `/pet gallery` `/pet graduate` `/pet rename`",
         ].join("\n"),
       },

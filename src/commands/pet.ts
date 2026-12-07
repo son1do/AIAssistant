@@ -19,6 +19,7 @@ import {
   PET_BUDDY_LABELS,
   PET_COLOR_LABELS,
   PET_DECOR_LABELS,
+  PET_FRAME_LABELS,
   PET_ROOM_LABELS,
   PET_SEASON_LABELS,
   PET_SPECIES_LABELS,
@@ -41,6 +42,7 @@ import type {
   GuildPetBuddy,
   GuildPetColorVariant,
   GuildPetDecor,
+  GuildPetFrame,
   GuildPetRoomTheme,
   GuildPetSeason,
   GuildPetSpecies,
@@ -147,6 +149,24 @@ export const petCommand: SlashCommand = {
               { name: "💜 ラベンダー", value: "lavender" },
               { name: "🔥 クリムゾンレッド", value: "crimson" },
               { name: "❄️ スノーホワイト", value: "snow" },
+            )
+            .setRequired(true),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("frame")
+        .setDescription("ペット画像の周囲に額縁・携帯ゲーム機などのフレームを付けます")
+        .addStringOption((opt) =>
+          opt
+            .setName("style")
+            .setDescription("フレームデザイン")
+            .addChoices(
+              { name: "枠なし", value: "none" },
+              { name: "🎮 携帯育成ゲーム機風フレーム", value: "handheld" },
+              { name: "📷 ポラロイド写真風枠", value: "polaroid" },
+              { name: "👑 豪華ゴールド額縁", value: "gold" },
+              { name: "🌃 サイバーネオン枠", value: "neon" },
             )
             .setRequired(true),
         ),
@@ -437,6 +457,22 @@ export const petCommand: SlashCommand = {
           ? "🎨 毛色を元のカラーに戻しました！"
           : `🎨 毛色を **${PET_COLOR_LABELS[variant]}** にチェンジしました！`;
       await interaction.reply(buildPetMessagePayload(updated, note, "clean"));
+      return;
+    }
+
+    if (sub === "frame") {
+      const style = interaction.options.getString(
+        "style",
+        true,
+      ) as GuildPetFrame;
+      const decayed = applyPetDecay(current);
+      const updated = { ...decayed, frame: style };
+      setGuildPet(updated);
+      const note =
+        style === "none"
+          ? "🖼️ フレームを外しました。"
+          : `🖼️ フレームを **${PET_FRAME_LABELS[style]}** に変更しました！`;
+      await interaction.reply(buildPetMessagePayload(updated, note));
       return;
     }
 

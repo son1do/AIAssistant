@@ -17,6 +17,7 @@ import {
   graduateGuildPet,
   PET_ACCESSORY_LABELS,
   PET_BUDDY_LABELS,
+  PET_COLOR_LABELS,
   PET_DECOR_LABELS,
   PET_ROOM_LABELS,
   PET_SEASON_LABELS,
@@ -38,6 +39,7 @@ import type {
   GuildPetAccessory,
   GuildPetAdventureCourse,
   GuildPetBuddy,
+  GuildPetColorVariant,
   GuildPetDecor,
   GuildPetRoomTheme,
   GuildPetSeason,
@@ -124,6 +126,27 @@ export const petCommand: SlashCommand = {
               { name: "👻 おばけ", value: "ghost" },
               { name: "🛸 ミニドローン", value: "drone" },
               { name: "🦋 ちょうちょ", value: "butterfly" },
+            )
+            .setRequired(true),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("color")
+        .setDescription("ペットの毛色カラーバリエーションを着せ替えます")
+        .addStringOption((opt) =>
+          opt
+            .setName("variant")
+            .setDescription("毛色カラー")
+            .addChoices(
+              { name: "元の毛色（通常／色違い）", value: "default" },
+              { name: "🌸 サクラピンク", value: "sakura" },
+              { name: "🌿 チョコミント", value: "mint" },
+              { name: "🌌 ミッドナイト", value: "midnight" },
+              { name: "🍋 レモンイエロー", value: "lemon" },
+              { name: "💜 ラベンダー", value: "lavender" },
+              { name: "🔥 クリムゾンレッド", value: "crimson" },
+              { name: "❄️ スノーホワイト", value: "snow" },
             )
             .setRequired(true),
         ),
@@ -398,6 +421,22 @@ export const petCommand: SlashCommand = {
           ? "おともだちをお見送りしました。"
           : `🤝 **${PET_BUDDY_LABELS[buddy]}** がおともだちとして遊びに来ました！`;
       await interaction.reply(buildPetMessagePayload(updated, note));
+      return;
+    }
+
+    if (sub === "color") {
+      const variant = interaction.options.getString(
+        "variant",
+        true,
+      ) as GuildPetColorVariant;
+      const decayed = applyPetDecay(current);
+      const updated = { ...decayed, colorVariant: variant };
+      setGuildPet(updated);
+      const note =
+        variant === "default"
+          ? "🎨 毛色を元のカラーに戻しました！"
+          : `🎨 毛色を **${PET_COLOR_LABELS[variant]}** にチェンジしました！`;
+      await interaction.reply(buildPetMessagePayload(updated, note, "clean"));
       return;
     }
 

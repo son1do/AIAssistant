@@ -492,6 +492,16 @@ export type GuildPetBuddy =
   | "drone"
   | "butterfly";
 
+export type GuildPetColorVariant =
+  | "default"
+  | "sakura"
+  | "mint"
+  | "midnight"
+  | "lemon"
+  | "lavender"
+  | "crimson"
+  | "snow";
+
 export type GuildPetAdventureCourse = "park" | "forest" | "ruins";
 
 export interface GuildPetAdventureState {
@@ -550,6 +560,7 @@ export interface GuildPetState {
   decor?: GuildPetDecor;
   season?: GuildPetSeason;
   buddy?: GuildPetBuddy;
+  colorVariant?: GuildPetColorVariant;
   isShiny?: boolean;
   activeAdventure?: GuildPetAdventureState;
   souvenirs?: Record<string, number>;

@@ -13,6 +13,7 @@ import type {
   GuildPetAdventureCourse,
   GuildPetAdventureState,
   GuildPetBuddy,
+  GuildPetColorVariant,
   GuildPetDecor,
   GuildPetHallOfFameEntry,
   GuildPetRoomTheme,
@@ -1289,6 +1290,16 @@ registerStateSlice({
         "forest",
         "ruins",
       ]);
+      const validColors = new Set<GuildPetColorVariant>([
+        "default",
+        "sakura",
+        "mint",
+        "midnight",
+        "lemon",
+        "lavender",
+        "crimson",
+        "snow",
+      ]);
       const validAccessories = new Set<GuildPetAccessory>([
         "none",
         "ribbon",
@@ -1391,6 +1402,11 @@ registerStateSlice({
               validBuddies.has(p.buddy as GuildPetBuddy)
                 ? (p.buddy as GuildPetBuddy)
                 : "none",
+            colorVariant:
+              typeof p.colorVariant === "string" &&
+              validColors.has(p.colorVariant as GuildPetColorVariant)
+                ? (p.colorVariant as GuildPetColorVariant)
+                : "default",
             isShiny: Boolean(p.isShiny),
             activeAdventure:
               p.activeAdventure &&

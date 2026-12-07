@@ -2,6 +2,7 @@ import zlib from "node:zlib";
 import type {
   GuildPetAccessory,
   GuildPetBuddy,
+  GuildPetColorVariant,
   GuildPetDecor,
   GuildPetRoomTheme,
   GuildPetSeason,
@@ -381,6 +382,61 @@ const SHINY_COLORS: Record<GuildPetSpecies, SpeciesColors> = {
     accent: [255, 92, 134, 255],
     dark: [68, 46, 24, 255],
     cheek: [255, 128, 168, 255],
+  },
+};
+
+const CUSTOM_COLOR_PALETTES: Record<
+  Exclude<GuildPetColorVariant, "default">,
+  SpeciesColors
+> = {
+  sakura: {
+    main: [255, 186, 212, 255],
+    sub: [255, 244, 249, 255],
+    accent: [242, 108, 158, 255],
+    dark: [78, 38, 56, 255],
+    cheek: [255, 118, 168, 255],
+  },
+  mint: {
+    main: [126, 224, 196, 255],
+    sub: [236, 255, 248, 255],
+    accent: [122, 78, 54, 255],
+    dark: [36, 62, 54, 255],
+    cheek: [255, 154, 182, 255],
+  },
+  midnight: {
+    main: [58, 72, 124, 255],
+    sub: [208, 220, 252, 255],
+    accent: [248, 206, 82, 255],
+    dark: [22, 26, 48, 255],
+    cheek: [255, 136, 186, 255],
+  },
+  lemon: {
+    main: [255, 228, 98, 255],
+    sub: [255, 252, 228, 255],
+    accent: [246, 154, 48, 255],
+    dark: [76, 56, 24, 255],
+    cheek: [255, 148, 152, 255],
+  },
+  lavender: {
+    main: [192, 162, 246, 255],
+    sub: [246, 240, 255, 255],
+    accent: [132, 86, 216, 255],
+    dark: [52, 36, 82, 255],
+    cheek: [255, 148, 198, 255],
+  },
+  crimson: {
+    main: [228, 76, 86, 255],
+    sub: [255, 232, 228, 255],
+    accent: [255, 198, 68, 255],
+    dark: [68, 24, 28, 255],
+    cheek: [255, 158, 168, 255],
+  },
+  snow: {
+    main: [244, 248, 254, 255],
+    sub: [255, 255, 255, 255],
+    accent: [132, 196, 248, 255],
+    dark: [54, 68, 92, 255],
+    cheek: [255, 156, 184, 255],
   },
 };
 
@@ -1807,9 +1863,13 @@ function renderPetFrameCanvas(
     canvas.fillRect(48, 59, 32, 4, [120, 100, 96, 110]);
   }
 
-  const colors = isShiny
-    ? (SHINY_COLORS[pet.species] ?? SHINY_COLORS.cat)
-    : (SPECIES_COLORS[pet.species] ?? SPECIES_COLORS.cat);
+  const colorVariant: GuildPetColorVariant = pet.colorVariant ?? "default";
+  const colors =
+    colorVariant !== "default"
+      ? CUSTOM_COLOR_PALETTES[colorVariant]
+      : isShiny
+        ? (SHINY_COLORS[pet.species] ?? SHINY_COLORS.cat)
+        : (SPECIES_COLORS[pet.species] ?? SPECIES_COLORS.cat);
 
   const eyeColor: RGBA =
     mood === "sulky"

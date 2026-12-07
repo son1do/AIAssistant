@@ -21,6 +21,7 @@ import type {
   GuildPetAccessory,
   GuildPetAdventureCourse,
   GuildPetBuddy,
+  GuildPetColorVariant,
   GuildPetDecor,
   GuildPetHallOfFameEntry,
   GuildPetRoomTheme,
@@ -77,6 +78,17 @@ export const PET_BUDDY_LABELS: Record<GuildPetBuddy, string> = {
   ghost: "👻 おばけ",
   drone: "🛸 ミニドローン",
   butterfly: "🦋 ちょうちょ",
+};
+
+export const PET_COLOR_LABELS: Record<GuildPetColorVariant, string> = {
+  default: "元の毛色",
+  sakura: "🌸 サクラピンク",
+  mint: "🌿 チョコミント",
+  midnight: "🌌 ミッドナイト",
+  lemon: "🍋 レモンイエロー",
+  lavender: "💜 ラベンダー",
+  crimson: "🔥 クリムゾンレッド",
+  snow: "❄️ スノーホワイト",
 };
 
 export const PET_ACCESSORY_LABELS: Record<GuildPetAccessory, string> = {
@@ -879,6 +891,10 @@ export function buildPetEmbed(
         : 0x57f287;
 
   const shinyBadge = pet.isShiny ? " ✨色違い" : "";
+  const colorBadge =
+    pet.colorVariant && pet.colorVariant !== "default"
+      ? ` / ${PET_COLOR_LABELS[pet.colorVariant]}`
+      : "";
   const roomLabel = PET_ROOM_LABELS[pet.roomTheme ?? "default"];
   const accLabel = PET_ACCESSORY_LABELS[pet.accessory ?? "none"];
   const decorLabel = PET_DECOR_LABELS[pet.decor ?? "none"];
@@ -904,7 +920,7 @@ export function buildPetEmbed(
         notice ? `> ${notice}\n` : "",
         getPetMoodMessage(pet),
         "",
-        `• **種族**: ${PET_SPECIES_LABELS[pet.species]}${shinyBadge} / **Lv.${pet.level}**（${evoText}）`,
+        `• **種族**: ${PET_SPECIES_LABELS[pet.species]}${shinyBadge}${colorBadge} / **Lv.${pet.level}**（${evoText}）`,
         `• **お部屋**: ${roomLabel} / **家具**: ${decorLabel}`,
         `• **装備**: ${accLabel} / **おともだち**: ${buddyLabel} / **季節**: ${seasonLabel}`,
         `• **成長XP**: \`${buildGauge(xpRatio, 10).slice(0, 10)}\` ${pet.xp} XP（次まであと ${Math.max(0, nextLvXp - pet.xp)} XP）`,

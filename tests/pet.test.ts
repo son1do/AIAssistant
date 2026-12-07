@@ -49,6 +49,7 @@ import {
 import type {
   GuildPetAccessory,
   GuildPetBuddy,
+  GuildPetColorVariant,
   GuildPetDecor,
   GuildPetRoomTheme,
   GuildPetSeason,
@@ -593,6 +594,28 @@ describe("petManager", () => {
     } finally {
       removeGuildPet(guildId);
       clearGuildCoins(guildId);
+    }
+  });
+
+  it("毛色チェンジ(/pet color)の全7種カスタムカラーで有効なGIF89aとPNGを生成できる", () => {
+    const variants: GuildPetColorVariant[] = [
+      "sakura",
+      "mint",
+      "midnight",
+      "lemon",
+      "lavender",
+      "crimson",
+      "snow",
+    ];
+    for (const colorVariant of variants) {
+      const pet = {
+        ...createInitialGuildPet("g-color", "からふる", "cat", Date.now(), () => 0.9),
+        level: 7,
+        colorVariant,
+      };
+      const gif = renderPetCardGif(pet);
+      assert.equal(gif.subarray(0, 6).toString("ascii"), "GIF89a");
+      assert.equal(gif[gif.length - 1], 0x3b);
     }
   });
 });

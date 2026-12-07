@@ -54,6 +54,7 @@ import {
   handleRankingButton,
   handleRankingModal,
 } from "./discord/rankingGame.js";
+import { startRecapScheduler } from "./discord/recapGenerator.js";
 import { startReminderScheduler } from "./discord/reminders.js";
 import { handleReplyActionButton } from "./discord/replyActions.js";
 import { handleRolePanelButton } from "./discord/rolePanel.js";
@@ -142,6 +143,7 @@ client.once(Events.ClientReady, async (readyClient) => {
   startEventReminderScheduler(readyClient);
   startBirthdayScheduler(readyClient);
   startCountdownScheduler(readyClient);
+  startRecapScheduler(readyClient);
   void cleanupEmptyTempVcsOnStartup(readyClient);
   logGuildPermissionSelfCheck(readyClient);
   try {

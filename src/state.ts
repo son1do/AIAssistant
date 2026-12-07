@@ -376,6 +376,14 @@ export interface CountdownEntry {
   createdAt: number;
 }
 
+export interface GuildRecapConfig {
+  guildId: string;
+  channelId: string;
+  hour: number; // 毎月1日の投稿時刻 0-23 (既定: 9)
+  lastSentMonth?: string; // "YYYY-MM"
+  updatedAt: number;
+}
+
 export interface UsageNotifyConfig {
   id: string;
   targetType: UsageNotifyTargetType;
@@ -423,6 +431,7 @@ interface PersistedState {
   guildBirthdayConfigs?: Record<string, GuildBirthdayConfig>;
   guildTicketConfigs?: Record<string, GuildTicketConfig>;
   countdowns?: CountdownEntry[];
+  guildRecapConfigs?: Record<string, GuildRecapConfig>;
 }
 
 // --- 会話履歴 ---
@@ -1788,6 +1797,30 @@ export function removeCountdown(id: string): CountdownEntry | undefined {
   return existing;
 }
 
+// --- サーバー別 月間ハイライト新聞 (/recap) ---
+const guildRecapConfigStore = new Map<string, GuildRecapConfig>();
+
+export function getGuildRecapConfig(
+  guildId: string,
+): GuildRecapConfig | undefined {
+  return guildRecapConfigStore.get(guildId);
+}
+
+export function setGuildRecapConfig(cfg: GuildRecapConfig): void {
+  guildRecapConfigStore.set(cfg.guildId, cfg);
+  persistState();
+}
+
+export function removeGuildRecapConfig(guildId: string): boolean {
+  const deleted = guildRecapConfigStore.delete(guildId);
+  if (deleted) persistState();
+  return deleted;
+}
+
+export function getAllGuildRecapConfigs(): GuildRecapConfig[] {
+  return [...guildRecapConfigStore.values()];
+}
+
 export function getStateStats() {
   let totalMemories = 0;
   for (const list of memoryStore.values()) {
@@ -1846,6 +1879,7 @@ function persistState(): void {
       guildBirthdayConfigs: Object.fromEntries(guildBirthdayConfigStore),
       guildTicketConfigs: Object.fromEntries(guildTicketConfigStore),
       countdowns: [...countdownStore.values()],
+      guildRecapConfigs: Object.fromEntries(guildRecapConfigStore),
     };
 
     const json = writeJsonAtomically(STATE_FILE_PATH, payload);
@@ -2352,6 +2386,30 @@ function loadState(): void {
                 : undefined,
             createdAt:
               typeof c.createdAt === "number" ? c.createdAt : Date.now(),
+          });
+        }
+      }
+    }
+
+    if (
+      parsed.guildRecapConfigs &&
+      typeof parsed.guildRecapConfigs === "object"
+    ) {
+      for (const [guildId, cfg] of Object.entries(parsed.guildRecapConfigs)) {
+        if (cfg && typeof cfg.channelId === "string") {
+          guildRecapConfigStore.set(guildId, {
+            guildId,
+            channelId: cfg.channelId,
+            hour:
+              typeof cfg.hour === "number" && cfg.hour >= 0 && cfg.hour <= 23
+                ? cfg.hour
+                : 9,
+            lastSentMonth:
+              typeof cfg.lastSentMonth === "string"
+                ? cfg.lastSentMonth
+                : undefined,
+            updatedAt:
+              typeof cfg.updatedAt === "number" ? cfg.updatedAt : Date.now(),
           });
         }
       }

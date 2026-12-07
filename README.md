@@ -49,6 +49,7 @@ Discord上で Google Gemini に問い合わせできる Bot です（TypeScript 
   - `/team split|order|pick` — ボイスチャンネル参加者や指定メンバーのランダムチーム分け・順番決め・抽選
   - `/dice [expression] [reason] [secret]` — 高機能ダイスロール（`2d6+3` / `4d6kh3` / `1d100<=60`・クリティカル/ファンブル判定・シークレットダイス対応）
   - `/quote random|list|remove|config` — ⭐ リアクションで自動クリップされたサーバー名言集のランダム表示・検索・管理
+  - `/recap now|auto-set|auto-status|auto-off` — 今月盛り上がったコマンド・ゲーム Top 5、アクティブメンバー Top 5、ベスト名言 Top 3 に AI 編集長の 1 面見出し＆振り返りコラムを添えた『サーバー月間ハイライト新聞』を発行（毎月 1 日の自動発行対応）
   - `/schedule title:<イベント名> candidates:<候補日> [note]` — 調整さん風の日程調整（候補日ごとの ○△× ボタン集計・全員 OK／おすすめ最適日の自動ハイライト・再起動後も保持）
   - `/event create|list|cancel` — 「参加 / 未定 / 欠席 / 締切」ボタン＆定員設定付きのイベント募集カードを作成し、前日（24時間前）および開始1時間前に参加者へ自動メンション通知
   - `/birthday set|remove|list|config|off` — メンバーの誕生日を登録し、当日の朝（指定時刻・既定 8 時）に AI が温かいお祝いメッセージ付きで自動投稿（近い順一覧＆あと○日表示・うるう年対応）

@@ -50,6 +50,7 @@ import { quakeCommand } from "./quake.js";
 import { quizCommand } from "./quiz.js";
 import { quoteCommand } from "./quote.js";
 import { rankingCommand } from "./ranking.js";
+import { recapCommand } from "./recap.js";
 import { remindCommand } from "./remind.js";
 import { resetCommand } from "./reset.js";
 import { rolepanelCommand } from "./rolepanel.js";
@@ -126,6 +127,7 @@ const commandList: SlashCommand[] = [
   anisonCommand,
   introCommand,
   leaderboardCommand,
+  recapCommand,
   fortuneCommand,
   diceCommand,
   teamCommand,

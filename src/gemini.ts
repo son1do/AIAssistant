@@ -3839,3 +3839,38 @@ export async function generateBirthdayMessage(
 
   return text.trim().slice(0, 600);
 }
+
+export async function generateMonthlyRecapEditorial(
+  guildName: string,
+  monthLabel: string,
+  statsSummary: string,
+): Promise<string> {
+  const contents: Content[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: [
+            `Discord サーバー「${guildName}」の『${monthLabel} 月間ハイライト新聞』の1面見出しと編集長コラムを日本語で書いてください。`,
+            "",
+            statsSummary,
+            "",
+            "出力フォーマット:",
+            "1行目: **【見出し】** で始まるインパクトのある新聞見出し（30文字以内）",
+            "2行目以降: 今月の振り返りコラム（3〜4文、楽しく明るい新聞記者口調）",
+            "前置きやメタ発言は書かないこと。",
+          ].join("\n"),
+        },
+      ],
+    },
+  ];
+
+  const { text } = await generateWithRetry(contents, {
+    label: "Gemini Monthly Recap",
+    systemInstruction:
+      "あなたはDiscordコミュニティ新聞の敏腕編集長です。データをもとにユーモラスで温かい月間振り返り記事を書きます。",
+    thinkingLevel: ThinkingLevel.LOW,
+  });
+
+  return text.trim().slice(0, 900);
+}

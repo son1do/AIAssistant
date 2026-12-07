@@ -14,6 +14,7 @@ import { resolveBotOwnerIdSync } from "../discord/adminGuard.js";
 import { checkAllGuildPermissions } from "../discord/permissionCheck.js";
 import {
   applyBotPresence,
+  buildAutoPresenceCandidates,
   PRESENCE_KIND_LABELS,
 } from "../discord/presenceManager.js";
 import { getRegisteredSchedulers } from "../discord/schedulerRegistry.js";
@@ -237,7 +238,7 @@ export const adminCommand: SlashCommand = {
       const modeSummary =
         cfg.mode === "manual" && cfg.text
           ? `🔒 **手動固定**（${PRESENCE_KIND_LABELS[cfg.kind ?? "playing"]} / \`${cfg.text}\`）`
-          : "🔄 **自動ローテーション**（5 分おきに 4 パターン切替）";
+          : `🔄 **自動ローテーション**（5 分おきに ${buildAutoPresenceCandidates(0).length} パターン切替）`;
       await interaction.reply({
         content: `📌 **Bot ステータス設定**\n• モード: ${modeSummary}\n• 現在の表示: ${liveText}`,
         flags: MessageFlags.Ephemeral,

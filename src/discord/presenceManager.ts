@@ -45,10 +45,12 @@ export function buildAutoPresenceCandidates(
 ): PresenceCandidate[] {
   const safeCount = Math.max(0, Math.floor(guildCount));
   return [
-    { kind: "playing", text: "/help で機能一覧" },
-    { kind: "playing", text: "🎮 ゲーム 20 種以上プレイ可能" },
-    { kind: "watching", text: `${safeCount} サーバーで稼働中` },
-    { kind: "listening", text: "Gemini で会話・検索・要約" },
+    { kind: "custom", text: "💬 @メンションで会話・/help で一覧" },
+    { kind: "custom", text: "🎮 /ogiri・/rpg・/fortune で遊べます" },
+    { kind: "custom", text: "🔍 /search・/yt・/url で最新情報を調査" },
+    { kind: "custom", text: "🌐 国旗リアクションで自動翻訳" },
+    { kind: "custom", text: "🔔 天気・地震・電車・配信を自動通知" },
+    { kind: "custom", text: `🤖 ${safeCount} サーバーで稼働中` },
   ];
 }
 
@@ -117,7 +119,8 @@ export function startPresenceScheduler(client: Client): void {
     if (cfg.mode === "manual" && cfg.text && cfg.text.trim()) {
       return;
     }
-    rotationIndex = (rotationIndex + 1) % 4;
+    const total = buildAutoPresenceCandidates(client.guilds.cache.size).length;
+    rotationIndex = (rotationIndex + 1) % total;
     applyBotPresence(client, rotationIndex);
   });
 }

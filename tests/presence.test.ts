@@ -37,9 +37,10 @@ test("buildPresenceActivityPayload sets state for Custom activity and trims text
   assert.equal("state" in playing, false);
 });
 
-test("buildAutoPresenceCandidates reflects guild count and includes 4 items", () => {
+test("buildAutoPresenceCandidates reflects guild count and uses 6 custom statuses", () => {
   const candidates = buildAutoPresenceCandidates(7);
-  assert.equal(candidates.length, 4);
+  assert.equal(candidates.length, 6);
+  assert.ok(candidates.every((c) => c.kind === "custom"));
   assert.ok(candidates.some((c) => c.text.includes("7 サーバーで稼働中")));
   assert.ok(candidates.some((c) => c.text.includes("/help")));
 });

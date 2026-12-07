@@ -10,6 +10,7 @@ import {
   buildPetGalleryEmbed,
   buildPetGameComponents,
   buildPetMessagePayload,
+  checkAndCelebratePetAnniversary,
   claimDailyPetGift,
   claimPetAdventure,
   createInitialGuildPet,
@@ -756,7 +757,24 @@ export const petCommand: SlashCommand = {
 
     // show
     const decayed = applyPetDecay(current);
-    setGuildPet(decayed);
-    await interaction.reply(buildPetMessagePayload(decayed));
+    const userName =
+      interaction.member && "displayName" in interaction.member
+        ? interaction.member.displayName
+        : interaction.user.displayName || interaction.user.username;
+    const anniv = checkAndCelebratePetAnniversary(
+      decayed,
+      interaction.user.id,
+      userName,
+    );
+    if (!anniv.celebrated) {
+      setGuildPet(decayed);
+    }
+    await interaction.reply(
+      buildPetMessagePayload(
+        anniv.pet,
+        anniv.eventMessage,
+        anniv.celebrated ? "celebrate" : undefined,
+      ),
+    );
   },
 };

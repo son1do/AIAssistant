@@ -574,6 +574,9 @@ export function getGuildPet(guildId: string): GuildPetState | undefined {
     lastGiftDateByUser: pet.lastGiftDateByUser
       ? { ...pet.lastGiftDateByUser }
       : {},
+    celebratedMilestones: pet.celebratedMilestones
+      ? [...pet.celebratedMilestones]
+      : [],
     careCounts: Object.fromEntries(
       Object.entries(pet.careCounts).map(([uid, entry]) => [uid, { ...entry }]),
     ),
@@ -592,6 +595,9 @@ export function setGuildPet(pet: GuildPetState): void {
     lastGiftDateByUser: pet.lastGiftDateByUser
       ? { ...pet.lastGiftDateByUser }
       : {},
+    celebratedMilestones: pet.celebratedMilestones
+      ? [...pet.celebratedMilestones]
+      : [],
     careCounts: Object.fromEntries(
       Object.entries(pet.careCounts).map(([uid, entry]) => [uid, { ...entry }]),
     ),
@@ -1479,6 +1485,11 @@ registerStateSlice({
                     ),
                   )
                 : {},
+            celebratedMilestones: Array.isArray(p.celebratedMilestones)
+              ? p.celebratedMilestones.filter(
+                  (n): n is number => typeof n === "number" && n > 0,
+                )
+              : [],
             lastActionBy:
               typeof p.lastActionBy === "string" ? p.lastActionBy : undefined,
             lastActionText:

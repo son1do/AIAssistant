@@ -1611,6 +1611,120 @@ export function claimDailyPetGift(
   };
 }
 
+export interface PetAnniversaryMilestone {
+  days: number;
+  emoji: string;
+  label: string;
+  bonusXp: number;
+  bonusCoins: number;
+}
+
+export const PET_ANNIVERSARY_MILESTONES: PetAnniversaryMilestone[] = [
+  { days: 7, emoji: "🎉", label: "お迎え 1 週間記念", bonusXp: 100, bonusCoins: 150 },
+  { days: 30, emoji: "🎂", label: "お迎え 1 ヶ月記念", bonusXp: 250, bonusCoins: 300 },
+  { days: 100, emoji: "🌟", label: "お迎え 100 日記念", bonusXp: 500, bonusCoins: 600 },
+  { days: 365, emoji: "👑", label: "お迎え 1 周年記念", bonusXp: 1200, bonusCoins: 1500 },
+];
+
+export interface PetAnniversaryResult {
+  celebrated: boolean;
+  milestone?: PetAnniversaryMilestone;
+  pet: GuildPetState;
+  leveledUp?: boolean;
+  evolved?: boolean;
+  eventMessage?: string;
+}
+
+export function checkAndCelebratePetAnniversary(
+  pet: GuildPetState,
+  actorId?: string,
+  actorName?: string,
+  now = Date.now(),
+): PetAnniversaryResult {
+  const daysTogether = Math.max(
+    1,
+    Math.floor((now - pet.createdAt) / (24 * 60 * 60 * 1000)) + 1,
+  );
+  const done = new Set(pet.celebratedMilestones ?? []);
+  const due = PET_ANNIVERSARY_MILESTONES.filter(
+    (m) => daysTogether >= m.days && !done.has(m.days),
+  );
+  if (due.length === 0) {
+    return { celebrated: false, pet };
+  }
+
+  // 未お祝いのうち最も大きい節目を盛大にお祝いし、それ以下の節目も完了済みに記録
+  const target = due[due.length - 1];
+  for (const m of due) {
+    done.add(m.days);
+  }
+
+  const prevLevel = pet.level;
+  const prevStage = getPetStageInfo(pet.species, prevLevel);
+  const nextXp = pet.xp + target.bonusXp;
+  const nextLevel = getPetLevelFromXp(nextXp);
+  const nextStage = getPetStageInfo(pet.species, nextLevel);
+
+  // 記念コインを上位お世話メンバー最大3名＋実行者へ配布
+  const rewardedIds = new Set<string>();
+  const topCarers = Object.entries(pet.careCounts)
+    .sort((a, b) => b[1].count - a[1].count)
+    .slice(0, 3);
+  for (const [uid, info] of topCarers) {
+    addGuildCoins(pet.guildId, uid, info.name, target.bonusCoins, now);
+    rewardedIds.add(uid);
+  }
+  if (actorId && !rewardedIds.has(actorId)) {
+    addGuildCoins(
+      pet.guildId,
+      actorId,
+      actorName || actorId,
+      target.bonusCoins,
+      now,
+    );
+  }
+
+  const updated: GuildPetState = {
+    ...pet,
+    xp: nextXp,
+    level: nextLevel,
+    hunger: 100,
+    happiness: 100,
+    cleanliness: 100,
+    celebratedMilestones: [...done].sort((a, b) => a - b),
+    lastActionBy: actorName || "サーバーのみんな",
+    lastActionText: `${target.emoji} ${target.label}お祝い (+${target.bonusXp} XP)`,
+    lastActionAt: now,
+  };
+  setGuildPet(updated);
+
+  const leveledUp = nextLevel > prevLevel;
+  const evolved = nextStage.stage > prevStage.stage;
+  const lines = [
+    `${target.emoji} **ハッピーアニバーサリー！！【${target.label}（${daysTogether}日目）】**`,
+    `🎂 **${updated.name}** をお迎えしてから **${target.days} 日** を突破しました！`,
+    `🎁 **記念ボーナス**: 全ステータス全回復 / **+${target.bonusXp} XP** / 飼育員へ **+${target.bonusCoins.toLocaleString()} コイン** 配布！`,
+  ];
+  if (evolved) {
+    lines.push(
+      `🎉 **進化！！** ${updated.name} は **${nextStage.emoji} ${nextStage.title}** に進化しました！（Lv.${nextLevel}）`,
+    );
+  } else if (leveledUp) {
+    lines.push(
+      `⬆️ **レベルアップ！** ${updated.name} は **Lv.${nextLevel}** になりました！`,
+    );
+  }
+
+  return {
+    celebrated: true,
+    milestone: target,
+    pet: updated,
+    leveledUp,
+    evolved,
+    eventMessage: lines.join("\n"),
+  };
+}
+
 export const PET_GRADUATE_MIN_LEVEL = 15;
 
 export interface PetGraduateResult {
@@ -1896,9 +2010,24 @@ export async function handlePetButton(
 
   if (action === "refresh") {
     const decayed = applyPetDecay(current);
-    setGuildPet(decayed);
+    const userName =
+      interaction.member && "displayName" in interaction.member
+        ? interaction.member.displayName
+        : interaction.user.displayName || interaction.user.username;
+    const anniv = checkAndCelebratePetAnniversary(
+      decayed,
+      interaction.user.id,
+      userName,
+    );
+    if (!anniv.celebrated) {
+      setGuildPet(decayed);
+    }
     await interaction.update({
-      ...buildPetMessagePayload(decayed),
+      ...buildPetMessagePayload(
+        anniv.pet,
+        anniv.eventMessage,
+        anniv.celebrated ? "celebrate" : undefined,
+      ),
       attachments: [],
     });
     return true;
@@ -1953,9 +2082,22 @@ export async function handlePetButton(
   }
 
   setGuildPet(result.pet);
-  const effect: PetEffectKind = result.evolved ? "evolve" : action;
+  const anniv = checkAndCelebratePetAnniversary(
+    result.pet,
+    interaction.user.id,
+    userName,
+  );
+  const finalPet = anniv.pet;
+  const combinedNotice = anniv.celebrated
+    ? `${result.eventMessage}\n\n${anniv.eventMessage}`
+    : result.eventMessage;
+  const effect: PetEffectKind = anniv.celebrated
+    ? "celebrate"
+    : result.evolved
+      ? "evolve"
+      : action;
   await interaction.update({
-    ...buildPetMessagePayload(result.pet, result.eventMessage, effect),
+    ...buildPetMessagePayload(finalPet, combinedNotice, effect),
     attachments: [],
   });
   return true;

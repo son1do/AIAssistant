@@ -577,6 +577,7 @@ export interface GuildPetState {
   unlockedRooms?: GuildPetRoomTheme[];
   unlockedAccessories?: GuildPetAccessory[];
   lastGiftDateByUser?: Record<string, string>; // userId -> "YYYY-MM-DD"
+  celebratedMilestones?: number[]; // お祝い済みの記念日日数 (7, 30, 100, 365)
   lastActionBy?: string;
   lastActionText?: string;
   lastActionAt?: number;

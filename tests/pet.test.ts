@@ -8,6 +8,7 @@ import {
   buildPetGalleryEmbed,
   buildPetGameComponents,
   buildPetTalkSystemInstruction,
+  checkAndCelebratePetAnniversary,
   claimDailyPetGift,
   claimPetAdventure,
   clearPetCooldownsForTest,
@@ -638,6 +639,65 @@ describe("petManager", () => {
       const gif = renderPetCardGif(pet);
       assert.equal(gif.subarray(0, 6).toString("ascii"), "GIF89a");
       assert.equal(gif[gif.length - 1], 0x3b);
+    }
+  });
+
+  it("記念日オートお祝い(7日/30日/100日/1周年)がクラッカー演出・全回復・ボーナス配布＆重複防止で動く", () => {
+    const guildId = `guild-pet-anniv-${Date.now()}`;
+    const t0 = 1_700_000_000_000;
+    try {
+      removeGuildPet(guildId);
+      clearGuildCoins(guildId);
+
+      const pet = {
+        ...createInitialGuildPet(guildId, "いわい", "cat", t0, () => 0.9),
+        hunger: 30,
+        happiness: 40,
+        cleanliness: 50,
+        careCounts: { u1: { name: "Alice", count: 12 } },
+      };
+      setGuildPet(pet);
+
+      // 3日目はまだお祝いなし
+      const day3 = checkAndCelebratePetAnniversary(
+        pet,
+        "u1",
+        "Alice",
+        t0 + 2 * 86400 * 1000,
+      );
+      assert.equal(day3.celebrated, false);
+
+      // 7日目（1週間記念）で自動発動！
+      const day7 = checkAndCelebratePetAnniversary(
+        pet,
+        "u1",
+        "Alice",
+        t0 + 6 * 86400 * 1000,
+      );
+      assert.equal(day7.celebrated, true);
+      assert.equal(day7.milestone?.days, 7);
+      assert.equal(day7.pet.hunger, 100);
+      assert.equal(day7.pet.happiness, 100);
+      assert.equal(day7.pet.cleanliness, 100);
+      assert.equal(day7.pet.xp, 100);
+      assert.equal(getGuildCoinUser(guildId, "u1")?.balance, 150);
+
+      // 同日再チェックでは重複発動しない
+      const dup = checkAndCelebratePetAnniversary(
+        day7.pet,
+        "u1",
+        "Alice",
+        t0 + 6 * 86400 * 1000 + 1000,
+      );
+      assert.equal(dup.celebrated, false);
+
+      // celebrate 演出 GIF 生成確認
+      const gif = renderPetCardGif(day7.pet, "celebrate");
+      assert.equal(gif.subarray(0, 6).toString("ascii"), "GIF89a");
+      assert.equal(gif[gif.length - 1], 0x3b);
+    } finally {
+      removeGuildPet(guildId);
+      clearGuildCoins(guildId);
     }
   });
 });

@@ -23,7 +23,13 @@ export const PET_GIF_HEIGHT = LOGICAL_H * GIF_SCALE; // 216
 
 export type PetMood = "ecstatic" | "normal" | "hungry" | "sulky" | "dirty";
 export type PetTimeOfDay = "morning" | "day" | "evening" | "night";
-export type PetEffectKind = "feed" | "play" | "clean" | "evolve" | undefined;
+export type PetEffectKind =
+  | "feed"
+  | "play"
+  | "clean"
+  | "evolve"
+  | "celebrate"
+  | undefined;
 
 type RGBA = readonly [number, number, number, number];
 
@@ -1741,6 +1747,7 @@ function drawStatusEffects(
   mood: PetMood,
   isShiny: boolean,
   effect?: PetEffectKind,
+  animFrame = 0,
 ): void {
   const heart = [
     ".rr.rr.",
@@ -1787,7 +1794,41 @@ function drawStatusEffects(
     canvas.fillRect(85, 16, 1, 2, [96, 188, 255, 255]);
   }
 
-  if (effect === "feed") {
+  if (effect === "celebrate") {
+    // クラッカー紙吹雪（フレーム連動で舞う）
+    const confettiColors: RGBA[] = [
+      [255, 86, 118, 255],
+      [255, 224, 72, 255],
+      [76, 212, 255, 255],
+      [118, 232, 134, 255],
+      [204, 132, 255, 255],
+    ];
+    const confetti = [
+      [12, 8], [26, 14], [42, 6], [62, 10], [82, 8], [102, 12], [114, 6],
+      [20, 26], [38, 22], [90, 24], [108, 28],
+    ];
+    for (let i = 0; i < confetti.length; i++) {
+      const cx = (confetti[i][0] + animFrame * 2) % LOGICAL_W;
+      const cy = (confetti[i][1] + animFrame * 4) % 52;
+      canvas.fillRect(cx, cy, 2, 2, confettiColors[i % confettiColors.length]);
+    }
+    // お祝い2段バースデーケーキ（左前）
+    canvas.fillRect(22, 54, 18, 6, [255, 248, 240, 255]);
+    canvas.fillRect(22, 57, 18, 2, [255, 132, 168, 255]);
+    canvas.fillRect(25, 48, 12, 6, [255, 248, 240, 255]);
+    canvas.fillRect(25, 51, 12, 2, [255, 132, 168, 255]);
+    // ろうそく＆ゆらめく炎
+    canvas.fillRect(30, 44, 2, 4, [96, 198, 255, 255]);
+    canvas.fillRect(
+      30,
+      animFrame % 2 === 0 ? 41 : 42,
+      2,
+      3,
+      [255, 196, 56, 255],
+    );
+    canvas.drawSprite(84, 14, heart, heartPalette, 1);
+    canvas.drawSprite(38, 16, sparkle, sparklePalette, 1);
+  } else if (effect === "feed") {
     canvas.drawSprite(84, 14, heart, heartPalette, 1);
   } else if (effect === "play") {
     canvas.fillRect(86, 54, 6, 6, [255, 212, 64, 255]);
@@ -2034,7 +2075,7 @@ function renderPetFrameCanvas(
 
   drawBuddy(canvas, buddy, frame);
   drawSeasonOverlay(canvas, effectiveSeason, frame);
-  drawStatusEffects(canvas, mood, isShiny, effect);
+  drawStatusEffects(canvas, mood, isShiny, effect, frame);
   drawCardFrame(canvas, pet.frame ?? "none", frame);
 
   return canvas;

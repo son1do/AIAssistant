@@ -1,3 +1,4 @@
+import { registerInterval } from "./schedulerRegistry.js";
 import { EmbedBuilder, type Client } from "discord.js";
 import {
   getAllWeatherAlerts,
@@ -585,7 +586,7 @@ async function processWeatherAlerts(client: Client): Promise<void> {
 }
 
 export function startWeatherAlertScheduler(client: Client): void {
-  setInterval(() => {
+  registerInterval("weather-alert", CHECK_INTERVAL_MS, () => {
     void processWeatherAlerts(client);
-  }, CHECK_INTERVAL_MS);
+  });
 }

@@ -12,6 +12,7 @@ import {
 import { config } from "../config.js";
 import { resolveBotOwnerIdSync } from "../discord/adminGuard.js";
 import { checkAllGuildPermissions } from "../discord/permissionCheck.js";
+import { getRegisteredSchedulers } from "../discord/schedulerRegistry.js";
 import {
   listLogFiles,
   readRecentLogLines,
@@ -267,6 +268,21 @@ export const adminCommand: SlashCommand = {
             `• 使用量定期通知: **${getAllUsageNotifies().length}件**`,
             `• ミュート中チャンネル: **${getMutedChannels().length}件**`,
           ].join(" / "),
+        },
+        {
+          name: `⏱️ 稼働中スケジューラ（${getRegisteredSchedulers().length}件）`,
+          value:
+            getRegisteredSchedulers().length > 0
+              ? getRegisteredSchedulers()
+                  .map((s) => {
+                    const sec = Math.round(s.intervalMs / 1000);
+                    const label =
+                      sec >= 60 ? `${Math.round(sec / 60)}分` : `${sec}秒`;
+                    return `\`${s.name}\`(${label})`;
+                  })
+                  .join(" / ")
+                  .slice(0, 1020)
+              : "なし",
         },
       )
       .setFooter({ text: "詳細ログは /admin logs で確認できます" })

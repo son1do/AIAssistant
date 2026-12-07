@@ -62,6 +62,7 @@ import { handleRolePanelButton } from "./discord/rolePanel.js";
 import { startRssNotifierScheduler } from "./discord/rssNotifier.js";
 import { handleRpgButton } from "./discord/rpgGame.js";
 import { handleScheduleButton } from "./discord/schedulePoll.js";
+import { stopAllSchedulers } from "./discord/schedulerRegistry.js";
 import { startSteamWatchScheduler } from "./discord/steamWatcher.js";
 import { handleStickyOnMessage } from "./discord/stickyManager.js";
 import {
@@ -395,6 +396,8 @@ async function gracefulShutdown(signal: string): Promise<void> {
   console.log(
     `[Shutdown] ${signal} を受信しました。Discord 接続を終了しています...`,
   );
+  const stoppedSchedulers = stopAllSchedulers();
+  console.log(`[Shutdown] 定期スケジューラ ${stoppedSchedulers} 件を停止しました。`);
 
   const forceTimer = setTimeout(() => {
     releaseSingleInstanceLock();

@@ -1,3 +1,4 @@
+import { registerInterval } from "./schedulerRegistry.js";
 import crypto from "node:crypto";
 import { EmbedBuilder, type Client } from "discord.js";
 import {
@@ -248,7 +249,7 @@ async function pollTrainAlerts(client: Client): Promise<void> {
 }
 
 export function startTrainAlertScheduler(client: Client): void {
-  setInterval(() => {
+  registerInterval("train-alert", CHECK_INTERVAL_MS, () => {
     void pollTrainAlerts(client);
-  }, CHECK_INTERVAL_MS);
+  });
 }

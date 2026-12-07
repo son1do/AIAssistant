@@ -1,3 +1,4 @@
+import { registerInterval } from "./schedulerRegistry.js";
 import { EmbedBuilder, type Client } from "discord.js";
 import {
   getAllPriceAlerts,
@@ -233,7 +234,7 @@ async function processPriceAlerts(client: Client): Promise<void> {
 }
 
 export function startPriceAlertScheduler(client: Client): void {
-  setInterval(() => {
+  registerInterval("price-alert", CHECK_INTERVAL_MS, () => {
     void processPriceAlerts(client);
-  }, CHECK_INTERVAL_MS);
+  });
 }

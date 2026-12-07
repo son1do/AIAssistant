@@ -1,3 +1,4 @@
+import { registerInterval } from "./schedulerRegistry.js";
 import { EmbedBuilder, type Client } from "discord.js";
 import { generateBirthdayMessage } from "../gemini.js";
 import {
@@ -134,7 +135,7 @@ async function checkAndCelebrateBirthdays(client: Client): Promise<void> {
 }
 
 export function startBirthdayScheduler(client: Client): void {
-  setInterval(() => {
+  registerInterval("birthday-celebrate", CHECK_INTERVAL_MS, () => {
     void checkAndCelebrateBirthdays(client);
-  }, CHECK_INTERVAL_MS);
+  });
 }

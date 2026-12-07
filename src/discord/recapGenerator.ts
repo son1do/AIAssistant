@@ -1,3 +1,4 @@
+import { registerInterval } from "./schedulerRegistry.js";
 import { EmbedBuilder, type Client } from "discord.js";
 import { generateMonthlyRecapEditorial } from "../gemini.js";
 import {
@@ -261,7 +262,7 @@ async function checkMonthlyRecaps(client: Client): Promise<void> {
 }
 
 export function startRecapScheduler(client: Client): void {
-  setInterval(() => {
+  registerInterval("monthly-recap", CHECK_INTERVAL_MS, () => {
     void checkMonthlyRecaps(client);
-  }, CHECK_INTERVAL_MS);
+  });
 }

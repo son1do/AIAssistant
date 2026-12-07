@@ -1,3 +1,4 @@
+import { registerInterval } from "./schedulerRegistry.js";
 import type { Client } from "discord.js";
 import { addReminder, getAllReminders, removeReminder } from "../state.js";
 import { computeNextRemindAt, formatReminderRepeatLabel } from "./time.js";
@@ -51,7 +52,7 @@ async function processDueReminders(client: Client): Promise<void> {
 export function startReminderScheduler(client: Client): void {
   // 起動直後に期限到来済みのリマインダーをチェック
   void processDueReminders(client);
-  setInterval(() => {
+  registerInterval("reminder", CHECK_INTERVAL_MS, () => {
     void processDueReminders(client);
-  }, CHECK_INTERVAL_MS);
+  });
 }

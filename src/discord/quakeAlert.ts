@@ -1,3 +1,4 @@
+import { registerInterval } from "./schedulerRegistry.js";
 import { EmbedBuilder, type Client } from "discord.js";
 import {
   getAllQuakeAlerts,
@@ -272,7 +273,7 @@ async function pollQuakeAlerts(client: Client): Promise<void> {
 }
 
 export function startQuakeAlertScheduler(client: Client): void {
-  setInterval(() => {
+  registerInterval("quake-alert", CHECK_INTERVAL_MS, () => {
     void pollQuakeAlerts(client);
-  }, CHECK_INTERVAL_MS);
+  });
 }

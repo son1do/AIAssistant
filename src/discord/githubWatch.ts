@@ -1,3 +1,4 @@
+import { registerInterval } from "./schedulerRegistry.js";
 import { EmbedBuilder, type Client } from "discord.js";
 import { config } from "../config.js";
 import {
@@ -246,7 +247,7 @@ export async function runGitHubWatchPollCycle(
 }
 
 export function startGitHubWatchScheduler(client: Client): void {
-  setInterval(() => {
+  registerInterval("github-watch", CHECK_INTERVAL_MS, () => {
     void runGitHubWatchPollCycle(client);
-  }, CHECK_INTERVAL_MS);
+  });
 }

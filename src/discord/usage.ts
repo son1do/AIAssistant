@@ -1,3 +1,4 @@
+import { registerInterval } from "./schedulerRegistry.js";
 import {
   MessageFlags,
   ActionRowBuilder,
@@ -938,7 +939,7 @@ async function processDueUsageNotifies(client: Client): Promise<void> {
 
 export function startUsageNotifyScheduler(client: Client): void {
   void processDueUsageNotifies(client);
-  setInterval(() => {
+  registerInterval("usage-notify", CHECK_INTERVAL_MS, () => {
     void processDueUsageNotifies(client);
-  }, CHECK_INTERVAL_MS);
+  });
 }

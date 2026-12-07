@@ -1,3 +1,4 @@
+import { registerInterval } from "./schedulerRegistry.js";
 import crypto from "node:crypto";
 import { EmbedBuilder, type Client } from "discord.js";
 import { summarizeRssArticle } from "../gemini.js";
@@ -316,7 +317,7 @@ export async function runRssPollCycle(
 }
 
 export function startRssNotifierScheduler(client: Client): void {
-  setInterval(() => {
+  registerInterval("rss-notifier", CHECK_INTERVAL_MS, () => {
     void runRssPollCycle(client);
-  }, CHECK_INTERVAL_MS);
+  });
 }

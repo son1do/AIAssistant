@@ -1,3 +1,4 @@
+import { registerInterval } from "./schedulerRegistry.js";
 import type { Client } from "discord.js";
 import { searchWithGeminiStream } from "../gemini.js";
 import {
@@ -75,7 +76,7 @@ async function processDueDigests(client: Client): Promise<void> {
 
 export function startDigestScheduler(client: Client): void {
   void processDueDigests(client);
-  setInterval(() => {
+  registerInterval("daily-digest", CHECK_INTERVAL_MS, () => {
     void processDueDigests(client);
-  }, CHECK_INTERVAL_MS);
+  });
 }

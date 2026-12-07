@@ -1,3 +1,4 @@
+import { registerInterval } from "./schedulerRegistry.js";
 import { EmbedBuilder, type Client } from "discord.js";
 import {
   getAllWatchSubscriptions,
@@ -379,7 +380,7 @@ export async function runWatchPollCycle(
 }
 
 export function startWatchNotifierScheduler(client: Client): void {
-  setInterval(() => {
+  registerInterval("watch-notifier", CHECK_INTERVAL_MS, () => {
     void runWatchPollCycle(client);
-  }, CHECK_INTERVAL_MS);
+  });
 }

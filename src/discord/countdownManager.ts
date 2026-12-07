@@ -1,3 +1,4 @@
+import { registerInterval } from "./schedulerRegistry.js";
 import crypto from "node:crypto";
 import { EmbedBuilder, type Client } from "discord.js";
 import {
@@ -214,7 +215,7 @@ async function checkCountdowns(client: Client): Promise<void> {
 }
 
 export function startCountdownScheduler(client: Client): void {
-  setInterval(() => {
+  registerInterval("countdown-notify", CHECK_INTERVAL_MS, () => {
     void checkCountdowns(client);
-  }, CHECK_INTERVAL_MS);
+  });
 }

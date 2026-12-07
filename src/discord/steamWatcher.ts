@@ -1,3 +1,4 @@
+import { registerInterval } from "./schedulerRegistry.js";
 import crypto from "node:crypto";
 import { EmbedBuilder, type Client } from "discord.js";
 import {
@@ -312,7 +313,7 @@ export async function runSteamPollCycle(
 }
 
 export function startSteamWatchScheduler(client: Client): void {
-  setInterval(() => {
+  registerInterval("steam-watcher", CHECK_INTERVAL_MS, () => {
     void runSteamPollCycle(client);
-  }, CHECK_INTERVAL_MS);
+  });
 }

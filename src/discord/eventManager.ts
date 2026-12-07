@@ -1,3 +1,4 @@
+import { registerInterval } from "./schedulerRegistry.js";
 import crypto from "node:crypto";
 import {
   ActionRowBuilder,
@@ -328,7 +329,7 @@ async function processEventReminders(client: Client): Promise<void> {
 
 export function startEventReminderScheduler(client: Client): void {
   void processEventReminders(client);
-  setInterval(() => {
+  registerInterval("event-reminder", CHECK_INTERVAL_MS, () => {
     void processEventReminders(client);
-  }, CHECK_INTERVAL_MS);
+  });
 }

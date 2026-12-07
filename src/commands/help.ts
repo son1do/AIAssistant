@@ -237,6 +237,7 @@ export function buildHelpEmbed(
             "• **`/ticket panel|status`**: 本人と管理者だけの問い合わせプライベートスレッド作成＆ログ保存",
             "• **`/purge count [user] [bots_only] [contains]`**: 指定件数・特定ユーザー・Bot 投稿を一括掃除（ピン留め保護）",
             "• **`/sticky set|status|off`**: 会話が流れても常にチャンネル最下部へ案内メッセージを自動再掲",
+            "• **`/welcome set|test|status|off`**: 新規参加時の自動挨拶・初期ロール自動付与・退出メッセージ",
             "• **`/status`**: 稼働状況・Ping・メモリ・今日/今月の使用量を表示",
             "• **`/usage now|export|notify`**: 使用量レポート・CSV 出力・定期通知を管理",
             "• **`/admin logs|diag`**: Bot オーナー専用のログ確認＆稼働診断（ephemeral）",

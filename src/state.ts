@@ -436,6 +436,16 @@ export interface ChannelStickyConfig {
   updatedAt: number;
 }
 
+export interface GuildWelcomeConfig {
+  guildId: string;
+  channelId: string;
+  welcomeMessage?: string;
+  leaveMessage?: string;
+  sendLeave: boolean;
+  autoRoleId?: string;
+  updatedAt: number;
+}
+
 export interface UsageNotifyConfig {
   id: string;
   targetType: UsageNotifyTargetType;
@@ -489,6 +499,7 @@ interface PersistedState {
   steamWatches?: SteamWatchEntry[];
   trainAlerts?: TrainAlertEntry[];
   stickyMessages?: Record<string, ChannelStickyConfig>;
+  guildWelcomes?: Record<string, GuildWelcomeConfig>;
 }
 
 // --- 会話履歴 ---
@@ -2016,6 +2027,26 @@ export function removeChannelSticky(channelId: string): ChannelStickyConfig | un
   return existing;
 }
 
+// --- サーバー別 ウェルカム＆退出メッセージ (/welcome) ---
+const guildWelcomeStore = new Map<string, GuildWelcomeConfig>();
+
+export function getGuildWelcomeConfig(
+  guildId: string,
+): GuildWelcomeConfig | undefined {
+  return guildWelcomeStore.get(guildId);
+}
+
+export function setGuildWelcomeConfig(cfg: GuildWelcomeConfig): void {
+  guildWelcomeStore.set(cfg.guildId, cfg);
+  persistState();
+}
+
+export function removeGuildWelcomeConfig(guildId: string): boolean {
+  const deleted = guildWelcomeStore.delete(guildId);
+  if (deleted) persistState();
+  return deleted;
+}
+
 export function getStateStats() {
   let totalMemories = 0;
   for (const list of memoryStore.values()) {
@@ -2080,6 +2111,7 @@ function persistState(): void {
       steamWatches: [...steamWatchStore.values()],
       trainAlerts: [...trainAlertStore.values()],
       stickyMessages: Object.fromEntries(stickyMessageStore),
+      guildWelcomes: Object.fromEntries(guildWelcomeStore),
     };
 
     const json = writeJsonAtomically(STATE_FILE_PATH, payload);
@@ -2754,6 +2786,31 @@ function loadState(): void {
               typeof cfg.cooldownSec === "number" && cfg.cooldownSec >= 3
                 ? cfg.cooldownSec
                 : 10,
+            updatedAt:
+              typeof cfg.updatedAt === "number" ? cfg.updatedAt : Date.now(),
+          });
+        }
+      }
+    }
+
+    if (parsed.guildWelcomes && typeof parsed.guildWelcomes === "object") {
+      for (const [guildId, cfg] of Object.entries(parsed.guildWelcomes)) {
+        if (cfg && typeof cfg.channelId === "string") {
+          guildWelcomeStore.set(guildId, {
+            guildId,
+            channelId: cfg.channelId,
+            welcomeMessage:
+              typeof cfg.welcomeMessage === "string"
+                ? cfg.welcomeMessage
+                : undefined,
+            leaveMessage:
+              typeof cfg.leaveMessage === "string"
+                ? cfg.leaveMessage
+                : undefined,
+            sendLeave:
+              typeof cfg.sendLeave === "boolean" ? cfg.sendLeave : true,
+            autoRoleId:
+              typeof cfg.autoRoleId === "string" ? cfg.autoRoleId : undefined,
             updatedAt:
               typeof cfg.updatedAt === "number" ? cfg.updatedAt : Date.now(),
           });

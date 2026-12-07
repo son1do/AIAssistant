@@ -79,6 +79,7 @@ import { urlCommand } from "./url.js";
 import { usageCommand } from "./usage.js";
 import { watchCommand } from "./watch.js";
 import { weatherCommand } from "./weather.js";
+import { welcomeCommand } from "./welcome.js";
 import { wordwolfCommand } from "./wordwolf.js";
 import { ytCommand } from "./yt.js";
 
@@ -108,6 +109,7 @@ const commandList: SlashCommand[] = [
   ticketCommand,
   purgeCommand,
   stickyCommand,
+  welcomeCommand,
   translateBridgeCommand,
   threadCommand,
   quizCommand,

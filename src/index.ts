@@ -71,6 +71,10 @@ import {
 import { startWatchNotifierScheduler } from "./discord/watchNotifier.js";
 import { startWeatherAlertScheduler } from "./discord/weatherAlert.js";
 import {
+  handleGuildMemberAdd,
+  handleGuildMemberRemove,
+} from "./discord/welcomeManager.js";
+import {
   handleSurvivalButton,
   handleSurvivalModal,
 } from "./discord/survivalGame.js";
@@ -111,6 +115,7 @@ const releaseSingleInstanceLock = acquireSingleInstanceLockOrExit(undefined, {
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
+    GatewayIntentBits.GuildMembers,
     GatewayIntentBits.GuildVoiceStates,
     GatewayIntentBits.GuildMessages,
     GatewayIntentBits.GuildMessageReactions,
@@ -366,6 +371,14 @@ client.on(Events.MessageUpdate, async (oldMessage, newMessage) => {
 
 client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
   await handleTempVcVoiceStateUpdate(oldState, newState);
+});
+
+client.on(Events.GuildMemberAdd, async (member) => {
+  await handleGuildMemberAdd(member);
+});
+
+client.on(Events.GuildMemberRemove, async (member) => {
+  await handleGuildMemberRemove(member);
 });
 
 let shuttingDown = false;

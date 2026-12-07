@@ -479,6 +479,20 @@ export interface GuildPetState {
   createdAt: number;
 }
 
+export interface GuildCoinUserEntry {
+  userId: string;
+  userName: string;
+  balance: number;
+  totalEarned: number;
+  lastDailyDate?: string; // "YYYY-MM-DD"
+  dailyStreak: number;
+  equippedTitle?: string;
+  ownedTitles: string[];
+  gachaPulls: number;
+  collection: Record<string, number>; // itemId -> count
+  updatedAt: number;
+}
+
 export interface UsageNotifyConfig {
   id: string;
   targetType: UsageNotifyTargetType;
@@ -536,4 +550,5 @@ export interface PersistedState {
   botPresence?: BotPresenceConfig;
   guildActivityDaily?: Record<string, Record<string, GuildDailyActivityBucket>>;
   guildPets?: Record<string, GuildPetState>;
+  guildCoins?: Record<string, Record<string, GuildCoinUserEntry>>;
 }

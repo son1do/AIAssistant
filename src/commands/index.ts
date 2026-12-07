@@ -18,6 +18,7 @@ import { battleCommand } from "./battle.js";
 import { birthdayCommand } from "./birthday.js";
 import { bluffCommand } from "./bluff.js";
 import { codenamesCommand } from "./codenames.js";
+import { coinCommand } from "./coin.js";
 import { countdownCommand } from "./countdown.js";
 import { debateCommand } from "./debate.js";
 import { debugCommand } from "./debug.js";
@@ -29,6 +30,7 @@ import { diceCommand } from "./dice.js";
 import { digestCommand } from "./digest.js";
 import { eventCommand } from "./event.js";
 import { fortuneCommand } from "./fortune.js";
+import { gachaCommand } from "./gacha.js";
 import { githubCommand } from "./github.js";
 import { guardCommand } from "./guard.js";
 import { helpCommand } from "./help.js";
@@ -143,6 +145,8 @@ const commandList: SlashCommand[] = [
   rankCommand,
   recapCommand,
   petCommand,
+  coinCommand,
+  gachaCommand,
   fortuneCommand,
   diceCommand,
   teamCommand,

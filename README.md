@@ -55,6 +55,8 @@ Discord上で Google Gemini に問い合わせできる Bot です（TypeScript 
   - `/leaderboard [user]` — 大喜利・ランキング・シンクロの通算戦績を横断集計し、サーバー最強プレイヤー＆部門別チャンピオンを表彰
   - `/rank me|top|rewards|config|reward-set|reward-remove` — 発言やゲーム・コマンド参加で XP が貯まり、レベルアップで称号や指定ロールを自動解放するサーバー内レベルシステム（連投稼ぎ防止クールダウン・レベルアップ通知 ON/OFF 切替対応）
   - `/pet show|adopt|rename|release` — サーバー共有の育成マスコット（5 種類 × 4 段階進化）。みんなで「🍖 餌やり / 🎾 遊ぶ / 🧹 お掃除」ボタンでお世話すると成長・進化＆お世話ランキング Top 3 を表示
+  - `/coin daily|balance|top|pay|shop|buy|equip` — サーバー内通貨システム（連続ログインボーナス付きデイリー報酬・コマンド利用ボーナス・メンバー間送金・富豪ランキング Top 10・称号ショップ購入＆装備）
+  - `/gacha single|multi|collection|rates` — サーバー内コインで回せるランダムガチャ（単発 100C / 10 連 900C で SR 以上 1 枠確定・ダブり還元ボーナス・UR 初獲得時の限定称号解放・図鑑コンプリート率表示・連続ガチャボタン付き）
   - `/fortune [focus] [public]` — 1日1回引ける AI おみくじ（超大吉〜大凶・仕事/対人/金運・ラッキーアイテム＆カラー・ひとこと助言を毎回生成）
   - `/team split|order|pick` — ボイスチャンネル参加者や指定メンバーのランダムチーム分け・順番決め・抽選
   - `/dice [expression] [reason] [secret]` — 高機能ダイスロール（`2d6+3` / `4d6kh3` / `1d100<=60`・クリティカル/ファンブル判定・シークレットダイス対応）

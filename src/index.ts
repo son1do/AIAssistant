@@ -21,6 +21,10 @@ import {
 import { handleAutoModMessage } from "./discord/autoMod.js";
 import { startBirthdayScheduler } from "./discord/birthdayManager.js";
 import { handleBluffButton, handleBluffModal } from "./discord/bluffGame.js";
+import {
+  awardCommandCoins,
+  handleGachaButton,
+} from "./discord/coinManager.js";
 import { handleCodenamesButton } from "./discord/codenamesGame.js";
 import { startCountdownScheduler } from "./discord/countdownManager.js";
 import { handleDebateButton } from "./discord/debateGame.js";
@@ -265,6 +269,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
         }
         await dispatchSlashCommand(interaction);
         void awardCommandXp(interaction);
+        awardCommandCoins(interaction);
         return;
       }
       if (interaction.isMessageContextMenuCommand()) {
@@ -310,6 +315,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
         if (await handleVerifyButton(interaction)) return;
         if (await handleStatsButton(interaction)) return;
         if (await handlePetButton(interaction)) return;
+        if (await handleGachaButton(interaction)) return;
         await handleIntroButton(interaction);
         return;
       }

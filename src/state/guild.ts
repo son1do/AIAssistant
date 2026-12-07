@@ -6,6 +6,7 @@ import type {
   GuildAutoModConfig,
   GuildBirthdayConfig,
   GuildBirthdayEntry,
+  GuildCoinUserEntry,
   GuildDailyActivityBucket,
   GuildEventEntry,
   GuildPetSpecies,
@@ -573,6 +574,79 @@ export function removeGuildPet(guildId: string): boolean {
   return deleted;
 }
 
+// --- サーバー内通貨＆ガチャ (/coin / /gacha) ---
+const guildCoinStore = new Map<string, Record<string, GuildCoinUserEntry>>();
+
+function cloneCoinEntry(e: GuildCoinUserEntry): GuildCoinUserEntry {
+  return {
+    ...e,
+    ownedTitles: [...e.ownedTitles],
+    collection: { ...e.collection },
+  };
+}
+
+export function getGuildCoinUser(
+  guildId: string,
+  userId: string,
+): GuildCoinUserEntry | undefined {
+  const entry = guildCoinStore.get(guildId)?.[userId];
+  return entry ? cloneCoinEntry(entry) : undefined;
+}
+
+export function getGuildCoinUsers(guildId: string): GuildCoinUserEntry[] {
+  const map = guildCoinStore.get(guildId);
+  if (!map) return [];
+  return Object.values(map).map(cloneCoinEntry);
+}
+
+export function upsertGuildCoinUser(
+  guildId: string,
+  entry: GuildCoinUserEntry,
+): void {
+  const map = guildCoinStore.get(guildId) ?? {};
+  map[entry.userId] = cloneCoinEntry(entry);
+  guildCoinStore.set(guildId, map);
+  persistState();
+}
+
+export function addGuildCoins(
+  guildId: string,
+  userId: string,
+  userName: string,
+  delta: number,
+  now = Date.now(),
+): GuildCoinUserEntry {
+  const existing = getGuildCoinUser(guildId, userId) ?? {
+    userId,
+    userName,
+    balance: 0,
+    totalEarned: 0,
+    dailyStreak: 0,
+    ownedTitles: [],
+    gachaPulls: 0,
+    collection: {},
+    updatedAt: now,
+  };
+  const nextBalance = Math.max(0, existing.balance + Math.floor(delta));
+  const nextEarned =
+    delta > 0 ? existing.totalEarned + Math.floor(delta) : existing.totalEarned;
+  const updated: GuildCoinUserEntry = {
+    ...existing,
+    userName: userName || existing.userName,
+    balance: nextBalance,
+    totalEarned: nextEarned,
+    updatedAt: now,
+  };
+  upsertGuildCoinUser(guildId, updated);
+  return updated;
+}
+
+export function clearGuildCoins(guildId: string): void {
+  if (guildCoinStore.delete(guildId)) {
+    persistState();
+  }
+}
+
 
 registerStateSlice({
   serialize: () => ({
@@ -595,6 +669,7 @@ registerStateSlice({
     botPresence: botPresenceConfig,
     guildActivityDaily: Object.fromEntries(guildActivityDailyStore),
     guildPets: Object.fromEntries(guildPetStore),
+    guildCoins: Object.fromEntries(guildCoinStore),
   }),
   hydrate: (parsed) => {
     if (parsed.guildQuotes && typeof parsed.guildQuotes === "object") {
@@ -1103,6 +1178,67 @@ registerStateSlice({
             careCounts,
             createdAt: typeof p.createdAt === "number" ? p.createdAt : Date.now(),
           });
+        }
+      }
+    }
+
+    if (parsed.guildCoins && typeof parsed.guildCoins === "object") {
+      for (const [guildId, users] of Object.entries(parsed.guildCoins)) {
+        if (!users || typeof users !== "object") continue;
+        const validMap: Record<string, GuildCoinUserEntry> = {};
+        for (const [userId, u] of Object.entries(users)) {
+          if (
+            u &&
+            typeof u === "object" &&
+            typeof u.balance === "number" &&
+            u.balance >= 0
+          ) {
+            const collection: Record<string, number> = {};
+            if (u.collection && typeof u.collection === "object") {
+              for (const [itemId, cnt] of Object.entries(u.collection)) {
+                if (typeof cnt === "number" && cnt > 0) {
+                  collection[itemId] = cnt;
+                }
+              }
+            }
+            validMap[userId] = {
+              userId,
+              userName:
+                typeof u.userName === "string" && u.userName
+                  ? u.userName
+                  : userId,
+              balance: Math.floor(u.balance),
+              totalEarned:
+                typeof u.totalEarned === "number" && u.totalEarned >= 0
+                  ? Math.floor(u.totalEarned)
+                  : Math.floor(u.balance),
+              lastDailyDate:
+                typeof u.lastDailyDate === "string"
+                  ? u.lastDailyDate
+                  : undefined,
+              dailyStreak:
+                typeof u.dailyStreak === "number" && u.dailyStreak >= 0
+                  ? Math.floor(u.dailyStreak)
+                  : 0,
+              equippedTitle:
+                typeof u.equippedTitle === "string"
+                  ? u.equippedTitle
+                  : undefined,
+              ownedTitles: Array.isArray(u.ownedTitles)
+                ? u.ownedTitles.filter((t): t is string => typeof t === "string")
+                : [],
+              gachaPulls:
+                typeof u.gachaPulls === "number" && u.gachaPulls >= 0
+                  ? Math.floor(u.gachaPulls)
+                  : 0,
+              collection,
+              updatedAt:
+                typeof u.updatedAt === "number" ? u.updatedAt : Date.now(),
+            };
+          }
+        }
+        if (Object.keys(validMap).length > 0) {
+          guildCoinStore.set(guildId, validMap);
         }
       }
     }

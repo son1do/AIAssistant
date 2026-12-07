@@ -1,0 +1,695 @@
+import {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  EmbedBuilder,
+  MessageFlags,
+  type ButtonInteraction,
+  type ChatInputCommandInteraction,
+} from "discord.js";
+import {
+  addGuildCoins,
+  getGuildCoinUser,
+  getGuildCoinUsers,
+  upsertGuildCoinUser,
+} from "../state.js";
+import type { GuildCoinUserEntry } from "../state/types.js";
+
+export const GACHA_BUTTON_PREFIX = "gacha:";
+export const GACHA_SINGLE_COST = 100;
+export const GACHA_MULTI_COST = 900;
+export const DAILY_BASE_REWARD = 100;
+export const DAILY_STREAK_STEP = 20;
+export const DAILY_STREAK_BONUS_CAP = 140;
+
+const COMMAND_COIN_REWARD = 10;
+const COMMAND_COIN_COOLDOWN_MS = 60 * 1000;
+const commandCoinCooldowns = new Map<string, number>();
+
+export type GachaRarity = "R" | "SR" | "SSR" | "UR";
+
+export interface GachaItem {
+  id: string;
+  name: string;
+  emoji: string;
+  rarity: GachaRarity;
+  unlockTitle?: string;
+}
+
+export interface ShopTitleItem {
+  id: string;
+  title: string;
+  price: number;
+  description: string;
+}
+
+export const RARITY_META: Record<
+  GachaRarity,
+  { label: string; emoji: string; weight: number; dupRefund: number; color: number }
+> = {
+  UR: { label: "UR", emoji: "🌈", weight: 3, dupRefund: 200, color: 0xf1c40f },
+  SSR: { label: "SSR", emoji: "✨", weight: 12, dupRefund: 80, color: 0xe67e22 },
+  SR: { label: "SR", emoji: "💜", weight: 25, dupRefund: 35, color: 0x9b59b6 },
+  R: { label: "R", emoji: "🟦", weight: 60, dupRefund: 15, color: 0x3498db },
+};
+
+export const GACHA_ITEMS: GachaItem[] = [
+  // UR (3%)
+  {
+    id: "ur_galaxy",
+    name: "銀河の星屑",
+    emoji: "🌌",
+    rarity: "UR",
+    unlockTitle: "🌌 星屑の旅人",
+  },
+  {
+    id: "ur_crown",
+    name: "伝説の黄金冠",
+    emoji: "👑",
+    rarity: "UR",
+    unlockTitle: "👑 黄金冠の継承者",
+  },
+  {
+    id: "ur_dragon",
+    name: "神話の竜玉",
+    emoji: "🐉",
+    rarity: "UR",
+    unlockTitle: "🐉 竜玉に選ばれし者",
+  },
+  // SSR (12%)
+  { id: "ssr_crystal", name: "輝くクリスタル", emoji: "💎", rarity: "SSR" },
+  { id: "ssr_sword", name: "勇者の聖剣", emoji: "⚔️", rarity: "SSR" },
+  { id: "ssr_orb", name: "運命の水晶球", emoji: "🔮", rarity: "SSR" },
+  { id: "ssr_guitar", name: "伝説のギター", emoji: "🎸", rarity: "SSR" },
+  // SR (25%)
+  { id: "sr_clover", name: "四つ葉のしおり", emoji: "🍀", rarity: "SR" },
+  { id: "sr_headphone", name: "プレミアムヘッドホン", emoji: "🎧", rarity: "SR" },
+  { id: "sr_coffee", name: "特選ドリップ珈琲", emoji: "☕", rarity: "SR" },
+  { id: "sr_cake", name: "幻のショートケーキ", emoji: "🍰", rarity: "SR" },
+  { id: "sr_compass", name: "冒険者の羅針盤", emoji: "🧭", rarity: "SR" },
+  // R (60%)
+  { id: "r_coin", name: "幸運の古銭", emoji: "🪙", rarity: "R" },
+  { id: "r_dango", name: "三色だんご", emoji: "🍡", rarity: "R" },
+  { id: "r_dice", name: "サイコロキーホルダー", emoji: "🎲", rarity: "R" },
+  { id: "r_book", name: "雑学ミニブック", emoji: "📘", rarity: "R" },
+  { id: "r_paw", name: "肉球スタンプ", emoji: "🐾", rarity: "R" },
+  { id: "r_note", name: "音の欠片", emoji: "🎵", rarity: "R" },
+];
+
+export const SHOP_TITLES: ShopTitleItem[] = [
+  {
+    id: "regular",
+    title: "✨ サーバーの常連",
+    price: 300,
+    description: "いつも顔を出してくれる頼もしいメンバーの証",
+  },
+  {
+    id: "gambler",
+    title: "🎲 豪運の勝負師",
+    price: 500,
+    description: "ガチャもゲームも攻めるギャンブラー向け",
+  },
+  {
+    id: "nightowl",
+    title: "🌙 深夜の語り部",
+    price: 700,
+    description: "夜ふかし雑談・作業通話の常連に",
+  },
+  {
+    id: "millionaire",
+    title: "💰 ミリオネア候補",
+    price: 1200,
+    description: "サーバー随一の資産家を目指すあなたへ",
+  },
+  {
+    id: "champion",
+    title: "🏆 黄金の覇者",
+    price: 3000,
+    description: "富と栄光を極めたトップランカーの証",
+  },
+  {
+    id: "collector",
+    title: "📚 伝説のコレクター",
+    price: 5000,
+    description: "すべてのアイテムを愛する至高の称号",
+  },
+];
+
+function formatDateKey(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+export function getOrCreateCoinProfile(
+  guildId: string,
+  userId: string,
+  userName: string,
+  now = Date.now(),
+): GuildCoinUserEntry {
+  return (
+    getGuildCoinUser(guildId, userId) ?? {
+      userId,
+      userName,
+      balance: 0,
+      totalEarned: 0,
+      dailyStreak: 0,
+      ownedTitles: [],
+      gachaPulls: 0,
+      collection: {},
+      updatedAt: now,
+    }
+  );
+}
+
+export function awardCommandCoins(
+  interaction: ChatInputCommandInteraction,
+  now = Date.now(),
+): void {
+  if (!interaction.guildId || interaction.user.bot) return;
+  // /coin / /gacha 連打での稼ぎを防止
+  if (
+    interaction.commandName === "coin" ||
+    interaction.commandName === "gacha"
+  ) {
+    return;
+  }
+  const key = `${interaction.guildId}:${interaction.user.id}`;
+  const last = commandCoinCooldowns.get(key) ?? 0;
+  if (now - last < COMMAND_COIN_COOLDOWN_MS) return;
+  commandCoinCooldowns.set(key, now);
+
+  const userName =
+    interaction.member && "displayName" in interaction.member
+      ? interaction.member.displayName
+      : interaction.user.displayName || interaction.user.username;
+  addGuildCoins(
+    interaction.guildId,
+    interaction.user.id,
+    userName,
+    COMMAND_COIN_REWARD,
+    now,
+  );
+}
+
+export interface DailyClaimResult {
+  ok: boolean;
+  alreadyClaimed?: boolean;
+  reward: number;
+  streak: number;
+  profile: GuildCoinUserEntry;
+}
+
+export function claimDailyCoinBonus(
+  guildId: string,
+  userId: string,
+  userName: string,
+  now: Date = new Date(),
+): DailyClaimResult {
+  const todayKey = formatDateKey(now);
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const yesterdayKey = formatDateKey(yesterday);
+
+  const profile = getOrCreateCoinProfile(
+    guildId,
+    userId,
+    userName,
+    now.getTime(),
+  );
+
+  if (profile.lastDailyDate === todayKey) {
+    return {
+      ok: false,
+      alreadyClaimed: true,
+      reward: 0,
+      streak: profile.dailyStreak,
+      profile,
+    };
+  }
+
+  const nextStreak =
+    profile.lastDailyDate === yesterdayKey ? profile.dailyStreak + 1 : 1;
+  const streakBonus = Math.min(
+    DAILY_STREAK_BONUS_CAP,
+    (nextStreak - 1) * DAILY_STREAK_STEP,
+  );
+  const reward = DAILY_BASE_REWARD + streakBonus;
+
+  const updated: GuildCoinUserEntry = {
+    ...profile,
+    userName: userName || profile.userName,
+    balance: profile.balance + reward,
+    totalEarned: profile.totalEarned + reward,
+    lastDailyDate: todayKey,
+    dailyStreak: nextStreak,
+    updatedAt: now.getTime(),
+  };
+  upsertGuildCoinUser(guildId, updated);
+
+  return {
+    ok: true,
+    reward,
+    streak: nextStreak,
+    profile: updated,
+  };
+}
+
+export interface TransferResult {
+  ok: boolean;
+  reason?: string;
+  fromProfile?: GuildCoinUserEntry;
+  toProfile?: GuildCoinUserEntry;
+}
+
+export function transferGuildCoins(
+  guildId: string,
+  fromId: string,
+  fromName: string,
+  toId: string,
+  toName: string,
+  amount: number,
+  now = Date.now(),
+): TransferResult {
+  const safeAmount = Math.floor(amount);
+  if (safeAmount <= 0) {
+    return { ok: false, reason: "送金額は 1 コイン以上で指定してください。" };
+  }
+  if (fromId === toId) {
+    return { ok: false, reason: "自分自身には送金できません。" };
+  }
+
+  const sender = getOrCreateCoinProfile(guildId, fromId, fromName, now);
+  if (sender.balance < safeAmount) {
+    return {
+      ok: false,
+      reason: `残高不足です（現在 **${sender.balance.toLocaleString()} コイン** / 必要 **${safeAmount.toLocaleString()} コイン**）。`,
+    };
+  }
+
+  const receiver = getOrCreateCoinProfile(guildId, toId, toName, now);
+  const updatedSender: GuildCoinUserEntry = {
+    ...sender,
+    userName: fromName || sender.userName,
+    balance: sender.balance - safeAmount,
+    updatedAt: now,
+  };
+  const updatedReceiver: GuildCoinUserEntry = {
+    ...receiver,
+    userName: toName || receiver.userName,
+    balance: receiver.balance + safeAmount,
+    totalEarned: receiver.totalEarned + safeAmount,
+    updatedAt: now,
+  };
+
+  upsertGuildCoinUser(guildId, updatedSender);
+  upsertGuildCoinUser(guildId, updatedReceiver);
+
+  return {
+    ok: true,
+    fromProfile: updatedSender,
+    toProfile: updatedReceiver,
+  };
+}
+
+export interface BuyTitleResult {
+  ok: boolean;
+  reason?: string;
+  item?: ShopTitleItem;
+  profile?: GuildCoinUserEntry;
+}
+
+export function buyShopTitle(
+  guildId: string,
+  userId: string,
+  userName: string,
+  titleId: string,
+  now = Date.now(),
+): BuyTitleResult {
+  const item = SHOP_TITLES.find((t) => t.id === titleId);
+  if (!item) {
+    return { ok: false, reason: "指定された称号が見つかりません。" };
+  }
+
+  const profile = getOrCreateCoinProfile(guildId, userId, userName, now);
+  if (profile.ownedTitles.includes(item.title)) {
+    return {
+      ok: false,
+      reason: `称号「**${item.title}**」はすでに所持しています。\`/coin equip\` で装備できます。`,
+    };
+  }
+  if (profile.balance < item.price) {
+    return {
+      ok: false,
+      reason: `コインが足りません（現在 **${profile.balance.toLocaleString()} コイン** / 価格 **${item.price.toLocaleString()} コイン**）。`,
+    };
+  }
+
+  const updated: GuildCoinUserEntry = {
+    ...profile,
+    userName: userName || profile.userName,
+    balance: profile.balance - item.price,
+    ownedTitles: [...profile.ownedTitles, item.title],
+    equippedTitle: item.title,
+    updatedAt: now,
+  };
+  upsertGuildCoinUser(guildId, updated);
+
+  return { ok: true, item, profile: updated };
+}
+
+export function equipOwnedTitle(
+  guildId: string,
+  userId: string,
+  userName: string,
+  title: string,
+  now = Date.now(),
+): { ok: boolean; reason?: string; profile?: GuildCoinUserEntry } {
+  const profile = getOrCreateCoinProfile(guildId, userId, userName, now);
+  if (!profile.ownedTitles.includes(title)) {
+    return {
+      ok: false,
+      reason: `称号「${title}」は未所持です。\`/coin shop\` で購入するか UR ガチャで解放できます。`,
+    };
+  }
+  const updated: GuildCoinUserEntry = {
+    ...profile,
+    userName: userName || profile.userName,
+    equippedTitle: title,
+    updatedAt: now,
+  };
+  upsertGuildCoinUser(guildId, updated);
+  return { ok: true, profile: updated };
+}
+
+export function rollGachaRarity(
+  guaranteeSrOrAbove = false,
+  rng: () => number = Math.random,
+): GachaRarity {
+  const pool: GachaRarity[] = guaranteeSrOrAbove
+    ? ["UR", "SSR", "SR"]
+    : ["UR", "SSR", "SR", "R"];
+  const totalWeight = pool.reduce((sum, r) => sum + RARITY_META[r].weight, 0);
+  let roll = rng() * totalWeight;
+  for (const r of pool) {
+    roll -= RARITY_META[r].weight;
+    if (roll < 0) return r;
+  }
+  return pool[pool.length - 1];
+}
+
+export function pickGachaItemByRarity(
+  rarity: GachaRarity,
+  rng: () => number = Math.random,
+): GachaItem {
+  const candidates = GACHA_ITEMS.filter((i) => i.rarity === rarity);
+  const idx = Math.min(
+    candidates.length - 1,
+    Math.floor(rng() * candidates.length),
+  );
+  return candidates[idx];
+}
+
+export interface GachaPullEntry {
+  item: GachaItem;
+  isNew: boolean;
+  refundCoins: number;
+  unlockedTitle?: string;
+}
+
+export interface GachaDrawResult {
+  ok: boolean;
+  reason?: string;
+  count: 1 | 10;
+  cost: number;
+  totalRefund: number;
+  pulls: GachaPullEntry[];
+  profile: GuildCoinUserEntry;
+}
+
+export function executeGachaDraw(
+  guildId: string,
+  userId: string,
+  userName: string,
+  count: 1 | 10,
+  now = Date.now(),
+  rng: () => number = Math.random,
+): GachaDrawResult {
+  const cost = count === 10 ? GACHA_MULTI_COST : GACHA_SINGLE_COST;
+  const profile = getOrCreateCoinProfile(guildId, userId, userName, now);
+
+  if (profile.balance < cost) {
+    return {
+      ok: false,
+      reason: `コインが足りません（現在 **${profile.balance.toLocaleString()} コイン** / 必要 **${cost.toLocaleString()} コイン**）。\`/coin daily\` で毎日コインをもらえます！`,
+      count,
+      cost,
+      totalRefund: 0,
+      pulls: [],
+      profile,
+    };
+  }
+
+  const collection = { ...profile.collection };
+  const ownedTitles = [...profile.ownedTitles];
+  let equippedTitle = profile.equippedTitle;
+  let totalRefund = 0;
+  const pulls: GachaPullEntry[] = [];
+
+  for (let i = 0; i < count; i++) {
+    const guaranteeSr = count === 10 && i === count - 1;
+    const rarity = rollGachaRarity(guaranteeSr, rng);
+    const item = pickGachaItemByRarity(rarity, rng);
+    const prevCount = collection[item.id] ?? 0;
+    const isNew = prevCount === 0;
+    collection[item.id] = prevCount + 1;
+
+    const refundCoins = isNew ? 0 : RARITY_META[item.rarity].dupRefund;
+    totalRefund += refundCoins;
+
+    let unlockedTitle: string | undefined;
+    if (item.unlockTitle && !ownedTitles.includes(item.unlockTitle)) {
+      ownedTitles.push(item.unlockTitle);
+      unlockedTitle = item.unlockTitle;
+      if (!equippedTitle) {
+        equippedTitle = item.unlockTitle;
+      }
+    }
+
+    pulls.push({ item, isNew, refundCoins, unlockedTitle });
+  }
+
+  const updated: GuildCoinUserEntry = {
+    ...profile,
+    userName: userName || profile.userName,
+    balance: profile.balance - cost + totalRefund,
+    totalEarned: profile.totalEarned + totalRefund,
+    gachaPulls: profile.gachaPulls + count,
+    collection,
+    ownedTitles,
+    equippedTitle,
+    updatedAt: now,
+  };
+  upsertGuildCoinUser(guildId, updated);
+
+  return {
+    ok: true,
+    count,
+    cost,
+    totalRefund,
+    pulls,
+    profile: updated,
+  };
+}
+
+export function buildGachaResultEmbed(
+  userName: string,
+  result: GachaDrawResult,
+): EmbedBuilder {
+  const bestRarityOrder: GachaRarity[] = ["UR", "SSR", "SR", "R"];
+  const bestRarity =
+    bestRarityOrder.find((r) =>
+      result.pulls.some((p) => p.item.rarity === r),
+    ) ?? "R";
+
+  const lines = result.pulls.map((p, idx) => {
+    const meta = RARITY_META[p.item.rarity];
+    const badge = p.isNew
+      ? "🆕 NEW!"
+      : `(+${p.refundCoins}C還元)`;
+    const titleNote = p.unlockedTitle ? ` 🎖️称号解放「${p.unlockedTitle}」` : "";
+    const prefix = result.count === 10 ? `${String(idx + 1).padStart(2, " ")}. ` : "";
+    return `${prefix}${meta.emoji} **[${meta.label}]** ${p.item.emoji} **${p.item.name}** ${badge}${titleNote}`;
+  });
+
+  const ownedUnique = Object.keys(result.profile.collection).length;
+  const refundNote =
+    result.totalRefund > 0
+      ? `（ダブり還元: +${result.totalRefund.toLocaleString()} コイン）`
+      : "";
+
+  return new EmbedBuilder()
+    .setColor(RARITY_META[bestRarity].color)
+    .setTitle(
+      `🎰 ${userName} さんの${result.count === 10 ? "10連" : ""}ガチャ結果！`,
+    )
+    .setDescription(lines.join("\n").slice(0, 4000))
+    .addFields({
+      name: "💰 収支＆コレクション",
+      value: [
+        `• **残高**: **${result.profile.balance.toLocaleString()} コイン** ${refundNote}`,
+        `• **図鑑コンプリート**: **${ownedUnique} / ${GACHA_ITEMS.length} 種**（累計 ${result.profile.gachaPulls} 回）`,
+      ].join("\n"),
+    })
+    .setFooter({ text: "下のボタンから続けて引けます（本人のみ操作可能）" })
+    .setTimestamp();
+}
+
+export function buildGachaComponents(
+  ownerUserId: string,
+): ActionRowBuilder<ButtonBuilder>[] {
+  return [
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder()
+        .setCustomId(`${GACHA_BUTTON_PREFIX}single:${ownerUserId}`)
+        .setLabel(`🎰 もう1回 (${GACHA_SINGLE_COST}C)`)
+        .setStyle(ButtonStyle.Primary),
+      new ButtonBuilder()
+        .setCustomId(`${GACHA_BUTTON_PREFIX}multi:${ownerUserId}`)
+        .setLabel(`✨ 10連を引く (${GACHA_MULTI_COST}C)`)
+        .setStyle(ButtonStyle.Success),
+    ),
+  ];
+}
+
+export function buildCoinBalanceEmbed(
+  profile: GuildCoinUserEntry,
+  rankPosition?: number,
+): EmbedBuilder {
+  const ownedUnique = Object.keys(profile.collection).length;
+  const compPct = Math.round((ownedUnique / GACHA_ITEMS.length) * 100);
+  const rankText = rankPosition ? `（サーバー **#${rankPosition}**）` : "";
+
+  return new EmbedBuilder()
+    .setColor(0xf1c40f)
+    .setTitle(`💰 ${profile.userName} のウォレット`)
+    .setDescription(
+      [
+        `• **装備称号**: ${profile.equippedTitle ? `**${profile.equippedTitle}**` : "なし（`/coin shop` で購入できます）"}`,
+        `• **所持コイン**: **${profile.balance.toLocaleString()} コイン** ${rankText}`,
+        `• **累計獲得**: ${profile.totalEarned.toLocaleString()} コイン`,
+        `• **連続ログイン**: **${profile.dailyStreak} 日**`,
+        `• **ガチャ図鑑**: **${ownedUnique} / ${GACHA_ITEMS.length} 種**（${compPct}%・累計 ${profile.gachaPulls} 回）`,
+        `• **所持称号数**: ${profile.ownedTitles.length} 個`,
+      ].join("\n"),
+    )
+    .setFooter({
+      text: "/coin daily で毎日ボーナス・/gacha single|multi でガチャに挑戦！",
+    })
+    .setTimestamp();
+}
+
+export function buildCoinLeaderboardEmbed(
+  guildName: string,
+  guildId: string,
+): EmbedBuilder {
+  const sorted = getGuildCoinUsers(guildId)
+    .sort((a, b) => b.balance - a.balance)
+    .slice(0, 10);
+  const medals = ["🥇", "🥈", "🥉"];
+  const lines =
+    sorted.length > 0
+      ? sorted.map((u, idx) => {
+          const prefix = medals[idx] ?? `**${idx + 1}.**`;
+          const titleBadge = u.equippedTitle ? ` 〔${u.equippedTitle}〕` : "";
+          return `${prefix} **${u.userName}**${titleBadge} — **${u.balance.toLocaleString()} コイン**`;
+        })
+      : ["まだコインを持っているメンバーがいません。`/coin daily` で始めよう！"];
+
+  return new EmbedBuilder()
+    .setColor(0xf1c40f)
+    .setTitle(`🏆 ${guildName} 富豪ランキング Top 10`)
+    .setDescription(lines.join("\n").slice(0, 4000))
+    .setTimestamp();
+}
+
+export function buildGachaCollectionEmbed(
+  profile: GuildCoinUserEntry,
+): EmbedBuilder {
+  const ownedUnique = Object.keys(profile.collection).length;
+  const compPct = Math.round((ownedUnique / GACHA_ITEMS.length) * 100);
+  const rarities: GachaRarity[] = ["UR", "SSR", "SR", "R"];
+
+  const embed = new EmbedBuilder()
+    .setColor(0x9b59b6)
+    .setTitle(
+      `📖 ${profile.userName} のガチャ図鑑（${ownedUnique}/${GACHA_ITEMS.length} 種・${compPct}%）`,
+    )
+    .setFooter({ text: `累計ガチャ回数: ${profile.gachaPulls} 回` })
+    .setTimestamp();
+
+  for (const r of rarities) {
+    const meta = RARITY_META[r];
+    const items = GACHA_ITEMS.filter((i) => i.rarity === r);
+    const value = items
+      .map((item) => {
+        const cnt = profile.collection[item.id] ?? 0;
+        return cnt > 0
+          ? `${item.emoji} **${item.name}** ×${cnt}`
+          : `⬛ ？？？`;
+      })
+      .join("\n");
+    embed.addFields({
+      name: `${meta.emoji} ${meta.label}（排出率 ${meta.weight}%）`,
+      value,
+      inline: true,
+    });
+  }
+
+  return embed;
+}
+
+export async function handleGachaButton(
+  interaction: ButtonInteraction,
+): Promise<boolean> {
+  if (!interaction.customId.startsWith(GACHA_BUTTON_PREFIX)) return false;
+  if (!interaction.guildId) return true;
+
+  const rest = interaction.customId.slice(GACHA_BUTTON_PREFIX.length);
+  const [mode, ownerId] = rest.split(":");
+  if (ownerId && ownerId !== interaction.user.id) {
+    await interaction.reply({
+      content:
+        "🔐 このガチャボタンはコマンドを実行した本人のみ押せます。自分のガチャは `/gacha single` または `/gacha multi` で引いてください！",
+      flags: MessageFlags.Ephemeral,
+    });
+    return true;
+  }
+
+  const count: 1 | 10 = mode === "multi" ? 10 : 1;
+  const userName =
+    interaction.member && "displayName" in interaction.member
+      ? interaction.member.displayName
+      : interaction.user.displayName || interaction.user.username;
+
+  const result = executeGachaDraw(
+    interaction.guildId,
+    interaction.user.id,
+    userName,
+    count,
+  );
+  if (!result.ok) {
+    await interaction.reply({
+      content: `⚠️ ${result.reason}`,
+      flags: MessageFlags.Ephemeral,
+    });
+    return true;
+  }
+
+  await interaction.update({
+    embeds: [buildGachaResultEmbed(userName, result)],
+    components: buildGachaComponents(interaction.user.id),
+  });
+  return true;
+}

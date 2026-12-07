@@ -1283,4 +1283,35 @@ describe("petManager", () => {
       assert.equal(gif[gif.length - 1], 0x3b);
     }
   });
+
+  it("全部屋テーマ・全家具の動く環境アニメーション＆BGM風ドット音符アイコン入りGIFが正常生成される", () => {
+    const base = {
+      ...createInitialGuildPet("guild-ambient", "うごきまる", "cat", 1_700_000_000_000, () => 0.9),
+      level: 7,
+    };
+    const themes = [
+      "default",
+      "tatami",
+      "beach",
+      "camp",
+      "cyber",
+      "space",
+      "library",
+      "onsen",
+      "sky",
+      "amusement",
+    ] as const;
+    const decors = ["aquarium", "arcade", "cake", "plushie", "bookshelf"] as const;
+
+    for (let i = 0; i < themes.length; i++) {
+      const gif = renderPetCardGif({
+        ...base,
+        roomTheme: themes[i],
+        decor: decors[i % decors.length],
+      });
+      assert.equal(gif.subarray(0, 6).toString("ascii"), "GIF89a");
+      assert.equal(gif[gif.length - 1], 0x3b);
+      assert.ok(gif.length > 500);
+    }
+  });
 });

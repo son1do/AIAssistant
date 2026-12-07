@@ -2190,6 +2190,153 @@ function drawSpeechBubble(
   }
 }
 
+function drawRoomAmbientAnimations(
+  canvas: PixelCanvas,
+  theme: GuildPetRoomTheme,
+  decor: GuildPetDecor,
+  isSleeping: boolean,
+  frame: number,
+): void {
+  // 1. 部屋テーマ固有の動く背景エフェクト
+  if (theme === "default" || theme === "tatami") {
+    // 暖炉の火の粉／和室のあったかお茶湯気
+    const spark1: RGBA = theme === "default" ? [255, 168, 56, 235] : [255, 250, 240, 190];
+    const spark2: RGBA = theme === "default" ? [255, 224, 96, 235] : [236, 226, 212, 170];
+    const rise = (frame * 3) % 12;
+    canvas.fillRect(14 + (frame % 2), 44 - rise, 2, 2, spark1);
+    canvas.fillRect(20 - (frame % 2), 48 - ((rise + 5) % 12), 2, 2, spark2);
+    canvas.fillRect(17, 46 - ((rise + 8) % 12), 1, 2, spark1);
+  } else if (theme === "space") {
+    // 流れ星＆瞬く星々
+    const sx = 20 + frame * 18;
+    const sy = 10 + frame * 4;
+    canvas.fillRect(sx, sy, 3, 1, [255, 252, 224, 255]);
+    canvas.fillRect(sx - 4, sy - 1, 4, 1, [212, 236, 255, 190]);
+    canvas.fillRect(sx - 7, sy - 2, 3, 1, [148, 198, 255, 120]);
+    if (frame % 2 === 0) {
+      canvas.fillRect(35, 21, 1, 3, [255, 252, 212, 240]);
+      canvas.fillRect(34, 22, 3, 1, [255, 252, 212, 240]);
+    } else {
+      canvas.fillRect(96, 14, 1, 3, [255, 252, 212, 240]);
+      canvas.fillRect(95, 15, 3, 1, [255, 252, 212, 240]);
+    }
+  } else if (theme === "amusement") {
+    // 観覧車（中心 101, 25）のゴンドラ回転＆ネオン点滅
+    const cx = 101;
+    const cy = 25;
+    const r = 10;
+    const gondolaColors: RGBA[] = [
+      [255, 224, 72, 255],
+      [96, 218, 255, 255],
+      [118, 236, 128, 255],
+      [255, 132, 198, 255],
+    ];
+    for (let i = 0; i < 4; i++) {
+      const angle = ((i * 2 + frame) * Math.PI) / 4;
+      const gx = Math.round(cx + Math.cos(angle) * r) - 1;
+      const gy = Math.round(cy + Math.sin(angle) * r) - 1;
+      canvas.fillRect(gx, gy, 3, 3, gondolaColors[i]);
+    }
+  } else if (theme === "onsen") {
+    // 露天風呂から立ち上る湯気
+    const steam: RGBA = [255, 255, 255, 165];
+    const lift = (frame * 3) % 10;
+    canvas.fillRect(24 + (frame % 2), 48 - lift, 3, 4, steam);
+    canvas.fillRect(92 - (frame % 2), 50 - ((lift + 4) % 10), 3, 4, steam);
+    canvas.fillRect(36, 52 - ((lift + 7) % 10), 2, 3, steam);
+  } else if (theme === "beach") {
+    // 波打ち際のきらめき＆波しぶき
+    const waveX = frame % 2 === 0 ? 0 : 3;
+    const foam: RGBA = [242, 252, 255, 220];
+    canvas.fillRect(10 + waveX, 46, 18, 2, foam);
+    canvas.fillRect(88 - waveX, 46, 22, 2, foam);
+    canvas.fillRect(42 + waveX, 43, 6, 1, [255, 252, 212, 220]);
+  } else if (theme === "camp") {
+    // キャンプ場の焚き火の火の粉＆ホタル
+    const spark: RGBA = [255, 178, 62, 240];
+    const firefly: RGBA = [232, 255, 138, 235];
+    const dy = frame % 2 === 0 ? 0 : -2;
+    canvas.fillRect(22 + frame, 26 + dy, 2, 2, firefly);
+    canvas.fillRect(98 - frame, 30 - dy, 2, 2, firefly);
+    canvas.fillRect(34, 42 - (frame * 2) % 8, 2, 2, spark);
+  } else if (theme === "library") {
+    // 魔法書庫の浮遊マナ粒子
+    const mana1: RGBA = [212, 152, 255, 235];
+    const mana2: RGBA = [255, 224, 118, 235];
+    const dy = frame % 2 === 0 ? 0 : -2;
+    canvas.fillRect(26, 24 + dy, 2, 2, mana1);
+    canvas.fillRect(96, 20 - dy, 2, 2, mana2);
+    canvas.fillRect(84, 38 + dy, 2, 2, mana1);
+  } else if (theme === "sky") {
+    // 天空のお城の光の羽根＆流れる雲
+    const feather: RGBA = [255, 252, 240, 230];
+    canvas.fillRect(24 + frame * 2, 16 + frame * 3, 3, 1, feather);
+    canvas.fillRect(94 - frame * 2, 22 + frame * 2, 3, 1, feather);
+  } else if (theme === "cyber") {
+    // 電脳空間の落下ネオンデータ粒
+    const neon1: RGBA = [64, 246, 255, 220];
+    const neon2: RGBA = [255, 78, 204, 220];
+    const dy = (frame * 5) % 30;
+    canvas.fillRect(16, 10 + dy, 2, 4, neon1);
+    canvas.fillRect(108, 12 + ((dy + 12) % 30), 2, 4, neon2);
+    canvas.fillRect(32, 8 + ((dy + 20) % 30), 1, 3, neon1);
+  }
+
+  // 2. 家具固有の環境アニメーション（各家具の描画座標に同期）
+  if (decor === "aquarium") {
+    // 左奥水槽 (x:10..28, y:40..50) の中で泡がぷくぷく上昇＋熱帯魚の遊泳
+    const bubble: RGBA = [232, 252, 255, 240];
+    const rise = (frame * 2) % 8;
+    canvas.fillRect(14, 47 - rise, 1, 1, bubble);
+    canvas.fillRect(23, 48 - ((rise + 4) % 8), 2, 1, bubble);
+    const fishX = 12 + (frame % 4) * 3;
+    canvas.fillRect(fishX, 42, 3, 2, [255, 134, 62, 255]);
+  } else if (decor === "arcade") {
+    // 左奥ゲーム筐体 (x:13..23, y:36..43) の画面ドット点滅
+    const screenColor: RGBA =
+      frame % 2 === 0 ? [84, 242, 255, 255] : [255, 108, 184, 255];
+    canvas.fillRect(14 + (frame % 4), 38, 3, 2, screenColor);
+    canvas.fillRect(19, 40 - (frame % 2), 2, 2, [255, 226, 76, 255]);
+  } else if (decor === "cake") {
+    // 右前ケーキ (x:94..104, y:45..54) のロウソク炎ゆらぎ
+    const flame: RGBA =
+      frame % 2 === 0 ? [255, 236, 98, 255] : [255, 168, 52, 255];
+    canvas.fillRect(98, 42 + (frame % 2), 2, 2, flame);
+  } else if (decor === "plushie") {
+    // 右前ぬいぐるみ (x:92..104, y:44..58) の頭上にミニハート
+    const hy = 39 + (frame % 2 === 0 ? 0 : -1);
+    canvas.fillRect(97, hy, 2, 2, [255, 134, 178, 230]);
+  } else if (decor === "bookshelf") {
+    // 左奥本棚 (x:8..26, y:30..52) のキラキラ光粒
+    if (frame % 2 === 0) {
+      canvas.fillRect(12, 33, 2, 2, [255, 236, 152, 220]);
+      canvas.fillRect(21, 44, 2, 2, [255, 236, 152, 220]);
+    }
+  }
+
+  // 3. BGM 風ドット音符アイコン（右下・フレーム内側）
+  const noteColor: RGBA = isSleeping
+    ? [164, 206, 255, 210]
+    : frame % 2 === 0
+      ? [255, 232, 92, 240]
+      : [122, 238, 255, 240];
+  const nx = 113;
+  const ny = 58 + (frame % 2 === 0 ? 0 : -1);
+  // 8分音符（♪）ドットアイコン
+  canvas.fillRect(nx + 2, ny, 4, 1, noteColor);
+  canvas.fillRect(nx + 2, ny + 1, 1, 5, noteColor);
+  canvas.fillRect(nx + 5, ny + 1, 1, 4, noteColor);
+  canvas.fillRect(nx, ny + 4, 3, 2, noteColor);
+  canvas.fillRect(nx + 3, ny + 3, 3, 2, noteColor);
+  // ミニイコライザー（起床時のみピョコピョコ）
+  if (!isSleeping) {
+    const h1 = frame % 2 === 0 ? 4 : 2;
+    const h2 = frame % 2 === 0 ? 2 : 5;
+    canvas.fillRect(nx - 5, 64 - h1, 2, h1, noteColor);
+    canvas.fillRect(nx - 2, 64 - h2, 2, h2, noteColor);
+  }
+}
+
 function drawVisitingAlumni(
   canvas: PixelCanvas,
   alumni: GuildPetHomecomingVisit | undefined,
@@ -2357,6 +2504,7 @@ function renderPetFrameCanvas(
     pet.hunger,
   );
   drawRoomDecor(canvas, decor);
+  drawRoomAmbientAnimations(canvas, theme, decor, isSleeping, frame);
 
   const jumpOffsets = [0, -5, -7, -2];
   const idleOffsets = [0, -1, 0, -1];

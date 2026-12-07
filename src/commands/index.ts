@@ -77,6 +77,7 @@ import { threadCommand } from "./thread.js";
 import { ticketCommand } from "./ticket.js";
 import { trainCommand } from "./train.js";
 import { translateBridgeCommand } from "./translateBridge.js";
+import { tripCommand } from "./trip.js";
 import { turingCommand } from "./turing.js";
 import { turtleCommand } from "./turtle.js";
 import { urlCommand } from "./url.js";
@@ -153,6 +154,7 @@ const commandList: SlashCommand[] = [
   quoteCommand,
   scheduleCommand,
   eventCommand,
+  tripCommand,
   birthdayCommand,
   countdownCommand,
   remindCommand,

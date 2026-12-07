@@ -8,12 +8,15 @@ import {
   applyPetDecay,
   buildPetMessagePayload,
   createInitialGuildPet,
+  givePetTreat,
   PET_ACCESSORY_LABELS,
   PET_BUDDY_LABELS,
   PET_DECOR_LABELS,
   PET_ROOM_LABELS,
   PET_SEASON_LABELS,
   PET_SPECIES_LABELS,
+  PET_TREAT_ITEMS,
+  type PetTreatId,
 } from "../discord/petManager.js";
 import { getGuildPet, removeGuildPet, setGuildPet } from "../state.js";
 import type {
@@ -177,6 +180,23 @@ export const petCommand: SlashCommand = {
     )
     .addSubcommand((sub) =>
       sub
+        .setName("treat")
+        .setDescription("/coin のコインで高級おやつを買ってあげます（全回復＆大量XP・クールダウンなし）")
+        .addStringOption((opt) =>
+          opt
+            .setName("item")
+            .setDescription("プレゼントする高級おやつ")
+            .addChoices(
+              ...PET_TREAT_ITEMS.map((t) => ({
+                name: `${t.emoji} ${t.name} (${t.price}C / ${t.summary})`,
+                value: t.id,
+              })),
+            )
+            .setRequired(true),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
         .setName("rename")
         .setDescription("ペットの名前を変更します")
         .addStringOption((opt) =>
@@ -325,6 +345,30 @@ export const petCommand: SlashCommand = {
         buildPetMessagePayload(
           updated,
           `🗓️ 季節演出を **${PET_SEASON_LABELS[effect]}** に変更しました！`,
+        ),
+      );
+      return;
+    }
+
+    if (sub === "treat") {
+      const treatId = interaction.options.getString("item", true) as PetTreatId;
+      const userName =
+        interaction.member && "displayName" in interaction.member
+          ? interaction.member.displayName
+          : interaction.user.displayName || interaction.user.username;
+      const res = givePetTreat(current, treatId, interaction.user.id, userName);
+      if (!res.ok || !res.pet) {
+        await interaction.reply({
+          content: `⚠️ ${res.reason}`,
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
+      await interaction.reply(
+        buildPetMessagePayload(
+          res.pet,
+          res.eventMessage,
+          res.evolved ? "evolve" : "feed",
         ),
       );
       return;

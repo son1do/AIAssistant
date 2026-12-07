@@ -7,7 +7,7 @@ import {
   MessageFlags,
   type ButtonInteraction,
 } from "discord.js";
-import { getGuildPet, setGuildPet } from "../state.js";
+import { getGuildPet, setGuildPet, upsertGuildCoinUser } from "../state.js";
 import type {
   GuildPetAccessory,
   GuildPetBuddy,
@@ -17,6 +17,7 @@ import type {
   GuildPetSpecies,
   GuildPetState,
 } from "../state/types.js";
+import { getOrCreateCoinProfile } from "./coinManager.js";
 import { renderPetCardGif, type PetEffectKind } from "./petRenderer.js";
 
 export const PET_BUTTON_PREFIX = "pet:";
@@ -104,6 +105,80 @@ export const PET_SEASON_LABELS: Record<GuildPetSeason, string> = {
 };
 
 export const SHINY_SPAWN_RATE = 0.05;
+
+export type PetTreatId =
+  | "snack"
+  | "steak"
+  | "rainbow_cake"
+  | "legend_kibble";
+
+export interface PetTreatItem {
+  id: PetTreatId;
+  name: string;
+  emoji: string;
+  price: number;
+  xp: number;
+  hungerDelta: number;
+  happinessDelta: number;
+  cleanlinessDelta: number;
+  fullHunger?: boolean;
+  fullHappiness?: boolean;
+  fullCleanliness?: boolean;
+  summary: string;
+}
+
+export const PET_TREAT_ITEMS: PetTreatItem[] = [
+  {
+    id: "snack",
+    name: "プチおやつ",
+    emoji: "🍪",
+    price: 50,
+    xp: 45,
+    hungerDelta: 35,
+    happinessDelta: 25,
+    cleanlinessDelta: 0,
+    summary: "満腹+35 / ご機嫌+25 / +45 XP",
+  },
+  {
+    id: "steak",
+    name: "特上ステーキ",
+    emoji: "🥩",
+    price: 150,
+    xp: 130,
+    hungerDelta: 100,
+    happinessDelta: 40,
+    cleanlinessDelta: 0,
+    fullHunger: true,
+    summary: "満腹全回復 / ご機嫌+40 / +130 XP",
+  },
+  {
+    id: "rainbow_cake",
+    name: "虹色ケーキ",
+    emoji: "🎂",
+    price: 300,
+    xp: 280,
+    hungerDelta: 100,
+    happinessDelta: 100,
+    cleanlinessDelta: 30,
+    fullHunger: true,
+    fullHappiness: true,
+    summary: "満腹&ご機嫌全回復 / 清潔+30 / +280 XP",
+  },
+  {
+    id: "legend_kibble",
+    name: "伝説のカリカリ",
+    emoji: "🌟",
+    price: 600,
+    xp: 650,
+    hungerDelta: 100,
+    happinessDelta: 100,
+    cleanlinessDelta: 100,
+    fullHunger: true,
+    fullHappiness: true,
+    fullCleanliness: true,
+    summary: "全ステータス全回復 / +650 XP",
+  },
+];
 
 const PET_EVOLUTIONS: Record<GuildPetSpecies, PetStageInfo[]> = {
   cat: [
@@ -355,6 +430,104 @@ export function performPetCareAction(
     evolved,
     oldStageTitle: prevStage.title,
     newStageTitle: nextStage.title,
+    eventMessage,
+  };
+}
+
+export interface PetTreatResult {
+  ok: boolean;
+  reason?: string;
+  treat?: PetTreatItem;
+  pet?: GuildPetState;
+  remainingCoins?: number;
+  leveledUp?: boolean;
+  evolved?: boolean;
+  eventMessage?: string;
+}
+
+export function givePetTreat(
+  pet: GuildPetState,
+  treatId: PetTreatId,
+  userId: string,
+  userName: string,
+  now = Date.now(),
+): PetTreatResult {
+  const treat = PET_TREAT_ITEMS.find((t) => t.id === treatId);
+  if (!treat) {
+    return { ok: false, reason: "指定されたおやつが見つかりません。" };
+  }
+
+  const profile = getOrCreateCoinProfile(pet.guildId, userId, userName, now);
+  if (profile.balance < treat.price) {
+    return {
+      ok: false,
+      reason: `コインが足りません（現在 **${profile.balance.toLocaleString()} コイン** / 必要 **${treat.price.toLocaleString()} コイン**）。\`/coin daily\` で毎日コインをもらえます！`,
+    };
+  }
+
+  const nextBalance = profile.balance - treat.price;
+  upsertGuildCoinUser(pet.guildId, {
+    ...profile,
+    userName: userName || profile.userName,
+    balance: nextBalance,
+    updatedAt: now,
+  });
+
+  const decayed = applyPetDecay(pet, now);
+  const prevLevel = decayed.level;
+  const prevStage = getPetStageInfo(decayed.species, prevLevel);
+
+  const hunger = treat.fullHunger
+    ? 100
+    : clampStat(decayed.hunger + treat.hungerDelta);
+  const happiness = treat.fullHappiness
+    ? 100
+    : clampStat(decayed.happiness + treat.happinessDelta);
+  const cleanliness = treat.fullCleanliness
+    ? 100
+    : clampStat(decayed.cleanliness + treat.cleanlinessDelta);
+
+  const nextXp = decayed.xp + treat.xp;
+  const nextLevel = getPetLevelFromXp(nextXp);
+  const nextStage = getPetStageInfo(decayed.species, nextLevel);
+
+  const careCounts = { ...decayed.careCounts };
+  const prevCare = careCounts[userId];
+  careCounts[userId] = {
+    name: userName || prevCare?.name || userId,
+    count: (prevCare?.count ?? 0) + 1,
+  };
+
+  const updated: GuildPetState = {
+    ...decayed,
+    xp: nextXp,
+    level: nextLevel,
+    hunger,
+    happiness,
+    cleanliness,
+    lastActionBy: userName,
+    lastActionText: `${treat.emoji} ${treat.name}をプレゼント (+${treat.xp} XP)`,
+    lastActionAt: now,
+    careCounts,
+  };
+  setGuildPet(updated);
+
+  const leveledUp = nextLevel > prevLevel;
+  const evolved = nextStage.stage > prevStage.stage;
+  let eventMessage = `${treat.emoji} **${userName}** さんが **${treat.name}**（${treat.price}C）をプレゼント！（+${treat.xp} XP / 残高 ${nextBalance.toLocaleString()}C）`;
+  if (evolved) {
+    eventMessage += `\n🎉 **進化！！** ${updated.name} は **${nextStage.emoji} ${nextStage.title}** に進化しました！（Lv.${nextLevel}）`;
+  } else if (leveledUp) {
+    eventMessage += `\n⬆️ **レベルアップ！** ${updated.name} は **Lv.${nextLevel}** になりました！`;
+  }
+
+  return {
+    ok: true,
+    treat,
+    pet: updated,
+    remainingCoins: nextBalance,
+    leveledUp,
+    evolved,
     eventMessage,
   };
 }

@@ -9,6 +9,7 @@ import {
   getNextEvolutionLevel,
   getPetLevelFromXp,
   getPetStageInfo,
+  givePetTreat,
   performPetCareAction,
 } from "../src/discord/petManager.js";
 import {
@@ -23,7 +24,14 @@ import {
   resolvePetMood,
   resolvePetTimeOfDay,
 } from "../src/discord/petRenderer.js";
-import { getGuildPet, removeGuildPet, setGuildPet } from "../src/state.js";
+import {
+  addGuildCoins,
+  clearGuildCoins,
+  getGuildCoinUser,
+  getGuildPet,
+  removeGuildPet,
+  setGuildPet,
+} from "../src/state.js";
 import type {
   GuildPetAccessory,
   GuildPetBuddy,
@@ -298,6 +306,49 @@ describe("petManager", () => {
       assert.equal(gif.readUInt16LE(8), PET_GIF_HEIGHT);
       assert.equal(gif[gif.length - 1], 0x3b);
       assert.ok(gif.includes(Buffer.from("NETSCAPE2.0", "ascii")));
+    }
+  });
+
+  it("コイン連動の高級おやつ(/pet treat)で残高消費・全回復・クールダウン貫通・進化が正しく動く", () => {
+    const guildId = `guild-pet-treat-${Date.now()}`;
+    try {
+      removeGuildPet(guildId);
+      clearGuildCoins(guildId);
+
+      const pet = {
+        ...createInitialGuildPet(guildId, "もぐもぐ", "dog", Date.now(), () => 0.9),
+        hunger: 10,
+        happiness: 20,
+        cleanliness: 30,
+      };
+      setGuildPet(pet);
+
+      // 残高不足は拒否
+      const poor = givePetTreat(pet, "steak", "u1", "Alice");
+      assert.equal(poor.ok, false);
+
+      // コイン付与後に特上ステーキ (150C, +130 XP -> Lv.3 進化!)
+      addGuildCoins(guildId, "u1", "Alice", 1000);
+      const res1 = givePetTreat(pet, "steak", "u1", "Alice");
+      assert.equal(res1.ok, true);
+      assert.equal(res1.remainingCoins, 850);
+      assert.equal(getGuildCoinUser(guildId, "u1")?.balance, 850);
+      assert.equal(res1.pet?.hunger, 100);
+      assert.equal(res1.pet?.xp, 130);
+      assert.equal(res1.pet?.level, 3);
+      assert.equal(res1.evolved, true);
+
+      // クールダウン貫通で即座に伝説のカリカリ (600C, 全回復, +650 XP)
+      const res2 = givePetTreat(res1.pet!, "legend_kibble", "u1", "Alice");
+      assert.equal(res2.ok, true);
+      assert.equal(res2.remainingCoins, 250);
+      assert.equal(res2.pet?.hunger, 100);
+      assert.equal(res2.pet?.happiness, 100);
+      assert.equal(res2.pet?.cleanliness, 100);
+      assert.equal(res2.pet?.xp, 780);
+    } finally {
+      removeGuildPet(guildId);
+      clearGuildCoins(guildId);
     }
   });
 });

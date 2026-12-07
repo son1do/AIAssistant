@@ -853,6 +853,7 @@ export const petCommand: SlashCommand = {
     }
 
     // show
+    await interaction.deferReply();
     const decayed = applyPetDecay(current);
     const userName =
       interaction.member && "displayName" in interaction.member
@@ -877,7 +878,7 @@ export const petCommand: SlashCommand = {
     ]
       .filter(Boolean)
       .join("\n\n");
-    await interaction.reply(
+    await interaction.editReply(
       buildPetMessagePayload(
         homecoming.pet,
         showNotice || undefined,

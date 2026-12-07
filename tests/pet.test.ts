@@ -26,6 +26,7 @@ import {
   getXpForPetLevel,
   givePetTreat,
   graduateGuildPet,
+  handlePetButton,
   healGuildPet,
   performPetCareAction,
   playPetRpsGame,
@@ -1312,6 +1313,59 @@ describe("petManager", () => {
       assert.equal(gif.subarray(0, 6).toString("ascii"), "GIF89a");
       assert.equal(gif[gif.length - 1], 0x3b);
       assert.ok(gif.length > 500);
+    }
+  });
+
+  it("更新ボタン (pet:refresh) は即座に deferUpdate してから editReply でペット画面を更新する", async () => {
+    const guildId = `guild-pet-refresh-btn-${Date.now()}`;
+    const t0 = Date.now();
+    try {
+      removeGuildPet(guildId);
+      const pet = {
+        ...createInitialGuildPet(guildId, "こうしんまる", "cat", t0, () => 0.9),
+        weatherAreaKey: "tokyo",
+        weatherCondition: "clear" as const,
+        weatherUpdatedAt: t0,
+      };
+      setGuildPet(pet);
+
+      const calls: string[] = [];
+      let editPayload: Record<string, unknown> | null = null;
+      const mockInteraction = {
+        customId: "pet:refresh",
+        guildId,
+        channelId: "ch-refresh",
+        message: { id: "msg-refresh" },
+        user: { id: "u1", displayName: "Alice", username: "alice" },
+        member: { displayName: "Alice" },
+        deferred: false,
+        replied: false,
+        deferUpdate: async () => {
+          calls.push("deferUpdate");
+          mockInteraction.deferred = true;
+        },
+        editReply: async (payload: Record<string, unknown>) => {
+          calls.push("editReply");
+          editPayload = payload;
+        },
+        reply: async () => {
+          calls.push("reply");
+        },
+        update: async () => {
+          calls.push("update");
+        },
+      };
+
+      const handled = await handlePetButton(
+        mockInteraction as unknown as Parameters<typeof handlePetButton>[0],
+      );
+      assert.equal(handled, true);
+      assert.deepEqual(calls, ["deferUpdate", "editReply"]);
+      assert.ok(Array.isArray(editPayload?.embeds));
+      assert.ok(Array.isArray(editPayload?.files));
+      assert.deepEqual(editPayload?.attachments, []);
+    } finally {
+      removeGuildPet(guildId);
     }
   });
 });

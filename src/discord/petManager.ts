@@ -2856,6 +2856,21 @@ export function buildPetComponents(
   return [row1, row2, row3];
 }
 
+async function updatePetButtonMessage(
+  interaction: ButtonInteraction,
+  pet: GuildPetState,
+  notice?: string,
+  effect?: PetEffectKind,
+): Promise<void> {
+  if (!interaction.deferred && !interaction.replied) {
+    await interaction.deferUpdate();
+  }
+  await interaction.editReply({
+    ...buildPetMessagePayload(pet, notice, effect),
+    attachments: [],
+  });
+}
+
 export async function handlePetButton(
   interaction: ButtonInteraction,
 ): Promise<boolean> {
@@ -2869,6 +2884,44 @@ export async function handlePetButton(
       content: "🐾 まだペットがいません。`/pet adopt` でお迎えしましょう！",
       flags: MessageFlags.Ephemeral,
     });
+    return true;
+  }
+
+  // 更新ボタンは GIF 再生成・保存・天気同期の前に即 ACK して 3 秒タイムアウトによる「...」固まりを防ぐ
+  if (rawAction === "refresh") {
+    await interaction.deferUpdate();
+    const current = rememberPetPanelMessage(
+      loadedPet,
+      interaction.channelId,
+      interaction.message.id,
+    );
+    const decayed = applyPetDecay(current);
+    const userName =
+      interaction.member && "displayName" in interaction.member
+        ? interaction.member.displayName
+        : interaction.user.displayName || interaction.user.username;
+    const anniv = checkAndCelebratePetAnniversary(
+      decayed,
+      interaction.user.id,
+      userName,
+    );
+    if (!anniv.celebrated) {
+      setGuildPet(decayed);
+    }
+    const weatherSynced = await syncGuildPetWeather(
+      anniv.pet,
+      interaction.channelId,
+    );
+    const homecoming = checkPetHomecomingVisit(weatherSynced.pet);
+    const noticeParts = [anniv.eventMessage, homecoming.eventMessage].filter(
+      Boolean,
+    );
+    await updatePetButtonMessage(
+      interaction,
+      homecoming.pet,
+      noticeParts.length > 0 ? noticeParts.join("\n\n") : undefined,
+      anniv.celebrated ? "celebrate" : homecoming.justArrived ? "play" : undefined,
+    );
     return true;
   }
 
@@ -2924,47 +2977,16 @@ export async function handlePetButton(
       return true;
     }
 
-    await interaction.update({
-      ...buildPetMessagePayload(
-        gameRes.pet,
-        gameRes.eventMessage,
-        gameRes.evolved ? "evolve" : "play",
-      ),
-      attachments: [],
-    });
+    await updatePetButtonMessage(
+      interaction,
+      gameRes.pet,
+      gameRes.eventMessage,
+      gameRes.evolved ? "evolve" : "play",
+    );
     return true;
   }
 
   const action = rawAction as PetActionType;
-
-  if (action === "refresh") {
-    const decayed = applyPetDecay(current);
-    const userName =
-      interaction.member && "displayName" in interaction.member
-        ? interaction.member.displayName
-        : interaction.user.displayName || interaction.user.username;
-    const anniv = checkAndCelebratePetAnniversary(
-      decayed,
-      interaction.user.id,
-      userName,
-    );
-    if (!anniv.celebrated) {
-      setGuildPet(decayed);
-    }
-    const homecoming = checkPetHomecomingVisit(anniv.pet);
-    const noticeParts = [anniv.eventMessage, homecoming.eventMessage].filter(
-      Boolean,
-    );
-    await interaction.update({
-      ...buildPetMessagePayload(
-        homecoming.pet,
-        noticeParts.length > 0 ? noticeParts.join("\n\n") : undefined,
-        anniv.celebrated ? "celebrate" : homecoming.justArrived ? "play" : undefined,
-      ),
-      attachments: [],
-    });
-    return true;
-  }
 
   if (action === "gift") {
     const userName =
@@ -2979,14 +3001,12 @@ export async function handlePetButton(
       });
       return true;
     }
-    await interaction.update({
-      ...buildPetMessagePayload(
-        res.pet,
-        res.eventMessage,
-        res.evolved ? "evolve" : "feed",
-      ),
-      attachments: [],
-    });
+    await updatePetButtonMessage(
+      interaction,
+      res.pet,
+      res.eventMessage,
+      res.evolved ? "evolve" : "feed",
+    );
     return true;
   }
 
@@ -3021,14 +3041,12 @@ export async function handlePetButton(
     if (current.activeAdventure && Date.now() >= current.activeAdventure.endsAt) {
       const claimRes = claimPetAdventure(current, interaction.user.id, userName);
       if (claimRes.ok && claimRes.pet) {
-        await interaction.update({
-          ...buildPetMessagePayload(
-            claimRes.pet,
-            claimRes.eventMessage,
-            claimRes.evolved ? "evolve" : "play",
-          ),
-          attachments: [],
-        });
+        await updatePetButtonMessage(
+          interaction,
+          claimRes.pet,
+          claimRes.eventMessage,
+          claimRes.evolved ? "evolve" : "play",
+        );
         return true;
       }
     }
@@ -3046,14 +3064,12 @@ export async function handlePetButton(
       return true;
     }
     const returnUnix = Math.floor(startRes.pet.activeAdventure!.endsAt / 1000);
-    await interaction.update({
-      ...buildPetMessagePayload(
-        startRes.pet,
-        `🎒 **${userName}** さんが **${startRes.pet.name}** を **${startRes.course.emoji} ${startRes.course.name}（${startRes.course.durationLabel}）** へ送り出しました！（帰還予定: <t:${returnUnix}:R>）`,
-        "play",
-      ),
-      attachments: [],
-    });
+    await updatePetButtonMessage(
+      interaction,
+      startRes.pet,
+      `🎒 **${userName}** さんが **${startRes.pet.name}** を **${startRes.course.emoji} ${startRes.course.name}（${startRes.course.durationLabel}）** へ送り出しました！（帰還予定: <t:${returnUnix}:R>）`,
+      "play",
+    );
     return true;
   }
 
@@ -3112,14 +3128,12 @@ export async function handlePetButton(
       });
       return true;
     }
-    await interaction.update({
-      ...buildPetMessagePayload(
-        healRes.pet,
-        healRes.eventMessage,
-        healRes.evolved ? "evolve" : "clean",
-      ),
-      attachments: [],
-    });
+    await updatePetButtonMessage(
+      interaction,
+      healRes.pet,
+      healRes.eventMessage,
+      healRes.evolved ? "evolve" : "clean",
+    );
     return true;
   }
 
@@ -3136,14 +3150,12 @@ export async function handlePetButton(
       });
       return true;
     }
-    await interaction.update({
-      ...buildPetMessagePayload(
-        claimRes.pet,
-        claimRes.eventMessage,
-        claimRes.evolved ? "evolve" : "play",
-      ),
-      attachments: [],
-    });
+    await updatePetButtonMessage(
+      interaction,
+      claimRes.pet,
+      claimRes.eventMessage,
+      claimRes.evolved ? "evolve" : "play",
+    );
     return true;
   }
 
@@ -3193,10 +3205,7 @@ export async function handlePetButton(
     : result.evolved
       ? "evolve"
       : action;
-  await interaction.update({
-    ...buildPetMessagePayload(finalPet, combinedNotice, effect),
-    attachments: [],
-  });
+  await updatePetButtonMessage(interaction, finalPet, combinedNotice, effect);
   return true;
 }
 

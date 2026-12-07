@@ -7,6 +7,7 @@ import {
 import {
   applyPetDecay,
   buildPetMessagePayload,
+  claimPetAdventure,
   createInitialGuildPet,
   givePetTreat,
   PET_ACCESSORY_LABELS,
@@ -16,11 +17,13 @@ import {
   PET_SEASON_LABELS,
   PET_SPECIES_LABELS,
   PET_TREAT_ITEMS,
+  startPetAdventure,
   type PetTreatId,
 } from "../discord/petManager.js";
 import { getGuildPet, removeGuildPet, setGuildPet } from "../state.js";
 import type {
   GuildPetAccessory,
+  GuildPetAdventureCourse,
   GuildPetBuddy,
   GuildPetDecor,
   GuildPetRoomTheme,
@@ -176,6 +179,22 @@ export const petCommand: SlashCommand = {
               { name: "🎄 クリスマス", value: "christmas" },
             )
             .setRequired(true),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("adventure")
+        .setDescription("ペットをおさんぽ・冒険へ送り出します（帰還時にXP・コイン・お土産獲得）")
+        .addStringOption((opt) =>
+          opt
+            .setName("course")
+            .setDescription("冒険コース（帰還済みの場合は省略して結果受取も可）")
+            .addChoices(
+              { name: "🌳 近所の公園（15分 / +40 XP・+60C）", value: "park" },
+              { name: "🌲 魔法の森（1時間 / +110 XP・+160C）", value: "forest" },
+              { name: "🌌 星空の遺跡（3時間 / +260 XP・+380C）", value: "ruins" },
+            )
+            .setRequired(false),
         ),
     )
     .addSubcommand((sub) =>
@@ -345,6 +364,54 @@ export const petCommand: SlashCommand = {
         buildPetMessagePayload(
           updated,
           `🗓️ 季節演出を **${PET_SEASON_LABELS[effect]}** に変更しました！`,
+        ),
+      );
+      return;
+    }
+
+    if (sub === "adventure") {
+      const userName =
+        interaction.member && "displayName" in interaction.member
+          ? interaction.member.displayName
+          : interaction.user.displayName || interaction.user.username;
+
+      // すでに冒険から帰還済みならそのまま結果受取
+      if (current.activeAdventure && Date.now() >= current.activeAdventure.endsAt) {
+        const claimRes = claimPetAdventure(current, interaction.user.id, userName);
+        if (claimRes.ok && claimRes.pet) {
+          await interaction.reply(
+            buildPetMessagePayload(
+              claimRes.pet,
+              claimRes.eventMessage,
+              claimRes.evolved ? "evolve" : "play",
+            ),
+          );
+          return;
+        }
+      }
+
+      const courseId = (interaction.options.getString("course") ??
+        "park") as GuildPetAdventureCourse;
+      const startRes = startPetAdventure(
+        current,
+        courseId,
+        interaction.user.id,
+        userName,
+      );
+      if (!startRes.ok || !startRes.pet || !startRes.course) {
+        await interaction.reply({
+          content: `⏳ ${startRes.reason}`,
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
+
+      const returnUnix = Math.floor(startRes.pet.activeAdventure!.endsAt / 1000);
+      await interaction.reply(
+        buildPetMessagePayload(
+          startRes.pet,
+          `🎒 **${userName}** さんが **${startRes.pet.name}** を **${startRes.course.emoji} ${startRes.course.name}（${startRes.course.durationLabel}）** へ送り出しました！\n帰還予定: <t:${returnUnix}:R>（帰還したら「🎁 帰還を受け取る」ボタンまたは \`/pet adventure\` で報酬受取！）`,
+          "play",
         ),
       );
       return;

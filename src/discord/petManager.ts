@@ -7,9 +7,15 @@ import {
   MessageFlags,
   type ButtonInteraction,
 } from "discord.js";
-import { getGuildPet, setGuildPet, upsertGuildCoinUser } from "../state.js";
+import {
+  addGuildCoins,
+  getGuildPet,
+  setGuildPet,
+  upsertGuildCoinUser,
+} from "../state.js";
 import type {
   GuildPetAccessory,
+  GuildPetAdventureCourse,
   GuildPetBuddy,
   GuildPetDecor,
   GuildPetRoomTheme,
@@ -21,7 +27,7 @@ import { getOrCreateCoinProfile } from "./coinManager.js";
 import { renderPetCardGif, type PetEffectKind } from "./petRenderer.js";
 
 export const PET_BUTTON_PREFIX = "pet:";
-export type PetActionType = "feed" | "play" | "clean" | "refresh";
+export type PetActionType = "feed" | "play" | "clean" | "refresh" | "claim_adv";
 
 const CARE_COOLDOWN_MS = 30 * 1000;
 const DECAY_INTERVAL_MS = 60 * 60 * 1000; // 1時間ごとに自然減少
@@ -105,6 +111,84 @@ export const PET_SEASON_LABELS: Record<GuildPetSeason, string> = {
 };
 
 export const SHINY_SPAWN_RATE = 0.05;
+
+export interface PetAdventureCourseDef {
+  id: GuildPetAdventureCourse;
+  name: string;
+  emoji: string;
+  durationMs: number;
+  durationLabel: string;
+  baseXp: number;
+  baseCoins: number;
+  souvenirs: string[];
+  episodes: string[];
+}
+
+export const PET_ADVENTURE_COURSES: Record<
+  GuildPetAdventureCourse,
+  PetAdventureCourseDef
+> = {
+  park: {
+    id: "park",
+    name: "近所の公園",
+    emoji: "🌳",
+    durationMs: 15 * 60 * 1000,
+    durationLabel: "15分",
+    baseXp: 40,
+    baseCoins: 60,
+    souvenirs: [
+      "🍀 四つ葉のクローバー",
+      "🌰 つやつやどんぐり",
+      "🌸 きれいな押し花",
+      "🪙 ピカピカの落とし物コイン",
+    ],
+    episodes: [
+      "日向ぼっこをしていた近所の動物たちと仲良くなって、とっておきのお宝をもらいました！",
+      "ベンチの下でキラキラ光るものを見つけて、得意げにくわえて帰ってきました！",
+      "公園の噴水まわりを元気に駆け回り、みんなに可愛がられてお土産をもらいました！",
+    ],
+  },
+  forest: {
+    id: "forest",
+    name: "魔法の森",
+    emoji: "🌲",
+    durationMs: 60 * 60 * 1000,
+    durationLabel: "1時間",
+    baseXp: 110,
+    baseCoins: 160,
+    souvenirs: [
+      "🍄 光るきのこ",
+      "💎 森のしずく石",
+      "🪶 妖精の羽根",
+      "🍯 黄金のはちみつ",
+    ],
+    episodes: [
+      "森の奥で小さな妖精たちのお茶会に招待され、お礼に珍しいお宝を分けてもらいました！",
+      "光るキノコの小道をたどった先で、キラキラ輝く秘密の宝箱を発見しました！",
+      "迷子の小鳥を巣まで案内してあげたところ、森の精霊からご褒美を授かりました！",
+    ],
+  },
+  ruins: {
+    id: "ruins",
+    name: "星空の遺跡",
+    emoji: "🌌",
+    durationMs: 3 * 60 * 60 * 1000,
+    durationLabel: "3時間",
+    baseXp: 260,
+    baseCoins: 380,
+    souvenirs: [
+      "🌟 星のかけら",
+      "🔮 古代のオーブ",
+      "👑 遺跡のミニ王冠",
+      "📜 謎の古文書",
+    ],
+    episodes: [
+      "星明かりが差し込む古代の祭壇で、伝説のギミックを見事に解いて秘宝を手に入れました！",
+      "流れ星が降り注ぐ遺跡の頂上に到達し、まばゆく輝く星のかけらを持ち帰りました！",
+      "古代の守護ゴーレムと仲良くなり、隠し部屋のお宝をこっそり譲ってもらいました！",
+    ],
+  },
+};
 
 export type PetTreatId =
   | "snack"
@@ -532,6 +616,196 @@ export function givePetTreat(
   };
 }
 
+export interface PetAdventureStartResult {
+  ok: boolean;
+  reason?: string;
+  alreadyReadyToClaim?: boolean;
+  pet?: GuildPetState;
+  course?: PetAdventureCourseDef;
+}
+
+export function startPetAdventure(
+  pet: GuildPetState,
+  courseId: GuildPetAdventureCourse,
+  userId: string,
+  userName: string,
+  now = Date.now(),
+): PetAdventureStartResult {
+  const course = PET_ADVENTURE_COURSES[courseId];
+  if (!course) {
+    return { ok: false, reason: "指定された冒険コースが見つかりません。" };
+  }
+
+  if (pet.activeAdventure) {
+    if (now >= pet.activeAdventure.endsAt) {
+      return {
+        ok: false,
+        alreadyReadyToClaim: true,
+        reason: "すでに冒険から帰還しています！下の「🎁 帰還を受け取る」ボタンで結果を受け取ってください。",
+      };
+    }
+    const activeCourse = PET_ADVENTURE_COURSES[pet.activeAdventure.course];
+    const unixSec = Math.floor(pet.activeAdventure.endsAt / 1000);
+    return {
+      ok: false,
+      reason: `現在 **${activeCourse.emoji} ${activeCourse.name}** へ冒険中です！（帰還予定: <t:${unixSec}:R>）`,
+    };
+  }
+
+  const decayed = applyPetDecay(pet, now);
+  const updated: GuildPetState = {
+    ...decayed,
+    activeAdventure: {
+      course: courseId,
+      startedById: userId,
+      startedByName: userName,
+      startedAt: now,
+      endsAt: now + course.durationMs,
+    },
+    lastActionBy: userName,
+    lastActionText: `${course.emoji} ${course.name}へ冒険に出発！`,
+    lastActionAt: now,
+  };
+  setGuildPet(updated);
+
+  return { ok: true, pet: updated, course };
+}
+
+export interface PetAdventureClaimResult {
+  ok: boolean;
+  reason?: string;
+  pet?: GuildPetState;
+  course?: PetAdventureCourseDef;
+  greatSuccess?: boolean;
+  gainedXp?: number;
+  gainedCoins?: number;
+  souvenir?: string;
+  episode?: string;
+  leveledUp?: boolean;
+  evolved?: boolean;
+  eventMessage?: string;
+}
+
+export function claimPetAdventure(
+  pet: GuildPetState,
+  claimerId: string,
+  claimerName: string,
+  now = Date.now(),
+  rng: () => number = Math.random,
+): PetAdventureClaimResult {
+  if (!pet.activeAdventure) {
+    return {
+      ok: false,
+      reason: "現在おさんぽ・冒険には出ていません。`/pet adventure` で出発しましょう！",
+    };
+  }
+
+  const adv = pet.activeAdventure;
+  const course = PET_ADVENTURE_COURSES[adv.course];
+  if (now < adv.endsAt) {
+    const unixSec = Math.floor(adv.endsAt / 1000);
+    return {
+      ok: false,
+      reason: `まだ **${course.emoji} ${course.name}** を冒険中です！（帰還予定: <t:${unixSec}:R>）`,
+    };
+  }
+
+  const decayed = applyPetDecay(pet, now);
+  const prevLevel = decayed.level;
+  const prevStage = getPetStageInfo(decayed.species, prevLevel);
+
+  // 絶好調ボーナスで大成功確率アップ
+  const greatSuccessRate =
+    decayed.hunger >= 80 && decayed.happiness >= 80 ? 0.35 : 0.2;
+  const greatSuccess = rng() < greatSuccessRate;
+  const mult = greatSuccess ? 1.5 : 1;
+
+  const gainedXp = Math.round(course.baseXp * mult);
+  const gainedCoins = Math.round(course.baseCoins * mult);
+  const souvenir =
+    course.souvenirs[
+      Math.min(course.souvenirs.length - 1, Math.floor(rng() * course.souvenirs.length))
+    ];
+  const episode =
+    course.episodes[
+      Math.min(course.episodes.length - 1, Math.floor(rng() * course.episodes.length))
+    ];
+
+  // コイン付与（出発者へ付与、受取人が別人なら受取人にもお礼コイン付与）
+  addGuildCoins(
+    pet.guildId,
+    adv.startedById,
+    adv.startedByName,
+    gainedCoins,
+    now,
+  );
+  if (claimerId !== adv.startedById) {
+    addGuildCoins(
+      pet.guildId,
+      claimerId,
+      claimerName,
+      Math.round(gainedCoins * 0.5),
+      now,
+    );
+  }
+
+  const nextXp = decayed.xp + gainedXp;
+  const nextLevel = getPetLevelFromXp(nextXp);
+  const nextStage = getPetStageInfo(decayed.species, nextLevel);
+
+  const souvenirs = { ...(decayed.souvenirs ?? {}) };
+  souvenirs[souvenir] = (souvenirs[souvenir] ?? 0) + 1;
+
+  const updated: GuildPetState = {
+    ...decayed,
+    xp: nextXp,
+    level: nextLevel,
+    happiness: clampStat(decayed.happiness + 15),
+    activeAdventure: undefined,
+    souvenirs,
+    adventureCount: (decayed.adventureCount ?? 0) + 1,
+    lastActionBy: claimerName,
+    lastActionText: `${course.emoji} ${course.name}から帰還 (+${gainedXp} XP / ${souvenir})`,
+    lastActionAt: now,
+  };
+  setGuildPet(updated);
+
+  const leveledUp = nextLevel > prevLevel;
+  const evolved = nextStage.stage > prevStage.stage;
+  const header = greatSuccess
+    ? `✨ **大成功！！** ${updated.name} が **${course.emoji} ${course.name}** から大満足で帰還しました！`
+    : `🎒 ${updated.name} が **${course.emoji} ${course.name}** から無事帰還しました！`;
+
+  const lines = [
+    header,
+    `📖 ${episode}`,
+    `🎁 **報酬**: **+${gainedXp} XP** / **+${gainedCoins.toLocaleString()} コイン**（${adv.startedByName} へ付与） / お土産 **${souvenir}**`,
+  ];
+  if (evolved) {
+    lines.push(
+      `🎉 **進化！！** ${updated.name} は **${nextStage.emoji} ${nextStage.title}** に進化しました！（Lv.${nextLevel}）`,
+    );
+  } else if (leveledUp) {
+    lines.push(
+      `⬆️ **レベルアップ！** ${updated.name} は **Lv.${nextLevel}** になりました！`,
+    );
+  }
+
+  return {
+    ok: true,
+    pet: updated,
+    course,
+    greatSuccess,
+    gainedXp,
+    gainedCoins,
+    souvenir,
+    episode,
+    leveledUp,
+    evolved,
+    eventMessage: lines.join("\n"),
+  };
+}
+
 function buildGauge(value: number, width = 10): string {
   const safe = clampStat(value);
   const filled = Math.round((safe / 100) * width);
@@ -600,6 +874,17 @@ export function buildPetEmbed(
   const decorLabel = PET_DECOR_LABELS[pet.decor ?? "none"];
   const seasonLabel = PET_SEASON_LABELS[pet.season ?? "auto"];
   const buddyLabel = PET_BUDDY_LABELS[pet.buddy ?? "none"];
+  const souvenirTotal = Object.keys(pet.souvenirs ?? {}).length;
+  const advLine = pet.activeAdventure
+    ? (() => {
+        const c = PET_ADVENTURE_COURSES[pet.activeAdventure.course];
+        const unix = Math.floor(pet.activeAdventure.endsAt / 1000);
+        const ready = Date.now() >= pet.activeAdventure.endsAt;
+        return ready
+          ? `• **🎒 冒険ステータス**: **${c.emoji} ${c.name}から帰還済み！** 下の「🎁 帰還を受け取る」ボタンを押してください`
+          : `• **🎒 冒険中**: ${c.emoji} ${c.name}（帰還予定: <t:${unix}:R>）`;
+      })()
+    : `• **🎒 冒険記録**: 累計 **${pet.adventureCount ?? 0} 回** / お土産 **${souvenirTotal} 種**（\`/pet adventure\` で出発）`;
 
   return new EmbedBuilder()
     .setColor(color)
@@ -613,6 +898,7 @@ export function buildPetEmbed(
         `• **お部屋**: ${roomLabel} / **家具**: ${decorLabel}`,
         `• **装備**: ${accLabel} / **おともだち**: ${buddyLabel} / **季節**: ${seasonLabel}`,
         `• **成長XP**: \`${buildGauge(xpRatio, 10).slice(0, 10)}\` ${pet.xp} XP（次まであと ${Math.max(0, nextLvXp - pet.xp)} XP）`,
+        advLine,
         lastActionLine,
       ]
         .filter((line, idx) => !(idx === 0 && line === ""))
@@ -655,31 +941,42 @@ export function buildPetMessagePayload(
   return {
     embeds: [buildPetEmbed(pet, notice)],
     files: [file],
-    components: buildPetComponents(),
+    components: buildPetComponents(pet),
   };
 }
 
-export function buildPetComponents(): ActionRowBuilder<ButtonBuilder>[] {
-  return [
-    new ActionRowBuilder<ButtonBuilder>().addComponents(
-      new ButtonBuilder()
-        .setCustomId(`${PET_BUTTON_PREFIX}feed`)
-        .setLabel("🍖 餌やり")
-        .setStyle(ButtonStyle.Success),
-      new ButtonBuilder()
-        .setCustomId(`${PET_BUTTON_PREFIX}play`)
-        .setLabel("🎾 遊ぶ")
-        .setStyle(ButtonStyle.Primary),
-      new ButtonBuilder()
-        .setCustomId(`${PET_BUTTON_PREFIX}clean`)
-        .setLabel("🧹 お掃除")
-        .setStyle(ButtonStyle.Secondary),
-      new ButtonBuilder()
-        .setCustomId(`${PET_BUTTON_PREFIX}refresh`)
-        .setLabel("🔄 更新")
-        .setStyle(ButtonStyle.Secondary),
-    ),
+export function buildPetComponents(
+  pet?: GuildPetState,
+): ActionRowBuilder<ButtonBuilder>[] {
+  const buttons: ButtonBuilder[] = [
+    new ButtonBuilder()
+      .setCustomId(`${PET_BUTTON_PREFIX}feed`)
+      .setLabel("🍖 餌やり")
+      .setStyle(ButtonStyle.Success),
+    new ButtonBuilder()
+      .setCustomId(`${PET_BUTTON_PREFIX}play`)
+      .setLabel("🎾 遊ぶ")
+      .setStyle(ButtonStyle.Primary),
+    new ButtonBuilder()
+      .setCustomId(`${PET_BUTTON_PREFIX}clean`)
+      .setLabel("🧹 お掃除")
+      .setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId(`${PET_BUTTON_PREFIX}refresh`)
+      .setLabel("🔄 更新")
+      .setStyle(ButtonStyle.Secondary),
   ];
+
+  if (pet?.activeAdventure && Date.now() >= pet.activeAdventure.endsAt) {
+    buttons.push(
+      new ButtonBuilder()
+        .setCustomId(`${PET_BUTTON_PREFIX}claim_adv`)
+        .setLabel("🎁 帰還を受け取る")
+        .setStyle(ButtonStyle.Success),
+    );
+  }
+
+  return [new ActionRowBuilder<ButtonBuilder>().addComponents(...buttons)];
 }
 
 export async function handlePetButton(
@@ -705,6 +1002,30 @@ export async function handlePetButton(
     setGuildPet(decayed);
     await interaction.update({
       ...buildPetMessagePayload(decayed),
+      attachments: [],
+    });
+    return true;
+  }
+
+  if (action === "claim_adv") {
+    const userName =
+      interaction.member && "displayName" in interaction.member
+        ? interaction.member.displayName
+        : interaction.user.displayName || interaction.user.username;
+    const claimRes = claimPetAdventure(current, interaction.user.id, userName);
+    if (!claimRes.ok || !claimRes.pet) {
+      await interaction.reply({
+        content: `⏳ ${claimRes.reason}`,
+        flags: MessageFlags.Ephemeral,
+      });
+      return true;
+    }
+    await interaction.update({
+      ...buildPetMessagePayload(
+        claimRes.pet,
+        claimRes.eventMessage,
+        claimRes.evolved ? "evolve" : "play",
+      ),
       attachments: [],
     });
     return true;

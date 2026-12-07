@@ -492,6 +492,16 @@ export type GuildPetBuddy =
   | "drone"
   | "butterfly";
 
+export type GuildPetAdventureCourse = "park" | "forest" | "ruins";
+
+export interface GuildPetAdventureState {
+  course: GuildPetAdventureCourse;
+  startedById: string;
+  startedByName: string;
+  startedAt: number;
+  endsAt: number;
+}
+
 export type GuildPetAccessory =
   | "none"
   | "ribbon"
@@ -541,6 +551,9 @@ export interface GuildPetState {
   season?: GuildPetSeason;
   buddy?: GuildPetBuddy;
   isShiny?: boolean;
+  activeAdventure?: GuildPetAdventureState;
+  souvenirs?: Record<string, number>;
+  adventureCount?: number;
   lastActionBy?: string;
   lastActionText?: string;
   lastActionAt?: number;

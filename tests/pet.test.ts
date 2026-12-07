@@ -4,6 +4,7 @@ import {
   applyPetDecay,
   buildPetComponents,
   buildPetEmbed,
+  claimPetAdventure,
   clearPetCooldownsForTest,
   createInitialGuildPet,
   getNextEvolutionLevel,
@@ -11,6 +12,7 @@ import {
   getPetStageInfo,
   givePetTreat,
   performPetCareAction,
+  startPetAdventure,
 } from "../src/discord/petManager.js";
 import {
   isPetSleepingTime,
@@ -346,6 +348,50 @@ describe("petManager", () => {
       assert.equal(res2.pet?.happiness, 100);
       assert.equal(res2.pet?.cleanliness, 100);
       assert.equal(res2.pet?.xp, 780);
+    } finally {
+      removeGuildPet(guildId);
+      clearGuildCoins(guildId);
+    }
+  });
+
+  it("おさんぽ・冒険派遣(/pet adventure)の出発・進行中ブロック・帰還受取(XP/コイン/お土産)が正しく動く", () => {
+    const guildId = `guild-pet-adv-${Date.now()}`;
+    const t0 = 1_700_000_000_000;
+    try {
+      removeGuildPet(guildId);
+      clearGuildCoins(guildId);
+
+      const pet = createInitialGuildPet(guildId, "ぼうけん", "owl", t0, () => 0.9);
+      setGuildPet(pet);
+
+      // 近所の公園(15分)へ出発
+      const start = startPetAdventure(pet, "park", "u1", "Alice", t0);
+      assert.equal(start.ok, true);
+      assert.ok(start.pet?.activeAdventure);
+      assert.equal(start.pet?.activeAdventure?.endsAt, t0 + 15 * 60 * 1000);
+
+      // 冒険中の再出発・早すぎる受取はブロック
+      const dupStart = startPetAdventure(start.pet!, "forest", "u2", "Bob", t0 + 60_000);
+      assert.equal(dupStart.ok, false);
+      const earlyClaim = claimPetAdventure(start.pet!, "u1", "Alice", t0 + 60_000);
+      assert.equal(earlyClaim.ok, false);
+
+      // 15分経過後の帰還受取（大成功 rng=0 -> 1.5倍: +60 XP, +90 コイン）
+      const claim = claimPetAdventure(
+        start.pet!,
+        "u1",
+        "Alice",
+        t0 + 15 * 60 * 1000,
+        () => 0,
+      );
+      assert.equal(claim.ok, true);
+      assert.equal(claim.greatSuccess, true);
+      assert.equal(claim.gainedXp, 60);
+      assert.equal(claim.gainedCoins, 90);
+      assert.ok(claim.souvenir);
+      assert.equal(claim.pet?.activeAdventure, undefined);
+      assert.equal(claim.pet?.adventureCount, 1);
+      assert.equal(getGuildCoinUser(guildId, "u1")?.balance, 90);
     } finally {
       removeGuildPet(guildId);
       clearGuildCoins(guildId);

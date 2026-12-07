@@ -10,6 +10,8 @@ import type {
   GuildDailyActivityBucket,
   GuildEventEntry,
   GuildPetAccessory,
+  GuildPetAdventureCourse,
+  GuildPetAdventureState,
   GuildPetBuddy,
   GuildPetDecor,
   GuildPetRoomTheme,
@@ -560,6 +562,8 @@ export function getGuildPet(guildId: string): GuildPetState | undefined {
   if (!pet) return undefined;
   return {
     ...pet,
+    activeAdventure: pet.activeAdventure ? { ...pet.activeAdventure } : undefined,
+    souvenirs: pet.souvenirs ? { ...pet.souvenirs } : {},
     careCounts: Object.fromEntries(
       Object.entries(pet.careCounts).map(([uid, entry]) => [uid, { ...entry }]),
     ),
@@ -569,6 +573,8 @@ export function getGuildPet(guildId: string): GuildPetState | undefined {
 export function setGuildPet(pet: GuildPetState): void {
   guildPetStore.set(pet.guildId, {
     ...pet,
+    activeAdventure: pet.activeAdventure ? { ...pet.activeAdventure } : undefined,
+    souvenirs: pet.souvenirs ? { ...pet.souvenirs } : {},
     careCounts: Object.fromEntries(
       Object.entries(pet.careCounts).map(([uid, entry]) => [uid, { ...entry }]),
     ),
@@ -1238,6 +1244,11 @@ registerStateSlice({
         "drone",
         "butterfly",
       ]);
+      const validCourses = new Set<GuildPetAdventureCourse>([
+        "park",
+        "forest",
+        "ruins",
+      ]);
       const validAccessories = new Set<GuildPetAccessory>([
         "none",
         "ribbon",
@@ -1341,6 +1352,39 @@ registerStateSlice({
                 ? (p.buddy as GuildPetBuddy)
                 : "none",
             isShiny: Boolean(p.isShiny),
+            activeAdventure:
+              p.activeAdventure &&
+              typeof p.activeAdventure === "object" &&
+              typeof p.activeAdventure.course === "string" &&
+              validCourses.has(p.activeAdventure.course as GuildPetAdventureCourse) &&
+              typeof p.activeAdventure.startedAt === "number" &&
+              typeof p.activeAdventure.endsAt === "number"
+                ? ({
+                    course: p.activeAdventure.course as GuildPetAdventureCourse,
+                    startedById:
+                      typeof p.activeAdventure.startedById === "string"
+                        ? p.activeAdventure.startedById
+                        : "unknown",
+                    startedByName:
+                      typeof p.activeAdventure.startedByName === "string"
+                        ? p.activeAdventure.startedByName
+                        : "メンバー",
+                    startedAt: p.activeAdventure.startedAt,
+                    endsAt: p.activeAdventure.endsAt,
+                  } satisfies GuildPetAdventureState)
+                : undefined,
+            souvenirs:
+              p.souvenirs && typeof p.souvenirs === "object"
+                ? Object.fromEntries(
+                    Object.entries(p.souvenirs).filter(
+                      ([, cnt]) => typeof cnt === "number" && cnt > 0,
+                    ),
+                  )
+                : {},
+            adventureCount:
+              typeof p.adventureCount === "number" && p.adventureCount >= 0
+                ? Math.floor(p.adventureCount)
+                : 0,
             lastActionBy:
               typeof p.lastActionBy === "string" ? p.lastActionBy : undefined,
             lastActionText:

@@ -121,7 +121,9 @@ const releaseSingleInstanceLock = acquireSingleInstanceLockOrExit(undefined, {
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
-    GatewayIntentBits.GuildMembers,
+    ...(config.enableGuildMembersIntent
+      ? [GatewayIntentBits.GuildMembers]
+      : []),
     GatewayIntentBits.GuildVoiceStates,
     GatewayIntentBits.GuildMessages,
     GatewayIntentBits.GuildMessageReactions,

@@ -104,7 +104,7 @@ Discord上で Google Gemini に問い合わせできる Bot です（TypeScript 
 2. **Discord Bot Token**
    - [Discord Developer Portal](https://discord.com/developers/applications) で「New Application」を作成します。
    - 左メニューの **Bot** を開き、「Reset Token」からトークンを取得します。
-   - 同じく **Bot** ページの **Privileged Gateway Intents** で **MESSAGE CONTENT INTENT** と **SERVER MEMBERS INTENT** を **ON** にして保存します。
+   - 同じく **Bot** ページの **Privileged Gateway Intents** で **MESSAGE CONTENT INTENT** を **ON** にして保存します（`/welcome` の入退出メッセージを使う場合は **SERVER MEMBERS INTENT** も ON にし、`.env` に `ENABLE_GUILD_MEMBERS_INTENT=true` を設定）。
    - 左メニューの **OAuth2 → URL Generator** で以下を選択し、生成された URL からサーバーに招待します。
      - **SCOPES**: `bot`, `applications.commands`
      - **BOT PERMISSIONS**: `View Channels`, `Send Messages`, `Send Messages in Threads`, `Create Public Threads`, `Embed Links`, `Attach Files`, `Read Message History`, `Add Reactions`

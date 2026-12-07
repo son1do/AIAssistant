@@ -5,6 +5,7 @@ import {
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
 } from "discord.js";
+import { config } from "../config.js";
 import { resolveManageableRoleForCommand } from "../discord/roleGuard.js";
 import {
   buildWelcomeEmbed,
@@ -92,6 +93,9 @@ export const welcomeCommand: SlashCommand = {
 
     if (sub === "status") {
       const cfg = getGuildWelcomeConfig(interaction.guildId);
+      const intentNotice = !config.enableGuildMembersIntent
+        ? "\n⚠️ 現在 `ENABLE_GUILD_MEMBERS_INTENT` が OFF のため入退出イベントは届きません。Discord Developer Portal で **SERVER MEMBERS INTENT** を ON にし、`.env` に `ENABLE_GUILD_MEMBERS_INTENT=true` を設定して再起動してください。"
+        : "";
       await interaction.reply({
         content: cfg
           ? [
@@ -100,8 +104,8 @@ export const welcomeCommand: SlashCommand = {
               `• **初期自動付与ロール**: ${cfg.autoRoleId ? `<@&${cfg.autoRoleId}>` : "なし"}`,
               `• **退出メッセージ**: ${cfg.sendLeave ? "ON" : "OFF"}`,
               `• **挨拶文**:\n${(cfg.welcomeMessage || DEFAULT_WELCOME_TEMPLATE).slice(0, 300)}`,
-            ].join("\n")
-          : "👋 **ウェルカム＆退出メッセージ**: **OFF**（`/welcome set` で設定できます）",
+            ].join("\n") + intentNotice
+          : `👋 **ウェルカム＆退出メッセージ**: **OFF**（\`/welcome set\` で設定できます）${intentNotice}`,
         flags: MessageFlags.Ephemeral,
       });
       return;
@@ -212,14 +216,19 @@ export const welcomeCommand: SlashCommand = {
       updatedAt: Date.now(),
     });
 
+    const intentWarning = !config.enableGuildMembersIntent
+      ? "\n\n⚠️ **注意**: 入退出イベントを受け取るには Discord Developer Portal で **SERVER MEMBERS INTENT** を ON にし、`.env` に `ENABLE_GUILD_MEMBERS_INTENT=true` を追加して Bot を再起動してください。"
+      : "";
+
     await interaction.reply({
-      content: [
-        "👋 **ウェルカム＆退出メッセージを設定しました！**",
-        `• **投稿先チャンネル**: <#${channel.id}>`,
-        `• **初期自動付与ロール**: ${validatedAutoRoleId ?? prev?.autoRoleId ? `<@&${validatedAutoRoleId ?? prev?.autoRoleId}>` : "なし"}`,
-        `• **退出メッセージ**: ${sendLeave ? "ON" : "OFF"}（既定: \`${DEFAULT_LEAVE_TEMPLATE.slice(0, 40)}…\`）`,
-        "• `/welcome test` で今すぐプレビュー確認できます。",
-      ].join("\n"),
+      content:
+        [
+          "👋 **ウェルカム＆退出メッセージを設定しました！**",
+          `• **投稿先チャンネル**: <#${channel.id}>`,
+          `• **初期自動付与ロール**: ${validatedAutoRoleId ?? prev?.autoRoleId ? `<@&${validatedAutoRoleId ?? prev?.autoRoleId}>` : "なし"}`,
+          `• **退出メッセージ**: ${sendLeave ? "ON" : "OFF"}（既定: \`${DEFAULT_LEAVE_TEMPLATE.slice(0, 40)}…\`）`,
+          "• `/welcome test` で今すぐプレビュー確認できます。",
+        ].join("\n") + intentWarning,
       flags: MessageFlags.Ephemeral,
     });
   },

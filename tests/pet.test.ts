@@ -738,4 +738,92 @@ describe("petManager", () => {
       clearGuildCoins(guildId);
     }
   });
+
+  it("冒険中は餌やり・遊ぶ・お掃除・おやつ・毎日ギフト・ミニゲーム・お薬がブロックされボタンも無効化される", () => {
+    const guildId = `guild-pet-adv-block-${Date.now()}`;
+    const t0 = 1_700_000_000_000;
+    try {
+      clearPetCooldownsForTest();
+      clearPetGameCooldownsForTest();
+      removeGuildPet(guildId);
+      clearGuildCoins(guildId);
+      addGuildCoins(guildId, "u1", "Alice", 500, t0);
+
+      const pet = {
+        ...createInitialGuildPet(guildId, "ぼうけんまる", "dog", t0, () => 0.9),
+        isSick: true,
+      };
+      setGuildPet(pet);
+
+      const started = startPetAdventure(pet, "park", "u1", "Alice", t0);
+      assert.equal(started.ok, true);
+      const advPet = started.pet!;
+
+      // 冒険中（帰還前）は全お世話・おやつ・ギフト・ミニゲーム・お薬が拒否される
+      const feedRes = performPetCareAction(advPet, "feed", "u1", "Alice", t0 + 1000);
+      assert.equal(feedRes.ok, false);
+      assert.match(feedRes.reason ?? "", /冒険中/);
+
+      const playRes = performPetCareAction(advPet, "play", "u1", "Alice", t0 + 1000);
+      assert.equal(playRes.ok, false);
+
+      const cleanRes = performPetCareAction(advPet, "clean", "u1", "Alice", t0 + 1000);
+      assert.equal(cleanRes.ok, false);
+
+      const treatRes = givePetTreat(advPet, "snack", "u1", "Alice", t0 + 1000);
+      assert.equal(treatRes.ok, false);
+      assert.match(treatRes.reason ?? "", /冒険中/);
+      assert.equal(getGuildCoinUser(guildId, "u1")?.balance, 500);
+
+      const giftRes = claimDailyPetGift(advPet, "u1", "Alice", new Date(t0 + 1000));
+      assert.equal(giftRes.ok, false);
+      assert.match(giftRes.reason ?? "", /冒険中/);
+
+      const rpsRes = playPetRpsGame(advPet, "rock", "u1", "Alice", t0 + 1000);
+      assert.equal(rpsRes.ok, false);
+      assert.match(rpsRes.reason ?? "", /冒険中/);
+
+      const treasureRes = playPetTreasureGame(advPet, 0, "u1", "Alice", t0 + 1000);
+      assert.equal(treasureRes.ok, false);
+      assert.match(treasureRes.reason ?? "", /冒険中/);
+
+      const healRes = healGuildPet(advPet, "u1", "Alice", t0 + 1000);
+      assert.equal(healRes.ok, false);
+      assert.match(healRes.reason ?? "", /冒険中/);
+
+      // 帰還時間経過後でも帰還受取前はブロックされ、受取を促すメッセージになる
+      const afterReturn = advPet.activeAdventure!.endsAt + 1000;
+      const waitingRes = performPetCareAction(advPet, "feed", "u1", "Alice", afterReturn);
+      assert.equal(waitingRes.ok, false);
+      assert.match(waitingRes.reason ?? "", /帰還済み/);
+
+      // buildPetComponents で餌やり・遊ぶ・お掃除・毎日ギフト・ミニゲーム・お薬が無効化される
+      const rows = buildPetComponents(advPet);
+      const allButtons = rows.flatMap((r) => r.components.map((c) => c.toJSON()));
+      const byId = (suffix: string) =>
+        allButtons.find((b) => "custom_id" in b && b.custom_id === `pet:${suffix}`);
+      assert.equal(byId("feed")?.disabled, true);
+      assert.equal(byId("play")?.disabled, true);
+      assert.equal(byId("clean")?.disabled, true);
+      assert.equal(byId("gift")?.disabled, true);
+      assert.equal(byId("game")?.disabled, true);
+      assert.equal(byId("heal")?.disabled, true);
+      assert.equal(Boolean(byId("refresh")?.disabled), false);
+
+      // 帰還受取後は再びお世話できる
+      const claimed = claimPetAdventure(advPet, "u1", "Alice", afterReturn, () => 0.5);
+      assert.equal(claimed.ok, true);
+      const afterCare = performPetCareAction(
+        claimed.pet!,
+        "feed",
+        "u1",
+        "Alice",
+        afterReturn + 1000,
+      );
+      assert.equal(afterCare.ok, true);
+    } finally {
+      removeGuildPet(guildId);
+      clearGuildCoins(guildId);
+    }
+  });
 });

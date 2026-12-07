@@ -14,6 +14,7 @@ import {
   claimDailyPetGift,
   claimPetAdventure,
   createInitialGuildPet,
+  getActiveAdventureBlockReason,
   givePetTreat,
   graduateGuildPet,
   healGuildPet,
@@ -557,6 +558,14 @@ export const petCommand: SlashCommand = {
     }
 
     if (sub === "game") {
+      const advBlock = getActiveAdventureBlockReason(current);
+      if (advBlock) {
+        await interaction.reply({
+          content: advBlock,
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
       const mode = (interaction.options.getString("mode") ??
         "rps") as PetGameMode;
       const decayed = applyPetDecay(current);

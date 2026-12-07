@@ -480,6 +480,19 @@ export function applyPetDecay(
   };
 }
 
+export function getActiveAdventureBlockReason(
+  pet: GuildPetState,
+  now = Date.now(),
+): string | null {
+  if (!pet.activeAdventure) return null;
+  const course = PET_ADVENTURE_COURSES[pet.activeAdventure.course];
+  if (now >= pet.activeAdventure.endsAt) {
+    return `🎒 **${pet.name}** は **${course.emoji} ${course.name}** から帰還済みです！先に「🎁 帰還受取」（または \`/pet adventure\`）で結果を受け取ってからにしてね。`;
+  }
+  const unixSec = Math.floor(pet.activeAdventure.endsAt / 1000);
+  return `🎒 **${pet.name}** は現在 **${course.emoji} ${course.name}** へ冒険中のため、お留守番中です！（帰還予定: <t:${unixSec}:R>）`;
+}
+
 export interface PetHealResult {
   ok: boolean;
   reason?: string;
@@ -497,6 +510,10 @@ export function healGuildPet(
   userName: string,
   now = Date.now(),
 ): PetHealResult {
+  const advBlock = getActiveAdventureBlockReason(pet, now);
+  if (advBlock) {
+    return { ok: false, reason: advBlock };
+  }
   if (!pet.isSick) {
     return {
       ok: false,
@@ -568,6 +585,7 @@ export function healGuildPet(
 export interface PetCareResult {
   ok: boolean;
   pet: GuildPetState;
+  reason?: string;
   cooldownRemainingSec?: number;
   leveledUp?: boolean;
   evolved?: boolean;
@@ -584,6 +602,14 @@ export function performPetCareAction(
   now = Date.now(),
 ): PetCareResult {
   const decayed = applyPetDecay(pet, now);
+  const advBlock = getActiveAdventureBlockReason(decayed, now);
+  if (advBlock) {
+    return {
+      ok: false,
+      pet: decayed,
+      reason: advBlock,
+    };
+  }
   const cooldownKey = `${pet.guildId}:${userId}`;
   const lastCareAt = userCareCooldowns.get(cooldownKey) ?? 0;
   const elapsed = now - lastCareAt;
@@ -689,6 +715,11 @@ export function givePetTreat(
   const treat = PET_TREAT_ITEMS.find((t) => t.id === treatId);
   if (!treat) {
     return { ok: false, reason: "指定されたおやつが見つかりません。" };
+  }
+
+  const advBlock = getActiveAdventureBlockReason(pet, now);
+  if (advBlock) {
+    return { ok: false, reason: advBlock };
   }
 
   const profile = getOrCreateCoinProfile(pet.guildId, userId, userName, now);
@@ -1368,6 +1399,11 @@ export function playPetRpsGame(
   now = Date.now(),
   rng: () => number = Math.random,
 ): PetMiniGameResult {
+  const advBlock = getActiveAdventureBlockReason(pet, now);
+  if (advBlock) {
+    return { ok: false, reason: advBlock };
+  }
+
   const cdKey = `${pet.guildId}:${userId}`;
   const last = petGameCooldowns.get(cdKey) ?? 0;
   const elapsed = now - last;
@@ -1460,6 +1496,11 @@ export function playPetTreasureGame(
   now = Date.now(),
   rng: () => number = Math.random,
 ): PetMiniGameResult {
+  const advBlock = getActiveAdventureBlockReason(pet, now);
+  if (advBlock) {
+    return { ok: false, reason: advBlock };
+  }
+
   const cdKey = `${pet.guildId}:${userId}`;
   const last = petGameCooldowns.get(cdKey) ?? 0;
   const elapsed = now - last;
@@ -1610,6 +1651,11 @@ export function claimDailyPetGift(
   now: Date = new Date(),
   rng: () => number = Math.random,
 ): PetDailyGiftResult {
+  const advBlock = getActiveAdventureBlockReason(pet, now.getTime());
+  if (advBlock) {
+    return { ok: false, reason: advBlock };
+  }
+
   const todayKey = formatPetDateKey(now);
   const giftMap = { ...(pet.lastGiftDateByUser ?? {}) };
   if (giftMap[userId] === todayKey) {
@@ -2021,19 +2067,24 @@ export function buildPetAchievementsEmbed(
 export function buildPetComponents(
   pet?: GuildPetState,
 ): ActionRowBuilder<ButtonBuilder>[] {
+  const onAdventure = Boolean(pet?.activeAdventure);
+
   const row1 = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`${PET_BUTTON_PREFIX}feed`)
       .setLabel("🍖 餌やり")
-      .setStyle(ButtonStyle.Success),
+      .setStyle(ButtonStyle.Success)
+      .setDisabled(onAdventure),
     new ButtonBuilder()
       .setCustomId(`${PET_BUTTON_PREFIX}play`)
       .setLabel("🎾 遊ぶ")
-      .setStyle(ButtonStyle.Primary),
+      .setStyle(ButtonStyle.Primary)
+      .setDisabled(onAdventure),
     new ButtonBuilder()
       .setCustomId(`${PET_BUTTON_PREFIX}clean`)
       .setLabel("🧹 お掃除")
-      .setStyle(ButtonStyle.Secondary),
+      .setStyle(ButtonStyle.Secondary)
+      .setDisabled(onAdventure),
     new ButtonBuilder()
       .setCustomId(`${PET_BUTTON_PREFIX}refresh`)
       .setLabel("🔄 更新")
@@ -2057,11 +2108,13 @@ export function buildPetComponents(
     new ButtonBuilder()
       .setCustomId(`${PET_BUTTON_PREFIX}gift`)
       .setLabel("🎁 毎日ギフト")
-      .setStyle(ButtonStyle.Primary),
+      .setStyle(ButtonStyle.Primary)
+      .setDisabled(onAdventure),
     new ButtonBuilder()
       .setCustomId(`${PET_BUTTON_PREFIX}game`)
       .setLabel("🎲 ミニゲーム")
-      .setStyle(ButtonStyle.Primary),
+      .setStyle(ButtonStyle.Primary)
+      .setDisabled(onAdventure),
     advButton,
     new ButtonBuilder()
       .setCustomId(`${PET_BUTTON_PREFIX}talk_modal`)
@@ -2084,7 +2137,8 @@ export function buildPetComponents(
       new ButtonBuilder()
         .setCustomId(`${PET_BUTTON_PREFIX}heal`)
         .setLabel("💊 お薬をあげる")
-        .setStyle(ButtonStyle.Danger),
+        .setStyle(ButtonStyle.Danger)
+        .setDisabled(onAdventure),
     );
   }
   const row3 = new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -2216,6 +2270,14 @@ export async function handlePetButton(
   }
 
   if (action === "game") {
+    const advBlock = getActiveAdventureBlockReason(current);
+    if (advBlock) {
+      await interaction.reply({
+        content: advBlock,
+        flags: MessageFlags.Ephemeral,
+      });
+      return true;
+    }
     const decayed = applyPetDecay(current);
     setGuildPet(decayed);
     const payload = buildPetMessagePayload(
@@ -2382,7 +2444,9 @@ export async function handlePetButton(
 
   if (!result.ok) {
     await interaction.reply({
-      content: `⏳ 続けてお世話できるまであと **${result.cooldownRemainingSec} 秒** 待ってください（他のメンバーならすぐお世話できます！）`,
+      content:
+        result.reason ??
+        `⏳ 続けてお世話できるまであと **${result.cooldownRemainingSec} 秒** 待ってください（他のメンバーならすぐお世話できます！）`,
       flags: MessageFlags.Ephemeral,
     });
     return true;

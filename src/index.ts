@@ -38,6 +38,7 @@ import { installGlobalErrorHandlers } from "./discord/errorHandler.js";
 import { handleInsiderButton } from "./discord/insiderGame.js";
 import { handleIntroButton } from "./discord/introGame.js";
 import { handleItoButton, handleItoModal } from "./discord/itoGame.js";
+import { handleMessageLinkExpansion } from "./discord/messageLinkExpander.js";
 import {
   handleJustOneButton,
   handleJustOneModal,
@@ -357,6 +358,7 @@ client.on(Events.MessageCreate, async (message) => {
   if (await handleAutoModMessage(message)) return;
   recordMessageForStats(message);
   void awardMessageXp(message);
+  void handleMessageLinkExpansion(message);
   handleStickyOnMessage(message);
   const usageUser = {
     userId: message.author.id,

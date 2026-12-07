@@ -1177,6 +1177,249 @@ export async function talkToGuildPet(
   return { replyText, pet: updated, gainedXp };
 }
 
+export type PetGameMode = "rps" | "treasure";
+export type RpsHand = "rock" | "scissors" | "paper";
+
+const PET_GAME_COOLDOWN_MS = 60 * 1000;
+const petGameCooldowns = new Map<string, number>();
+
+export function clearPetGameCooldownsForTest(): void {
+  petGameCooldowns.clear();
+}
+
+const RPS_LABELS: Record<RpsHand, string> = {
+  rock: "✊ グー",
+  scissors: "✌️ チョキ",
+  paper: "🖐️ パー",
+};
+
+export interface PetMiniGameResult {
+  ok: boolean;
+  reason?: string;
+  cooldownRemainingSec?: number;
+  outcome?: "win" | "draw" | "lose" | "jackpot" | "small";
+  gainedXp?: number;
+  gainedCoins?: number;
+  leveledUp?: boolean;
+  evolved?: boolean;
+  pet?: GuildPetState;
+  eventMessage?: string;
+}
+
+export function playPetRpsGame(
+  pet: GuildPetState,
+  userHand: RpsHand,
+  userId: string,
+  userName: string,
+  now = Date.now(),
+  rng: () => number = Math.random,
+): PetMiniGameResult {
+  const cdKey = `${pet.guildId}:${userId}`;
+  const last = petGameCooldowns.get(cdKey) ?? 0;
+  const elapsed = now - last;
+  if (elapsed < PET_GAME_COOLDOWN_MS) {
+    return {
+      ok: false,
+      cooldownRemainingSec: Math.ceil((PET_GAME_COOLDOWN_MS - elapsed) / 1000),
+      reason: `ミニゲームはあと **${Math.ceil((PET_GAME_COOLDOWN_MS - elapsed) / 1000)} 秒** 待ってから遊んでください！`,
+    };
+  }
+  petGameCooldowns.set(cdKey, now);
+
+  const hands: RpsHand[] = ["rock", "scissors", "paper"];
+  const petHand = hands[Math.min(2, Math.floor(rng() * 3))];
+
+  let outcome: "win" | "draw" | "lose";
+  if (userHand === petHand) {
+    outcome = "draw";
+  } else if (
+    (userHand === "rock" && petHand === "scissors") ||
+    (userHand === "scissors" && petHand === "paper") ||
+    (userHand === "paper" && petHand === "rock")
+  ) {
+    outcome = "win";
+  } else {
+    outcome = "lose";
+  }
+
+  const rewards =
+    outcome === "win"
+      ? { xp: 35, coins: 50, happy: 15, label: "🎉 あなたの勝ち！" }
+      : outcome === "draw"
+        ? { xp: 15, coins: 20, happy: 8, label: "🤝 あいこ！" }
+        : { xp: 10, coins: 10, happy: 5, label: `🐾 ${pet.name} の勝ち！（嬉しそう！）` };
+
+  const decayed = applyPetDecay(pet, now);
+  const prevLevel = decayed.level;
+  const prevStage = getPetStageInfo(decayed.species, prevLevel);
+
+  addGuildCoins(pet.guildId, userId, userName, rewards.coins, now);
+
+  const nextXp = decayed.xp + rewards.xp;
+  const nextLevel = getPetLevelFromXp(nextXp);
+  const nextStage = getPetStageInfo(decayed.species, nextLevel);
+
+  const updated: GuildPetState = {
+    ...decayed,
+    xp: nextXp,
+    level: nextLevel,
+    happiness: clampStat(decayed.happiness + rewards.happy),
+    lastActionBy: userName,
+    lastActionText: `🎲 じゃんけん勝負 (+${rewards.xp} XP)`,
+    lastActionAt: now,
+  };
+  setGuildPet(updated);
+
+  const leveledUp = nextLevel > prevLevel;
+  const evolved = nextStage.stage > prevStage.stage;
+  const lines = [
+    `🎲 **じゃんけん結果**: ${userName} ${RPS_LABELS[userHand]} vs ${updated.name} ${RPS_LABELS[petHand]}`,
+    `${rewards.label}（**+${rewards.xp} XP / +${rewards.coins} コイン**）`,
+  ];
+  if (evolved) {
+    lines.push(
+      `🎉 **進化！！** ${updated.name} は **${nextStage.emoji} ${nextStage.title}** に進化しました！（Lv.${nextLevel}）`,
+    );
+  } else if (leveledUp) {
+    lines.push(
+      `⬆️ **レベルアップ！** ${updated.name} は **Lv.${nextLevel}** になりました！`,
+    );
+  }
+
+  return {
+    ok: true,
+    outcome,
+    gainedXp: rewards.xp,
+    gainedCoins: rewards.coins,
+    leveledUp,
+    evolved,
+    pet: updated,
+    eventMessage: lines.join("\n"),
+  };
+}
+
+export function playPetTreasureGame(
+  pet: GuildPetState,
+  chosenIndex: number,
+  userId: string,
+  userName: string,
+  now = Date.now(),
+  rng: () => number = Math.random,
+): PetMiniGameResult {
+  const cdKey = `${pet.guildId}:${userId}`;
+  const last = petGameCooldowns.get(cdKey) ?? 0;
+  const elapsed = now - last;
+  if (elapsed < PET_GAME_COOLDOWN_MS) {
+    return {
+      ok: false,
+      cooldownRemainingSec: Math.ceil((PET_GAME_COOLDOWN_MS - elapsed) / 1000),
+      reason: `ミニゲームはあと **${Math.ceil((PET_GAME_COOLDOWN_MS - elapsed) / 1000)} 秒** 待ってから遊んでください！`,
+    };
+  }
+  petGameCooldowns.set(cdKey, now);
+
+  const winningIndex = Math.min(2, Math.floor(rng() * 3));
+  const isJackpot = chosenIndex === winningIndex;
+  const outcome = isJackpot ? "jackpot" : "small";
+  const boxNames = ["左の宝箱", "真ん中の宝箱", "右の宝箱"];
+  const rewards = isJackpot
+    ? { xp: 55, coins: 90, happy: 18, label: "🌟 大当たり！！黄金の宝箱を見つけた！" }
+    : {
+        xp: 15,
+        coins: 20,
+        happy: 6,
+        label: `🍀 小当たり！（大当たりは **${boxNames[winningIndex]}** でした）`,
+      };
+
+  const decayed = applyPetDecay(pet, now);
+  const prevLevel = decayed.level;
+  const prevStage = getPetStageInfo(decayed.species, prevLevel);
+
+  addGuildCoins(pet.guildId, userId, userName, rewards.coins, now);
+
+  const nextXp = decayed.xp + rewards.xp;
+  const nextLevel = getPetLevelFromXp(nextXp);
+  const nextStage = getPetStageInfo(decayed.species, nextLevel);
+
+  const updated: GuildPetState = {
+    ...decayed,
+    xp: nextXp,
+    level: nextLevel,
+    happiness: clampStat(decayed.happiness + rewards.happy),
+    lastActionBy: userName,
+    lastActionText: `🎁 宝探しミニゲーム (+${rewards.xp} XP)`,
+    lastActionAt: now,
+  };
+  setGuildPet(updated);
+
+  const leveledUp = nextLevel > prevLevel;
+  const evolved = nextStage.stage > prevStage.stage;
+  const lines = [
+    `🎁 **宝探し結果**: ${userName} さんは **${boxNames[chosenIndex] ?? "宝箱"}** を開けた！`,
+    `${rewards.label}（**+${rewards.xp} XP / +${rewards.coins} コイン**）`,
+  ];
+  if (evolved) {
+    lines.push(
+      `🎉 **進化！！** ${updated.name} は **${nextStage.emoji} ${nextStage.title}** に進化しました！（Lv.${nextLevel}）`,
+    );
+  } else if (leveledUp) {
+    lines.push(
+      `⬆️ **レベルアップ！** ${updated.name} は **Lv.${nextLevel}** になりました！`,
+    );
+  }
+
+  return {
+    ok: true,
+    outcome,
+    gainedXp: rewards.xp,
+    gainedCoins: rewards.coins,
+    leveledUp,
+    evolved,
+    pet: updated,
+    eventMessage: lines.join("\n"),
+  };
+}
+
+export function buildPetGameComponents(
+  mode: PetGameMode,
+  ownerUserId: string,
+): ActionRowBuilder<ButtonBuilder>[] {
+  if (mode === "treasure") {
+    return [
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`${PET_BUTTON_PREFIX}treasure:0:${ownerUserId}`)
+          .setLabel("📦 左の宝箱")
+          .setStyle(ButtonStyle.Primary),
+        new ButtonBuilder()
+          .setCustomId(`${PET_BUTTON_PREFIX}treasure:1:${ownerUserId}`)
+          .setLabel("📦 真ん中の宝箱")
+          .setStyle(ButtonStyle.Primary),
+        new ButtonBuilder()
+          .setCustomId(`${PET_BUTTON_PREFIX}treasure:2:${ownerUserId}`)
+          .setLabel("📦 右の宝箱")
+          .setStyle(ButtonStyle.Primary),
+      ),
+    ];
+  }
+  return [
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder()
+        .setCustomId(`${PET_BUTTON_PREFIX}rps:rock:${ownerUserId}`)
+        .setLabel("✊ グー")
+        .setStyle(ButtonStyle.Primary),
+      new ButtonBuilder()
+        .setCustomId(`${PET_BUTTON_PREFIX}rps:scissors:${ownerUserId}`)
+        .setLabel("✌️ チョキ")
+        .setStyle(ButtonStyle.Success),
+      new ButtonBuilder()
+        .setCustomId(`${PET_BUTTON_PREFIX}rps:paper:${ownerUserId}`)
+        .setLabel("🖐️ パー")
+        .setStyle(ButtonStyle.Danger),
+    ),
+  ];
+}
+
 export function buildPetAchievementsEmbed(
   pet: GuildPetState,
   now = Date.now(),
@@ -1288,9 +1531,7 @@ export async function handlePetButton(
   if (!interaction.customId.startsWith(PET_BUTTON_PREFIX)) return false;
   if (!interaction.guildId) return true;
 
-  const action = interaction.customId.slice(
-    PET_BUTTON_PREFIX.length,
-  ) as PetActionType;
+  const rawAction = interaction.customId.slice(PET_BUTTON_PREFIX.length);
   const current = getGuildPet(interaction.guildId);
   if (!current) {
     await interaction.reply({
@@ -1299,6 +1540,62 @@ export async function handlePetButton(
     });
     return true;
   }
+
+  // ミニゲームボタン (pet:rps:<hand>:<ownerId> / pet:treasure:<idx>:<ownerId>)
+  if (rawAction.startsWith("rps:") || rawAction.startsWith("treasure:")) {
+    const parts = rawAction.split(":");
+    const gameMode = parts[0];
+    const choice = parts[1];
+    const ownerId = parts[2];
+    if (ownerId && ownerId !== interaction.user.id) {
+      await interaction.reply({
+        content:
+          "🔐 このミニゲームはコマンドを実行した本人のみ操作できます。自分の勝負は `/pet game` で始めてね！",
+        flags: MessageFlags.Ephemeral,
+      });
+      return true;
+    }
+
+    const userName =
+      interaction.member && "displayName" in interaction.member
+        ? interaction.member.displayName
+        : interaction.user.displayName || interaction.user.username;
+
+    const gameRes =
+      gameMode === "rps"
+        ? playPetRpsGame(
+            current,
+            choice as RpsHand,
+            interaction.user.id,
+            userName,
+          )
+        : playPetTreasureGame(
+            current,
+            Number(choice) || 0,
+            interaction.user.id,
+            userName,
+          );
+
+    if (!gameRes.ok || !gameRes.pet) {
+      await interaction.reply({
+        content: `⏳ ${gameRes.reason}`,
+        flags: MessageFlags.Ephemeral,
+      });
+      return true;
+    }
+
+    await interaction.update({
+      ...buildPetMessagePayload(
+        gameRes.pet,
+        gameRes.eventMessage,
+        gameRes.evolved ? "evolve" : "play",
+      ),
+      attachments: [],
+    });
+    return true;
+  }
+
+  const action = rawAction as PetActionType;
 
   if (action === "refresh") {
     const decayed = applyPetDecay(current);

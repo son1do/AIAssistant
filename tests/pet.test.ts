@@ -5,9 +5,11 @@ import {
   buildPetAchievementsEmbed,
   buildPetComponents,
   buildPetEmbed,
+  buildPetGameComponents,
   buildPetTalkSystemInstruction,
   claimPetAdventure,
   clearPetCooldownsForTest,
+  clearPetGameCooldownsForTest,
   createInitialGuildPet,
   evaluatePetAchievements,
   getNextEvolutionLevel,
@@ -15,6 +17,8 @@ import {
   getPetStageInfo,
   givePetTreat,
   performPetCareAction,
+  playPetRpsGame,
+  playPetTreasureGame,
   startPetAdventure,
 } from "../src/discord/petManager.js";
 import {
@@ -459,5 +463,46 @@ describe("petManager", () => {
     assert.ok(robotPrompt.includes("ミニドローン"));
     assert.ok(robotPrompt.includes("眠そう"));
     assert.ok(robotPrompt.includes("とても懐いている"));
+  });
+
+  it("ミニゲーム(/pet game じゃんけん・宝探し)で勝敗判定・XP/コイン付与・クールダウンが正しく動く", () => {
+    const guildId = `guild-pet-game-${Date.now()}`;
+    const t0 = 1_700_000_000_000;
+    clearPetGameCooldownsForTest();
+
+    try {
+      removeGuildPet(guildId);
+      clearGuildCoins(guildId);
+
+      const pet = createInitialGuildPet(guildId, "あそぼ", "penguin", t0, () => 0.9);
+      setGuildPet(pet);
+
+      // じゃんけん: rng=0.4 -> petHand="scissors", user="rock" => 勝ち (+35 XP, +50C)
+      const rps = playPetRpsGame(pet, "rock", "u1", "Alice", t0, () => 0.4);
+      assert.equal(rps.ok, true);
+      assert.equal(rps.outcome, "win");
+      assert.equal(rps.gainedXp, 35);
+      assert.equal(rps.gainedCoins, 50);
+      assert.equal(getGuildCoinUser(guildId, "u1")?.balance, 50);
+
+      // クールダウン中の連打は拒否
+      const blocked = playPetTreasureGame(rps.pet!, 0, "u1", "Alice", t0 + 10_000, () => 0);
+      assert.equal(blocked.ok, false);
+
+      // 60秒経過後に宝探し: rng=0 -> winningIndex=0, chosen=0 => 大当たり (+55 XP, +90C)
+      const tr = playPetTreasureGame(rps.pet!, 0, "u1", "Alice", t0 + 61_000, () => 0);
+      assert.equal(tr.ok, true);
+      assert.equal(tr.outcome, "jackpot");
+      assert.equal(tr.gainedXp, 55);
+      assert.equal(tr.gainedCoins, 90);
+      assert.equal(getGuildCoinUser(guildId, "u1")?.balance, 140);
+
+      assert.equal(buildPetGameComponents("rps", "u1")[0].components.length, 3);
+      assert.equal(buildPetGameComponents("treasure", "u1")[0].components.length, 3);
+    } finally {
+      removeGuildPet(guildId);
+      clearGuildCoins(guildId);
+      clearPetGameCooldownsForTest();
+    }
   });
 });

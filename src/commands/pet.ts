@@ -6,8 +6,7 @@ import {
 } from "discord.js";
 import {
   applyPetDecay,
-  buildPetComponents,
-  buildPetEmbed,
+  buildPetMessagePayload,
   createInitialGuildPet,
   PET_SPECIES_LABELS,
 } from "../discord/petManager.js";
@@ -103,15 +102,12 @@ export const petCommand: SlashCommand = {
       const pet = createInitialGuildPet(interaction.guildId, name, species);
       setGuildPet(pet);
 
-      await interaction.reply({
-        embeds: [
-          buildPetEmbed(
-            pet,
-            `🥚 **${pet.name}**（${PET_SPECIES_LABELS[species]}）をお迎えしました！みんなで育てよう！`,
-          ),
-        ],
-        components: buildPetComponents(),
-      });
+      await interaction.reply(
+        buildPetMessagePayload(
+          pet,
+          `🥚 **${pet.name}**（${PET_SPECIES_LABELS[species]}）をお迎えしました！みんなで育てよう！`,
+        ),
+      );
       return;
     }
 
@@ -137,15 +133,12 @@ export const petCommand: SlashCommand = {
       const decayed = applyPetDecay(current);
       const updated = { ...decayed, name: nextName.slice(0, 30) };
       setGuildPet(updated);
-      await interaction.reply({
-        embeds: [
-          buildPetEmbed(
-            updated,
-            `✏️ 名前を **${updated.name}** に変更しました！`,
-          ),
-        ],
-        components: buildPetComponents(),
-      });
+      await interaction.reply(
+        buildPetMessagePayload(
+          updated,
+          `✏️ 名前を **${updated.name}** に変更しました！`,
+        ),
+      );
       return;
     }
 
@@ -171,9 +164,6 @@ export const petCommand: SlashCommand = {
     // show
     const decayed = applyPetDecay(current);
     setGuildPet(decayed);
-    await interaction.reply({
-      embeds: [buildPetEmbed(decayed)],
-      components: buildPetComponents(),
-    });
+    await interaction.reply(buildPetMessagePayload(decayed));
   },
 };

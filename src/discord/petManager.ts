@@ -1,5 +1,6 @@
 import {
   ActionRowBuilder,
+  AttachmentBuilder,
   ButtonBuilder,
   ButtonStyle,
   EmbedBuilder,
@@ -8,6 +9,7 @@ import {
 } from "discord.js";
 import { getGuildPet, setGuildPet } from "../state.js";
 import type { GuildPetSpecies, GuildPetState } from "../state/types.js";
+import { renderPetCardPng, type PetEffectKind } from "./petRenderer.js";
 
 export const PET_BUTTON_PREFIX = "pet:";
 export type PetActionType = "feed" | "play" | "clean" | "refresh";
@@ -343,7 +345,26 @@ export function buildPetEmbed(
     .setFooter({
       text: "みんなで交代でお世話しよう！（1人あたり30秒クールダウン）",
     })
+    .setImage("attachment://pet.png")
     .setTimestamp();
+}
+
+export function buildPetMessagePayload(
+  pet: GuildPetState,
+  notice?: string,
+  effect?: PetEffectKind,
+): {
+  embeds: EmbedBuilder[];
+  files: AttachmentBuilder[];
+  components: ActionRowBuilder<ButtonBuilder>[];
+} {
+  const png = renderPetCardPng(pet, effect);
+  const file = new AttachmentBuilder(png, { name: "pet.png" });
+  return {
+    embeds: [buildPetEmbed(pet, notice)],
+    files: [file],
+    components: buildPetComponents(),
+  };
 }
 
 export function buildPetComponents(): ActionRowBuilder<ButtonBuilder>[] {
@@ -391,8 +412,8 @@ export async function handlePetButton(
     const decayed = applyPetDecay(current);
     setGuildPet(decayed);
     await interaction.update({
-      embeds: [buildPetEmbed(decayed)],
-      components: buildPetComponents(),
+      ...buildPetMessagePayload(decayed),
+      attachments: [],
     });
     return true;
   }
@@ -422,9 +443,10 @@ export async function handlePetButton(
   }
 
   setGuildPet(result.pet);
+  const effect: PetEffectKind = result.evolved ? "evolve" : action;
   await interaction.update({
-    embeds: [buildPetEmbed(result.pet, result.eventMessage)],
-    components: buildPetComponents(),
+    ...buildPetMessagePayload(result.pet, result.eventMessage, effect),
+    attachments: [],
   });
   return true;
 }

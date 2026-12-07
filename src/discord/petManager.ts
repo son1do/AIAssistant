@@ -394,6 +394,9 @@ export function createInitialGuildPet(
     season: "auto",
     buddy: "none",
     isShiny: rng() < SHINY_SPAWN_RATE,
+    treatCount: 0,
+    unlockedRooms: ["default"],
+    unlockedAccessories: [],
     careCounts: {},
     createdAt: now,
   };
@@ -492,6 +495,7 @@ export function performPetCareAction(
     hunger,
     happiness,
     cleanliness,
+    treatCount: (decayed.treatCount ?? 0) + 1,
     lastActionBy: userName,
     lastActionText: `${actionLabel} (+${gainedXp} XP)`,
     lastActionAt: now,
@@ -589,6 +593,7 @@ export function givePetTreat(
     hunger,
     happiness,
     cleanliness,
+    treatCount: (decayed.treatCount ?? 0) + 1,
     lastActionBy: userName,
     lastActionText: `${treat.emoji} ${treat.name}をプレゼント (+${treat.xp} XP)`,
     lastActionAt: now,
@@ -943,6 +948,178 @@ export function buildPetMessagePayload(
     files: [file],
     components: buildPetComponents(pet),
   };
+}
+
+export interface PetAchievementStatus {
+  id: string;
+  emoji: string;
+  title: string;
+  condition: string;
+  unlocked: boolean;
+}
+
+export function evaluatePetAchievements(
+  pet: GuildPetState,
+): PetAchievementStatus[] {
+  const totalCare = Object.values(pet.careCounts).reduce(
+    (sum, c) => sum + c.count,
+    0,
+  );
+  const roomSet = new Set<GuildPetRoomTheme>(pet.unlockedRooms ?? []);
+  if (pet.roomTheme) roomSet.add(pet.roomTheme);
+
+  const accSet = new Set<GuildPetAccessory>(
+    (pet.unlockedAccessories ?? []).filter((a) => a !== "none"),
+  );
+  if (pet.accessory && pet.accessory !== "none") accSet.add(pet.accessory);
+
+  const souvenirKinds = Object.keys(pet.souvenirs ?? {}).length;
+  const advCount = pet.adventureCount ?? 0;
+  const treatCount = pet.treatCount ?? 0;
+
+  return [
+    {
+      id: "hatch",
+      emoji: "🐣",
+      title: "初孵化",
+      condition: "Lv.3 に到達してタマゴから孵化する",
+      unlocked: pet.level >= 3,
+    },
+    {
+      id: "young",
+      emoji: "🌱",
+      title: "すくすく成長",
+      condition: "Lv.7 に到達してヤング段階へ進化",
+      unlocked: pet.level >= 7,
+    },
+    {
+      id: "master",
+      emoji: "👑",
+      title: "最終進化達成",
+      condition: "Lv.15 に到達して最終形態へ進化",
+      unlocked: pet.level >= 15,
+    },
+    {
+      id: "shiny",
+      emoji: "✨",
+      title: "奇跡の色違い",
+      condition: "5% の色違いペットをお迎えする",
+      unlocked: Boolean(pet.isShiny),
+    },
+    {
+      id: "care_20",
+      emoji: "💖",
+      title: "みんなの人気者",
+      condition: "サーバー総お世話 20 回達成",
+      unlocked: totalCare >= 20,
+    },
+    {
+      id: "care_100",
+      emoji: "🏆",
+      title: "愛されマスター",
+      condition: "サーバー総お世話 100 回達成",
+      unlocked: totalCare >= 100,
+    },
+    {
+      id: "rooms_3",
+      emoji: "🏠",
+      title: "お部屋コレクター",
+      condition: "3 種類以上のお部屋テーマに模様替え",
+      unlocked: roomSet.size >= 3,
+    },
+    {
+      id: "acc_3",
+      emoji: "🎀",
+      title: "おしゃれ番長",
+      condition: "3 種類以上のアクセサリーを装備",
+      unlocked: accSet.size >= 3,
+    },
+    {
+      id: "adventurer",
+      emoji: "🎒",
+      title: "大冒険家",
+      condition: "冒険から 5 回帰還（またはお土産 4 種収集）",
+      unlocked: advCount >= 5 || souvenirKinds >= 4,
+    },
+    {
+      id: "gourmet",
+      emoji: "🍖",
+      title: "グルメな毎日",
+      condition: "高級おやつ（/pet treat）を 3 回以上プレゼント",
+      unlocked: treatCount >= 3,
+    },
+  ];
+}
+
+export function buildPetAchievementsEmbed(
+  pet: GuildPetState,
+  now = Date.now(),
+): EmbedBuilder {
+  const stage = getPetStageInfo(pet.species, pet.level);
+  const achievements = evaluatePetAchievements(pet);
+  const unlockedCount = achievements.filter((a) => a.unlocked).length;
+  const pct = Math.round((unlockedCount / achievements.length) * 100);
+
+  const totalCare = Object.values(pet.careCounts).reduce(
+    (sum, c) => sum + c.count,
+    0,
+  );
+  const sortedCarers = Object.values(pet.careCounts).sort(
+    (a, b) => b.count - a.count,
+  );
+  const mvpText =
+    sortedCarers.length > 0
+      ? `🥇 **${sortedCarers[0].name}**（${sortedCarers[0].count}回）`
+      : "まだいません";
+
+  const daysTogether = Math.max(
+    1,
+    Math.floor((now - pet.createdAt) / (24 * 60 * 60 * 1000)) + 1,
+  );
+  const adoptedUnix = Math.floor(pet.createdAt / 1000);
+
+  const souvenirEntries = Object.entries(pet.souvenirs ?? {})
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 6);
+  const souvenirText =
+    souvenirEntries.length > 0
+      ? souvenirEntries.map(([name, cnt]) => `${name} ×${cnt}`).join(" / ")
+      : "まだありません（`/pet adventure` で集めよう！）";
+
+  const badgeLines = achievements.map((a) =>
+    a.unlocked
+      ? `✅ ${a.emoji} **${a.title}** — ${a.condition}`
+      : `🔒 ${a.emoji} ~~${a.title}~~ — ${a.condition}`,
+  );
+
+  return new EmbedBuilder()
+    .setColor(0xf1c40f)
+    .setTitle(`🏅 ${pet.name} の成長アルバム＆サーバー実績`)
+    .setDescription(
+      [
+        `• **現在**: ${stage.emoji} **${stage.title}**（${PET_SPECIES_LABELS[pet.species]}${pet.isShiny ? " ✨色違い" : ""} / **Lv.${pet.level}**・${pet.xp} XP）`,
+        `• **お迎え日**: <t:${adoptedUnix}:D>（一緒に過ごして **${daysTogether} 日目**）`,
+        `• **実績達成率**: \`${buildGauge(pct, 10).slice(0, 10)}\` **${unlockedCount} / ${achievements.length}**（${pct}%）`,
+      ].join("\n"),
+    )
+    .addFields(
+      {
+        name: "📔 育成ヒストリー",
+        value: [
+          `• **総お世話回数**: **${totalCare} 回** / **高級おやつ**: **${pet.treatCount ?? 0} 回** / **冒険帰還**: **${pet.adventureCount ?? 0} 回**`,
+          `• **MVP 飼育員**: ${mvpText}`,
+          `• **思い出のお土産**: ${souvenirText}`,
+        ]
+          .join("\n")
+          .slice(0, 1020),
+      },
+      {
+        name: `🎖️ サーバー実績バッジ（${unlockedCount}/${achievements.length}）`,
+        value: badgeLines.join("\n").slice(0, 1020),
+      },
+    )
+    .setFooter({ text: "みんなで育てて全 10 個の実績コンプリートを目指そう！" })
+    .setTimestamp();
 }
 
 export function buildPetComponents(

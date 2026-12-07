@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   applyPetDecay,
+  buildPetAchievementsEmbed,
   buildPetComponents,
   buildPetEmbed,
   claimPetAdventure,
   clearPetCooldownsForTest,
   createInitialGuildPet,
+  evaluatePetAchievements,
   getNextEvolutionLevel,
   getPetLevelFromXp,
   getPetStageInfo,
@@ -395,6 +397,38 @@ describe("petManager", () => {
     } finally {
       removeGuildPet(guildId);
       clearGuildCoins(guildId);
+    }
+  });
+
+  it("成長アルバム＆全10種のサーバー実績バッジ(/pet achievements)を正しく判定・構築できる", () => {
+    const base = createInitialGuildPet("g-ach", "レジェンド", "dragon", 1_700_000_000_000, () => 0.01);
+    const initialAch = evaluatePetAchievements(base);
+    assert.equal(initialAch.length, 10);
+    assert.equal(initialAch.find((a) => a.id === "shiny")?.unlocked, true);
+    assert.equal(initialAch.find((a) => a.id === "hatch")?.unlocked, false);
+
+    const maxed = {
+      ...base,
+      level: 15,
+      xp: 5000,
+      careCounts: {
+        u1: { name: "Alice", count: 80 },
+        u2: { name: "Bob", count: 25 },
+      },
+      unlockedRooms: ["default", "tatami", "space"] as GuildPetRoomTheme[],
+      unlockedAccessories: ["ribbon", "crown", "cape"] as GuildPetAccessory[],
+      adventureCount: 6,
+      treatCount: 4,
+      souvenirs: { "🌟 星のかけら": 2, "🍀 四つ葉のクローバー": 1 },
+    };
+    const allAch = evaluatePetAchievements(maxed);
+    assert.ok(allAch.every((a) => a.unlocked));
+
+    const embed = buildPetAchievementsEmbed(maxed, 1_700_000_000_000 + 5 * 86400 * 1000).toJSON();
+    assert.ok(embed.title?.includes("レジェンド"));
+    assert.ok(embed.description?.includes("10 / 10"));
+    for (const f of embed.fields ?? []) {
+      assert.ok(f.value.length <= 1024, `field ${f.name} exceeded 1024 chars`);
     }
   });
 });

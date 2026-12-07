@@ -564,6 +564,10 @@ export function getGuildPet(guildId: string): GuildPetState | undefined {
     ...pet,
     activeAdventure: pet.activeAdventure ? { ...pet.activeAdventure } : undefined,
     souvenirs: pet.souvenirs ? { ...pet.souvenirs } : {},
+    unlockedRooms: pet.unlockedRooms ? [...pet.unlockedRooms] : [],
+    unlockedAccessories: pet.unlockedAccessories
+      ? [...pet.unlockedAccessories]
+      : [],
     careCounts: Object.fromEntries(
       Object.entries(pet.careCounts).map(([uid, entry]) => [uid, { ...entry }]),
     ),
@@ -575,6 +579,10 @@ export function setGuildPet(pet: GuildPetState): void {
     ...pet,
     activeAdventure: pet.activeAdventure ? { ...pet.activeAdventure } : undefined,
     souvenirs: pet.souvenirs ? { ...pet.souvenirs } : {},
+    unlockedRooms: pet.unlockedRooms ? [...pet.unlockedRooms] : [],
+    unlockedAccessories: pet.unlockedAccessories
+      ? [...pet.unlockedAccessories]
+      : [],
     careCounts: Object.fromEntries(
       Object.entries(pet.careCounts).map(([uid, entry]) => [uid, { ...entry }]),
     ),
@@ -1385,6 +1393,23 @@ registerStateSlice({
               typeof p.adventureCount === "number" && p.adventureCount >= 0
                 ? Math.floor(p.adventureCount)
                 : 0,
+            treatCount:
+              typeof p.treatCount === "number" && p.treatCount >= 0
+                ? Math.floor(p.treatCount)
+                : 0,
+            unlockedRooms: Array.isArray(p.unlockedRooms)
+              ? p.unlockedRooms.filter(
+                  (r): r is GuildPetRoomTheme =>
+                    typeof r === "string" && validThemes.has(r as GuildPetRoomTheme),
+                )
+              : [],
+            unlockedAccessories: Array.isArray(p.unlockedAccessories)
+              ? p.unlockedAccessories.filter(
+                  (a): a is GuildPetAccessory =>
+                    typeof a === "string" &&
+                    validAccessories.has(a as GuildPetAccessory),
+                )
+              : [],
             lastActionBy:
               typeof p.lastActionBy === "string" ? p.lastActionBy : undefined,
             lastActionText:

@@ -6,6 +6,7 @@ import {
 } from "discord.js";
 import {
   applyPetDecay,
+  buildPetAchievementsEmbed,
   buildPetMessagePayload,
   claimPetAdventure,
   createInitialGuildPet,
@@ -216,6 +217,11 @@ export const petCommand: SlashCommand = {
     )
     .addSubcommand((sub) =>
       sub
+        .setName("achievements")
+        .setDescription("ペットの成長アルバム（育成履歴・MVP飼育員・お土産）とサーバー実績バッジを表示します"),
+    )
+    .addSubcommand((sub) =>
+      sub
         .setName("rename")
         .setDescription("ペットの名前を変更します")
         .addStringOption((opt) =>
@@ -295,7 +301,10 @@ export const petCommand: SlashCommand = {
         true,
       ) as GuildPetRoomTheme;
       const decayed = applyPetDecay(current);
-      const updated = { ...decayed, roomTheme: theme };
+      const unlockedRooms = Array.from(
+        new Set([...(decayed.unlockedRooms ?? []), decayed.roomTheme ?? "default", theme]),
+      );
+      const updated = { ...decayed, roomTheme: theme, unlockedRooms };
       setGuildPet(updated);
       await interaction.reply(
         buildPetMessagePayload(
@@ -329,7 +338,11 @@ export const petCommand: SlashCommand = {
         true,
       ) as GuildPetAccessory;
       const decayed = applyPetDecay(current);
-      const updated = { ...decayed, accessory: item };
+      const accList = [...(decayed.unlockedAccessories ?? [])];
+      if (item !== "none" && !accList.includes(item)) {
+        accList.push(item);
+      }
+      const updated = { ...decayed, accessory: item, unlockedAccessories: accList };
       setGuildPet(updated);
       const note =
         item === "none"
@@ -438,6 +451,15 @@ export const petCommand: SlashCommand = {
           res.evolved ? "evolve" : "feed",
         ),
       );
+      return;
+    }
+
+    if (sub === "achievements") {
+      const decayed = applyPetDecay(current);
+      setGuildPet(decayed);
+      await interaction.reply({
+        embeds: [buildPetAchievementsEmbed(decayed)],
+      });
       return;
     }
 

@@ -554,6 +554,9 @@ export interface GuildPetState {
   activeAdventure?: GuildPetAdventureState;
   souvenirs?: Record<string, number>;
   adventureCount?: number;
+  treatCount?: number;
+  unlockedRooms?: GuildPetRoomTheme[];
+  unlockedAccessories?: GuildPetAccessory[];
   lastActionBy?: string;
   lastActionText?: string;
   lastActionAt?: number;

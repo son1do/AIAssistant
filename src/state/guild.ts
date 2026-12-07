@@ -1,5 +1,6 @@
 import { persistState, registerStateSlice } from "./persistence.js";
 import type {
+  BotPresenceConfig,
   ChannelStickyConfig,
   GuildAuditLogConfig,
   GuildAutoModConfig,
@@ -438,6 +439,21 @@ export function removeGuildWelcomeConfig(guildId: string): boolean {
   return deleted;
 }
 
+// --- Bot プレゼンス（プレイ中・ステータス表示）設定 (/admin presence) ---
+let botPresenceConfig: BotPresenceConfig = {
+  mode: "auto",
+  updatedAt: 0,
+};
+
+export function getBotPresenceConfig(): BotPresenceConfig {
+  return { ...botPresenceConfig };
+}
+
+export function setBotPresenceConfig(cfg: BotPresenceConfig): void {
+  botPresenceConfig = { ...cfg };
+  persistState();
+}
+
 
 registerStateSlice({
   serialize: () => ({
@@ -457,6 +473,7 @@ registerStateSlice({
     guildRankConfigs: Object.fromEntries(guildRankConfigStore),
     stickyMessages: Object.fromEntries(stickyMessageStore),
     guildWelcomes: Object.fromEntries(guildWelcomeStore),
+    botPresence: botPresenceConfig,
   }),
   hydrate: (parsed) => {
     if (parsed.guildQuotes && typeof parsed.guildQuotes === "object") {
@@ -822,6 +839,27 @@ registerStateSlice({
           });
         }
       }
+    }
+
+    if (parsed.botPresence && typeof parsed.botPresence === "object") {
+      const bp = parsed.botPresence;
+      const mode = bp.mode === "manual" ? "manual" : "auto";
+      const validKinds = new Set([
+        "playing",
+        "watching",
+        "listening",
+        "competing",
+        "custom",
+      ]);
+      botPresenceConfig = {
+        mode,
+        kind:
+          typeof bp.kind === "string" && validKinds.has(bp.kind)
+            ? bp.kind
+            : undefined,
+        text: typeof bp.text === "string" ? bp.text : undefined,
+        updatedAt: typeof bp.updatedAt === "number" ? bp.updatedAt : Date.now(),
+      };
     }
 
   },

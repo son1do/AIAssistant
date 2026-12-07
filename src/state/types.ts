@@ -439,6 +439,20 @@ export interface GuildWelcomeConfig {
   updatedAt: number;
 }
 
+export type PresenceActivityKind =
+  | "playing"
+  | "watching"
+  | "listening"
+  | "competing"
+  | "custom";
+
+export interface BotPresenceConfig {
+  mode: "auto" | "manual";
+  kind?: PresenceActivityKind;
+  text?: string;
+  updatedAt: number;
+}
+
 export interface UsageNotifyConfig {
   id: string;
   targetType: UsageNotifyTargetType;
@@ -493,4 +507,5 @@ export interface PersistedState {
   trainAlerts?: TrainAlertEntry[];
   stickyMessages?: Record<string, ChannelStickyConfig>;
   guildWelcomes?: Record<string, GuildWelcomeConfig>;
+  botPresence?: BotPresenceConfig;
 }

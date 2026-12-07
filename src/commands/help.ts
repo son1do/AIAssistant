@@ -241,7 +241,7 @@ export function buildHelpEmbed(
             "• **`/verify panel`**: ルール同意ボタン（計算クイズ認証対応）で認証ロールを付与",
             "• **`/status`**: 稼働状況・Ping・メモリ・今日/今月の使用量を表示",
             "• **`/usage now|export|notify`**: 使用量レポート・CSV 出力・定期通知を管理",
-            "• **`/admin logs|diag`**: Bot オーナー専用のログ確認＆稼働診断（ephemeral）",
+            "• **`/admin logs|diag|presence`**: Bot オーナー専用のログ確認・稼働診断・Bot ステータス表示切替（ephemeral）",
           ].join("\n"),
         },
         {

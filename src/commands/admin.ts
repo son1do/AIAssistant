@@ -12,6 +12,10 @@ import {
 import { config } from "../config.js";
 import { resolveBotOwnerIdSync } from "../discord/adminGuard.js";
 import { checkAllGuildPermissions } from "../discord/permissionCheck.js";
+import {
+  applyBotPresence,
+  PRESENCE_KIND_LABELS,
+} from "../discord/presenceManager.js";
 import { getRegisteredSchedulers } from "../discord/schedulerRegistry.js";
 import {
   listLogFiles,
@@ -22,8 +26,11 @@ import {
   getAllDigests,
   getAllReminders,
   getAllUsageNotifies,
+  getBotPresenceConfig,
   getMutedChannels,
+  setBotPresenceConfig,
 } from "../state.js";
+import type { PresenceActivityKind } from "../state/types.js";
 import { listStateBackups } from "../statePersistence.js";
 import type { SlashCommand } from "./index.js";
 
@@ -113,6 +120,42 @@ export const adminCommand: SlashCommand = {
       sub
         .setName("diag")
         .setDescription("稼働状態・メモリ・ロック・バックアップ・エラー件数を診断します"),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("presence")
+        .setDescription("Bot のステータス表示（プレイ中など）を手動固定／自動ローテーション切替します")
+        .addStringOption((option) =>
+          option
+            .setName("mode")
+            .setDescription("操作モード")
+            .addChoices(
+              { name: "set — 好きな文言に手動固定", value: "set" },
+              { name: "auto — 5分おきの自動ローテーションへ戻す", value: "auto" },
+              { name: "status — 現在の設定を確認", value: "status" },
+            )
+            .setRequired(true),
+        )
+        .addStringOption((option) =>
+          option
+            .setName("type")
+            .setDescription("表示の種類（set 時・省略時は「プレイ中」）")
+            .addChoices(
+              { name: "プレイ中 (Playing)", value: "playing" },
+              { name: "視聴中 (Watching)", value: "watching" },
+              { name: "再生中 (Listening)", value: "listening" },
+              { name: "参戦中 (Competing)", value: "competing" },
+              { name: "カスタム (Custom)", value: "custom" },
+            )
+            .setRequired(false),
+        )
+        .addStringOption((option) =>
+          option
+            .setName("text")
+            .setDescription("表示する文言（set 時に必須・最大 100 文字）")
+            .setMaxLength(100)
+            .setRequired(false),
+        ),
     ),
 
   async autocomplete(interaction: AutocompleteInteraction): Promise<void> {
@@ -141,6 +184,66 @@ export const adminCommand: SlashCommand = {
     }
 
     const sub = interaction.options.getSubcommand();
+
+    if (sub === "presence") {
+      const mode = interaction.options.getString("mode", true);
+      if (mode === "set") {
+        const rawText = interaction.options.getString("text")?.trim() ?? "";
+        if (!rawText) {
+          await interaction.reply({
+            content:
+              "⚠️ `mode: set` の場合は `text` に表示したい文言を指定してください。",
+            flags: MessageFlags.Ephemeral,
+          });
+          return;
+        }
+        const kind = (interaction.options.getString("type") ??
+          "playing") as PresenceActivityKind;
+        setBotPresenceConfig({
+          mode: "manual",
+          kind,
+          text: rawText,
+          updatedAt: Date.now(),
+        });
+        applyBotPresence(interaction.client);
+        await interaction.reply({
+          content: `✅ Bot ステータスを固定しました。\n• 種類: **${PRESENCE_KIND_LABELS[kind]}**\n• 文言: \`${rawText}\`\n（再起動後も維持されます。自動切替へ戻すには \`/admin presence mode:auto\`）`,
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
+
+      if (mode === "auto") {
+        setBotPresenceConfig({
+          mode: "auto",
+          updatedAt: Date.now(),
+        });
+        const applied = applyBotPresence(interaction.client, 0);
+        const nowText = applied
+          ? `\n• 現在の表示: **${PRESENCE_KIND_LABELS[applied.kind]}** \`${applied.text}\``
+          : "";
+        await interaction.reply({
+          content: `🔄 Bot ステータスを **5 分おきの自動ローテーション** に戻しました。${nowText}`,
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
+
+      const cfg = getBotPresenceConfig();
+      const liveActivity = interaction.client.user?.presence.activities[0];
+      const liveText = liveActivity
+        ? `\`${liveActivity.state ?? liveActivity.name}\``
+        : "未設定";
+      const modeSummary =
+        cfg.mode === "manual" && cfg.text
+          ? `🔒 **手動固定**（${PRESENCE_KIND_LABELS[cfg.kind ?? "playing"]} / \`${cfg.text}\`）`
+          : "🔄 **自動ローテーション**（5 分おきに 4 パターン切替）";
+      await interaction.reply({
+        content: `📌 **Bot ステータス設定**\n• モード: ${modeSummary}\n• 現在の表示: ${liveText}`,
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
 
     if (sub === "logs") {
       const level =

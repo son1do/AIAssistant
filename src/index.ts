@@ -57,6 +57,7 @@ import {
 import { awardCommandXp, awardMessageXp } from "./discord/rankSystem.js";
 import { startRecapScheduler } from "./discord/recapGenerator.js";
 import { startReminderScheduler } from "./discord/reminders.js";
+import { startPresenceScheduler } from "./discord/presenceManager.js";
 import { handleReplyActionButton } from "./discord/replyActions.js";
 import { handleRolePanelButton } from "./discord/rolePanel.js";
 import { startRssNotifierScheduler } from "./discord/rssNotifier.js";
@@ -160,6 +161,7 @@ client.once(Events.ClientReady, async (readyClient) => {
   startBirthdayScheduler(readyClient);
   startCountdownScheduler(readyClient);
   startRecapScheduler(readyClient);
+  startPresenceScheduler(readyClient);
   void cleanupEmptyTempVcsOnStartup(readyClient);
   logGuildPermissionSelfCheck(readyClient);
   try {

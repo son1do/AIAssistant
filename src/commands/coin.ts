@@ -7,6 +7,7 @@ import {
 } from "discord.js";
 import {
   buildCoinBalanceEmbed,
+  buildCoinGuideEmbed,
   buildCoinLeaderboardEmbed,
   buyShopTitle,
   claimDailyCoinBonus,
@@ -138,6 +139,17 @@ export const coinCommand: SlashCommand = {
             .setMinValue(10)
             .setMaxValue(2000)
             .setRequired(true),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("guide")
+        .setDescription("コインを稼ぐ手段と使う手段の一覧を表示します")
+        .addBooleanOption((opt) =>
+          opt
+            .setName("public")
+            .setDescription("チャンネル全員に公開表示する（省略時は自分のみ表示）")
+            .setRequired(false),
         ),
     ),
 
@@ -417,6 +429,20 @@ export const coinCommand: SlashCommand = {
           `${verdict}（払戻: **${res.payout!.toLocaleString()} C**）`,
           `• **現在の残高**: **${res.profile.balance.toLocaleString()} コイン**`,
         ].join("\n"),
+      });
+      return;
+    }
+
+    if (sub === "guide") {
+      const isPublic = interaction.options.getBoolean("public") ?? false;
+      const profile = getOrCreateCoinProfile(
+        interaction.guildId,
+        interaction.user.id,
+        myName,
+      );
+      await interaction.reply({
+        embeds: [buildCoinGuideEmbed(profile.balance)],
+        flags: isPublic ? undefined : MessageFlags.Ephemeral,
       });
     }
   },

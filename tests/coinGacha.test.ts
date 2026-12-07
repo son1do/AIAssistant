@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { coinCommand } from "../src/commands/coin.js";
 import {
   buildCoinBalanceEmbed,
+  buildCoinGuideEmbed,
   buildCoinLeaderboardEmbed,
   buildGachaCollectionEmbed,
   buildGachaComponents,
@@ -228,6 +229,46 @@ describe("coinManager & gacha", () => {
       assert.equal(slotMiss.tier, "miss");
       assert.equal(slotMiss.payout, 0);
       assert.equal(slotMiss.profile?.balance, 1800);
+    } finally {
+      clearGuildCoins(guildId);
+    }
+  });
+
+  it("/coin guide は稼ぐ手段と使う手段の一覧 Embed を文字数上限内で返す", async () => {
+    const guildId = `guild-coin-guide-${Date.now()}`;
+    try {
+      clearGuildCoins(guildId);
+      addGuildCoins(guildId, "u1", "Alice", 777);
+
+      const direct = buildCoinGuideEmbed(777).toJSON();
+      assert.match(direct.title ?? "", /稼ぎ方＆使い道ガイド/);
+      assert.equal(direct.fields?.length, 2);
+      for (const f of direct.fields ?? []) {
+        assert.ok(f.value.length > 0 && f.value.length <= 1024);
+      }
+
+      let replied: { embeds?: Array<{ toJSON(): { title?: string; fields?: Array<{ name: string; value: string }> } }> } | null =
+        null;
+      const mockInteraction = {
+        guildId,
+        guild: null,
+        user: { id: "u1", displayName: "Alice", username: "alice" },
+        member: { displayName: "Alice" },
+        options: {
+          getSubcommand: () => "guide",
+          getBoolean: () => false,
+        },
+        reply: async (payload: typeof replied) => {
+          replied = payload;
+        },
+      };
+      await coinCommand.execute(
+        mockInteraction as unknown as Parameters<typeof coinCommand.execute>[0],
+      );
+      assert.equal(replied?.embeds?.length, 1);
+      const json = replied!.embeds![0].toJSON();
+      assert.match(json.fields?.[0]?.value ?? "", /\/coin work/);
+      assert.match(json.fields?.[1]?.value ?? "", /\/gacha single/);
     } finally {
       clearGuildCoins(guildId);
     }

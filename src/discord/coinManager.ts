@@ -921,3 +921,43 @@ export async function handleGachaButton(
   });
   return true;
 }
+
+export function buildCoinGuideEmbed(balance?: number): EmbedBuilder {
+  const earnLines = [
+    "• **`/coin daily`** — 毎日ログイン報酬 **+100〜240 C**（連続ログインで増額）",
+    "• **`/coin work`** — 30分おきのお仕事 **+50〜150 C**（20%で大成功 **2倍**）",
+    "• **`/coin flip`** / **`/coin slot`** — コイントス（2倍）・スロット（最大 **15倍**）",
+    "• **チャット発言 / コマンド利用** — 発言 **+5〜10 C** / コマンド **+10 C**（各1分CD）",
+    "• **`/fortune`** — 毎日おみくじ連動 **+30〜200 C**（超大吉 200 C）",
+    "• **`/rank` レベルアップ** — レベルアップ時に **Lv × 25 C** 自動付与",
+    "• **`/quiz` / `/nazo`** — クイズ・謎解き正解で **+50 C**",
+    "• **`/pet` 育成** — お世話 **+15 C** / 毎日ギフト **+40〜180 C** / ミニゲーム **+10〜90 C** / 冒険 **+80〜350 C**（大成功1.5倍）/ 風邪看病 **+50 C** / 記念日 **+150〜1,500 C**",
+    "• **`/gacha` ダブり還元** — 所持済み排出で **+15〜200 C** 還元",
+  ].join("\n");
+
+  const spendLines = [
+    `• **\`/gacha single\`** (${GACHA_SINGLE_COST} C) / **\`/gacha multi\`** (${GACHA_MULTI_COST} C・SR以上確定) — 全 18 種コレクション＆UR限定称号`,
+    "• **`/coin shop` → `/coin buy`** (300〜5,000 C) — 称号を購入＆`/coin equip`で装備",
+    "• **`/pet treat`** (50 / 150 / 300 / 600 C) — ペットへ高級おやつ（全回復＆大量XP）",
+    "• **`/coin flip`** (10〜5,000 C) / **`/coin slot`** (10〜2,000 C) — 掛け金で勝負",
+    "• **`/coin pay`** — サーバーメンバーへコインを送金・プレゼント",
+  ].join("\n");
+
+  const footerText =
+    balance !== undefined
+      ? `現在の所持残高: ${balance.toLocaleString()} コイン ／ 残高詳細: /coin balance ・ 順位: /coin top`
+      : "残高確認: /coin balance ・ 富豪ランキング: /coin top";
+
+  return new EmbedBuilder()
+    .setColor(0xf1c40f)
+    .setTitle("🪙 サーバーコイン 稼ぎ方＆使い道ガイド")
+    .setDescription(
+      "普段の会話・ゲーム・ペット育成で貯めたコインを使って、ガチャや称号・高級おやつを楽しめます！",
+    )
+    .addFields(
+      { name: "💰 コインを稼ぐ手段", value: earnLines.slice(0, 1024) },
+      { name: "🛒 コインを使う手段", value: spendLines.slice(0, 1024) },
+    )
+    .setFooter({ text: footerText })
+    .setTimestamp();
+}

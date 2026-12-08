@@ -104,11 +104,13 @@ describe("local web dashboard", () => {
         client: { guilds: number; pingMs: number };
         environment: { geminiModel: string; splitByGuild: boolean };
         permissionChecks: Array<{ guildId: string; missing: string[] }>;
+        metricsHistory: Array<{ rssMb: number; heapMb: number; pingMs: number }>;
         circuitBreakers: Array<{ key: string; state: string }>;
       };
       assert.equal(ov.client.guilds, 2);
       assert.ok(ov.environment.geminiModel.length > 0);
       assert.equal(ov.permissionChecks[0]?.guildId, guildId);
+      assert.ok(ov.metricsHistory.length >= 1);
 
       // 3b) 全スラッシュコマンド一覧 API
       const cmdRes = await fetch(`${running.url}/api/commands`, {
@@ -374,6 +376,49 @@ describe("local web dashboard", () => {
       });
       assert.equal(annRes.status, 200);
       assert.deepEqual(announced, [{ channelId: "ch-ann", message: "テスト告知" }]);
+
+      // 14b) インメモリ掃除 & ブラウザからの監視新規登録 (GitHub / 天気)
+      const cleanupRes = await fetch(`${running.url}/api/ops/cleanup`, {
+        method: "POST",
+        headers: authHeaders,
+      });
+      assert.equal(cleanupRes.status, 200);
+      const cleanupData = (await cleanupRes.json()) as { totalRemoved: number };
+      assert.equal(typeof cleanupData.totalRemoved, "number");
+
+      const addGhRes = await fetch(`${running.url}/api/monitors`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "github",
+          channelId: "ch-gh-new",
+          repo: "owner/repo",
+          mode: "releases",
+        }),
+      });
+      assert.equal(addGhRes.status, 200);
+      const addedGh = (await addGhRes.json()) as { id: string };
+      const delGhRes = await fetch(
+        `${running.url}/api/monitors/github/${encodeURIComponent(addedGh.id)}`,
+        { method: "DELETE", headers: authHeaders },
+      );
+      assert.equal(delGhRes.status, 200);
+
+      const addWeatherRes = await fetch(`${running.url}/api/monitors`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "weather",
+          channelId: "ch-weather-new",
+          areaKey: "tokyo",
+        }),
+      });
+      assert.equal(addWeatherRes.status, 200);
+      const delWeatherRes = await fetch(
+        `${running.url}/api/monitors/weather/ch-weather-new`,
+        { method: "DELETE", headers: authHeaders },
+      );
+      assert.equal(delWeatherRes.status, 200);
 
       // 15) SSE (/api/events) リアルタイム配信
       const sseController = new AbortController();

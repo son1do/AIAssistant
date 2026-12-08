@@ -107,6 +107,7 @@ let logDate = "";
 let logLines = 50;
 let logQuery = "";
 let cmdQuery = "";
+let monitorCreateKind = "github";
 let gifCacheBust = Date.now();
 const state = {
   overview: null,
@@ -156,7 +157,11 @@ function updateSidebarBadges() {
   setNavBadge("badge-overview", openBreakers + permWarns > 0 ? String(openBreakers + permWarns) : "", true);
   setNavBadge("badge-logs", state.logs?.errorCount > 0 ? "ERR " + state.logs.errorCount : "", true);
   setNavBadge("badge-pets", state.pets?.active?.length ? String(state.pets.active.length) : "");
-  const monTotal = state.monitors ? Object.values(state.monitors).reduce((s, a) => s + a.length, 0) : 0;
+  const monTotal = state.monitors
+    ? Object.entries(state.monitors)
+        .filter(([k]) => k !== "weatherAreas")
+        .reduce((s, [, a]) => s + (Array.isArray(a) ? a.length : 0), 0)
+    : 0;
   setNavBadge("badge-monitors", monTotal > 0 ? String(monTotal) : "");
   const taskTotal = state.tasks ? state.tasks.reminders.length + state.tasks.digests.length + state.tasks.mutedChannels.length : 0;
   setNavBadge("badge-tasks", taskTotal > 0 ? String(taskTotal) : "");
@@ -351,6 +356,62 @@ async function sendAnnouncement() {
   alert("アナウンスを送信しました！");
 }
 
+async function runMemoryCleanup() {
+  const res = await api("/api/ops/cleanup", { method: "POST" });
+  alert(
+    "インメモリ掃除完了: 合計 " + res.totalRemoved + "件削除\\n" +
+    "(pet=" + res.petCooldowns + ", coin=" + res.coinCooldowns + ", rank=" + res.rankCooldowns + ", automod=" + res.autoModTrackers + ", reply=" + res.replyContexts + ")"
+  );
+  await refreshAll();
+}
+
+async function createMonitorEntry() {
+  const kind = monitorCreateKind;
+  const channelId = document.getElementById("mon-ch")?.value?.trim() || "";
+  if (!channelId) { alert("通知先チャンネルIDを入力してください"); return; }
+  const body = { kind, channelId };
+  if (kind === "github") {
+    body.repo = document.getElementById("mon-val")?.value?.trim() || "";
+    body.mode = document.getElementById("mon-sub")?.value || "releases";
+  } else if (kind === "rss") {
+    body.feedUrl = document.getElementById("mon-val")?.value?.trim() || "";
+    body.title = document.getElementById("mon-title")?.value?.trim() || "";
+  } else if (kind === "train") {
+    body.lineName = document.getElementById("mon-val")?.value?.trim() || "";
+    body.commuteOnly = (document.getElementById("mon-sub")?.value || "commute") === "commute";
+  } else if (kind === "weather") {
+    body.areaKey = document.getElementById("mon-area")?.value || "";
+  }
+  await api("/api/monitors", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (document.getElementById("mon-val")) document.getElementById("mon-val").value = "";
+  if (document.getElementById("mon-title")) document.getElementById("mon-title").value = "";
+  await refreshAll();
+}
+
+function buildSparklineSvg(points, color, unit) {
+  if (!points || points.length === 0) return '<div class="muted">データ収集中...</div>';
+  const w = 320, h = 84, pad = 8;
+  const vals = points.map((p) => p.v);
+  const min = Math.min(...vals);
+  const max = Math.max(...vals, min + 1);
+  const coords = vals.map((v, i) => {
+    const x = points.length === 1 ? w / 2 : pad + (i / (points.length - 1)) * (w - pad * 2);
+    const y = h - pad - ((v - min) / (max - min)) * (h - pad * 2);
+    return x.toFixed(1) + "," + y.toFixed(1);
+  });
+  const latest = vals[vals.length - 1];
+  return (
+    '<svg viewBox="0 0 ' + w + ' ' + h + '" style="width:100%;height:84px;display:block">' +
+      '<polyline fill="none" stroke="' + color + '" stroke-width="2" points="' + coords.join(" ") + '" />' +
+    '</svg>' +
+    '<div class="muted">最新: ' + latest + unit + ' / 最小: ' + min + unit + ' / 最大: ' + max + unit + ' (' + points.length + '点)</div>'
+  );
+}
+
 function renderOverview() {
   const o = state.overview;
   const cbRows = o.circuitBreakers.length === 0
@@ -366,12 +427,23 @@ function renderOverview() {
     ? '<tr><td colspan="2" class="muted">参加サーバーなし / 未取得</td></tr>'
     : o.permissionChecks.map((p) => '<tr><td>' + esc(p.guildName) + '</td><td>' + (p.missing.length === 0 ? '<span class="badge ok">✅ すべて OK</span>' : '<span class="badge open">⚠️ 不足: ' + esc(p.missing.join("・")) + '</span>') + '</td></tr>').join("");
   const env = o.environment || {};
+  const mh = o.metricsHistory || [];
+  const rssSvg = buildSparklineSvg(mh.map((p) => ({ v: p.rssMb })), "var(--accent)", " MB");
+  const heapSvg = buildSparklineSvg(mh.map((p) => ({ v: p.heapMb })), "var(--ok)", " MB");
+  const pingSvg = buildSparklineSvg(mh.map((p) => ({ v: p.pingMs })), "var(--warn)", " ms");
   return (
     '<div class="grid">' +
       '<div class="card"><div class="muted">稼働時間</div><div class="kpi">' + Math.floor(o.uptimeSec / 60) + ' 分</div></div>' +
       '<div class="card"><div class="muted">メモリ (RSS / Heap)</div><div class="kpi">' + o.memoryMb.rss + ' / ' + o.memoryMb.heapUsed + ' MB</div></div>' +
       '<div class="card"><div class="muted">参加サーバー / Ping</div><div class="kpi">' + o.client.guilds + ' / ' + o.client.pingMs + ' ms</div></div>' +
       '<div class="card"><div class="muted">稼働スケジューラ</div><div class="kpi">' + o.schedulers.length + ' 件</div></div>' +
+    '</div>' +
+    '<div class="card"><div class="row" style="justify-content:space-between"><h2>📈 リソース推移（30秒サンプリング・直近60点）</h2><button onclick="runMemoryCleanup()">🧹 今すぐインメモリ掃除</button></div>' +
+      '<div class="grid">' +
+        '<div><div class="muted">RSS メモリ</div>' + rssSvg + '</div>' +
+        '<div><div class="muted">Heap 使用量</div>' + heapSvg + '</div>' +
+        '<div><div class="muted">Discord Ping</div>' + pingSvg + '</div>' +
+      '</div>' +
     '</div>' +
     '<div class="card"><div class="row" style="justify-content:space-between"><h2>🔌 外部 API サーキットブレーカー</h2><button onclick="resetBreaker()">全リセット</button></div>' +
     '<table><thead><tr><th>キー</th><th>状態</th><th>失敗 / スキップ</th><th>直近エラー</th><th>操作</th></tr></thead><tbody>' + cbRows + '</tbody></table></div>' +
@@ -518,12 +590,48 @@ function renderCommunity() {
 
 function renderMonitors() {
   const m = state.monitors;
-  return Object.entries(m).map(([kind, items]) => {
-    const body = items.length === 0
-      ? '<tr><td colspan="4" class="muted">登録なし</td></tr>'
-      : items.map((it) => '<tr><td>' + esc(it.label) + '</td><td class="muted">' + esc(it.detail) + '</td><td class="muted">' + esc(it.channelId) + '</td><td><button class="danger" onclick="removeMonitor(\\'' + esc(kind) + '\\',\\'' + esc(it.id) + '\\')">削除</button></td></tr>').join("");
-    return '<div class="card"><h3>📡 ' + esc(kind) + ' (' + items.length + '件)</h3><table><thead><tr><th>対象</th><th>詳細</th><th>チャンネル</th><th>操作</th></tr></thead><tbody>' + body + '</tbody></table></div>';
-  }).join("");
+  const areas = m.weatherAreas || [];
+  let extraInputs = "";
+  if (monitorCreateKind === "github") {
+    extraInputs =
+      '<input id="mon-val" placeholder="owner/repo (例: facebook/react)" style="min-width:220px" />' +
+      '<select id="mon-sub"><option value="releases">リリース通知</option><option value="prs">新着PR通知</option></select>';
+  } else if (monitorCreateKind === "rss") {
+    extraInputs =
+      '<input id="mon-val" placeholder="https://example.com/feed.xml" style="min-width:240px" />' +
+      '<input id="mon-title" placeholder="表示名 (任意)" />';
+  } else if (monitorCreateKind === "train") {
+    extraInputs =
+      '<input id="mon-val" placeholder="路線名 (例: 山手線)" />' +
+      '<select id="mon-sub"><option value="commute">朝のみ (6-10時)</option><option value="allday">終日</option></select>';
+  } else {
+    extraInputs =
+      '<select id="mon-area">' + areas.map((a) => '<option value="' + esc(a.key) + '">' + esc(a.name) + '</option>').join("") + '</select>';
+  }
+
+  const formHtml =
+    '<div class="card"><h2>＋ 監視を新規登録</h2><div class="row">' +
+      '<select onchange="monitorCreateKind=this.value;render()">' +
+        '<option value="github"' + (monitorCreateKind === "github" ? " selected" : "") + '>GitHub</option>' +
+        '<option value="rss"' + (monitorCreateKind === "rss" ? " selected" : "") + '>RSS</option>' +
+        '<option value="train"' + (monitorCreateKind === "train" ? " selected" : "") + '>電車遅延</option>' +
+        '<option value="weather"' + (monitorCreateKind === "weather" ? " selected" : "") + '>天気アラート</option>' +
+      '</select>' +
+      '<input id="mon-ch" placeholder="通知先チャンネルID" />' +
+      extraInputs +
+      '<button onclick="createMonitorEntry()">＋ 登録</button>' +
+    '</div></div>';
+
+  const listsHtml = Object.entries(m)
+    .filter(([kind]) => kind !== "weatherAreas")
+    .map(([kind, items]) => {
+      const body = items.length === 0
+        ? '<tr><td colspan="4" class="muted">登録なし</td></tr>'
+        : items.map((it) => '<tr><td>' + esc(it.label) + '</td><td class="muted">' + esc(it.detail) + '</td><td class="muted">' + esc(it.channelId) + '</td><td><button class="danger" onclick="removeMonitor(\\'' + esc(kind) + '\\',\\'' + esc(it.id) + '\\')">削除</button></td></tr>').join("");
+      return '<div class="card"><h3>📡 ' + esc(kind) + ' (' + items.length + '件)</h3><table><thead><tr><th>対象</th><th>詳細</th><th>チャンネル</th><th>操作</th></tr></thead><tbody>' + body + '</tbody></table></div>';
+    }).join("");
+
+  return formHtml + listsHtml;
 }
 
 function renderTasks() {
@@ -755,7 +863,7 @@ refreshAll();
 let sseConnected = false;
 let pendingRefreshAfterEdit = false;
 
-const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "presence-text", "ann-ch", "ann-msg", "log-search", "cmd-search"]);
+const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "presence-text", "ann-ch", "ann-msg", "log-search", "cmd-search", "mon-ch", "mon-val", "mon-title"]);
 
 function scheduleAutoRefresh() {
   const activeEl = document.activeElement;

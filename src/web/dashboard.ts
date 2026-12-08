@@ -7,6 +7,7 @@ import { getRegisteredSlashCommands } from "../commands/index.js";
 import { config } from "../config.js";
 import { externalApiBreaker } from "../discord/circuitBreaker.js";
 import { GACHA_ITEMS } from "../discord/coinManager.js";
+import { runInMemoryCleanup } from "../discord/memoryCleanup.js";
 import {
   applyPetDecay,
   determinePetPersonality,
@@ -27,6 +28,7 @@ import {
   getPreviousMonthKeyFromStr,
   type UsageExportType,
 } from "../discord/usage.js";
+import { findWeatherArea, WEATHER_AREAS } from "../discord/weatherAlert.js";
 import {
   listLogFiles,
   readRecentLogLines,
@@ -80,7 +82,11 @@ import {
   removeSteamWatch,
   removeTrainAlert,
   removeWatchSubscription,
+  saveGitHubWatch,
+  saveRssSubscription,
+  saveTrainAlert,
   setBotPresenceConfig,
+  setChannelWeatherAlert,
   setUsageBudgetConfig,
   unmuteChannel,
   upsertGuildSuggestion,
@@ -546,6 +552,7 @@ function buildMonitorsResponse() {
       label: `${p.displayName} (${p.symbol})`,
       detail: `${p.targetPrice} ${p.currency} ${p.direction === "above" ? "以上" : "以下"}`,
     })),
+    weatherAreas: WEATHER_AREAS.map((a) => ({ key: a.key, name: a.name })),
   };
 }
 
@@ -984,6 +991,29 @@ export function createDashboardServer(
   }, 25_000);
   keepAliveTimer.unref();
 
+  const metricsHistory: Array<{
+    ts: number;
+    rssMb: number;
+    heapMb: number;
+    pingMs: number;
+  }> = [];
+  const sampleMetrics = () => {
+    const mem = process.memoryUsage();
+    const cs = options.getClientStats?.();
+    metricsHistory.push({
+      ts: Date.now(),
+      rssMb: Number((mem.rss / 1024 / 1024).toFixed(1)),
+      heapMb: Number((mem.heapUsed / 1024 / 1024).toFixed(1)),
+      pingMs: Math.max(0, Math.round(cs?.pingMs ?? 0)),
+    });
+    if (metricsHistory.length > 60) {
+      metricsHistory.splice(0, metricsHistory.length - 60);
+    }
+  };
+  sampleMetrics();
+  const metricsTimer = setInterval(sampleMetrics, 30_000);
+  metricsTimer.unref();
+
   const server = http.createServer(async (req, res) => {
     try {
       const method = req.method ?? "GET";
@@ -1045,6 +1075,7 @@ export function createDashboardServer(
             splitByGuild: isGuildSplitPersistenceEnabled(),
           },
           permissionChecks: clientStats.permissionChecks ?? [],
+          metricsHistory,
           schedulers: getRegisteredSchedulers(),
           circuitBreakers: externalApiBreaker.getAllStatuses(),
         });
@@ -1118,6 +1149,89 @@ export function createDashboardServer(
 
       if (method === "GET" && url.pathname === "/api/monitors") {
         sendJson(res, 200, buildMonitorsResponse());
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/monitors") {
+        const body = (await readJsonBody(req)) as {
+          kind?: string;
+          channelId?: string;
+          repo?: string;
+          mode?: "releases" | "prs";
+          feedUrl?: string;
+          title?: string;
+          lineName?: string;
+          commuteOnly?: boolean;
+          areaKey?: string;
+        };
+        const channelId = body.channelId?.trim();
+        if (!channelId) {
+          sendJson(res, 400, { error: "channelId is required" });
+          return;
+        }
+        const id = crypto.randomBytes(4).toString("hex");
+        if (body.kind === "github") {
+          const repo = body.repo?.trim();
+          if (!repo || !/^[^/\s]+\/[^/\s]+$/.test(repo)) {
+            sendJson(res, 400, { error: "repo must be owner/repo" });
+            return;
+          }
+          const mode = body.mode === "prs" ? "prs" : "releases";
+          saveGitHubWatch({ id, channelId, repo, mode, createdAt: Date.now() });
+          sendJson(res, 200, { ok: true, kind: "github", id });
+          return;
+        }
+        if (body.kind === "rss") {
+          const feedUrl = body.feedUrl?.trim();
+          if (!feedUrl || !/^https?:\/\//i.test(feedUrl)) {
+            sendJson(res, 400, { error: "valid http(s) feedUrl is required" });
+            return;
+          }
+          saveRssSubscription({
+            id,
+            channelId,
+            feedUrl,
+            title: body.title?.trim() || feedUrl,
+            summarize: true,
+            createdAt: Date.now(),
+          });
+          sendJson(res, 200, { ok: true, kind: "rss", id });
+          return;
+        }
+        if (body.kind === "train") {
+          const lineName = body.lineName?.trim();
+          if (!lineName) {
+            sendJson(res, 400, { error: "lineName is required" });
+            return;
+          }
+          saveTrainAlert({
+            id,
+            channelId,
+            userId: "dashboard",
+            lineName,
+            commuteOnly: body.commuteOnly !== false,
+            createdAt: Date.now(),
+          });
+          sendJson(res, 200, { ok: true, kind: "train", id });
+          return;
+        }
+        if (body.kind === "weather") {
+          const area = findWeatherArea(body.areaKey?.trim() ?? "");
+          if (!area) {
+            sendJson(res, 400, { error: "valid areaKey is required" });
+            return;
+          }
+          setChannelWeatherAlert({
+            channelId,
+            areaKey: area.key,
+            areaName: area.name,
+            morningReportEnabled: true,
+            morningReportHour: 7,
+          });
+          sendJson(res, 200, { ok: true, kind: "weather", id: channelId });
+          return;
+        }
+        sendJson(res, 400, { error: "Unsupported monitor kind" });
         return;
       }
 
@@ -1355,6 +1469,12 @@ export function createDashboardServer(
         return;
       }
 
+      if (method === "POST" && url.pathname === "/api/ops/cleanup") {
+        const summary = runInMemoryCleanup();
+        sendJson(res, 200, { ok: true, ...summary });
+        return;
+      }
+
       if (method === "POST" && url.pathname === "/api/ops/poll") {
         const body = (await readJsonBody(req)) as { kind?: string };
         const kind = body.kind;
@@ -1418,6 +1538,7 @@ export function createDashboardServer(
     unsubState();
     unsubBreaker();
     clearInterval(keepAliveTimer);
+    clearInterval(metricsTimer);
     if (debounceTimer) {
       clearTimeout(debounceTimer);
       debounceTimer = null;

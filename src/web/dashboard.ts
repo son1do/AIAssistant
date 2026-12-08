@@ -242,6 +242,14 @@ export interface DashboardOptions {
     description?: string;
     roles: Array<{ id: string; label?: string }>;
   }) => Promise<{ messageId: string; roleCount: number }>;
+  onPostVerifyPanel?: (input: {
+    channelId: string;
+    roleId: string;
+    title?: string;
+    description?: string;
+    challenge: boolean;
+  }) => Promise<{ messageId: string; roleName: string }>;
+  onRefreshSticky?: (channelId: string) => Promise<void>;
 }
 
 export interface RunningDashboardServer {
@@ -840,6 +848,8 @@ function buildAiSettingsResponse() {
       stickyTitle:
         mod.stickies[channelId]?.title ??
         (mod.stickies[channelId] ? "固定案内" : null),
+      stickyContent: mod.stickies[channelId]?.content ?? null,
+      stickyCooldownSec: mod.stickies[channelId]?.cooldownSec ?? null,
     };
   });
 
@@ -1268,6 +1278,9 @@ function describeDashboardAuditAction(
   }
   if (pathname === "/api/gemini/billing") {
     return { category: "コスト", label: "Gemini API 課金機能切替・自動停止設定" };
+  }
+  if (pathname === "/api/ops/verify-panel") {
+    return { category: "サーバー管理", label: "認証パネル (/verify) 投稿" };
   }
   if (pathname.startsWith("/api/ai/playground")) {
     return { category: "AI試運転", label: pathname.endsWith("/compare") ? "AI プレイグラウンド A/B 比較" : "AI プレイグラウンド実行" };
@@ -3769,6 +3782,7 @@ export function createDashboardServer(
           title?: string;
           content?: string;
           cooldownSec?: number;
+          postNow?: boolean;
         };
         const channelId = body.channelId?.trim();
         if (!channelId) {
@@ -3792,7 +3806,12 @@ export function createDashboardServer(
           cooldownSec: Math.min(300, Math.max(3, Number(body.cooldownSec) || 10)),
           updatedAt: Date.now(),
         });
-        sendJson(res, 200, { ok: true, channelId, enabled: true });
+        let postedNow = false;
+        if (body.postNow && options.onRefreshSticky) {
+          await options.onRefreshSticky(channelId);
+          postedNow = true;
+        }
+        sendJson(res, 200, { ok: true, channelId, enabled: true, postedNow });
         return;
       }
 
@@ -3974,6 +3993,41 @@ export function createDashboardServer(
         return;
       }
 
+      if (method === "POST" && url.pathname === "/api/ops/verify-panel") {
+        if (!options.onPostVerifyPanel) {
+          sendJson(res, 501, { error: "Verify panel poster is not configured" });
+          return;
+        }
+        const body = (await readJsonBody(req)) as {
+          channelId?: string;
+          roleId?: string;
+          title?: string;
+          description?: string;
+          challenge?: boolean;
+        };
+        const channelId = body.channelId?.trim();
+        const roleId = body.roleId?.trim();
+        if (!channelId || !roleId) {
+          sendJson(res, 400, { error: "channelId and roleId are required" });
+          return;
+        }
+        const result = await options.onPostVerifyPanel({
+          channelId,
+          roleId,
+          title: body.title?.trim().slice(0, 100) || undefined,
+          description: body.description?.trim().slice(0, 1500) || undefined,
+          challenge: Boolean(body.challenge),
+        });
+        sendJson(res, 200, {
+          ok: true,
+          channelId,
+          roleId,
+          messageId: result.messageId,
+          roleName: result.roleName,
+        });
+        return;
+      }
+
       if (method === "POST" && url.pathname === "/api/circuit-breaker/reset") {
         const body = (await readJsonBody(req)) as { key?: string };
         externalApiBreaker.reset(body.key?.trim() || undefined);
@@ -4031,6 +4085,8 @@ export async function startDashboardServer(
     resolveWatchTargetFn: options.resolveWatchTargetFn,
     onSuggestionUpdated: options.onSuggestionUpdated,
     onPostRolePanel: options.onPostRolePanel,
+    onPostVerifyPanel: options.onPostVerifyPanel,
+    onRefreshSticky: options.onRefreshSticky,
   });
 
   await new Promise<void>((resolve, reject) => {

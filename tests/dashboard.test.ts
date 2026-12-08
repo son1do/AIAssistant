@@ -88,6 +88,12 @@ describe("local web dashboard", () => {
       title: string;
       roleCount: number;
     }> = [];
+    const verifyPanelPosts: Array<{
+      channelId: string;
+      roleId: string;
+      challenge: boolean;
+    }> = [];
+    const stickyRefreshes: string[] = [];
     saveHistory("ch-hist-dash", [], "hi", [], "hello");
 
     clearActivityFeedForTest();
@@ -182,6 +188,13 @@ describe("local web dashboard", () => {
       onPostRolePanel: async ({ channelId, title, roles }) => {
         rolePanelPosts.push({ channelId, title, roleCount: roles.length });
         return { messageId: "msg-rp-001", roleCount: roles.length };
+      },
+      onPostVerifyPanel: async ({ channelId, roleId, challenge }) => {
+        verifyPanelPosts.push({ channelId, roleId, challenge });
+        return { messageId: "msg-vp-001", roleName: "認証済み" };
+      },
+      onRefreshSticky: async (channelId) => {
+        stickyRefreshes.push(channelId);
       },
     });
 
@@ -1228,6 +1241,29 @@ describe("local web dashboard", () => {
       assert.equal(resyncRes.status, 200);
       assert.equal(resyncCount, 1);
 
+      // 認証パネル (/verify) ビルダー投稿テスト
+      const vpBadRes = await fetch(`${running.url}/api/ops/verify-panel`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({ channelId: "ch-general" }),
+      });
+      assert.equal(vpBadRes.status, 400);
+      const vpRes = await fetch(`${running.url}/api/ops/verify-panel`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          channelId: "ch-general",
+          roleId: "role-member",
+          title: "参加ルール同意",
+          description: "マナーを守って楽しく話しましょう",
+          challenge: true,
+        }),
+      });
+      assert.equal(vpRes.status, 200);
+      assert.equal(verifyPanelPosts.length, 1);
+      assert.equal(verifyPanelPosts[0]?.roleId, "role-member");
+      assert.equal(verifyPanelPosts[0]?.challenge, true);
+
       // ロールパネルビルダー投稿テスト
       const rpRes = await fetch(`${running.url}/api/ops/role-panel`, {
         method: "POST",
@@ -1369,11 +1405,27 @@ describe("local web dashboard", () => {
               enabled: true,
               title: "案内",
               content: "ルールを守ろう",
+              cooldownSec: 25,
+              postNow: true,
             }),
           })
         ).status,
         200,
       );
+      assert.equal(stickyRefreshes.includes("ch-direct"), true);
+      const aiAfterSticky = (await (
+        await fetch(`${running.url}/api/ai-settings`, { headers: authHeaders })
+      ).json()) as {
+        channels: Array<{
+          channelId: string;
+          stickyTitle: string | null;
+          stickyContent: string | null;
+          stickyCooldownSec: number | null;
+        }>;
+      };
+      const stickyCh = aiAfterSticky.channels.find((c) => c.channelId === "ch-direct");
+      assert.equal(stickyCh?.stickyContent, "ルールを守ろう");
+      assert.equal(stickyCh?.stickyCooldownSec, 25);
       assert.equal(
         (
           await fetch(`${running.url}/api/ai-settings/sticky`, {

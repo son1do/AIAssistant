@@ -158,6 +158,13 @@ const rolePanelDraft = {
   description: "",
   items: [],
 };
+const verifyPanelDraft = {
+  channelId: "",
+  roleId: "",
+  title: "",
+  description: "",
+  challenge: false,
+};
 let gifCacheBust = Date.now();
 let playgroundRunning = false;
 let playgroundMode = "single";
@@ -1453,19 +1460,81 @@ async function setTranslateBridgeDirect() {
   await refreshAll();
 }
 
-async function saveStickyDirect(enabled) {
+function loadStickyFormForChannel() {
+  const channelId = document.getElementById("sticky-ch")?.value?.trim() || "";
+  const ch = (state.ai?.channels || []).find((c) => c.channelId === channelId);
+  const titleEl = document.getElementById("sticky-title");
+  const contentEl = document.getElementById("sticky-content");
+  const cdEl = document.getElementById("sticky-cd");
+  if (titleEl) titleEl.value = ch?.stickyTitle || "";
+  if (contentEl) contentEl.value = ch?.stickyContent || "";
+  if (cdEl) cdEl.value = String(ch?.stickyCooldownSec || 10);
+  updateStickyPreview();
+}
+
+function updateStickyPreview() {
+  const box = document.getElementById("sticky-preview-box");
+  if (!box) return;
+  const title = (document.getElementById("sticky-title")?.value || "").trim() || "このチャンネルの案内";
+  const content = (document.getElementById("sticky-content")?.value || "").replace(/\\n/g, "\\n").trim() || "ここに固定表示される案内文のプレビューが表示されます。";
+  const cd = Number(document.getElementById("sticky-cd")?.value || "10") || 10;
+  box.innerHTML =
+    '<div class="embed-preview-title">📌 ' + esc(title) + '</div>' +
+    '<div class="embed-preview-desc" style="white-space:pre-wrap">' + esc(content) + '</div>' +
+    '<div class="muted" style="margin-top:6px;font-size:0.75rem">固定案内メッセージ (/sticky) ・ 再掲クールダウン: ' + cd + '秒</div>';
+}
+
+async function saveStickyDirect(enabled, postNow = false) {
   const channelId = document.getElementById("sticky-ch")?.value?.trim() || "";
   if (!channelId) { alert("対象チャンネルを選択してください"); return; }
   const title = document.getElementById("sticky-title")?.value?.trim() || "";
   const content = document.getElementById("sticky-content")?.value?.trim() || "";
   const cooldownSec = Number(document.getElementById("sticky-cd")?.value || "10");
   if (enabled && !content) { alert("固定メッセージ本文を入力してください"); return; }
-  await api("/api/ai-settings/sticky", {
+  const res = await api("/api/ai-settings/sticky", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ channelId, enabled, title, content, cooldownSec }),
+    body: JSON.stringify({ channelId, enabled, title, content, cooldownSec, postNow: Boolean(postNow) }),
   });
+  if (postNow && res?.postedNow) {
+    alert("📌 固定メッセージを保存し、チャンネルへ即時投稿しました！");
+  }
   await refreshAll();
+}
+
+function onVerifyPanelChannelChange(chId) {
+  const prevGuild = (state.overview?.textChannels || []).find((c) => c.id === verifyPanelDraft.channelId)?.guildId || "";
+  const nextGuild = (state.overview?.textChannels || []).find((c) => c.id === chId)?.guildId || "";
+  verifyPanelDraft.channelId = chId;
+  if (prevGuild && nextGuild && prevGuild !== nextGuild) {
+    verifyPanelDraft.roleId = "";
+  }
+  render();
+}
+
+async function submitVerifyPanel() {
+  const channelId = verifyPanelDraft.channelId || document.getElementById("vp-ch")?.value?.trim() || "";
+  const roleId = verifyPanelDraft.roleId || document.getElementById("vp-role")?.value?.trim() || "";
+  const title = (document.getElementById("vp-title")?.value || verifyPanelDraft.title || "").trim();
+  const description = (document.getElementById("vp-desc")?.value || verifyPanelDraft.description || "").trim();
+  const challenge = Boolean(document.getElementById("vp-challenge")?.checked ?? verifyPanelDraft.challenge);
+  if (!channelId || !roleId) {
+    alert("投稿先チャンネルと認証ロールを選択してください");
+    return;
+  }
+  try {
+    const res = await api("/api/ops/verify-panel", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ channelId, roleId, title, description, challenge }),
+    });
+    alert("⚖️ 認証パネルを投稿しました！（付与ロール: @" + (res.roleName || roleId) + "）");
+    verifyPanelDraft.title = "";
+    verifyPanelDraft.description = "";
+    await refreshAll();
+  } catch (err) {
+    alert("認証パネル投稿エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
 }
 
 async function saveAutoModDirect(enabled) {
@@ -2432,9 +2501,22 @@ function renderAiSettings() {
       '<select id="ctrl-bridge"><option value="off">翻訳ブリッジ: OFF</option><option value="ja-en">日 ⇔ 英</option><option value="ja-ko">日 ⇔ 韓</option><option value="ja-zh">日 ⇔ 中</option><option value="en-ko">英 ⇔ 韓</option></select>' +
       '<button onclick="setTranslateBridgeDirect()">🌐 翻訳切替</button>' +
     '</div></div>' +
-    '<div class="card"><h2>📌 固定メッセージ (/sticky) 直接編集</h2>' +
-      '<div class="row" style="margin-bottom:8px">' + buildChannelPicker("sticky-ch", "チャンネルID") + '<input id="sticky-title" placeholder="タイトル (任意)" /><input id="sticky-cd" type="number" min="3" max="300" value="10" style="width:90px" title="再掲待ち秒数" /></div>' +
-      '<div class="row"><textarea id="sticky-content" rows="2" style="flex:1;min-width:260px" placeholder="チャンネル最下部に固定表示する案内文"></textarea><button onclick="saveStickyDirect(true)">💾 固定保存</button><button class="danger" onclick="saveStickyDirect(false)">解除</button></div>' +
+    '<div class="card"><h2>📌 固定メッセージ (/sticky) ビルダー＆編集</h2>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        buildChannelPicker("sticky-ch", "チャンネルID").replace('id="sticky-ch"', 'id="sticky-ch" onchange="loadStickyFormForChannel()"') +
+        '<input id="sticky-title" placeholder="タイトル (任意)" oninput="updateStickyPreview()" />' +
+        '<input id="sticky-cd" type="number" min="3" max="300" value="10" style="width:90px" title="再掲待ち秒数 (3〜300秒)" oninput="updateStickyPreview()" />' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        '<textarea id="sticky-content" rows="2" style="flex:1;min-width:260px" placeholder="チャンネル最下部に固定表示する案内文" oninput="updateStickyPreview()"></textarea>' +
+        '<button onclick="saveStickyDirect(true, false)">💾 保存</button>' +
+        '<button onclick="saveStickyDirect(true, true)">🚀 保存＆即時投稿</button>' +
+        '<button class="danger" onclick="saveStickyDirect(false, false)">解除</button>' +
+      '</div>' +
+      '<div id="sticky-preview-box" class="embed-preview" style="border-left-color:#fbbc04">' +
+        '<div class="embed-preview-title">📌 このチャンネルの案内</div>' +
+        '<div class="embed-preview-desc">チャンネルを選択すると既存の固定メッセージを読み込み、入力内容がリアルタイムでプレビューされます。</div>' +
+      '</div>' +
     '</div>' +
     '<div class="card">' +
       '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
@@ -2737,6 +2819,26 @@ function renderGuildAdmin() {
           '<div class="row" style="margin-top:8px">' + rpPreviewButtons + '</div>'
         : '') +
     '</div>';
+  const vpChPicker = buildChannelPicker("vp-ch", "投稿先チャンネル", verifyPanelDraft.channelId).replace(
+    'id="vp-ch"',
+    'id="vp-ch" onchange="onVerifyPanelChannelChange(this.value)"',
+  );
+  const vpGuildId = (state.overview?.textChannels || []).find((c) => c.id === verifyPanelDraft.channelId)?.guildId || "";
+  const vpRoles = (state.overview?.roles || []).filter((r) => !vpGuildId || r.guildId === vpGuildId);
+  const vpRolePicker =
+    vpRoles.length > 0
+      ? '<select id="vp-role" style="min-width:200px" onchange="verifyPanelDraft.roleId=this.value;render()"><option value="">認証ロールを選択...</option>' +
+          vpRoles.map((r) => '<option value="' + esc(r.id) + '"' + (r.id === verifyPanelDraft.roleId ? " selected" : "") + '>' + (vpGuildId ? "" : esc(r.guildName) + " / ") + '@' + esc(r.name) + '</option>').join("") +
+        '</select>'
+      : '<input id="vp-role" value="' + esc(verifyPanelDraft.roleId) + '" placeholder="認証ロールID" style="min-width:170px" oninput="verifyPanelDraft.roleId=this.value" />';
+  const vpSelectedRoleName = vpRoles.find((r) => r.id === verifyPanelDraft.roleId)?.name || verifyPanelDraft.roleId || "認証ロール未選択";
+  const vpPreviewHtml =
+    '<div class="embed-preview" style="border-left-color:#34a853">' +
+      '<div class="embed-preview-title">⚖️ ' + esc(verifyPanelDraft.title || "ルール同意・メンバー認証") + '</div>' +
+      '<div class="embed-preview-desc" style="white-space:pre-wrap">' + esc(verifyPanelDraft.description || "上記のサーバールールを確認し、同意いただける方は下のボタンを押してください。\\n認証が完了するとサーバー内のチャンネルへアクセスできるようになります。") + '</div>' +
+      '<div style="margin-top:8px;font-size:0.82rem"><strong>✅ 付与される認証ロール</strong><br/>@' + esc(vpSelectedRoleName) + (verifyPanelDraft.challenge ? '（かんたん計算クイズ認証付き）' : '') + '</div>' +
+      '<div class="row" style="margin-top:8px"><span style="display:inline-block;padding:5px 12px;border-radius:5px;background:#248046;color:#fff;font-size:0.78rem;font-weight:600">✅ ルールに同意して参加する</span></div>' +
+    '</div>';
   return (
     '<div class="card">' +
       '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
@@ -2787,6 +2889,21 @@ function renderGuildAdmin() {
       '</div>' +
       '<div class="row" style="margin-bottom:8px">' + rpItemChips + '</div>' +
       rpPreviewHtml +
+    '</div>' +
+    '<div class="card"><h2>⚖️ ルール同意・認証パネル (/verify) ビルダー</h2>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        vpChPicker +
+        vpRolePicker +
+        '<input id="vp-title" value="' + esc(verifyPanelDraft.title) + '" placeholder="タイトル (空=ルール同意・メンバー認証)" style="flex:1;min-width:190px" oninput="verifyPanelDraft.title=this.value" />' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        '<input id="vp-desc" value="' + esc(verifyPanelDraft.description) + '" placeholder="ルール説明文 (任意・空=既定メッセージ)" style="flex:1;min-width:240px" oninput="verifyPanelDraft.description=this.value" />' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:8px;justify-content:space-between">' +
+        '<label><input id="vp-challenge" type="checkbox" ' + (verifyPanelDraft.challenge ? "checked" : "") + ' onchange="verifyPanelDraft.challenge=this.checked;render()" /> 🧮 かんたん計算クイズ認証を付ける（スパム・Bot対策）</label>' +
+        '<button onclick="submitVerifyPanel()">🚀 認証パネルを投稿</button>' +
+      '</div>' +
+      vpPreviewHtml +
     '</div>' +
     '<div class="card"><h2>📮 意見箱 (/suggest)</h2><table><thead><tr><th>No.</th><th>内容</th><th>状態</th><th>ステータス変更</th></tr></thead><tbody>' + sugRows + '</tbody></table></div>' +
     '<div class="card"><h2>⭐ 名言集 (/quote)</h2><table><thead><tr><th>発言者</th><th>本文</th><th>星</th><th>操作</th></tr></thead><tbody>' + qRows + '</tbody></table></div>' +
@@ -2969,7 +3086,7 @@ refreshAll();
 let sseConnected = false;
 let pendingRefreshAfterEdit = false;
 
-const EDIT_INPUT_IDS = new Set(["budget-input", "ov-gemini-reason", "us-gemini-reason", "mem-ch", "mem-text", "mem-search", "mem-edit-text", "mem-copy-ch", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "audit-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "bd-uid", "bd-name", "bd-m", "bd-d", "bd-note", "bdc-hour", "cd-title", "cd-date", "cd-hour", "rem-msg", "rem-at", "dig-time", "dig-topic", "sched-edit-at", "sched-edit-content", "sched-edit-title", "sched-edit-desc", "rp-title", "rp-desc", "rp-label", "tvc-lobby", "tvc-tpl", "tvc-limit", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-model-a", "pg-model-b", "pg-tpl-name", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
+const EDIT_INPUT_IDS = new Set(["budget-input", "ov-gemini-reason", "us-gemini-reason", "mem-ch", "mem-text", "mem-search", "mem-edit-text", "mem-copy-ch", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "audit-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "bd-uid", "bd-name", "bd-m", "bd-d", "bd-note", "bdc-hour", "cd-title", "cd-date", "cd-hour", "rem-msg", "rem-at", "dig-time", "dig-topic", "sched-edit-at", "sched-edit-content", "sched-edit-title", "sched-edit-desc", "rp-title", "rp-desc", "rp-label", "vp-title", "vp-desc", "tvc-lobby", "tvc-tpl", "tvc-limit", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-model-a", "pg-model-b", "pg-tpl-name", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
 
 function isEditingInput(el) {
   if (!el || !el.id) return false;

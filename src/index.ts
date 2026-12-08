@@ -86,7 +86,12 @@ import {
 import {
   clearAllPendingStickyTimers,
   handleStickyOnMessage,
+  refreshStickyMessage,
 } from "./discord/stickyManager.js";
+import {
+  buildVerifyPanelComponents,
+  buildVerifyPanelEmbed,
+} from "./discord/verifyPanel.js";
 import {
   buildSuggestionComponents,
   buildSuggestionEmbed,
@@ -401,6 +406,63 @@ client.once(Events.ClientReady, async (readyClient) => {
         const components = buildRolePanelComponents(unique);
         const sent = await ch.send({ embeds: [embed], components });
         return { messageId: sent.id, roleCount: unique.length };
+      },
+      onPostVerifyPanel: async ({
+        channelId,
+        roleId,
+        title,
+        description,
+        challenge,
+      }) => {
+        const ch = await readyClient.channels.fetch(channelId);
+        if (!ch || !ch.isTextBased() || !("send" in ch) || !("guild" in ch)) {
+          throw new Error("送信可能なサーバーテキストチャンネルが見つかりません");
+        }
+        const guild = ch.guild;
+        const me =
+          guild.members.me ?? (await guild.members.fetchMe().catch(() => null));
+        if (!me) {
+          throw new Error("サーバー内の Bot メンバー情報を取得できませんでした");
+        }
+        const role =
+          guild.roles.cache.get(roleId) ??
+          (await guild.roles.fetch(roleId).catch(() => null));
+        if (!role) {
+          throw new Error(`認証ロール (${roleId}) がサーバー内に見つかりません`);
+        }
+        const botHighestPos = me.roles.highest.position;
+        const check = validateRoleForPanel(
+          {
+            id: role.id,
+            name: role.name,
+            guildId: guild.id,
+            managed: role.managed,
+            position: role.position,
+            hasDangerousPermissions: hasDangerousRolePermissions(role),
+          },
+          botHighestPos,
+          botHighestPos,
+          true,
+        );
+        if (!check.ok) {
+          throw new Error(check.reason);
+        }
+        const embed = buildVerifyPanelEmbed({
+          title,
+          description,
+          roleId: role.id,
+          challenge,
+        });
+        const components = buildVerifyPanelComponents(role.id, challenge);
+        const sent = await ch.send({ embeds: [embed], components });
+        return { messageId: sent.id, roleName: role.name };
+      },
+      onRefreshSticky: async (channelId) => {
+        const ch = await readyClient.channels.fetch(channelId);
+        if (!ch || !ch.isTextBased() || !("send" in ch)) {
+          throw new Error("送信可能なテキストチャンネルが見つかりません");
+        }
+        await refreshStickyMessage(ch);
       },
     })
       .then((running) => {

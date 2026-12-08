@@ -9,7 +9,11 @@
     "start:prod": "node dist/index.js",
     "build": "tsc",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/*.test.ts"
+    "lint": "biome lint src tests",
+    "format": "biome format --write src tests",
+    "format:check": "biome format src tests",
+    "test": "tsx --test tests/*.test.ts",
+    "test:coverage": "tsx --test --experimental-test-coverage tests/*.test.ts"
   },
   "dependencies": {
     "@google/genai": "^1.0.0",
@@ -17,6 +21,7 @@
     "dotenv": "^16.4.7"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
     "@types/node": "^22.0.0",
     "tsx": "^4.19.0",
     "typescript": "^5.8.0"

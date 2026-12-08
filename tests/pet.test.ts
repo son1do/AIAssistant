@@ -1406,7 +1406,7 @@ describe("petManager", () => {
       } as unknown as Parameters<typeof handlePetButton>[0]);
       assert.equal(btnHandled, true);
       assert.ok(Array.isArray(customizeReply?.components));
-      assert.equal((customizeReply?.components as unknown[]).length, 5);
+      assert.equal(Array.isArray(customizeReply?.components) ? customizeReply.components.length : 0, 5);
 
       // 3) セレクトメニューで毛色・フレームを選択すると状態保存＋既存パネル edit＋メニュー update される
       let panelEdited = 0;

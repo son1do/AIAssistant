@@ -192,8 +192,9 @@ docker compose up -d --build
 
 `.github/workflows/ci.yml` により、`main` ブランチへの `push` および Pull Request ごとに GitHub Actions で以下を自動実行します：
 
+- `npm run lint`（Biome による静的解析・未使用コード検出 / フォーマットは `npm run format`・`npm run format:check`）
 - `npm run typecheck`（TypeScript 型チェック）
-- `npm test`（ユニットテスト全件）
+- `npm run test:coverage`（ユニットテスト全件＋カバレッジ計測）
 - `npm run build`（本番ビルド確認）
 
 あわせて `.github/dependabot.yml` により、npm パッケージと GitHub Actions の更新を毎週月曜 9:00（JST）に自動 PR 化します。

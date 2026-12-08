@@ -742,9 +742,29 @@ function buildCommunityResponse(
   };
 }
 
+const monitorLastCheckMap = new Map<
+  string,
+  { checkedAt: number; checked: number; notified: number; errors: number }
+>();
+
+const MONITOR_META: Array<{
+  kind: string;
+  label: string;
+  canManualPoll: boolean;
+  breakerPrefixes: string[];
+}> = [
+  { kind: "watch", label: "🎬 YouTube / Twitch", canManualPoll: true, breakerPrefixes: ["watch:"] },
+  { kind: "github", label: "🐙 GitHub", canManualPoll: true, breakerPrefixes: ["github"] },
+  { kind: "rss", label: "📰 RSS フィード", canManualPoll: true, breakerPrefixes: ["rss"] },
+  { kind: "steam", label: "🎮 Steam セール", canManualPoll: true, breakerPrefixes: ["steam"] },
+  { kind: "weather", label: "🌤️ 天気アラート", canManualPoll: false, breakerPrefixes: ["weather"] },
+  { kind: "quake", label: "🌋 地震速報", canManualPoll: false, breakerPrefixes: ["quake"] },
+  { kind: "train", label: "🚃 電車遅延", canManualPoll: false, breakerPrefixes: ["train"] },
+  { kind: "price", label: "💹 価格アラート", canManualPoll: false, breakerPrefixes: ["price"] },
+];
+
 function buildMonitorsResponse() {
-  return {
-    watch: getAllWatchSubscriptions().map((s) => ({
+  const watch = getAllWatchSubscriptions().map((s) => ({
       id: s.id,
       channelId: s.channelId,
       platform: s.platform,
@@ -762,20 +782,20 @@ function buildMonitorsResponse() {
         s.platform === "youtube"
           ? `Shorts: ${s.includeShorts === false ? "除外" : "含む"} / 配信: ${s.includeLive === false ? "除外" : "含む"}${s.mentionRoleId ? " / ロール通知あり" : ""}`
           : `${s.isLive ? "🔴 配信中" : "⚪ オフライン"}${s.mentionRoleId ? " / ロール通知あり" : ""}`,
-    })),
-    github: getAllGitHubWatches().map((g) => ({
+    }));
+  const github = getAllGitHubWatches().map((g) => ({
       id: g.id,
       channelId: g.channelId,
       label: `${g.repo} (${g.mode})`,
       detail: g.lastItemId ?? "未同期",
-    })),
-    rss: getAllRssSubscriptions().map((r) => ({
+    }));
+  const rss = getAllRssSubscriptions().map((r) => ({
       id: r.id,
       channelId: r.channelId,
       label: r.title || r.feedUrl,
       detail: r.feedUrl,
-    })),
-    steam: getAllSteamWatches().map((s) => ({
+    }));
+  const steam = getAllSteamWatches().map((s) => ({
       id: s.id,
       channelId: s.channelId,
       label: `${s.name} (AppID: ${s.appId})`,
@@ -783,31 +803,87 @@ function buildMonitorsResponse() {
         s.lastDiscountPercent !== undefined
           ? `-${s.lastDiscountPercent}%`
           : "監視中",
-    })),
-    weather: getAllWeatherAlerts().map((w) => ({
+    }));
+  const weather = getAllWeatherAlerts().map((w) => ({
       id: w.channelId,
       channelId: w.channelId,
       label: w.areaName,
       detail: `朝予報: ${w.morningReportHour ?? 7}時`,
-    })),
-    quake: getAllQuakeAlerts().map((q) => ({
+    }));
+  const quake = getAllQuakeAlerts().map((q) => ({
       id: q.channelId,
       channelId: q.channelId,
       label: `震度${q.minScale / 10}以上`,
       detail: q.prefectureFilter || "全国",
-    })),
-    train: getAllTrainAlerts().map((t) => ({
+    }));
+  const train = getAllTrainAlerts().map((t) => ({
       id: t.id,
       channelId: t.channelId,
       label: t.lineName,
       detail: t.commuteOnly ? "朝のみ(6-10時)" : "終日",
-    })),
-    price: getAllPriceAlerts().map((p) => ({
+    }));
+  const price = getAllPriceAlerts().map((p) => ({
       id: p.id,
       channelId: p.channelId,
       label: `${p.displayName} (${p.symbol})`,
       detail: `${p.targetPrice} ${p.currency} ${p.direction === "above" ? "以上" : "以下"}`,
-    })),
+    }));
+
+  const countsByKind: Record<string, number> = {
+    watch: watch.length,
+    github: github.length,
+    rss: rss.length,
+    steam: steam.length,
+    weather: weather.length,
+    quake: quake.length,
+    train: train.length,
+    price: price.length,
+  };
+  const allBreakers = externalApiBreaker.getAllStatuses();
+  const health = MONITOR_META.map((meta) => {
+    const matched = allBreakers.filter((b) =>
+      meta.breakerPrefixes.some((p) => b.key.toLowerCase().startsWith(p)),
+    );
+    const openBreaker = matched.find((b) => b.state === "open");
+    const consecutiveFailures = matched.reduce(
+      (s, b) => s + b.consecutiveFailures,
+      0,
+    );
+    const totalSkipped = matched.reduce((s, b) => s + b.totalSkipped, 0);
+    const lastErrorMessage =
+      matched.find((b) => b.lastErrorMessage)?.lastErrorMessage ?? null;
+    const lastCheck = monitorLastCheckMap.get(meta.kind) ?? null;
+    return {
+      kind: meta.kind,
+      label: meta.label,
+      count: countsByKind[meta.kind] ?? 0,
+      canManualPoll: meta.canManualPoll,
+      breakerState: openBreaker ? "open" : "closed",
+      breakerKeys: matched.map((b) => b.key),
+      consecutiveFailures,
+      totalSkipped,
+      lastErrorMessage,
+      lastCheckAt: lastCheck?.checkedAt ?? null,
+      lastCheckSummary: lastCheck
+        ? {
+            checked: lastCheck.checked,
+            notified: lastCheck.notified,
+            errors: lastCheck.errors,
+          }
+        : null,
+    };
+  });
+
+  return {
+    watch,
+    github,
+    rss,
+    steam,
+    weather,
+    quake,
+    train,
+    price,
+    health,
     weatherAreas: WEATHER_AREAS.map((a) => ({ key: a.key, name: a.name })),
   };
 }
@@ -1689,6 +1765,9 @@ function describeDashboardAuditAction(
   }
   if (pathname === "/api/ops/poll") {
     return { category: "監視", label: "監視手動チェック実行" };
+  }
+  if (pathname === "/api/ops/poll-batch") {
+    return { category: "監視", label: "選択監視の一括テスト実行" };
   }
   if (pathname === "/api/ops/cleanup") {
     return { category: "運用", label: "インメモリ掃除実行" };
@@ -4763,7 +4842,54 @@ export function createDashboardServer(
           return;
         }
         const result = await options.onTriggerMonitorPoll(kind);
+        monitorLastCheckMap.set(kind, {
+          checkedAt: Date.now(),
+          checked: result.checked,
+          notified: result.notified,
+          errors: result.errors,
+        });
         sendJson(res, 200, { ok: true, kind, ...result });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/ops/poll-batch") {
+        if (!options.onTriggerMonitorPoll) {
+          sendJson(res, 501, { error: "Monitor poll trigger not configured" });
+          return;
+        }
+        const body = (await readJsonBody(req)) as { kinds?: unknown };
+        const allowed = new Set(["watch", "github", "rss", "steam"]);
+        const kinds = Array.isArray(body.kinds)
+          ? ([
+              ...new Set(
+                body.kinds.filter(
+                  (k): k is "watch" | "github" | "rss" | "steam" =>
+                    typeof k === "string" && allowed.has(k),
+                ),
+              ),
+            ] as Array<"watch" | "github" | "rss" | "steam">)
+          : [];
+        if (kinds.length === 0) {
+          sendJson(res, 400, { error: "kinds array is required" });
+          return;
+        }
+        const results: Array<{
+          kind: string;
+          checked: number;
+          notified: number;
+          errors: number;
+        }> = [];
+        for (const k of kinds) {
+          const r = await options.onTriggerMonitorPoll(k);
+          monitorLastCheckMap.set(k, {
+            checkedAt: Date.now(),
+            checked: r.checked,
+            notified: r.notified,
+            errors: r.errors,
+          });
+          results.push({ kind: k, ...r });
+        }
+        sendJson(res, 200, { ok: true, results });
         return;
       }
 

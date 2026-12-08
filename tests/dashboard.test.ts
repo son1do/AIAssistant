@@ -1457,6 +1457,31 @@ describe("local web dashboard", () => {
       assert.equal(pollRes.status, 200);
       assert.deepEqual(pollCalls, ["watch"]);
 
+      const batchPollRes = await fetch(`${running.url}/api/ops/poll-batch`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({ kinds: ["watch", "rss"] }),
+      });
+      assert.equal(batchPollRes.status, 200);
+      const batchJson = (await batchPollRes.json()) as {
+        ok: boolean;
+        results: Array<{ kind: string; checked: number }>;
+      };
+      assert.equal(batchJson.ok, true);
+      assert.equal(batchJson.results.length, 2);
+      const monAfterBatch = (await (
+        await fetch(`${running.url}/api/monitors`, { headers: authHeaders })
+      ).json()) as {
+        health: Array<{
+          kind: string;
+          lastCheckAt: number | null;
+          lastCheckSummary: { checked: number } | null;
+        }>;
+      };
+      assert.equal(monAfterBatch.health.length, 8);
+      const rssHealth = monAfterBatch.health.find((h) => h.kind === "rss");
+      assert.ok(rssHealth?.lastCheckAt && rssHealth.lastCheckSummary);
+
       const annRes = await fetch(`${running.url}/api/ops/announce`, {
         method: "POST",
         headers: { ...authHeaders, "Content-Type": "application/json" },

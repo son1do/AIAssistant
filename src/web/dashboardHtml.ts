@@ -347,7 +347,7 @@ function updateSidebarBadges() {
   setNavBadge("badge-pets", state.pets?.active?.length ? String(state.pets.active.length) : "");
   const monTotal = state.monitors
     ? Object.entries(state.monitors)
-        .filter(([k]) => k !== "weatherAreas")
+        .filter(([k]) => k !== "weatherAreas" && k !== "health")
         .reduce((s, [, a]) => s + (Array.isArray(a) ? a.length : 0), 0)
     : 0;
   setNavBadge("badge-monitors", monTotal > 0 ? String(monTotal) : "");
@@ -1500,6 +1500,24 @@ async function triggerPoll(kind) {
   await refreshAll();
 }
 
+async function triggerBatchPoll() {
+  const checks = [...document.querySelectorAll(".mon-health-chk:checked")].map((el) => el.value);
+  if (checks.length === 0) {
+    alert("テスト実行する監視タイプを 1 つ以上選択してください");
+    return;
+  }
+  const res = await api("/api/ops/poll-batch", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ kinds: checks }),
+  });
+  const lines = (res.results || []).map(
+    (r) => "• " + r.kind + ": 確認 " + r.checked + " / 通知 " + r.notified + " / エラー " + r.errors,
+  );
+  alert("▶️ 選択監視の一括チェック完了！\\n" + lines.join("\\n"));
+  await refreshAll();
+}
+
 async function sendAnnouncement() {
   const channelId = document.getElementById("ann-ch")?.value?.trim() || "";
   const message = document.getElementById("ann-msg")?.value?.trim() || "";
@@ -2485,6 +2503,41 @@ function renderCommunity() {
 function renderMonitors() {
   const m = state.monitors;
   const areas = m.weatherAreas || [];
+  const healthList = m.health || [];
+  const healthRows = healthList.map((h) => {
+    const statusBadge = h.breakerState === "open"
+      ? '<span class="badge open">🔴 バックオフ中</span>'
+      : '<span class="badge ok">🟢 正常</span>';
+    const failText = h.consecutiveFailures > 0 || h.totalSkipped > 0
+      ? '連続失敗 ' + h.consecutiveFailures + '回 / スキップ ' + h.totalSkipped + '回' + (h.lastErrorMessage ? '<div class="muted">' + esc(h.lastErrorMessage.slice(0, 80)) + '</div>' : '')
+      : '<span class="muted">失敗なし</span>';
+    const lastText = h.lastCheckAt
+      ? new Date(h.lastCheckAt).toLocaleTimeString("ja-JP") + (h.lastCheckSummary ? ' <span class="muted">(確認 ' + h.lastCheckSummary.checked + ' / 通知 ' + h.lastCheckSummary.notified + ' / 誤 ' + h.lastCheckSummary.errors + ')</span>' : '')
+      : '<span class="muted">未実行</span>';
+    const chk = h.canManualPoll
+      ? '<input type="checkbox" class="mon-health-chk" value="' + esc(h.kind) + '"' + (h.count > 0 ? ' checked' : '') + ' />'
+      : '<span class="muted">-</span>';
+    const actions =
+      (h.canManualPoll ? '<button type="button" onclick="triggerPoll(\\'' + esc(h.kind) + '\\')">🔄 実行</button>' : '<span class="muted">自動監視</span>') +
+      (h.breakerState === "open" && h.breakerKeys?.[0] ? ' <button type="button" onclick="resetBreaker(\\'' + esc(h.breakerKeys[0]) + '\\')">🔁 解除</button>' : '');
+    return '<tr>' +
+      '<td>' + chk + '</td>' +
+      '<td><strong>' + esc(h.label) + '</strong></td>' +
+      '<td>' + h.count + ' 件</td>' +
+      '<td>' + statusBadge + '</td>' +
+      '<td>' + failText + '</td>' +
+      '<td>' + lastText + '</td>' +
+      '<td><div class="row">' + actions + '</div></td>' +
+    '</tr>';
+  }).join("");
+  const healthHtml =
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
+        '<h2>🩺 全監視対象ヘルス一覧＆選択テスト実行</h2>' +
+        '<button type="button" onclick="triggerBatchPoll()">▶️ 選択項目を一括テスト実行</button>' +
+      '</div>' +
+      '<table><thead><tr><th>選択</th><th>監視タイプ</th><th>登録数</th><th>状態</th><th>失敗状況</th><th>最終テスト</th><th>操作</th></tr></thead><tbody>' + healthRows + '</tbody></table>' +
+    '</div>';
   let extraInputs = "";
   if (monitorCreateKind === "github") {
     extraInputs =
@@ -2601,7 +2654,7 @@ function renderMonitors() {
       return '<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:6px"><h3>📡 ' + esc(kind) + ' (' + items.length + '件)</h3>' + pollBtn + '</div><table><thead><tr><th>対象</th><th>詳細</th><th>チャンネル</th><th>操作</th></tr></thead><tbody>' + body + '</tbody></table></div>';
     }).join("");
 
-  return formHtml + listsHtml;
+  return healthHtml + formHtml + listsHtml;
 }
 
 function renderTasks() {

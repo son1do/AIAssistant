@@ -16,7 +16,7 @@
     "test:coverage": "tsx --test --experimental-test-coverage tests/*.test.ts"
   },
   "dependencies": {
-    "@google/genai": "^1.0.0",
+    "@google/genai": "^3.7.0",
     "discord.js": "^14.18.0",
     "dotenv": "^16.4.7"
   },

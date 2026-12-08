@@ -322,12 +322,22 @@ describe("local web dashboard", () => {
         topCoins: Array<{ userId: string; balance: number }>;
         topXp: Array<{ userId: string; level: number }>;
         activity14d: unknown[];
+        activityHeatmap: {
+          maxCount: number;
+          rows: Array<{
+            weekday: number;
+            label: string;
+            cells: Array<{ hour: number; count: number; intensity: number }>;
+          }>;
+        };
       };
       assert.equal(comm.topCoins[0]?.userId, "u-rich");
       assert.equal(comm.topCoins[0]?.balance, 500);
       assert.equal(comm.topXp[0]?.userId, "u-rich");
       assert.ok((comm.topXp[0]?.level ?? 0) >= 3);
       assert.equal(comm.activity14d.length, 14);
+      assert.equal(comm.activityHeatmap.rows.length, 7);
+      assert.ok(comm.activityHeatmap.rows.every((r) => r.cells.length === 24));
 
       // 6b) コイン・XP・レベルの手動付与／調整（監査メモ付き）
       const adjRes = await fetch(`${running.url}/api/community/adjust`, {

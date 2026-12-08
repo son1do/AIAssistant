@@ -89,6 +89,11 @@ export const DASHBOARD_HTML = `<!doctype html>
   .mx-btn { padding: 3px 10px; border-radius: 999px; font-size: 0.78rem; min-width: 72px; font-weight: 600; }
   .mx-on { background: rgba(63, 185, 80, .18); color: var(--ok); border-color: rgba(63, 185, 80, .5); }
   .mx-off { background: var(--card2); color: var(--muted); border-color: var(--border); }
+  .hm7-wrap { overflow-x: auto; }
+  .hm7-grid { display: grid; grid-template-columns: 30px repeat(24, minmax(18px, 1fr)); gap: 3px; align-items: center; min-width: 520px; }
+  .hm7-hdr { text-align: center; font-size: 0.66rem; color: var(--muted); }
+  .hm7-wd { font-size: 0.74rem; font-weight: 600; color: var(--muted); text-align: center; }
+  .hm7-cell { height: 22px; border-radius: 4px; border: 1px solid var(--border); font-size: 0.64rem; display: flex; align-items: center; justify-content: center; }
 </style>
 </head>
 <body>
@@ -1800,6 +1805,27 @@ function renderCommunity() {
     ? '<tr><td colspan="3" class="muted">レベル達成ロール報酬はまだ設定されていません</td></tr>'
     : rc.roleRewards.map((r) => '<tr><td><strong>Lv.' + r.level + '</strong></td><td>' + esc(getRoleLabel(r.roleId)) + '</td><td><button class="danger" onclick="removeRankRoleReward(' + r.level + ')">削除</button></td></tr>').join("");
 
+  const hm7 = c.activityHeatmap || { maxCount: 0, peak: null, rows: [] };
+  const hm7HoursHdr = '<div></div>' + Array.from({ length: 24 }, (_, h) => '<div class="hm7-hdr">' + (h % 3 === 0 ? h : '') + '</div>').join("");
+  const hm7Body = (hm7.rows || []).map((row) =>
+    '<div class="hm7-wd">' + esc(row.label) + '</div>' +
+    row.cells.map((cell) => {
+      const tip = row.label + "曜 " + String(cell.hour).padStart(2, "0") + ":00〜" + String(cell.hour).padStart(2, "0") + ":59 — " + cell.count + "件";
+      return '<div class="hm7-cell cal-lv' + cell.intensity + '" title="' + esc(tip) + '">' + (cell.count > 0 ? cell.count : "") + '</div>';
+    }).join("")
+  ).join("");
+  const hm7PeakBadge = hm7.peak
+    ? '<span class="badge ok">🔥 ピーク: ' + esc(hm7.peak.weekdayLabel) + '曜 ' + String(hm7.peak.hour).padStart(2, "0") + '時台 (' + hm7.peak.count + '件)</span>'
+    : '<span class="muted">データ収集中</span>';
+  const hm7Legend =
+    '<span class="cal-legend">少 ' +
+      '<span class="cal-swatch cal-lv0"></span>' +
+      '<span class="cal-swatch cal-lv1"></span>' +
+      '<span class="cal-swatch cal-lv2"></span>' +
+      '<span class="cal-swatch cal-lv3"></span>' +
+      '<span class="cal-swatch cal-lv4"></span> 多' +
+    '</span>';
+
   return (
     '<div class="card row"><strong>対象サーバー:</strong><select onchange="selectedGuildId=this.value;refreshAll()">' + opts + '</select><span class="muted">直近14日間 合計発言: ' + c.totalMessages14d.toLocaleString() + '件</span></div>' +
     '<div class="card"><h2>🎖️ ロール報酬（レベル達成ロール / /rank）直接編集</h2>' +
@@ -1836,6 +1862,13 @@ function renderCommunity() {
       '</div>' +
     '</div>' +
     '<div class="card"><h2>📈 直近 14 日間の日別発言アクティビティ</h2><div class="mini-bars">' + bars + '</div></div>' +
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
+        '<h2>🗓️ サーバー活性度グラフ（曜日 × 時間帯 7×24 ヒートマップ）</h2>' +
+        '<div class="row">' + hm7PeakBadge + hm7Legend + '</div>' +
+      '</div>' +
+      '<div class="hm7-wrap"><div class="hm7-grid">' + hm7HoursHdr + hm7Body + '</div></div>' +
+    '</div>' +
     '<div class="grid-2">' +
       '<div class="card"><h2>🪙 コイン富豪 Top 10</h2><table><thead><tr><th>ユーザー</th><th>所持コイン</th><th>累計獲得</th></tr></thead><tbody>' + coinRows + '</tbody></table></div>' +
       '<div class="card"><h2>⭐ XP レベル Top 10</h2><table><thead><tr><th>ユーザー</th><th>レベル</th><th>総XP</th></tr></thead><tbody>' + xpRows + '</tbody></table></div>' +

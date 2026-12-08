@@ -606,6 +606,7 @@ function buildCommunityResponse(
       knownUsers: [],
       rankConfig: null,
       activity14d: [],
+      activityHeatmap: { maxCount: 0, peak: null, rows: [] },
       totalMessages14d: 0,
     };
   }
@@ -692,6 +693,61 @@ function buildCommunityResponse(
       .sort((a, b) => a.level - b.level),
   };
 
+  // 曜日 (0=日..6=土) × 時間帯 (0..23) の 7×24 活性度ヒートマップ集計
+  const weekdayLabels = ["日", "月", "火", "水", "木", "金", "土"];
+  const matrix: number[][] = Array.from({ length: 7 }, () =>
+    Array.from({ length: 24 }, () => 0),
+  );
+  for (const [dateKey, bucket] of Object.entries(dailyMap)) {
+    const m = dateKey.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) continue;
+    const wd = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getDay();
+    for (const [hKey, cnt] of Object.entries(bucket.byHour ?? {})) {
+      const h = Number(hKey);
+      if (Number.isInteger(h) && h >= 0 && h <= 23 && cnt > 0) {
+        matrix[wd][h] += cnt;
+      }
+    }
+  }
+  let hmMaxCount = 0;
+  let peak: {
+    weekday: number;
+    weekdayLabel: string;
+    hour: number;
+    count: number;
+  } | null = null;
+  for (let wd = 0; wd < 7; wd++) {
+    for (let h = 0; h < 24; h++) {
+      const c = matrix[wd][h];
+      if (c > hmMaxCount) {
+        hmMaxCount = c;
+        peak = {
+          weekday: wd,
+          weekdayLabel: weekdayLabels[wd],
+          hour: h,
+          count: c,
+        };
+      }
+    }
+  }
+  const activityHeatmap = {
+    maxCount: hmMaxCount,
+    peak,
+    rows: weekdayLabels.map((label, wd) => ({
+      weekday: wd,
+      label,
+      cells: Array.from({ length: 24 }, (_, h) => {
+        const count = matrix[wd][h];
+        let intensity = 0;
+        if (count > 0 && hmMaxCount > 0) {
+          const ratio = count / hmMaxCount;
+          intensity = ratio >= 0.75 ? 4 : ratio >= 0.5 ? 3 : ratio >= 0.25 ? 2 : 1;
+        }
+        return { hour: h, count, intensity };
+      }),
+    })),
+  };
+
   return {
     guilds,
     selectedGuildId,
@@ -700,6 +756,7 @@ function buildCommunityResponse(
     knownUsers,
     rankConfig,
     activity14d,
+    activityHeatmap,
     totalMessages14d,
   };
 }

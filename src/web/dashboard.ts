@@ -1419,6 +1419,101 @@ function renderMonthlyReportHtml(
 </html>`;
 }
 
+function computeStateDiff(
+  currentObj: Record<string, unknown>,
+  backupObj: Record<string, unknown>,
+) {
+  const keys = [
+    ...new Set([...Object.keys(currentObj), ...Object.keys(backupObj)]),
+  ].sort();
+  const changes: Array<{
+    section: string;
+    kind: "array" | "object" | "scalar";
+    currentCount: number;
+    backupCount: number;
+    delta: number;
+    addedKeys: string[];
+    removedKeys: string[];
+    changedKeys: string[];
+  }> = [];
+  let unchangedCount = 0;
+
+  for (const key of keys) {
+    const curVal = currentObj[key];
+    const bkVal = backupObj[key];
+    if (JSON.stringify(curVal) === JSON.stringify(bkVal)) {
+      unchangedCount += 1;
+      continue;
+    }
+    if (Array.isArray(curVal) || Array.isArray(bkVal)) {
+      const curArr = Array.isArray(curVal) ? curVal : [];
+      const bkArr = Array.isArray(bkVal) ? bkVal : [];
+      changes.push({
+        section: key,
+        kind: "array",
+        currentCount: curArr.length,
+        backupCount: bkArr.length,
+        delta: bkArr.length - curArr.length,
+        addedKeys: [],
+        removedKeys: [],
+        changedKeys: [],
+      });
+    } else if (
+      (curVal && typeof curVal === "object") ||
+      (bkVal && typeof bkVal === "object")
+    ) {
+      const curRec =
+        curVal && typeof curVal === "object"
+          ? (curVal as Record<string, unknown>)
+          : {};
+      const bkRec =
+        bkVal && typeof bkVal === "object"
+          ? (bkVal as Record<string, unknown>)
+          : {};
+      const curKeys = Object.keys(curRec);
+      const bkKeys = Object.keys(bkRec);
+      const curSet = new Set(curKeys);
+      const bkSet = new Set(bkKeys);
+      const addedKeys = bkKeys.filter((k) => !curSet.has(k)).slice(0, 10);
+      const removedKeys = curKeys.filter((k) => !bkSet.has(k)).slice(0, 10);
+      const changedKeys = curKeys
+        .filter(
+          (k) =>
+            bkSet.has(k) &&
+            JSON.stringify(curRec[k]) !== JSON.stringify(bkRec[k]),
+        )
+        .slice(0, 10);
+      changes.push({
+        section: key,
+        kind: "object",
+        currentCount: curKeys.length,
+        backupCount: bkKeys.length,
+        delta: bkKeys.length - curKeys.length,
+        addedKeys,
+        removedKeys,
+        changedKeys,
+      });
+    } else {
+      changes.push({
+        section: key,
+        kind: "scalar",
+        currentCount: curVal !== undefined ? 1 : 0,
+        backupCount: bkVal !== undefined ? 1 : 0,
+        delta: (bkVal !== undefined ? 1 : 0) - (curVal !== undefined ? 1 : 0),
+        addedKeys: [],
+        removedKeys: [],
+        changedKeys: [key],
+      });
+    }
+  }
+
+  return {
+    totalChangedSections: changes.length,
+    unchangedCount,
+    changes,
+  };
+}
+
 function buildCommandsResponse() {
   return getRegisteredSlashCommands()
     .map((cmd) => {
@@ -3484,6 +3579,35 @@ export function createDashboardServer(
           "Cache-Control": "no-store",
         });
         res.end(content);
+        return;
+      }
+
+      if (method === "GET" && url.pathname === "/api/ops/backup/diff") {
+        const fileName = url.searchParams.get("file")?.trim() ?? "";
+        if (!isSafeBackupFileName(fileName)) {
+          sendJson(res, 400, { error: "Invalid backup filename" });
+          return;
+        }
+        const backupPath = path.join(STATE_BACKUP_DIR, fileName);
+        if (!fs.existsSync(backupPath)) {
+          sendJson(res, 404, { error: "Backup file not found" });
+          return;
+        }
+        flushPersistStateSync(true);
+        const currentRaw = fs.existsSync(STATE_FILE_PATH)
+          ? fs.readFileSync(STATE_FILE_PATH, "utf8")
+          : "{}";
+        const backupRaw = fs.readFileSync(backupPath, "utf8");
+        const currentObj = JSON.parse(currentRaw) as Record<string, unknown>;
+        const backupObj = JSON.parse(backupRaw) as Record<string, unknown>;
+        const diff = computeStateDiff(currentObj, backupObj);
+        sendJson(res, 200, {
+          ok: true,
+          fileName,
+          currentSizeKb: Number((Buffer.byteLength(currentRaw, "utf8") / 1024).toFixed(1)),
+          backupSizeKb: Number((Buffer.byteLength(backupRaw, "utf8") / 1024).toFixed(1)),
+          ...diff,
+        });
         return;
       }
 

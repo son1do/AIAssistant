@@ -154,6 +154,7 @@ let editingMemKey = "";
 let copyingMemKey = "";
 let matrixOnlyIncomplete = false;
 let matrixPendingEnable = null;
+let backupDiffData = null;
 const rolePanelDraft = {
   channelId: "",
   title: "",
@@ -636,8 +637,18 @@ async function restoreBackup(fileName) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ fileName }),
   });
+  backupDiffData = null;
   alert("復元しました: " + res.restoredFrom + "\\n事前退避: " + res.preRestoreBackup);
   await refreshAll();
+}
+
+async function inspectBackupDiff(fileName) {
+  try {
+    backupDiffData = await api("/api/ops/backup/diff?file=" + encodeURIComponent(fileName));
+    render();
+  } catch (err) {
+    alert("差分取得エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
 }
 
 async function saveChannelAiSettings() {
@@ -2691,7 +2702,38 @@ function renderOps() {
   const p = o.presence;
   const bkRows = o.backups.length === 0
     ? '<tr><td colspan="4" class="muted">バックアップファイルはまだありません</td></tr>'
-    : o.backups.map((b) => '<tr><td><code>' + esc(b.fileName) + '</code></td><td>' + b.sizeKb + ' KB</td><td class="muted">' + (b.mtimeMs ? new Date(b.mtimeMs).toLocaleString() : '-') + '</td><td class="row"><a href="' + withToken("/api/ops/backup/download?file=" + encodeURIComponent(b.fileName)) + '"><button type="button">📥 DL</button></a><button class="danger" onclick="restoreBackup(\\'' + esc(b.fileName) + '\\')">⏪ 復元</button></td></tr>').join("");
+    : o.backups.map((b) => '<tr><td><code>' + esc(b.fileName) + '</code></td><td>' + b.sizeKb + ' KB</td><td class="muted">' + (b.mtimeMs ? new Date(b.mtimeMs).toLocaleString() : '-') + '</td><td class="row"><button type="button" onclick="inspectBackupDiff(\\'' + esc(b.fileName) + '\\')">🔍 差分比較</button><a href="' + withToken("/api/ops/backup/download?file=" + encodeURIComponent(b.fileName)) + '"><button type="button">📥 DL</button></a><button class="danger" onclick="restoreBackup(\\'' + esc(b.fileName) + '\\')">⏪ 復元</button></td></tr>').join("");
+
+  let diffCardHtml = "";
+  if (backupDiffData) {
+    const d = backupDiffData;
+    const diffRows = d.changes.length === 0
+      ? '<tr><td colspan="4" class="muted">現在の state.json と完全に一致しています（差分なし） 🎉</td></tr>'
+      : d.changes.map((c) => {
+          const deltaBadge = c.delta > 0
+            ? '<span class="badge ok">+' + c.delta + '</span>'
+            : c.delta < 0
+              ? '<span class="badge open">' + c.delta + '</span>'
+              : '<span class="badge warn">内容変更</span>';
+          const details = [];
+          if (c.addedKeys.length > 0) details.push("+追加: " + c.addedKeys.join(", "));
+          if (c.removedKeys.length > 0) details.push("-削除: " + c.removedKeys.join(", "));
+          if (c.changedKeys.length > 0) details.push("~変更: " + c.changedKeys.join(", "));
+          return '<tr><td><code>' + esc(c.section) + '</code></td><td>' + c.currentCount + ' → ' + c.backupCount + '</td><td>' + deltaBadge + '</td><td class="muted">' + esc(details.join(" / ") || "-") + '</td></tr>';
+        }).join("");
+    diffCardHtml =
+      '<div class="card" style="border-color:var(--accent)">' +
+        '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
+          '<h2>🔍 設定差分ビューア: 現在 (' + d.currentSizeKb + ' KB) → ' + esc(d.fileName) + ' (' + d.backupSizeKb + ' KB)</h2>' +
+          '<div class="row">' +
+            '<span class="badge warn">変更 ' + d.totalChangedSections + ' セクション / 一致 ' + d.unchangedCount + '</span>' +
+            '<button class="danger" onclick="restoreBackup(\\'' + esc(d.fileName) + '\\')">⏪ この内容で復元</button>' +
+            '<button onclick="backupDiffData=null;render()">閉じる</button>' +
+          '</div>' +
+        '</div>' +
+        '<table><thead><tr><th>セクション</th><th>現在 → 復元後</th><th>増減</th><th>キー差分詳細</th></tr></thead><tbody>' + diffRows + '</tbody></table>' +
+      '</div>';
+  }
 
   return (
     '<div class="card"><h2>🎮 Bot ステータス表示 (/admin presence)</h2>' +
@@ -2727,7 +2769,8 @@ function renderOps() {
     '</div>' +
     '<div class="card"><div class="row" style="justify-content:space-between"><h2>💾 ステート＆バックアップ管理 (state.json: ' + o.stateSizeKb + ' KB)</h2><div class="row"><a href="' + withToken("/api/usage/report?format=md") + '"><button type="button">📄 今月レポート (MD)</button></a><a href="' + withToken("/api/usage/report?format=html") + '"><button type="button">🌐 今月レポート (HTML)</button></a><a href="' + withToken("/api/ops/backup/download?file=state.json") + '"><button type="button">📥 state.json DL</button></a><button onclick="runManualBackup()">💾 今すぐ手動バックアップ</button></div></div>' +
       '<table><thead><tr><th>ファイル名</th><th>サイズ</th><th>更新日時</th><th>操作</th></tr></thead><tbody>' + bkRows + '</tbody></table>' +
-    '</div>'
+    '</div>' +
+    diffCardHtml
   );
 }
 

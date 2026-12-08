@@ -1464,6 +1464,30 @@ describe("local web dashboard", () => {
 
       const bkFileName = opsData.backups[0]?.fileName;
       assert.ok(bkFileName);
+
+      // バックアップ差分比較 API
+      const diffRes = await fetch(
+        `${running.url}/api/ops/backup/diff?file=${encodeURIComponent(bkFileName)}`,
+        { headers: authHeaders },
+      );
+      assert.equal(diffRes.status, 200);
+      const diffData = (await diffRes.json()) as {
+        ok: boolean;
+        fileName: string;
+        totalChangedSections: number;
+        unchangedCount: number;
+        changes: unknown[];
+      };
+      assert.equal(diffData.ok, true);
+      assert.equal(diffData.fileName, bkFileName);
+      assert.ok(Array.isArray(diffData.changes));
+
+      const badDiffRes = await fetch(
+        `${running.url}/api/ops/backup/diff?file=..%2F.env`,
+        { headers: authHeaders },
+      );
+      assert.equal(badDiffRes.status, 400);
+
       const restoreRes = await fetch(`${running.url}/api/ops/backup/restore`, {
         method: "POST",
         headers: { ...authHeaders, "Content-Type": "application/json" },

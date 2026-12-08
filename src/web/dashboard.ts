@@ -47,6 +47,7 @@ import {
   clearUsageBudgetConfig,
   flushPersistStateSync,
   getAllActivityGuildIds,
+  getAllCommandUsageDaily,
   getAllCountdowns,
   getAllDailyUsage,
   getAllDigests,
@@ -1023,6 +1024,108 @@ function buildCommandsResponse() {
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function buildCommandAnalyticsResponse(now = new Date()) {
+  const windowDays = 30;
+  const last30Keys = new Set<string>();
+  for (let i = 0; i < windowDays; i++) {
+    const d = new Date(now.getTime() - i * 86_400_000);
+    last30Keys.add(formatLocalDateKey(d));
+  }
+
+  // 日別に commandUsageDaily と usageDaily.byFeature をマージ（同一日の二重計上を防止）
+  const perDayMap = new Map<
+    string,
+    Map<string, { count: number; tokens: number }>
+  >();
+  const ensureDayFeat = (dateKey: string, feature: string) => {
+    let dayMap = perDayMap.get(dateKey);
+    if (!dayMap) {
+      dayMap = new Map();
+      perDayMap.set(dateKey, dayMap);
+    }
+    let rec = dayMap.get(feature);
+    if (!rec) {
+      rec = { count: 0, tokens: 0 };
+      dayMap.set(feature, rec);
+    }
+    return rec;
+  };
+
+  for (const [dateKey, cmdMap] of getAllCommandUsageDaily()) {
+    if (!last30Keys.has(dateKey)) continue;
+    for (const [cmd, count] of Object.entries(cmdMap)) {
+      const rec = ensureDayFeat(dateKey, cmd);
+      rec.count = Math.max(rec.count, count);
+    }
+  }
+
+  for (const [dateKey, bucket] of getAllDailyUsage()) {
+    if (!last30Keys.has(dateKey)) continue;
+    for (const [feature, counter] of Object.entries(bucket.byFeature ?? {})) {
+      const rec = ensureDayFeat(dateKey, feature);
+      rec.count = Math.max(rec.count, counter.requests);
+      rec.tokens += counter.totalTokens;
+    }
+  }
+
+  const featureTotals = new Map<
+    string,
+    { count: number; tokens: number; lastUsedDate: string }
+  >();
+  for (const [dateKey, dayMap] of perDayMap.entries()) {
+    for (const [feature, v] of dayMap.entries()) {
+      if (v.count <= 0) continue;
+      const cur = featureTotals.get(feature);
+      if (cur) {
+        cur.count += v.count;
+        cur.tokens += v.tokens;
+        if (dateKey > cur.lastUsedDate) cur.lastUsedDate = dateKey;
+      } else {
+        featureTotals.set(feature, {
+          count: v.count,
+          tokens: v.tokens,
+          lastUsedDate: dateKey,
+        });
+      }
+    }
+  }
+
+  const featureRanking = [...featureTotals.entries()]
+    .map(([feature, v]) => ({
+      feature,
+      count: v.count,
+      tokens: v.tokens,
+      lastUsedDate: v.lastUsedDate,
+    }))
+    .sort((a, b) => b.count - a.count || a.feature.localeCompare(b.feature))
+    .slice(0, 30);
+
+  const registered = buildCommandsResponse();
+  const unusedCommands = registered
+    .filter((c) => !featureTotals.has(`/${c.name}`))
+    .map((c) => ({
+      name: c.name,
+      description: c.description,
+      subcommandCount: c.subcommands.length,
+    }));
+
+  const totalExecutions30d = [...featureTotals.values()].reduce(
+    (sum, v) => sum + v.count,
+    0,
+  );
+  const activeCommands30d = registered.length - unusedCommands.length;
+
+  return {
+    windowDays,
+    totalCommands: registered.length,
+    activeCommands30d,
+    unusedCount30d: unusedCommands.length,
+    totalExecutions30d,
+    featureRanking,
+    unusedCommands,
+  };
 }
 
 function buildOpsResponse() {
@@ -2027,6 +2130,11 @@ export function createDashboardServer(
         }
         const removed = Boolean(removeGuildQuote(scopeId, id));
         sendJson(res, removed ? 200 : 404, { ok: removed });
+        return;
+      }
+
+      if (method === "GET" && url.pathname === "/api/commands/analytics") {
+        sendJson(res, 200, buildCommandAnalyticsResponse());
         return;
       }
 

@@ -165,6 +165,7 @@ const state = {
   ai: null,
   guildadmin: null,
   commands: null,
+  commandAnalytics: null,
   ops: null,
   logs: null,
 };
@@ -297,7 +298,7 @@ async function refreshAll() {
     const logParams = new URLSearchParams({ level: logLevel, lines: String(logLines) });
     if (logDate) logParams.set("date", logDate);
 
-    const [overview, usage, pets, community, games, monitors, tasks, ai, guildadmin, commands, ops, logs] = await Promise.all([
+    const [overview, usage, pets, community, games, monitors, tasks, ai, guildadmin, commands, commandAnalytics, ops, logs] = await Promise.all([
       api("/api/overview"),
       api("/api/usage" + qMonth),
       api("/api/pets"),
@@ -308,6 +309,7 @@ async function refreshAll() {
       api("/api/ai-settings"),
       api("/api/guild-admin"),
       api("/api/commands"),
+      api("/api/commands/analytics"),
       api("/api/ops"),
       api("/api/logs?" + logParams.toString()),
     ]);
@@ -321,6 +323,7 @@ async function refreshAll() {
     state.ai = ai;
     state.guildadmin = guildadmin;
     state.commands = commands;
+    state.commandAnalytics = commandAnalytics;
     state.ops = ops;
     state.logs = logs;
     updateSidebarBadges();
@@ -1306,6 +1309,32 @@ function renderTasks() {
 
 function renderCommands() {
   const list = state.commands || [];
+  const ca = state.commandAnalytics || {
+    windowDays: 30,
+    totalCommands: list.length,
+    activeCommands30d: 0,
+    unusedCount30d: list.length,
+    totalExecutions30d: 0,
+    featureRanking: [],
+    unusedCommands: [],
+  };
+  const maxExec = Math.max(1, ...(ca.featureRanking || []).map((r) => r.count));
+  const rankRows = (ca.featureRanking || []).length === 0
+    ? '<tr><td colspan="5" class="muted">過去30日間のコマンド実行データはまだありません</td></tr>'
+    : ca.featureRanking.map((r, i) => {
+        const pct = Math.max(4, Math.round((r.count / maxExec) * 100));
+        return '<tr>' +
+          '<td>#' + (i + 1) + '</td>' +
+          '<td><code>' + esc(r.feature) + '</code></td>' +
+          '<td><strong>' + r.count.toLocaleString() + '回</strong><div class="bar-bg" style="height:6px;margin-top:3px"><div class="bar-fill" style="width:' + pct + '%"></div></div></td>' +
+          '<td class="muted">' + (r.tokens > 0 ? r.tokens.toLocaleString() + ' tok' : '-') + '</td>' +
+          '<td class="muted">' + esc(r.lastUsedDate) + '</td>' +
+        '</tr>';
+      }).join("");
+  const unusedRows = (ca.unusedCommands || []).length === 0
+    ? '<tr><td colspan="3" class="muted">30日間未使用のコマンドはありません 🎉</td></tr>'
+    : ca.unusedCommands.map((u) => '<tr><td><code>/' + esc(u.name) + '</code></td><td class="muted">' + esc(u.description) + '</td><td class="muted">' + (u.subcommandCount > 0 ? u.subcommandCount + '個' : '-') + '</td></tr>').join("");
+
   const q = cmdQuery.trim().toLowerCase();
   const filtered = !q
     ? list
@@ -1323,6 +1352,16 @@ function renderCommands() {
         return '<tr><td><code>/' + esc(c.name) + '</code></td><td>' + esc(c.description) + '</td><td>' + subs + '</td></tr>';
       }).join("");
   return (
+    '<div class="grid">' +
+      '<div class="card"><div class="muted">登録コマンド総数</div><div class="kpi">' + ca.totalCommands + ' <span class="muted">/ 100</span></div></div>' +
+      '<div class="card"><div class="muted">30日以内の稼働コマンド</div><div class="kpi">' + ca.activeCommands30d + ' 件</div></div>' +
+      '<div class="card"><div class="muted">30日間 未使用コマンド</div><div class="kpi">' + ca.unusedCount30d + ' 件</div></div>' +
+      '<div class="card"><div class="muted">30日間 総実行回数</div><div class="kpi">' + ca.totalExecutions30d.toLocaleString() + ' 回</div></div>' +
+    '</div>' +
+    '<div class="grid-2">' +
+      '<div class="card"><h2>🏆 機能・コマンド利用ランキング（過去30日間）</h2><table><thead><tr><th>順位</th><th>機能 / コマンド</th><th>実行回数</th><th>AIトークン</th><th>最終利用</th></tr></thead><tbody>' + rankRows + '</tbody></table></div>' +
+      '<div class="card"><h2>💤 30日間一度も使われていないコマンド (' + ca.unusedCount30d + '件)</h2><div style="max-height:420px;overflow:auto"><table><thead><tr><th>コマンド</th><th>説明</th><th>サブ</th></tr></thead><tbody>' + unusedRows + '</tbody></table></div></div>' +
+    '</div>' +
     '<div class="card row" style="justify-content:space-between">' +
       '<div class="row"><strong>コマンド検索:</strong><input id="cmd-search" style="min-width:260px" value="' + esc(cmdQuery) + '" placeholder="例: monitor / pet / weather / 監査" oninput="cmdQuery=this.value;render()" /></div>' +
       '<div class="muted">表示中: ' + filtered.length + ' / 全 ' + list.length + ' コマンド（Discord 上限 100）</div>' +

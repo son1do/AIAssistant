@@ -105,6 +105,7 @@ import {
   flushPersistStateSync,
   isChannelMuted,
   isGuildAdminGuardEnabled,
+  recordCommandExecution,
 } from "./state.js";
 import { runWithUsageUser } from "./usageContext.js";
 import {
@@ -359,6 +360,9 @@ client.on(Events.InteractionCreate, async (interaction) => {
   };
   await runWithUsageUser(usageUser, async () => {
     try {
+      if (interaction.isChatInputCommand()) {
+        recordCommandExecution(interaction.commandName);
+      }
       if (interaction.isAutocomplete()) {
         await dispatchAutocomplete(interaction);
         return;

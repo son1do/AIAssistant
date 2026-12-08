@@ -13,6 +13,7 @@ import type {
 // --- Gemini API 使用量・定期通知 ---
 const usageDailyStore = new Map<string, UsageBucket>();
 const usageMonthlyStore = new Map<string, UsageBucket>();
+const commandUsageDailyStore = new Map<string, Record<string, number>>();
 const usageNotifyStore = new Map<string, UsageNotifyConfig>();
 let usageBudgetConfig: UsageBudgetConfig | undefined;
 const MAX_DAILY_USAGE_DAYS = 90;
@@ -301,6 +302,36 @@ export function getAllDailyUsage(): Array<[string, UsageBucket]> {
   return [...usageDailyStore.entries()].sort(([a], [b]) => a.localeCompare(b));
 }
 
+export function recordCommandExecution(
+  commandName: string,
+  now = new Date(),
+): void {
+  const trimmed = commandName.trim();
+  if (!trimmed) return;
+  const key = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+  const dateKey = formatDateKeyLocal(now);
+  const bucket = commandUsageDailyStore.get(dateKey) ?? {};
+  bucket[key] = (bucket[key] ?? 0) + 1;
+  commandUsageDailyStore.set(dateKey, bucket);
+  if (commandUsageDailyStore.size > MAX_DAILY_USAGE_DAYS) {
+    const oldestKeys = [...commandUsageDailyStore.keys()]
+      .sort()
+      .slice(0, commandUsageDailyStore.size - MAX_DAILY_USAGE_DAYS);
+    for (const k of oldestKeys) {
+      commandUsageDailyStore.delete(k);
+    }
+  }
+  persistState();
+}
+
+export function getAllCommandUsageDaily(): Array<
+  [string, Record<string, number>]
+> {
+  return [...commandUsageDailyStore.entries()].sort(([a], [b]) =>
+    a.localeCompare(b),
+  );
+}
+
 export function getAllMonthlyUsage(): Array<[string, UsageBucket]> {
   return [...usageMonthlyStore.entries()].sort(([a], [b]) =>
     a.localeCompare(b),
@@ -369,6 +400,7 @@ registerStateSlice({
   serialize: () => ({
     usageDaily: Object.fromEntries(usageDailyStore),
     usageMonthly: Object.fromEntries(usageMonthlyStore),
+    commandUsageDaily: Object.fromEntries(commandUsageDailyStore),
     usageNotifies: Object.fromEntries(usageNotifyStore),
     ...(usageBudgetConfig ? { usageBudget: usageBudgetConfig } : {}),
   }),
@@ -552,6 +584,24 @@ registerStateSlice({
       for (const [monthKey, raw] of Object.entries(parsed.usageMonthly)) {
         const bucket = parseUsageBucket(raw);
         if (bucket) usageMonthlyStore.set(monthKey, bucket);
+      }
+    }
+
+    if (
+      parsed.commandUsageDaily &&
+      typeof parsed.commandUsageDaily === "object"
+    ) {
+      for (const [dateKey, rawMap] of Object.entries(parsed.commandUsageDaily)) {
+        if (!rawMap || typeof rawMap !== "object") continue;
+        const clean: Record<string, number> = {};
+        for (const [cmd, cnt] of Object.entries(rawMap)) {
+          if (typeof cnt === "number" && Number.isFinite(cnt) && cnt > 0) {
+            clean[cmd] = Math.floor(cnt);
+          }
+        }
+        if (Object.keys(clean).length > 0) {
+          commandUsageDailyStore.set(dateKey, clean);
+        }
       }
     }
 

@@ -17,6 +17,7 @@ import {
   clearGuildUserXpForTest,
   clearUsageBudgetConfig,
   muteChannel,
+  recordCommandExecution,
   removeGuildPet,
   removeGuildSuggestion,
   removeWatchSubscription,
@@ -658,6 +659,38 @@ describe("local web dashboard", () => {
       assert.ok(Array.isArray(gamesData.leaderboard));
       assert.ok(Array.isArray(gamesData.gachaCollections));
       assert.ok(Array.isArray(gamesData.todayFortunes));
+
+      // 14b) コマンド利用ランキング & 30日間未使用コマンド分析
+      recordCommandExecution("pet");
+      recordCommandExecution("pet");
+      recordCommandExecution("ping");
+      const cmdAnRes = await fetch(`${running.url}/api/commands/analytics`, {
+        headers: authHeaders,
+      });
+      assert.equal(cmdAnRes.status, 200);
+      const cmdAn = (await cmdAnRes.json()) as {
+        windowDays: number;
+        totalCommands: number;
+        activeCommands30d: number;
+        unusedCount30d: number;
+        totalExecutions30d: number;
+        featureRanking: Array<{ feature: string; count: number }>;
+        unusedCommands: Array<{ name: string }>;
+      };
+      assert.equal(cmdAn.windowDays, 30);
+      assert.ok(cmdAn.totalCommands > 0);
+      assert.ok(cmdAn.totalExecutions30d >= 3);
+      assert.ok(
+        cmdAn.featureRanking.some((r) => r.feature === "/pet" && r.count >= 2),
+      );
+      assert.equal(
+        cmdAn.unusedCommands.some((u) => u.name === "pet"),
+        false,
+      );
+      assert.equal(
+        cmdAn.activeCommands30d + cmdAn.unusedCount30d,
+        cmdAn.totalCommands,
+      );
 
       const clearHistRes = await fetch(`${running.url}/api/history/ch-hist-dash`, {
         method: "DELETE",

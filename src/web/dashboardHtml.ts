@@ -3652,6 +3652,31 @@ function renderOps() {
   const bkRows = o.backups.length === 0
     ? '<tr><td colspan="4" class="muted">バックアップファイルはまだありません</td></tr>'
     : o.backups.map((b) => '<tr><td><code>' + esc(b.fileName) + '</code></td><td>' + b.sizeKb + ' KB</td><td class="muted">' + (b.mtimeMs ? new Date(b.mtimeMs).toLocaleString() : '-') + '</td><td class="row"><a href="' + withToken("/api/ops/backup/download?file=" + encodeURIComponent(b.fileName)) + '"><button type="button">📥 DL</button></a><button class="danger" onclick="restoreBackup(\\'' + esc(b.fileName) + '\\')">⏪ 復元</button></td></tr>').join("");
+  const st = o.storage || {
+    totalKb: o.stateSizeKb,
+    backupsTotalKb: 0,
+    sectionCount: 0,
+    warningLevel: "ok",
+    sections: [],
+  };
+  const stBadge =
+    st.warningLevel === "high"
+      ? '<span class="badge open">🔴 肥大化警告 (5MB+)</span>'
+      : st.warningLevel === "warn"
+        ? '<span class="badge warn">🟡 容量注意 (1MB+)</span>'
+        : '<span class="badge ok">🟢 正常</span>';
+  const maxSecBytes = Math.max(1, ...(st.sections || []).map((s) => s.bytes));
+  const stRows = (st.sections || []).length === 0
+    ? '<tr><td colspan="4" class="muted">state.json に保存されているセクションデータはまだありません</td></tr>'
+    : st.sections.slice(0, 20).map((s) => {
+        const wPct = Math.max(3, Math.round((s.bytes / maxSecBytes) * 100));
+        return '<tr>' +
+          '<td><strong>' + esc(s.label) + '</strong> <span class="muted">(<code>' + esc(s.key) + '</code>)</span></td>' +
+          '<td class="muted">' + s.entryCount.toLocaleString() + ' 件</td>' +
+          '<td style="min-width:160px"><div><strong>' + s.sizeKb + ' KB</strong> <span class="muted">(' + s.sharePercent + '%)</span></div><div class="bar-bg"><div class="bar-fill ' + (s.isHeavy ? 'warn' : 'ok') + '" style="width:' + wPct + '%"></div></div></td>' +
+          '<td>' + (s.isHeavy ? '<span class="badge warn">⚠️ 大容量</span>' : '<span class="muted">-</span>') + '</td>' +
+        '</tr>';
+      }).join("");
 
   return (
     '<div class="card"><h2>🎮 Bot ステータス表示 (/admin presence)</h2>' +
@@ -3684,6 +3709,13 @@ function renderOps() {
       '</div>' +
       '<div class="row"><textarea id="ann-emb-desc" rows="3" style="flex:1;min-width:260px" placeholder="Embed 説明文（改行・Markdown対応）" oninput="updateEmbedPreview()"></textarea><button onclick="sendAnnouncement()">📤 送信 / 予約登録</button></div>' +
       '<div id="ann-preview-box" class="embed-preview"><div class="muted">Embed タイトルや説明を入力するとここに Discord 風プレビューが表示されます</div></div>' +
+    '</div>' +
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
+        '<h2>📦 state.json ストレージ容量内訳（肥大化診断）</h2>' +
+        '<div class="row">' + stBadge + '<span class="muted">全 ' + st.sectionCount + ' セクション / 合計 ' + st.totalKb + ' KB / バックアップ計 ' + st.backupsTotalKb + ' KB</span></div>' +
+      '</div>' +
+      '<table><thead><tr><th>機能データ</th><th>件数</th><th>容量 / 占有率</th><th>診断</th></tr></thead><tbody>' + stRows + '</tbody></table>' +
     '</div>' +
     '<div class="card"><div class="row" style="justify-content:space-between"><h2>💾 ステート＆バックアップ管理 (state.json: ' + o.stateSizeKb + ' KB)</h2><div class="row"><a href="' + withToken("/api/ops/backup/download?file=state.json") + '"><button type="button">📥 state.json DL</button></a><button onclick="runManualBackup()">💾 今すぐ手動バックアップ</button></div></div>' +
       '<table><thead><tr><th>ファイル名</th><th>サイズ</th><th>更新日時</th><th>操作</th></tr></thead><tbody>' + bkRows + '</tbody></table>' +
@@ -3883,6 +3915,7 @@ function buildCommandPaletteItems() {
     { cat: "機能ジャンプ", title: "📦 サーバー設定エクスポート／インポート", keywords: "guild export import clone 複製 引っ越し JSON", run: () => showTab("guildadmin") },
     { cat: "機能ジャンプ", title: "🎭 大喜利 (/ogiri) 殿堂入りギャラリー", keywords: "ogiri hof 大喜利 殿堂入り 名回答", run: () => showTab("games") },
     { cat: "機能ジャンプ", title: "⭐ 名言しきい値・📰 月間新聞・🚃 電車遅延設定", keywords: "quote recap train 名言 新聞 電車 遅延", run: () => showTab("guildadmin") },
+    { cat: "機能ジャンプ", title: "📦 state.json ストレージ容量内訳", keywords: "storage size state.json 容量 肥大化 バックアップ", run: () => showTab("ops") },
   ];
 
   const guilds = state.guildadmin?.guilds || [];

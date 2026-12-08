@@ -2055,6 +2055,126 @@ function buildCommandsResponse() {
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+const STATE_SECTION_LABELS: Record<string, string> = {
+  usageDaily: "📊 API 日別使用量",
+  usageMonthly: "📊 API 月別使用量",
+  commandUsageDaily: "📚 コマンド日別実行履歴",
+  commandUsageTotal: "📚 コマンド累計実行数",
+  usageNotifies: "🔔 使用量定期通知設定",
+  usageBudget: "💴 月間予算設定",
+  geminiBilling: "💳 Gemini API 課金制御",
+  guildActivityDaily: "📈 サーバー日別発言統計",
+  guildCoins: "🪙 コイン・ガチャ図鑑",
+  guildUserXp: "⭐ XP・レベル",
+  guildRankConfigs: "🎖️ ランク報酬設定",
+  guildPets: "🐾 ペット状態",
+  guildPetHallOfFame: "🏛️ ペット殿堂入り",
+  memories: "🧠 チャンネル記憶メモ",
+  personas: "🎭 チャンネル別ペルソナ",
+  models: "🤖 チャンネル別モデル",
+  thinkingLevels: "💭 思考レベル設定",
+  chatThreads: "🧵 専用チャットスレッド",
+  mutedChannels: "🔕 ミュートチャンネル",
+  adminGuardGuilds: "🛡️ 管理者ガード",
+  translateBridges: "🌐 翻訳ブリッジ",
+  reminders: "⏰ リマインダー",
+  digests: "📰 デイリーダイジェスト",
+  scheduledAnnouncements: "📢 予約アナウンス",
+  watchSubscriptions: "🎬 YouTube/Twitch 監視",
+  githubWatches: "🐙 GitHub 監視",
+  rssSubscriptions: "📰 RSS 購読",
+  steamWatches: "🎮 Steam セール監視",
+  weatherAlerts: "🌤️ 天気アラート",
+  priceAlerts: "💹 価格アラート",
+  quakeAlerts: "🌋 地震速報",
+  trainAlerts: "🚃 電車遅延アラート",
+  guildQuotes: "⭐ 名言集",
+  guildQuoteConfigs: "⭐ 名言しきい値設定",
+  guildSuggestions: "📮 意見箱投稿",
+  guildSuggestConfigs: "📮 意見箱設定",
+  guildEvents: "📅 イベント",
+  schedulePolls: "📆 日程調整投票",
+  guildBirthdays: "🎂 誕生日一覧",
+  guildBirthdayConfigs: "🎂 誕生日お祝い設定",
+  countdowns: "⏳ カウントダウン",
+  guildRecapConfigs: "📰 月間ハイライト新聞",
+  guildAuditLogs: "🪵 監査ログ設定",
+  guildAutoMods: "🤖 AutoMod 設定",
+  guildTempVcs: "🔊 TempVC 設定",
+  tempVcChannels: "🔊 一時VC一覧",
+  guildTicketConfigs: "🎫 チケット設定",
+  stickyMessages: "📌 固定メッセージ",
+  guildWelcomes: "👋 ウェルカム設定",
+  botPresence: "🎮 Bot ステータス設定",
+  ogiriStats: "🎭 大喜利戦績",
+  ogiriHallOfFame: "🎭 大喜利殿堂入り",
+  rankingStats: "🏆 ランキング戦績",
+  synchroStats: "🤝 シンクロ戦績",
+  dailyFortunes: "⛩️ おみくじ履歴",
+};
+
+function buildStateStorageBreakdown(backupsTotalKb: number) {
+  let totalBytes = 0;
+  let parsed: Record<string, unknown> = {};
+  try {
+    if (fs.existsSync(STATE_FILE_PATH)) {
+      const raw = fs.readFileSync(STATE_FILE_PATH, "utf8");
+      totalBytes = Buffer.byteLength(raw, "utf8");
+      const json = JSON.parse(raw) as unknown;
+      if (json && typeof json === "object" && !Array.isArray(json)) {
+        parsed = json as Record<string, unknown>;
+      }
+    }
+  } catch {
+    // ignore parse error and return empty breakdown
+  }
+
+  const rawEntries = Object.entries(parsed).map(([key, value]) => {
+    const bytes = Buffer.byteLength(JSON.stringify(value) ?? "", "utf8");
+    const entryCount = Array.isArray(value)
+      ? value.length
+      : value && typeof value === "object"
+        ? Object.keys(value as Record<string, unknown>).length
+        : 1;
+    return { key, bytes, entryCount };
+  });
+
+  const sumSectionBytes = rawEntries.reduce((s, e) => s + e.bytes, 0);
+  const denom = Math.max(1, sumSectionBytes, totalBytes);
+  const sections = rawEntries
+    .map((e) => {
+      const sizeKb = Number((e.bytes / 1024).toFixed(2));
+      const sharePercent = Math.round((e.bytes / denom) * 1000) / 10;
+      return {
+        key: e.key,
+        label: STATE_SECTION_LABELS[e.key] ?? e.key,
+        bytes: e.bytes,
+        sizeKb,
+        sharePercent,
+        entryCount: e.entryCount,
+        isHeavy: e.bytes >= 100 * 1024 || sharePercent >= 35,
+      };
+    })
+    .sort((a, b) => b.bytes - a.bytes);
+
+  const totalKb = Number((totalBytes / 1024).toFixed(1));
+  const warningLevel: "ok" | "warn" | "high" =
+    totalBytes >= 5 * 1024 * 1024
+      ? "high"
+      : totalBytes >= 1024 * 1024
+        ? "warn"
+        : "ok";
+
+  return {
+    totalBytes,
+    totalKb,
+    backupsTotalKb: Number(backupsTotalKb.toFixed(1)),
+    sectionCount: sections.length,
+    warningLevel,
+    sections,
+  };
+}
+
 function buildOpsResponse() {
   const backupPaths = listStateBackups(STATE_BACKUP_DIR);
   const backups = backupPaths.map((fp) => {
@@ -2073,13 +2193,14 @@ function buildOpsResponse() {
       mtimeMs,
     };
   });
-  const stateSizeKb = fs.existsSync(STATE_FILE_PATH)
-    ? Number((fs.statSync(STATE_FILE_PATH).size / 1024).toFixed(1))
-    : 0;
+  const backupsTotalKb = backups.reduce((s, b) => s + b.sizeKb, 0);
+  const storage = buildStateStorageBreakdown(backupsTotalKb);
+  const stateSizeKb = storage.totalKb;
 
   return {
     stateSizeKb,
     backups,
+    storage,
     presence: getBotPresenceConfig(),
   };
 }

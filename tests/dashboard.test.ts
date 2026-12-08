@@ -1381,10 +1381,21 @@ describe("local web dashboard", () => {
       const opsData = (await opsRes.json()) as {
         presence: { mode: string; text?: string };
         backups: Array<{ fileName: string }>;
+        storage: {
+          totalBytes: number;
+          totalKb: number;
+          sectionCount: number;
+          warningLevel: string;
+          sections: Array<{ key: string; bytes: number; sizeKb: number }>;
+        };
       };
       assert.equal(opsData.presence.mode, "manual");
       assert.equal(opsData.presence.text, "ダッシュボード");
       assert.ok(opsData.backups.length >= 1);
+      assert.ok(opsData.storage.totalBytes >= 0);
+      assert.ok(Array.isArray(opsData.storage.sections));
+      assert.equal(opsData.storage.sectionCount, opsData.storage.sections.length);
+      assert.ok(["ok", "warn", "high"].includes(opsData.storage.warningLevel));
 
       // 14) ゲーム・ガチャ・おみくじ API & 大喜利殿堂入りギャラリー & 会話履歴リセット & 手動チェック & アナウンス
       recordOgiriRoundStats(

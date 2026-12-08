@@ -12,8 +12,6 @@ import { akinatorCommand } from "./akinator.js";
 import { anisonCommand } from "./anison.js";
 import { appraiseCommand } from "./appraise.js";
 import { askCommand } from "./ask.js";
-import { auditCommand } from "./audit.js";
-import { automodCommand } from "./automod.js";
 import { battleCommand } from "./battle.js";
 import { birthdayCommand } from "./birthday.js";
 import { bluffCommand } from "./bluff.js";
@@ -31,8 +29,6 @@ import { digestCommand } from "./digest.js";
 import { eventCommand } from "./event.js";
 import { fortuneCommand } from "./fortune.js";
 import { gachaCommand } from "./gacha.js";
-import { githubCommand } from "./github.js";
-import { guardCommand } from "./guard.js";
 import { helpCommand } from "./help.js";
 import { insiderCommand } from "./insider.js";
 import { introCommand } from "./intro.js";
@@ -41,16 +37,14 @@ import { justoneCommand } from "./justone.js";
 import { leaderboardCommand } from "./leaderboard.js";
 import { lovestoryCommand } from "./lovestory.js";
 import { memoryCommand } from "./memory.js";
+import { modCommand } from "./mod.js";
 import { modelCommand } from "./model.js";
-import { muteCommand } from "./mute.js";
+import { monitorCommand } from "./monitor.js";
 import { nazoCommand } from "./nazo.js";
 import { ogiriCommand } from "./ogiri.js";
 import { personaCommand } from "./persona.js";
 import { petCommand } from "./pet.js";
-import { priceCommand } from "./price.js";
 import { profileCommand } from "./profile.js";
-import { purgeCommand } from "./purge.js";
-import { quakeCommand } from "./quake.js";
 import { quizCommand } from "./quiz.js";
 import { quoteCommand } from "./quote.js";
 import { rankCommand } from "./rank.js";
@@ -60,12 +54,10 @@ import { remindCommand } from "./remind.js";
 import { resetCommand } from "./reset.js";
 import { rolepanelCommand } from "./rolepanel.js";
 import { rpgCommand } from "./rpg.js";
-import { rssCommand } from "./rss.js";
 import { scheduleCommand } from "./schedule.js";
 import { searchCommand } from "./search.js";
 import { statsCommand } from "./stats.js";
 import { statusCommand } from "./status.js";
-import { steamCommand } from "./steam.js";
 import { stickyCommand } from "./sticky.js";
 import { suggestCommand } from "./suggest.js";
 import { summarizeCommand } from "./summarize.js";
@@ -76,7 +68,6 @@ import { tempvcCommand } from "./tempvc.js";
 import { thinkingCommand } from "./thinking.js";
 import { threadCommand } from "./thread.js";
 import { ticketCommand } from "./ticket.js";
-import { trainCommand } from "./train.js";
 import { translateBridgeCommand } from "./translateBridge.js";
 import { tripCommand } from "./trip.js";
 import { turingCommand } from "./turing.js";
@@ -84,8 +75,6 @@ import { turtleCommand } from "./turtle.js";
 import { urlCommand } from "./url.js";
 import { usageCommand } from "./usage.js";
 import { verifyCommand } from "./verify.js";
-import { watchCommand } from "./watch.js";
-import { weatherCommand } from "./weather.js";
 import { welcomeCommand } from "./welcome.js";
 import { wordwolfCommand } from "./wordwolf.js";
 import { ytCommand } from "./yt.js";
@@ -107,14 +96,10 @@ const commandList: SlashCommand[] = [
   thinkingCommand,
   modelCommand,
   memoryCommand,
-  muteCommand,
-  guardCommand,
+  modCommand,
   rolepanelCommand,
-  auditCommand,
-  automodCommand,
   tempvcCommand,
   ticketCommand,
-  purgeCommand,
   stickyCommand,
   welcomeCommand,
   verifyCommand,
@@ -161,14 +146,7 @@ const commandList: SlashCommand[] = [
   countdownCommand,
   remindCommand,
   digestCommand,
-  watchCommand,
-  githubCommand,
-  rssCommand,
-  steamCommand,
-  weatherCommand,
-  quakeCommand,
-  trainCommand,
-  priceCommand,
+  monitorCommand,
   resetCommand,
   statsCommand,
   statusCommand,
@@ -176,6 +154,10 @@ const commandList: SlashCommand[] = [
   adminCommand,
   helpCommand,
 ];
+
+export function getRegisteredSlashCommands(): readonly SlashCommand[] {
+  return commandList;
+}
 
 const commandMap = new Map<string, SlashCommand>(
   commandList.map((cmd) => [cmd.data.name, cmd]),

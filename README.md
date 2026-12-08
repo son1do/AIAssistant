@@ -16,14 +16,14 @@ Discord上で Google Gemini に問い合わせできる Bot です（TypeScript 
   - `/thinking [level:<low/medium/high>]` — このチャンネルの思考レベルを切り替え（未指定で現在の設定を表示）
   - `/model [preset:<モデル>] [custom:<モデルID>]` — このチャンネルの Gemini モデルを切り替え（未指定で現在の設定を表示）
   - `/memory add|list|remove|clear` — このチャンネルの前提知識・共通メモを記憶し、普段の会話や `/ask` に自動反映
-  - `/mute on|off|list` — 指定チャンネルでの Bot 反応（会話・リアクション翻訳・スラッシュコマンド）をミュート／解除（チャンネル管理権限）
-  - `/guard on|off|status` — 設定系コマンド（`/usage`・`/model`・`/persona`・`/thinking`・`/digest set|off`・`/memory clear`・`/reset`）をサーバー管理者または Bot オーナー限定に切り替え
+  - `/mod mute on|off|list` — 指定チャンネルでの Bot 反応（会話・リアクション翻訳・スラッシュコマンド）をミュート／解除（チャンネル管理権限）
+  - `/mod guard on|off|status` — 設定系コマンド（`/usage`・`/model`・`/persona`・`/thinking`・`/digest set|off`・`/memory clear`・`/reset`）をサーバー管理者または Bot オーナー限定に切り替え
   - `/rolepanel create title:<タイトル> role1:<ロール> [role2..5] [description]` — ボタン 1 つでメンバー自身がロールを付け外しできるロール付与パネルを作成（管理者権限ロールや Bot より上位ロールの誤設定防止チェック付き・要 `Manage Roles` 権限）
-  - `/audit set|status|off` — サーバー内のメッセージ削除・編集履歴を指定の管理チャンネルへメンション通知なしで静かに記録（要 `Manage Server` 権限）
-  - `/automod on|status|off` — 短時間の大量連投スパムや外部 Discord 招待リンクを自動検知して警告（自動削除 ON/OFF・しきい値調整・`/audit` 連携対応・要 `Manage Server` 権限）
+  - `/mod audit set|status|off` — サーバー内のメッセージ削除・編集履歴を指定の管理チャンネルへメンション通知なしで静かに記録（要 `Manage Server` 権限）
+  - `/mod automod on|status|off` — 短時間の大量連投スパムや外部 Discord 招待リンクを自動検知して警告（自動削除 ON/OFF・しきい値調整・`/mod audit` 連携対応・要 `Manage Server` 権限）
   - `/tempvc setup|status|off` — 「➕ 部屋を作る」ロビー VC に入室すると一時ボイスチャンネルを自動作成して移動し、全員退出したら自動削除する Join-to-Create 機能（部屋名テンプレート・人数上限・再起動時クリーンアップ対応・要 `Manage Channels` 権限）
-  - `/ticket panel|status` — ボタンを押すと本人と管理者だけが見える専用プライベートスレッドを自動作成し、解決後に「閉じる」ボタンで会話ログ（`.txt`）を自動保存＆ロック・アーカイブする問い合わせ・目安箱機能（担当ロール指定・ログチャンネル／`/audit` 連携対応）
-  - `/purge count:<件数> [user] [bots_only] [contains]` — 指定件数・特定ユーザー・Bot 投稿のみ・キーワード一致のメッセージを一括削除（ピン留め自動保護・14日超スキップ・`/audit` 連動・要 `Manage Messages` 権限）
+  - `/ticket panel|status` — ボタンを押すと本人と管理者だけが見える専用プライベートスレッドを自動作成し、解決後に「閉じる」ボタンで会話ログ（`.txt`）を自動保存＆ロック・アーカイブする問い合わせ・目安箱機能（担当ロール指定・ログチャンネル／`/mod audit` 連携対応）
+  - `/mod purge count:<件数> [user] [bots_only] [contains]` — 指定件数・特定ユーザー・Bot 投稿のみ・キーワード一致のメッセージを一括削除（ピン留め自動保護・14日超スキップ・`/mod audit` 連動・要 `Manage Messages` 権限）
   - `/sticky set|status|off` — 会話が流れても常にチャンネル最下部へ案内メッセージを自動再掲して固定表示するスティッキー機能（連続発言時のデバウンス待ち時間設定・古い固定メッセージ自動削除対応）
   - `/welcome set|test|status|off` — 新規メンバー参加時の自動ウェルカム挨拶（`{user}` / `{server}` / `{memberCount}` テンプレート対応）・初期ロール自動付与・退出メッセージ通知（要 `SERVER MEMBERS INTENT` 有効化）
   - `/verify panel role:<認証ロール> [title] [description] [challenge]` — `#ルール` チャンネル等に「✅ ルールに同意して参加」ボタンを設置し、同意したメンバーだけに認証ロールを付与（スパム Bot 対策の計算クイズ認証モード・権限昇格防止チェック付き・要 `Manage Roles` 権限）
@@ -64,14 +64,14 @@ Discord上で Google Gemini に問い合わせできる Bot です（TypeScript 
   - `/insider start|cancel` — インサイダーゲーム（専用スレッド・AI がマスター役で全員が庶民/インサイダーとして参加）
   - `/remind add|list|cancel` — 単発（`30m`, `21:00`, `12/01 09:00` 等）および繰り返し（`毎日 22:00`, `毎週月曜 09:00`, `毎月25日` または `repeat` オプション）でメンション通知
   - `/digest set|status|now|off` — 毎日指定時刻（例: `08:00`）に Google 検索で最新ニュース・天気を自動投稿
-  - `/watch add|list|remove|check` — YouTube チャンネルの新着動画／配信、Twitch の配信開始を 3 分おきに自動チェックして通知（YouTube Shorts 通知 ON/OFF 選択対応・追加 API キー不要・ロールメンション対応）
-  - `/github add|list|remove|check` — GitHub リポジトリの最新リリース（タグ）または新着 PR を 10 分おきに自動通知（Webhook 不要・任意の `GITHUB_TOKEN` でプライベートリポジトリにも対応）
-  - `/rss add|list|remove|check` — 公式ブログ・ゲームパッチノート・note・Zenn・Qiita などの RSS / Atom フィード（トップ URL からの自動検出対応）を 10 分おきに監視し、新着記事を AI 3 行要約付きで自動通知
-  - `/steam check|watch|list|remove|poll` — Steam ゲームの日本円価格・割引率の確認、およびセール開始・最安値更新・100% OFF 無料配布の 30 分おき自動通知（ゲーム名検索・URL・AppID 対応・API キー不要）
-  - `/weather now|alert-set|alert-status|alert-off` — 指定地域の現在天気・最高/最低気温・朝〜夜の 1 日傘予報・直近 3 時間の雨雲接近・気象庁警報の確認、および**毎朝の 1 日傘予報（既定 7 時・変更可）**＋ 15 分おきの自動アラート通知（API キー不要）
-  - `/quake latest|alert-set|alert-status|alert-off` — P2P地震情報／気象庁から最新地震の確認および震度しきい値・都道府県フィルタ付きリアルタイム地震速報通知（30 秒おき監視・津波情報表示・API キー不要）
-  - `/train now|alert-add|alert-list|alert-remove` — 指定路線（または全国）の電車遅延・運転見合わせ確認と、朝の通勤時間帯（6:00〜10:00・終日切替可）の異常発生時のみ自動通知（10 分おき監視・API キー不要）
-  - `/price now|alert-add|alert-list|alert-remove` — 為替（ドル円等）・日本株・米国株・仮想通貨（BTC/ETH 等）の現在価格確認と目標価格到達アラート（5 分おき監視・API キー不要）
+  - `/monitor watch add|list|remove|check` — YouTube チャンネルの新着動画／配信、Twitch の配信開始を 3 分おきに自動チェックして通知（YouTube Shorts 通知 ON/OFF 選択対応・追加 API キー不要・ロールメンション対応）
+  - `/monitor github add|list|remove|check` — GitHub リポジトリの最新リリース（タグ）または新着 PR を 10 分おきに自動通知（Webhook 不要・任意の `GITHUB_TOKEN` でプライベートリポジトリにも対応）
+  - `/monitor rss add|list|remove|check` — 公式ブログ・ゲームパッチノート・note・Zenn・Qiita などの RSS / Atom フィード（トップ URL からの自動検出対応）を 10 分おきに監視し、新着記事を AI 3 行要約付きで自動通知
+  - `/monitor steam check|watch|list|remove|poll` — Steam ゲームの日本円価格・割引率の確認、およびセール開始・最安値更新・100% OFF 無料配布の 30 分おき自動通知（ゲーム名検索・URL・AppID 対応・API キー不要）
+  - `/monitor weather now|alert-set|alert-status|alert-off` — 指定地域の現在天気・最高/最低気温・朝〜夜の 1 日傘予報・直近 3 時間の雨雲接近・気象庁警報の確認、および**毎朝の 1 日傘予報（既定 7 時・変更可）**＋ 15 分おきの自動アラート通知（API キー不要）
+  - `/monitor quake latest|alert-set|alert-status|alert-off` — P2P地震情報／気象庁から最新地震の確認および震度しきい値・都道府県フィルタ付きリアルタイム地震速報通知（30 秒おき監視・津波情報表示・API キー不要）
+  - `/monitor train now|alert-add|alert-list|alert-remove` — 指定路線（または全国）の電車遅延・運転見合わせ確認と、朝の通勤時間帯（6:00〜10:00・終日切替可）の異常発生時のみ自動通知（10 分おき監視・API キー不要）
+  - `/monitor price now|alert-add|alert-list|alert-remove` — 為替（ドル円等）・日本株・米国株・仮想通貨（BTC/ETH 等）の現在価格確認と目標価格到達アラート（5 分おき監視・API キー不要）
   - `/reset` — そのチャンネル / スレッドの会話履歴をリセット
   - `/stats [period] [public]` — サーバー統計ダッシュボード（過去 7 日／30 日のチャンネル別発言数 Top 6・3 時間ごとのアクティブ時間帯・日別盛り上がり推移グラフ＆スパークライン・前期比・アクティブメンバー Top 5・7日/30日切替ボタン付き）
   - `/status` — Bot の稼働時間・Ping・メモリ使用量・Gemini API の今日／今月の使用量（トークン数・モデル別・概算コスト）を表示

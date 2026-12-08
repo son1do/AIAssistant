@@ -196,15 +196,17 @@ client.on(Events.InteractionCreate, async (interaction) => {
         return;
       }
       if (interaction.isChatInputCommand()) {
-        if (
-          interaction.commandName !== "mute" &&
-          interaction.commandName !== "guard" &&
-          interaction.commandName !== "admin" &&
-          isChannelMuted(interaction.channelId)
-        ) {
+        const subcommandGroup = interaction.options.getSubcommandGroup(false);
+        const isMuteBypassCommand =
+          interaction.commandName === "mute" ||
+          interaction.commandName === "guard" ||
+          interaction.commandName === "admin" ||
+          (interaction.commandName === "mod" &&
+            (subcommandGroup === "mute" || subcommandGroup === "guard"));
+        if (!isMuteBypassCommand && isChannelMuted(interaction.channelId)) {
           await interaction.reply({
             content:
-              "🔕 このチャンネルは現在 Bot ミュート中です（解除するには `/mute off` を実行してください）。",
+              "🔕 このチャンネルは現在 Bot ミュート中です（解除するには `/mod mute off` を実行してください）。",
             flags: MessageFlags.Ephemeral,
           });
           return;

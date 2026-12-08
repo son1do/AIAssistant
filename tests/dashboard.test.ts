@@ -96,6 +96,11 @@ describe("local web dashboard", () => {
       challenge: boolean;
     }> = [];
     const stickyRefreshes: string[] = [];
+    const welcomeTests: Array<{
+      channelId: string;
+      welcomeMessage?: string;
+      sendLeave: boolean;
+    }> = [];
     saveHistory("ch-hist-dash", [], "hi", [], "hello");
 
     clearActivityFeedForTest();
@@ -197,6 +202,10 @@ describe("local web dashboard", () => {
       },
       onRefreshSticky: async (channelId) => {
         stickyRefreshes.push(channelId);
+      },
+      onTestWelcome: async ({ channelId, welcomeMessage, sendLeave }) => {
+        welcomeTests.push({ channelId, welcomeMessage, sendLeave });
+        return { messageId: "msg-wel-001", embedCount: sendLeave ? 2 : 1 };
       },
     });
 
@@ -1466,6 +1475,25 @@ describe("local web dashboard", () => {
       assert.equal(resyncCount, 1);
 
       // 認証パネル (/verify) ビルダー投稿テスト
+      const welTestBad = await fetch(`${running.url}/api/guild-admin/welcome/test`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      assert.equal(welTestBad.status, 400);
+      const welTestRes = await fetch(`${running.url}/api/guild-admin/welcome/test`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          channelId: "ch-welcome",
+          welcomeMessage: "ようこそ {user} さん！{server} へ！",
+          sendLeave: true,
+        }),
+      });
+      assert.equal(welTestRes.status, 200);
+      assert.equal(welcomeTests.length, 1);
+      assert.equal(welcomeTests[0]?.channelId, "ch-welcome");
+      assert.equal(welcomeTests[0]?.sendLeave, true);
       const vpBadRes = await fetch(`${running.url}/api/ops/verify-panel`, {
         method: "POST",
         headers: { ...authHeaders, "Content-Type": "application/json" },

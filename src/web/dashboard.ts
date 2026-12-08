@@ -264,6 +264,12 @@ export interface DashboardOptions {
     challenge: boolean;
   }) => Promise<{ messageId: string; roleName: string }>;
   onRefreshSticky?: (channelId: string) => Promise<void>;
+  onTestWelcome?: (input: {
+    channelId: string;
+    welcomeMessage?: string;
+    leaveMessage?: string;
+    sendLeave: boolean;
+  }) => Promise<{ messageId: string; embedCount: number }>;
 }
 
 export interface RunningDashboardServer {
@@ -1295,6 +1301,9 @@ function buildGuildAdminResponse(guildNames: Record<string, string>) {
     ticketLogChannelId: mod.ticketConfigs[guildId]?.logChannelId ?? null,
     ticketCounter: mod.ticketConfigs[guildId]?.counter ?? 0,
     welcomeChannelId: mod.welcomes[guildId]?.channelId ?? null,
+    welcomeMessage: mod.welcomes[guildId]?.welcomeMessage ?? null,
+    welcomeLeaveMessage: mod.welcomes[guildId]?.leaveMessage ?? null,
+    welcomeSendLeave: Boolean(mod.welcomes[guildId]?.sendLeave),
     quoteThreshold: getGuildQuoteThreshold(guildId),
   }));
 
@@ -1616,6 +1625,9 @@ function describeDashboardAuditAction(
   }
   if (pathname.startsWith("/api/guild-admin/train-alerts")) {
     return { category: "サーバー管理", label: "電車遅延アラート (/train) 操作" };
+  }
+  if (pathname === "/api/guild-admin/welcome/test") {
+    return { category: "サーバー管理", label: "ウェルカムメッセージ テスト送信" };
   }
   if (pathname.startsWith("/api/ai/playground")) {
     return { category: "AI試運転", label: pathname.endsWith("/compare") ? "AI プレイグラウンド A/B 比較" : "AI プレイグラウンド実行" };
@@ -4100,6 +4112,37 @@ export function createDashboardServer(
         return;
       }
 
+      if (method === "POST" && url.pathname === "/api/guild-admin/welcome/test") {
+        if (!options.onTestWelcome) {
+          sendJson(res, 501, { error: "Welcome test sender is not configured" });
+          return;
+        }
+        const body = (await readJsonBody(req)) as {
+          channelId?: string;
+          welcomeMessage?: string;
+          leaveMessage?: string;
+          sendLeave?: boolean;
+        };
+        const channelId = body.channelId?.trim();
+        if (!channelId) {
+          sendJson(res, 400, { error: "channelId is required" });
+          return;
+        }
+        const result = await options.onTestWelcome({
+          channelId,
+          welcomeMessage: body.welcomeMessage?.trim().slice(0, 1500) || undefined,
+          leaveMessage: body.leaveMessage?.trim().slice(0, 1500) || undefined,
+          sendLeave: Boolean(body.sendLeave),
+        });
+        sendJson(res, 200, {
+          ok: true,
+          channelId,
+          messageId: result.messageId,
+          embedCount: result.embedCount,
+        });
+        return;
+      }
+
       if (method === "POST" && url.pathname === "/api/guild-admin/quote-config") {
         const body = (await readJsonBody(req)) as {
           guildId?: string;
@@ -4940,6 +4983,7 @@ export async function startDashboardServer(
     onPostRolePanel: options.onPostRolePanel,
     onPostVerifyPanel: options.onPostVerifyPanel,
     onRefreshSticky: options.onRefreshSticky,
+    onTestWelcome: options.onTestWelcome,
   });
 
   await new Promise<void>((resolve, reject) => {

@@ -109,8 +109,13 @@ import {
 } from "./discord/watchNotifier.js";
 import { startWeatherAlertScheduler } from "./discord/weatherAlert.js";
 import {
+  buildLeaveEmbed,
+  buildWelcomeEmbed,
+  DEFAULT_LEAVE_TEMPLATE,
+  DEFAULT_WELCOME_TEMPLATE,
   handleGuildMemberAdd,
   handleGuildMemberRemove,
+  renderWelcomeTemplate,
 } from "./discord/welcomeManager.js";
 import { generateWithRetry } from "./gemini.js";
 import { handleMessage } from "./handlers/message.js";
@@ -463,6 +468,58 @@ client.once(Events.ClientReady, async (readyClient) => {
           throw new Error("送信可能なテキストチャンネルが見つかりません");
         }
         await refreshStickyMessage(ch);
+      },
+      onTestWelcome: async ({
+        channelId,
+        welcomeMessage,
+        leaveMessage,
+        sendLeave,
+      }) => {
+        const ch = await readyClient.channels.fetch(channelId);
+        if (!ch || !ch.isTextBased() || !("send" in ch) || !("guild" in ch)) {
+          throw new Error("送信可能なサーバーテキストチャンネルが見つかりません");
+        }
+        const guild = ch.guild;
+        const sampleUser = readyClient.user;
+        const vars = {
+          userMention: `<@${sampleUser.id}>`,
+          username: sampleUser.username,
+          serverName: guild.name,
+          memberCount: guild.memberCount,
+        };
+        const joinBody = renderWelcomeTemplate(
+          welcomeMessage?.trim() || DEFAULT_WELCOME_TEMPLATE,
+          vars,
+        );
+        const embeds = [
+          buildWelcomeEmbed({
+            username: vars.username,
+            serverName: vars.serverName,
+            memberCount: vars.memberCount,
+            body: joinBody,
+            avatarUrl: sampleUser.displayAvatarURL(),
+          }),
+        ];
+        if (sendLeave) {
+          const leaveBody = renderWelcomeTemplate(
+            leaveMessage?.trim() || DEFAULT_LEAVE_TEMPLATE,
+            vars,
+          );
+          embeds.push(
+            buildLeaveEmbed({
+              username: vars.username,
+              serverName: vars.serverName,
+              memberCount: vars.memberCount,
+              body: leaveBody,
+              avatarUrl: sampleUser.displayAvatarURL(),
+            }),
+          );
+        }
+        const sent = await ch.send({
+          content: "🧪 **ウェルカムメッセージ テスト送信（ダッシュボードより）**",
+          embeds,
+        });
+        return { messageId: sent.id, embedCount: embeds.length };
       },
     })
       .then((running) => {

@@ -1785,6 +1785,74 @@ async function saveAutoModDirect(enabled) {
   await refreshAll();
 }
 
+function expandWelcomePreview(tpl, serverName) {
+  return String(tpl || "")
+    .replace(/\\n/g, "\\n")
+    .replace(/\{user\}/gi, "@サンプルユーザー")
+    .replace(/\{username\}/gi, "サンプルユーザー")
+    .replace(/\{server\}/gi, serverName || "テストサーバー")
+    .replace(/\{memberCount\}/gi, "42");
+}
+
+function loadWelcomeFormForGuild() {
+  const guildId = document.getElementById("wel-guild")?.value?.trim() || "";
+  const g = (state.guildadmin?.guilds || []).find((x) => x.guildId === guildId);
+  const chEl = document.getElementById("wel-ch");
+  const joinEl = document.getElementById("wel-join");
+  const leaveEl = document.getElementById("wel-leave");
+  const sendLeaveEl = document.getElementById("wel-send-leave");
+  if (chEl) chEl.value = g?.welcomeChannelId || "";
+  if (joinEl) joinEl.value = g?.welcomeMessage || "";
+  if (leaveEl) leaveEl.value = g?.welcomeLeaveMessage || "";
+  if (sendLeaveEl) sendLeaveEl.checked = Boolean(g?.welcomeSendLeave);
+  updateWelcomePreview();
+}
+
+function updateWelcomePreview() {
+  const box = document.getElementById("wel-preview-box");
+  if (!box) return;
+  const guildId = document.getElementById("wel-guild")?.value?.trim() || "";
+  const g = (state.guildadmin?.guilds || []).find((x) => x.guildId === guildId);
+  const serverName = g?.guildName || "このサーバー";
+  const rawJoin = (document.getElementById("wel-join")?.value || "").trim() ||
+    "ようこそ {user} さん！**{server}** へ参加ありがとうございます！🎉\\nまずはルールやロール取得チャンネルをチェックしてね（現在 **{memberCount} 人目** のメンバーです）。";
+  const rawLeave = (document.getElementById("wel-leave")?.value || "").trim() ||
+    "👋 **{username}** さんが **{server}** を退出しました（現在のメンバー数: {memberCount} 人）。";
+  const sendLeave = Boolean(document.getElementById("wel-send-leave")?.checked);
+  const joinHtml =
+    '<div class="embed-preview" style="border-left-color:#34a853">' +
+      '<div class="embed-preview-title">👋 ようこそ、サンプルユーザー さん！</div>' +
+      '<div class="embed-preview-desc" style="white-space:pre-wrap">' + esc(expandWelcomePreview(rawJoin, serverName)) + '</div>' +
+      '<div class="embed-preview-footer">' + esc(serverName) + '｜メンバー #42</div>' +
+    '</div>';
+  const leaveHtml = sendLeave
+    ? '<div class="embed-preview" style="border-left-color:#9e9e9e">' +
+        '<div class="embed-preview-title">👋 メンバー退出</div>' +
+        '<div class="embed-preview-desc" style="white-space:pre-wrap">' + esc(expandWelcomePreview(rawLeave, serverName)) + '</div>' +
+        '<div class="embed-preview-footer">' + esc(serverName) + '｜残りメンバー 42 人</div>' +
+      '</div>'
+    : '';
+  box.innerHTML = joinHtml + leaveHtml;
+}
+
+async function testWelcomeDirect() {
+  const channelId = document.getElementById("wel-ch")?.value?.trim() || "";
+  if (!channelId) { alert("テスト送信先チャンネルを選択してください"); return; }
+  const welcomeMessage = document.getElementById("wel-join")?.value?.trim() || "";
+  const leaveMessage = document.getElementById("wel-leave")?.value?.trim() || "";
+  const sendLeave = Boolean(document.getElementById("wel-send-leave")?.checked);
+  try {
+    const res = await api("/api/guild-admin/welcome/test", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ channelId, welcomeMessage, leaveMessage, sendLeave }),
+    });
+    alert("🧪 テスト送信しました！（Embed " + (res.embedCount || 1) + " 件）");
+  } catch (err) {
+    alert("テスト送信エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
 async function saveWelcomeDirect(enabled) {
   const guildId = document.getElementById("wel-guild")?.value?.trim() || "";
   const channelId = document.getElementById("wel-ch")?.value?.trim() || "";
@@ -3294,10 +3362,17 @@ function renderGuildAdmin() {
         '<div class="row" style="margin-bottom:8px"><select id="am-guild">' + guildOpts + '</select><label><input id="am-inv" type="checkbox" checked /> 招待URL拒否</label><label><input id="am-spam" type="checkbox" checked /> 連投検知</label><label><input id="am-del" type="checkbox" checked /> 自動削除</label></div>' +
         '<div class="row"><span class="muted">連投:</span><input id="am-max" type="number" min="3" max="20" value="5" style="width:64px" /><span class="muted">回 /</span><input id="am-win" type="number" min="3" max="60" value="8" style="width:64px" /><span class="muted">秒</span><button onclick="saveAutoModDirect(true)">💾 有効化/保存</button><button class="danger" onclick="saveAutoModDirect(false)">OFF</button></div>' +
       '</div>' +
-      '<div class="card"><h2>👋 ウェルカム設定 直接編集</h2>' +
-        '<div class="row" style="margin-bottom:8px"><select id="wel-guild">' + guildOpts + '</select>' + buildChannelPicker("wel-ch", "通知チャンネル") + '</div>' +
-        '<div class="row" style="margin-bottom:6px"><input id="wel-join" style="flex:1" placeholder="参加メッセージ ({user} {server} {memberCount})" /></div>' +
-        '<div class="row"><input id="wel-leave" style="flex:1" placeholder="退出メッセージ (任意)" /><label><input id="wel-send-leave" type="checkbox" /> 退出通知</label><button onclick="saveWelcomeDirect(true)">💾 保存</button><button class="danger" onclick="saveWelcomeDirect(false)">OFF</button></div>' +
+      '<div class="card"><h2>👋 ウェルカム設定 直接編集＆プレビュー</h2>' +
+        '<div class="row" style="margin-bottom:8px"><select id="wel-guild" onchange="loadWelcomeFormForGuild()">' + guildOpts + '</select>' + buildChannelPicker("wel-ch", "通知チャンネル") + '</div>' +
+        '<div class="row" style="margin-bottom:6px"><input id="wel-join" style="flex:1" placeholder="参加メッセージ ({user} {server} {memberCount})" oninput="updateWelcomePreview()" /></div>' +
+        '<div class="row" style="margin-bottom:8px"><input id="wel-leave" style="flex:1" placeholder="退出メッセージ (任意)" oninput="updateWelcomePreview()" /><label><input id="wel-send-leave" type="checkbox" onchange="updateWelcomePreview()" /> 退出通知</label><button onclick="saveWelcomeDirect(true)">💾 保存</button><button type="button" onclick="testWelcomeDirect()">🧪 テスト送信</button><button class="danger" onclick="saveWelcomeDirect(false)">OFF</button></div>' +
+        '<div id="wel-preview-box">' +
+          '<div class="embed-preview" style="border-left-color:#34a853">' +
+            '<div class="embed-preview-title">👋 ようこそ、サンプルユーザー さん！</div>' +
+            '<div class="embed-preview-desc" style="white-space:pre-wrap">ようこそ @サンプルユーザー さん！**' + esc(g.guilds[0]?.guildName || "このサーバー") + '** へ参加ありがとうございます！🎉\\nまずはルールやロール取得チャンネルをチェックしてね（現在 **42 人目** のメンバーです）。</div>' +
+            '<div class="embed-preview-footer">' + esc(g.guilds[0]?.guildName || "このサーバー") + '｜メンバー #42</div>' +
+          '</div>' +
+        '</div>' +
       '</div>' +
     '</div>' +
     '<div class="grid-2">' +

@@ -1,3 +1,4 @@
+import { externalApiBreaker } from "./circuitBreaker.js";
 import { registerInterval } from "./schedulerRegistry.js";
 import crypto from "node:crypto";
 import { EmbedBuilder, type Client } from "discord.js";
@@ -252,6 +253,9 @@ export async function runSteamPollCycle(
   const cache = new Map<string, SteamAppSnapshot | null>();
 
   try {
+    if (!channelIdFilter && !externalApiBreaker.canAttempt("steam-watcher")) {
+      return { checked: 0, notified: 0, errors: 0 };
+    }
     for (const entry of list) {
       checked += 1;
       try {
@@ -302,8 +306,14 @@ export async function runSteamPollCycle(
         notified += 1;
       } catch (error) {
         errors += 1;
-        console.error(`[Steam] チェックエラー (${entry.appId}):`, error);
+        const fb = externalApiBreaker.recordFailure("steam-watcher", error);
+        if (!fb.opened) {
+          console.error(`[Steam] チェックエラー (${entry.appId}):`, error);
+        }
       }
+    }
+    if (errors === 0 && checked > 0) {
+      externalApiBreaker.recordSuccess("steam-watcher");
     }
   } finally {
     isPollingSteam = false;

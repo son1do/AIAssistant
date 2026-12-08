@@ -1,3 +1,4 @@
+import { externalApiBreaker } from "./circuitBreaker.js";
 import { registerInterval } from "./schedulerRegistry.js";
 import crypto from "node:crypto";
 import { EmbedBuilder, type Client } from "discord.js";
@@ -269,6 +270,16 @@ export async function runRssPollCycle(
 
   try {
     for (const sub of targets) {
+      let rssHost = "rss";
+      try {
+        rssHost = new URL(sub.feedUrl).hostname || "rss";
+      } catch {
+        rssHost = "rss";
+      }
+      const breakerKey = `rss:${rssHost}`;
+      if (!channelIdFilter && !externalApiBreaker.canAttempt(breakerKey)) {
+        continue;
+      }
       checked += 1;
       try {
         let parsed = feedCache.get(sub.feedUrl);
@@ -277,6 +288,7 @@ export async function runRssPollCycle(
           parsed = parseRssOrAtomFeed(xml);
           feedCache.set(sub.feedUrl, parsed);
         }
+        externalApiBreaker.recordSuccess(breakerKey);
 
         if (parsed.items.length === 0) continue;
         const latestId = parsed.items[0].id;
@@ -306,7 +318,10 @@ export async function runRssPollCycle(
         }
       } catch (error) {
         errors += 1;
-        console.error(`[RSS] チェックエラー (${sub.feedUrl}):`, error);
+        const fb = externalApiBreaker.recordFailure(breakerKey, error);
+        if (!fb.opened) {
+          console.error(`[RSS] チェックエラー (${sub.feedUrl}):`, error);
+        }
       }
     }
   } finally {

@@ -1,3 +1,4 @@
+import { externalApiBreaker } from "./circuitBreaker.js";
 import { registerInterval } from "./schedulerRegistry.js";
 import { EmbedBuilder, type Client } from "discord.js";
 import { config } from "../config.js";
@@ -227,16 +228,23 @@ export async function runGitHubWatchPollCycle(
       (g) => !channelIdFilter || g.channelId === channelIdFilter,
     );
     for (const entry of list) {
+      if (!channelIdFilter && !externalApiBreaker.canAttempt("github-watch")) {
+        break;
+      }
       checked += 1;
       try {
         const res = await checkSingleGitHubWatch(client, entry);
+        externalApiBreaker.recordSuccess("github-watch");
         if (res.notified) notified += 1;
       } catch (error) {
         errors += 1;
-        console.error(
-          `[GitHubWatch] チェックエラー (${entry.repo}/${entry.mode}):`,
-          error,
-        );
+        const fb = externalApiBreaker.recordFailure("github-watch", error);
+        if (!fb.opened) {
+          console.error(
+            `[GitHubWatch] チェックエラー (${entry.repo}/${entry.mode}):`,
+            error,
+          );
+        }
       }
     }
   } finally {

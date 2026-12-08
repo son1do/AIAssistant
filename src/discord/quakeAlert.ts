@@ -1,3 +1,4 @@
+import { externalApiBreaker } from "./circuitBreaker.js";
 import { registerInterval } from "./schedulerRegistry.js";
 import { EmbedBuilder, type Client } from "discord.js";
 import {
@@ -217,16 +218,32 @@ export async function fetchRecentQuakes(limit = 5): Promise<QuakeInfo[]> {
 
 let isPollingQuake = false;
 
+const QUAKE_BREAKER_OPTIONS = {
+  failureThreshold: 3,
+  baseBackoffMs: 60_000,
+  maxBackoffMs: 15 * 60_000,
+};
+
 async function pollQuakeAlerts(client: Client): Promise<void> {
   if (isPollingQuake) return;
   const alerts = getAllQuakeAlerts();
   if (alerts.length === 0) return;
+  if (
+    !externalApiBreaker.canAttempt(
+      "quake-alert",
+      Date.now(),
+      QUAKE_BREAKER_OPTIONS,
+    )
+  ) {
+    return;
+  }
 
   isPollingQuake = true;
   try {
     const data = await fetchJsonWithTimeout<unknown>(P2P_QUAKE_API_URL, {
       timeoutMs: 10_000,
     });
+    externalApiBreaker.recordSuccess("quake-alert");
     const quakes = parseP2PQuakeRecords(data);
 
     if (quakes.length === 0) return;
@@ -266,7 +283,15 @@ async function pollQuakeAlerts(client: Client): Promise<void> {
       }
     }
   } catch (error) {
-    console.error("[Quake] ポーリングエラー:", error);
+    const fb = externalApiBreaker.recordFailure(
+      "quake-alert",
+      error,
+      Date.now(),
+      QUAKE_BREAKER_OPTIONS,
+    );
+    if (!fb.opened) {
+      console.error("[Quake] ポーリングエラー:", error);
+    }
   } finally {
     isPollingQuake = false;
   }

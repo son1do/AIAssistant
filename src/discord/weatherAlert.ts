@@ -1,3 +1,4 @@
+import { externalApiBreaker } from "./circuitBreaker.js";
 import { registerInterval } from "./schedulerRegistry.js";
 import { EmbedBuilder, type Client } from "discord.js";
 import {
@@ -477,6 +478,7 @@ export function buildMorningUmbrellaEmbed(
 async function processWeatherAlerts(client: Client): Promise<void> {
   const alerts = getAllWeatherAlerts();
   if (alerts.length === 0) return;
+  if (!externalApiBreaker.canAttempt("weather-alert")) return;
   const now = new Date();
   const nowMs = now.getTime();
   const todayKey = formatWeatherDateKey(now);
@@ -487,6 +489,7 @@ async function processWeatherAlerts(client: Client): Promise<void> {
 
     try {
       const snapshot = await fetchAreaWeatherSnapshot(area);
+      externalApiBreaker.recordSuccess("weather-alert");
       const updatedCfg: WeatherAlertConfig = { ...cfg };
       let cfgChanged = false;
 
@@ -579,10 +582,13 @@ async function processWeatherAlerts(client: Client): Promise<void> {
         });
       }
     } catch (error) {
-      console.error(
-        `[WeatherAlert] チェックエラー (ch=${cfg.channelId}, area=${cfg.areaKey}):`,
-        error,
-      );
+      const fb = externalApiBreaker.recordFailure("weather-alert", error);
+      if (!fb.opened) {
+        console.error(
+          `[WeatherAlert] チェックエラー (ch=${cfg.channelId}, area=${cfg.areaKey}):`,
+          error,
+        );
+      }
     }
   }
 }

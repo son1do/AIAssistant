@@ -1,3 +1,4 @@
+import { externalApiBreaker } from "./circuitBreaker.js";
 import { registerInterval } from "./schedulerRegistry.js";
 import { EmbedBuilder, type Client } from "discord.js";
 import {
@@ -427,16 +428,24 @@ export async function runWatchPollCycle(
       (s) => !channelIdFilter || s.channelId === channelIdFilter,
     );
     for (const sub of list) {
+      const breakerKey = `watch:${sub.platform}`;
+      if (!channelIdFilter && !externalApiBreaker.canAttempt(breakerKey)) {
+        continue;
+      }
       checked += 1;
       try {
         const res = await checkSingleWatchSubscription(client, sub);
+        externalApiBreaker.recordSuccess(breakerKey);
         if (res.notified) notified += 1;
       } catch (error) {
         errors += 1;
-        console.error(
-          `[Watch] チェックエラー (${sub.platform}:${sub.targetId}):`,
-          error,
-        );
+        const fb = externalApiBreaker.recordFailure(breakerKey, error);
+        if (!fb.opened) {
+          console.error(
+            `[Watch] チェックエラー (${sub.platform}:${sub.targetId}):`,
+            error,
+          );
+        }
       }
     }
   } finally {

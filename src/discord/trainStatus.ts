@@ -1,3 +1,4 @@
+import { externalApiBreaker } from "./circuitBreaker.js";
 import { registerInterval } from "./schedulerRegistry.js";
 import crypto from "node:crypto";
 import { EmbedBuilder, type Client } from "discord.js";
@@ -195,10 +196,12 @@ async function pollTrainAlerts(client: Client): Promise<void> {
   if (isPollingTrains) return;
   const alerts = getAllTrainAlerts();
   if (alerts.length === 0) return;
+  if (!externalApiBreaker.canAttempt("train-alert")) return;
 
   isPollingTrains = true;
   try {
     const delayedItems = await fetchDelayedTrains();
+    externalApiBreaker.recordSuccess("train-alert");
     const now = new Date();
     const nowMs = now.getTime();
 
@@ -242,7 +245,10 @@ async function pollTrainAlerts(client: Client): Promise<void> {
       }
     }
   } catch (error) {
-    console.error("[Train] ポーリングエラー:", error);
+    const fb = externalApiBreaker.recordFailure("train-alert", error);
+    if (!fb.opened) {
+      console.error("[Train] ポーリングエラー:", error);
+    }
   } finally {
     isPollingTrains = false;
   }

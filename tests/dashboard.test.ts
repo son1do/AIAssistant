@@ -1137,6 +1137,64 @@ describe("local web dashboard", () => {
       );
       assert.equal(bdcOffRes.status, 200);
 
+      // 名言クリップしきい値 (/quote config)・月間新聞 (/recap)・電車遅延アラート (/train)
+      const qcRes = await fetch(`${running.url}/api/guild-admin/quote-config`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({ guildId, threshold: 4 }),
+      });
+      assert.equal(qcRes.status, 200);
+      const rcRes = await fetch(`${running.url}/api/guild-admin/recap-config`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({ guildId, enabled: true, channelId: "ch-recap", hour: 10 }),
+      });
+      assert.equal(rcRes.status, 200);
+      const trAddRes = await fetch(`${running.url}/api/guild-admin/train-alerts`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({ channelId: "ch-train", lineName: "山手線", commuteOnly: false }),
+      });
+      assert.equal(trAddRes.status, 200);
+      const trAdded = (await trAddRes.json()) as { id: string };
+      const trPatchRes = await fetch(
+        `${running.url}/api/guild-admin/train-alerts/${encodeURIComponent(trAdded.id)}`,
+        {
+          method: "PATCH",
+          headers: { ...authHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify({ commuteOnly: true }),
+        },
+      );
+      assert.equal(trPatchRes.status, 200);
+      const gaAfterDirect = (await (
+        await fetch(`${running.url}/api/guild-admin`, { headers: authHeaders })
+      ).json()) as {
+        guilds: Array<{ guildId: string; quoteThreshold: number }>;
+        recapConfigs: Array<{ guildId: string; channelId: string; hour: number }>;
+        trainAlerts: Array<{ id: string; lineName: string; commuteOnly: boolean }>;
+      };
+      assert.equal(
+        gaAfterDirect.guilds.find((g) => g.guildId === guildId)?.quoteThreshold,
+        4,
+      );
+      assert.equal(
+        gaAfterDirect.recapConfigs.find((r) => r.guildId === guildId)?.hour,
+        10,
+      );
+      assert.equal(
+        gaAfterDirect.trainAlerts.find((t) => t.id === trAdded.id)?.commuteOnly,
+        true,
+      );
+      await fetch(`${running.url}/api/guild-admin/recap-config`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({ guildId, enabled: false }),
+      });
+      await fetch(
+        `${running.url}/api/guild-admin/train-alerts/${encodeURIComponent(trAdded.id)}`,
+        { method: "DELETE", headers: authHeaders },
+      );
+
       // サーバー設定 JSON エクスポート → 別サーバーへ複製インポート
       const expRes = await fetch(
         `${running.url}/api/guild-admin/export?guildId=${encodeURIComponent(guildId)}`,

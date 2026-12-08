@@ -1157,6 +1157,94 @@ async function saveBirthdayConfigDirect(enabled) {
   await refreshAll();
 }
 
+function loadQuoteConfigForGuild() {
+  const guildId = document.getElementById("qc-guild")?.value?.trim() || "";
+  const g = (state.guildadmin?.guilds || []).find((x) => x.guildId === guildId);
+  const el = document.getElementById("qc-threshold");
+  if (el) el.value = String(g?.quoteThreshold ?? 2);
+}
+
+async function saveQuoteConfigDirect() {
+  const guildId = document.getElementById("qc-guild")?.value?.trim() || "";
+  const threshold = Number(document.getElementById("qc-threshold")?.value || "2");
+  if (!guildId || threshold < 1 || threshold > 20) {
+    alert("サーバーとしきい値 (1〜20) を入力してください");
+    return;
+  }
+  await api("/api/guild-admin/quote-config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ guildId, threshold }),
+  });
+  await refreshAll();
+}
+
+function loadRecapConfigForGuild() {
+  const guildId = document.getElementById("rc-guild")?.value?.trim() || "";
+  const cfg = (state.guildadmin?.recapConfigs || []).find((c) => c.guildId === guildId);
+  const chEl = document.getElementById("rc-ch");
+  const hourEl = document.getElementById("rc-hour");
+  if (chEl) chEl.value = cfg?.channelId || "";
+  if (hourEl) hourEl.value = cfg ? String(cfg.hour) : "9";
+}
+
+async function saveRecapConfigDirect(enabled) {
+  const guildId = document.getElementById("rc-guild")?.value?.trim() || "";
+  if (!guildId) { alert("サーバーを選択してください"); return; }
+  if (!enabled) {
+    await api("/api/guild-admin/recap-config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId, enabled: false }),
+    });
+    await refreshAll();
+    return;
+  }
+  const channelId = document.getElementById("rc-ch")?.value?.trim() || "";
+  const hour = Number(document.getElementById("rc-hour")?.value ?? "9");
+  if (!channelId) { alert("投稿先チャンネルを選択してください"); return; }
+  await api("/api/guild-admin/recap-config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ guildId, enabled: true, channelId, hour }),
+  });
+  await refreshAll();
+}
+
+async function addTrainAlertDirect() {
+  const channelId = document.getElementById("tr-ch")?.value?.trim() || "";
+  const lineName = document.getElementById("tr-line")?.value?.trim() || "";
+  const commuteOnly = document.getElementById("tr-commute")?.value === "commute";
+  const mentionRoleId = document.getElementById("tr-role")?.value?.trim() || "";
+  if (!channelId || !lineName) {
+    alert("通知チャンネルと路線名（例: 山手線）を入力してください");
+    return;
+  }
+  await api("/api/guild-admin/train-alerts", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ channelId, lineName, commuteOnly, mentionRoleId: mentionRoleId || null }),
+  });
+  const lineEl = document.getElementById("tr-line");
+  if (lineEl) lineEl.value = "";
+  await refreshAll();
+}
+
+async function toggleTrainCommuteDirect(id, currentCommute) {
+  await api("/api/guild-admin/train-alerts/" + encodeURIComponent(id), {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ commuteOnly: !currentCommute }),
+  });
+  await refreshAll();
+}
+
+async function removeTrainAlertDirect(id) {
+  if (!confirm("この電車遅延アラートを削除しますか？")) return;
+  await api("/api/guild-admin/train-alerts/" + encodeURIComponent(id), { method: "DELETE" });
+  await refreshAll();
+}
+
 async function removeBirthdayDirect(guildId, userId) {
   if (!confirm("この誕生日登録を削除しますか？")) return;
   await api("/api/guild-admin/birthdays/" + encodeURIComponent(guildId) + "/" + encodeURIComponent(userId), { method: "DELETE" });
@@ -3058,6 +3146,20 @@ function renderGuildAdmin() {
   const bdCfgSummary = bdCfgList.length === 0
     ? '<span class="muted">自動お祝い設定: なし（下のフォームから設定可能）</span>'
     : bdCfgList.map((c) => '<span class="badge ok">' + esc(c.guildName) + ': ' + esc(getChannelLabel(c.channelId)) + ' / 毎日 ' + c.hour + ':00' + (c.mentionRoleId ? ' / ' + esc(getRoleLabel(c.mentionRoleId)) : '') + '</span>').join(" ");
+  const recapList = g.recapConfigs || [];
+  const recapSummary = recapList.length === 0
+    ? '<span class="muted">設定済みサーバーなし</span>'
+    : recapList.map((c) => '<span class="badge ok">' + esc(c.guildName) + ': ' + esc(getChannelLabel(c.channelId)) + ' / 毎月1日 ' + c.hour + ':00</span>').join(" ");
+  const trainList = g.trainAlerts || [];
+  const trainRows = trainList.length === 0
+    ? '<tr><td colspan="5" class="muted">登録されている電車遅延アラートはありません</td></tr>'
+    : trainList.map((t) => '<tr>' +
+        '<td><strong>' + esc(t.lineName) + '</strong>' + (t.wasDelayed ? ' <span class="badge open">遅延中</span>' : '') + '</td>' +
+        '<td class="muted">' + esc(getChannelLabel(t.channelId)) + '</td>' +
+        '<td><button type="button" style="padding:2px 8px;font-size:0.76rem" title="クリックで終日 ↔ 朝6-10時を切替" onclick="toggleTrainCommuteDirect(\\'' + esc(t.id) + '\\',' + Boolean(t.commuteOnly) + ')">' + (t.commuteOnly ? '🌅 朝6〜10時' : '🌐 終日') + '</button></td>' +
+        '<td class="muted">' + (t.mentionRoleId ? esc(getRoleLabel(t.mentionRoleId)) : '-') + '</td>' +
+        '<td><button type="button" class="danger" onclick="removeTrainAlertDirect(\\'' + esc(t.id) + '\\')">削除</button></td>' +
+      '</tr>').join("");
   const cdRows = g.countdowns.length === 0
     ? '<tr><td colspan="5" class="muted">登録なし</td></tr>'
     : g.countdowns.map((c) => '<tr><td>' + esc(c.title) + '</td><td>' + esc(c.targetDate) + '</td><td class="muted">' + esc(c.notifyMode === "daily" ? "毎日" : "節目のみ") + ' (' + (c.hour ?? 8) + '時)</td><td class="muted">' + esc(getChannelLabel(c.channelId)) + '</td><td><button class="danger" onclick="removeCountdownDirect(\\'' + esc(c.id) + '\\')">削除</button></td></tr>').join("");
@@ -3207,6 +3309,37 @@ function renderGuildAdmin() {
         '<div class="row" style="margin-bottom:8px"><select id="tvc-guild" onchange="loadTempVcFormForGuild()">' + guildOpts + '</select>' + tvcLobbyPicker + '</div>' +
         '<div class="row"><input id="tvc-tpl" value="🔊 {user} の部屋" placeholder="VC名テンプレート ({user})" style="flex:1;min-width:160px" /><input id="tvc-limit" type="number" min="0" max="99" placeholder="上限 (0=無制限)" style="width:120px" /><button onclick="saveTempVcDirect(true)">💾 保存</button><button class="danger" onclick="saveTempVcDirect(false)">OFF</button></div>' +
       '</div>' +
+    '</div>' +
+    '<div class="grid-2">' +
+      '<div class="card"><h2>⭐ 名言クリップしきい値 (/quote config)</h2>' +
+        '<div class="row" style="margin-bottom:8px">' +
+          '<select id="qc-guild" onchange="loadQuoteConfigForGuild()">' + guildOpts + '</select>' +
+          '<span class="muted">⭐ 必要数:</span>' +
+          '<input id="qc-threshold" type="number" min="1" max="20" value="' + (g.guilds[0]?.quoteThreshold ?? 2) + '" style="width:72px" />' +
+          '<button type="button" onclick="saveQuoteConfigDirect()">💾 保存</button>' +
+        '</div>' +
+        '<div class="muted" style="font-size:0.8rem">' + g.guilds.map((x) => esc(x.guildName) + ': ⭐' + (x.quoteThreshold ?? 2)).join(" / ") + '</div>' +
+      '</div>' +
+      '<div class="card"><h2>📰 月間ハイライト新聞 (/recap)</h2>' +
+        '<div class="row" style="margin-bottom:6px">' + recapSummary + '</div>' +
+        '<div class="row">' +
+          '<select id="rc-guild" onchange="loadRecapConfigForGuild()">' + guildOpts + '</select>' +
+          buildChannelPicker("rc-ch", "配信チャンネル") +
+          '<input id="rc-hour" type="number" min="0" max="23" value="9" style="width:68px" title="毎月1日の配信時刻 (0〜23時)" />' +
+          '<button type="button" onclick="saveRecapConfigDirect(true)">💾 保存</button>' +
+          '<button type="button" class="danger" onclick="saveRecapConfigDirect(false)">OFF</button>' +
+        '</div>' +
+      '</div>' +
+    '</div>' +
+    '<div class="card"><h2>🚃 電車遅延アラート (/train) 直接編集 (' + trainList.length + '件)</h2>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        buildChannelPicker("tr-ch", "通知チャンネル") +
+        '<input id="tr-line" placeholder="路線名 (例: 山手線 / 中央線)" style="min-width:190px" />' +
+        '<select id="tr-commute"><option value="all">🌐 終日通知</option><option value="commute">🌅 朝6〜10時のみ</option></select>' +
+        buildRolePicker("tr-role") +
+        '<button type="button" onclick="addTrainAlertDirect()">＋ 路線追加</button>' +
+      '</div>' +
+      '<table><thead><tr><th>路線名</th><th>通知チャンネル</th><th>時間帯 (クリックで切替)</th><th>ロール</th><th>操作</th></tr></thead><tbody>' + trainRows + '</tbody></table>' +
     '</div>' +
     '<div class="card"><h2>🎭 ロールパネル（ボタン式ロール付与）ビルダー</h2>' +
       '<div class="row" style="margin-bottom:8px">' +
@@ -3428,7 +3561,7 @@ refreshAll();
 let sseConnected = false;
 let pendingRefreshAfterEdit = false;
 
-const EDIT_INPUT_IDS = new Set(["budget-input", "cmd-palette-input", "member-search-input", "ogiri-hof-search", "ov-gemini-reason", "us-gemini-reason", "mem-ch", "mem-text", "mem-search", "mem-edit-text", "mem-copy-ch", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "audit-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "bd-uid", "bd-name", "bd-m", "bd-d", "bd-note", "bdc-hour", "cd-title", "cd-date", "cd-hour", "rem-msg", "rem-at", "dig-time", "dig-topic", "sched-edit-at", "sched-edit-content", "sched-edit-title", "sched-edit-desc", "rp-title", "rp-desc", "rp-label", "vp-title", "vp-desc", "tvc-lobby", "tvc-tpl", "tvc-limit", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-model-a", "pg-model-b", "pg-tpl-name", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
+const EDIT_INPUT_IDS = new Set(["budget-input", "cmd-palette-input", "member-search-input", "ogiri-hof-search", "ov-gemini-reason", "us-gemini-reason", "mem-ch", "mem-text", "mem-search", "mem-edit-text", "mem-copy-ch", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "audit-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "bd-uid", "bd-name", "bd-m", "bd-d", "bd-note", "bdc-hour", "qc-threshold", "rc-hour", "tr-line", "cd-title", "cd-date", "cd-hour", "rem-msg", "rem-at", "dig-time", "dig-topic", "sched-edit-at", "sched-edit-content", "sched-edit-title", "sched-edit-desc", "rp-title", "rp-desc", "rp-label", "vp-title", "vp-desc", "tvc-lobby", "tvc-tpl", "tvc-limit", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-model-a", "pg-model-b", "pg-tpl-name", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
 
 function isEditingInput(el) {
   if (!el || !el.id) return false;
@@ -3537,6 +3670,7 @@ function buildCommandPaletteItems() {
     { cat: "機能ジャンプ", title: "🔎 メンバー横断プロフィール検索", keywords: "member profile user メンバー 検索 プロフィール", run: () => showTab("community") },
     { cat: "機能ジャンプ", title: "📦 サーバー設定エクスポート／インポート", keywords: "guild export import clone 複製 引っ越し JSON", run: () => showTab("guildadmin") },
     { cat: "機能ジャンプ", title: "🎭 大喜利 (/ogiri) 殿堂入りギャラリー", keywords: "ogiri hof 大喜利 殿堂入り 名回答", run: () => showTab("games") },
+    { cat: "機能ジャンプ", title: "⭐ 名言しきい値・📰 月間新聞・🚃 電車遅延設定", keywords: "quote recap train 名言 新聞 電車 遅延", run: () => showTab("guildadmin") },
   ];
 
   const guilds = state.guildadmin?.guilds || [];

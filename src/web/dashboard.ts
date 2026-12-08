@@ -63,6 +63,7 @@ import {
   getAllGuildBirthdayConfigs,
   getAllGuildEvents,
   getAllGuildPets,
+  getAllGuildRecapConfigs,
   getAllGuildUserXp,
   getAllMonthlyUsage,
   getAllPriceAlerts,
@@ -93,6 +94,7 @@ import {
   getGuildEvent,
   getGuildPet,
   getGuildPetHallOfFame,
+  getGuildQuoteThreshold,
   getGuildRankConfig,
   getGuildSuggestion,
   getGuildTicketConfig,
@@ -118,6 +120,7 @@ import {
   removeGuildBirthdayConfig,
   removeGuildEvent,
   removeGuildQuote,
+  removeGuildRecapConfig,
   removeGuildTempVcConfig,
   removeGuildTicketConfig,
   removeGuildWelcomeConfig,
@@ -156,6 +159,8 @@ import {
   setGuildBirthday,
   setGuildBirthdayConfig,
   setGuildRankConfig,
+  setGuildQuoteThreshold,
+  setGuildRecapConfig,
   setGuildTempVcConfig,
   setGuildTicketConfig,
   setGuildUserXp,
@@ -1290,6 +1295,7 @@ function buildGuildAdminResponse(guildNames: Record<string, string>) {
     ticketLogChannelId: mod.ticketConfigs[guildId]?.logChannelId ?? null,
     ticketCounter: mod.ticketConfigs[guildId]?.counter ?? 0,
     welcomeChannelId: mod.welcomes[guildId]?.channelId ?? null,
+    quoteThreshold: getGuildQuoteThreshold(guildId),
   }));
 
   const suggestions = posts.suggestions
@@ -1402,7 +1408,35 @@ function buildGuildAdminResponse(guildNames: Record<string, string>) {
       };
     });
 
-  return { guilds, suggestions, quotes, events, birthdays, birthdayConfigs, countdowns, schedulePolls };
+  const recapConfigs = getAllGuildRecapConfigs().map((c) => ({
+    guildId: c.guildId,
+    guildName: guildNames[c.guildId] ?? c.guildId,
+    channelId: c.channelId,
+    hour: c.hour,
+    lastSentMonth: c.lastSentMonth ?? null,
+  }));
+
+  const trainAlerts = getAllTrainAlerts().map((t) => ({
+    id: t.id,
+    channelId: t.channelId,
+    lineName: t.lineName,
+    commuteOnly: t.commuteOnly,
+    mentionRoleId: t.mentionRoleId ?? null,
+    wasDelayed: Boolean(t.wasDelayed),
+  }));
+
+  return {
+    guilds,
+    suggestions,
+    quotes,
+    events,
+    birthdays,
+    birthdayConfigs,
+    recapConfigs,
+    trainAlerts,
+    countdowns,
+    schedulePolls,
+  };
 }
 
 function buildEnvChecklist() {
@@ -1573,6 +1607,15 @@ function describeDashboardAuditAction(
   }
   if (pathname.startsWith("/api/games/ogiri-hof/")) {
     return { category: "ゲーム", label: "大喜利 殿堂入り削除" };
+  }
+  if (pathname === "/api/guild-admin/quote-config") {
+    return { category: "サーバー管理", label: "名言クリップしきい値設定" };
+  }
+  if (pathname === "/api/guild-admin/recap-config") {
+    return { category: "サーバー管理", label: "月間ハイライト新聞 (/recap) 設定" };
+  }
+  if (pathname.startsWith("/api/guild-admin/train-alerts")) {
+    return { category: "サーバー管理", label: "電車遅延アラート (/train) 操作" };
   }
   if (pathname.startsWith("/api/ai/playground")) {
     return { category: "AI試運転", label: pathname.endsWith("/compare") ? "AI プレイグラウンド A/B 比較" : "AI プレイグラウンド実行" };
@@ -4054,6 +4097,123 @@ export function createDashboardServer(
           updatedAt: Date.now(),
         });
         sendJson(res, 200, { ok: true, guildId, userId, month, day, repeat });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/guild-admin/quote-config") {
+        const body = (await readJsonBody(req)) as {
+          guildId?: string;
+          threshold?: number;
+        };
+        const guildId = body.guildId?.trim();
+        const raw = Math.trunc(Number(body.threshold));
+        if (!guildId || !Number.isFinite(raw) || raw < 1 || raw > 20) {
+          sendJson(res, 400, { error: "guildId and threshold (1-20) are required" });
+          return;
+        }
+        setGuildQuoteThreshold(guildId, raw);
+        sendJson(res, 200, {
+          ok: true,
+          guildId,
+          threshold: getGuildQuoteThreshold(guildId),
+        });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/guild-admin/recap-config") {
+        const body = (await readJsonBody(req)) as {
+          guildId?: string;
+          enabled?: boolean;
+          channelId?: string;
+          hour?: number;
+        };
+        const guildId = body.guildId?.trim();
+        if (!guildId) {
+          sendJson(res, 400, { error: "guildId is required" });
+          return;
+        }
+        if (body.enabled === false) {
+          const removed = removeGuildRecapConfig(guildId);
+          sendJson(res, 200, { ok: true, guildId, enabled: false, removed });
+          return;
+        }
+        const channelId = body.channelId?.trim();
+        if (!channelId) {
+          sendJson(res, 400, { error: "channelId is required" });
+          return;
+        }
+        const rawH = Number(body.hour);
+        const hour = Number.isFinite(rawH)
+          ? Math.max(0, Math.min(23, Math.trunc(rawH)))
+          : 9;
+        setGuildRecapConfig({
+          guildId,
+          channelId,
+          hour,
+          updatedAt: Date.now(),
+        });
+        sendJson(res, 200, { ok: true, guildId, enabled: true, channelId, hour });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/guild-admin/train-alerts") {
+        const body = (await readJsonBody(req)) as {
+          channelId?: string;
+          lineName?: string;
+          commuteOnly?: boolean;
+          mentionRoleId?: string | null;
+        };
+        const channelId = body.channelId?.trim();
+        const lineName = body.lineName?.trim().slice(0, 60);
+        if (!channelId || !lineName) {
+          sendJson(res, 400, { error: "channelId and lineName are required" });
+          return;
+        }
+        const id = crypto.randomBytes(4).toString("hex");
+        saveTrainAlert({
+          id,
+          channelId,
+          userId: "dashboard",
+          lineName,
+          commuteOnly: Boolean(body.commuteOnly),
+          mentionRoleId: body.mentionRoleId?.trim() || undefined,
+          createdAt: Date.now(),
+        });
+        sendJson(res, 200, { ok: true, id, channelId, lineName });
+        return;
+      }
+
+      if (
+        method === "PATCH" &&
+        url.pathname.startsWith("/api/guild-admin/train-alerts/")
+      ) {
+        const id = decodeURIComponent(
+          url.pathname.slice("/api/guild-admin/train-alerts/".length),
+        );
+        const existing = getAllTrainAlerts().find((t) => t.id === id);
+        if (!existing) {
+          sendJson(res, 404, { error: "Train alert not found" });
+          return;
+        }
+        const body = (await readJsonBody(req)) as { commuteOnly?: boolean };
+        const nextCommute =
+          typeof body.commuteOnly === "boolean"
+            ? body.commuteOnly
+            : !existing.commuteOnly;
+        saveTrainAlert({ ...existing, commuteOnly: nextCommute });
+        sendJson(res, 200, { ok: true, id, commuteOnly: nextCommute });
+        return;
+      }
+
+      if (
+        method === "DELETE" &&
+        url.pathname.startsWith("/api/guild-admin/train-alerts/")
+      ) {
+        const id = decodeURIComponent(
+          url.pathname.slice("/api/guild-admin/train-alerts/".length),
+        );
+        const removed = Boolean(removeTrainAlert(id));
+        sendJson(res, removed ? 200 : 404, { ok: removed, id });
         return;
       }
 

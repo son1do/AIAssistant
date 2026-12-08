@@ -332,6 +332,53 @@ describe("local web dashboard", () => {
       assert.ok(commAfterAdj.knownUsers.some((u) => u.userId === "u-rich"));
       assert.equal(commAfterAdj.adjustmentLogs[0]?.memo, "レベル補正");
 
+      // 6c) ロール報酬（レベル達成ロール）直接編集
+      const rrUpsertRes = await fetch(`${running.url}/api/community/rank-rewards`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          guildId,
+          action: "upsert",
+          level: 5,
+          roleId: "role-notify",
+        }),
+      });
+      assert.equal(rrUpsertRes.status, 200);
+      const rrNotifyRes = await fetch(`${running.url}/api/community/rank-rewards`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          guildId,
+          action: "notify",
+          notifyLevelUp: true,
+          notifyChannelId: "ch-general",
+        }),
+      });
+      assert.equal(rrNotifyRes.status, 200);
+      const rrNotifyData = (await rrNotifyRes.json()) as {
+        rankConfig: {
+          notifyLevelUp: boolean;
+          notifyChannelId: string | null;
+          roleRewards: Array<{ level: number; roleId: string }>;
+        };
+      };
+      assert.equal(rrNotifyData.rankConfig.notifyLevelUp, true);
+      assert.equal(rrNotifyData.rankConfig.notifyChannelId, "ch-general");
+      assert.deepEqual(rrNotifyData.rankConfig.roleRewards, [
+        { level: 5, roleId: "role-notify" },
+      ]);
+
+      const rrRemoveRes = await fetch(`${running.url}/api/community/rank-rewards`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({ guildId, action: "remove", level: 5 }),
+      });
+      assert.equal(rrRemoveRes.status, 200);
+      const rrAfterRemove = (await rrRemoveRes.json()) as {
+        rankConfig: { roleRewards: unknown[] };
+      };
+      assert.equal(rrAfterRemove.rankConfig.roleRewards.length, 0);
+
       // 7) /monitor 一覧取得 & 削除
       const monRes = await fetch(`${running.url}/api/monitors`, {
         headers: authHeaders,

@@ -555,6 +555,52 @@ async function submitCommunityAdjust() {
   }
 }
 
+async function saveRankRoleReward() {
+  const guildId = state.community?.selectedGuildId || "";
+  const level = Number(document.getElementById("rr-level")?.value || "0");
+  const roleId = document.getElementById("rr-role")?.value?.trim() || "";
+  if (!guildId || !Number.isFinite(level) || level < 1 || level > 200 || !roleId) {
+    alert("達成レベル (1〜200) と付与するロールを選択してください");
+    return;
+  }
+  try {
+    await api("/api/community/rank-rewards", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId, action: "upsert", level, roleId }),
+    });
+    const lvEl = document.getElementById("rr-level");
+    if (lvEl) lvEl.value = "";
+    await refreshAll();
+  } catch (err) {
+    alert("保存エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function removeRankRoleReward(level) {
+  const guildId = state.community?.selectedGuildId || "";
+  if (!guildId || !confirm("Lv." + level + " のロール報酬を削除しますか？")) return;
+  await api("/api/community/rank-rewards", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ guildId, action: "remove", level }),
+  });
+  await refreshAll();
+}
+
+async function saveRankNotifyConfig() {
+  const guildId = state.community?.selectedGuildId || "";
+  if (!guildId) return;
+  const notifyLevelUp = Boolean(document.getElementById("rr-notify")?.checked);
+  const notifyChannelId = document.getElementById("rr-notify-ch")?.value?.trim() || null;
+  await api("/api/community/rank-rewards", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ guildId, action: "notify", notifyLevelUp, notifyChannelId }),
+  });
+  await refreshAll();
+}
+
 async function savePresence(mode) {
   const kind = document.getElementById("presence-kind")?.value || "playing";
   const text = document.getElementById("presence-text")?.value?.trim() || "";
@@ -1225,8 +1271,40 @@ function renderCommunity() {
         '</tr>';
       }).join("");
 
+  const rc = c.rankConfig || { notifyLevelUp: false, notifyChannelId: null, roleRewards: [] };
+  const guildRoles = (state.overview?.roles || []).filter((r) => r.guildId === c.selectedGuildId);
+  const rrRolePicker =
+    guildRoles.length > 0
+      ? '<select id="rr-role" style="min-width:210px"><option value="">付与するロールを選択...</option>' +
+          guildRoles.map((r) => '<option value="' + esc(r.id) + '">@' + esc(r.name) + '</option>').join("") +
+        '</select>'
+      : '<input id="rr-role" placeholder="ロールID" style="min-width:190px" />';
+  const guildChsForRank = (state.overview?.textChannels || []).filter((ch) => ch.guildId === c.selectedGuildId);
+  const rrChPicker =
+    guildChsForRank.length > 0
+      ? '<select id="rr-notify-ch" style="min-width:190px"><option value="">発言チャンネルへ通知</option>' +
+          guildChsForRank.map((ch) => '<option value="' + esc(ch.id) + '"' + (rc.notifyChannelId === ch.id ? " selected" : "") + '>#' + esc(ch.name) + '</option>').join("") +
+        '</select>'
+      : '<input id="rr-notify-ch" value="' + esc(rc.notifyChannelId || "") + '" placeholder="通知チャンネルID (任意)" style="width:170px" />';
+  const rrRows = rc.roleRewards.length === 0
+    ? '<tr><td colspan="3" class="muted">レベル達成ロール報酬はまだ設定されていません</td></tr>'
+    : rc.roleRewards.map((r) => '<tr><td><strong>Lv.' + r.level + '</strong></td><td>' + esc(getRoleLabel(r.roleId)) + '</td><td><button class="danger" onclick="removeRankRoleReward(' + r.level + ')">削除</button></td></tr>').join("");
+
   return (
     '<div class="card row"><strong>対象サーバー:</strong><select onchange="selectedGuildId=this.value;refreshAll()">' + opts + '</select><span class="muted">直近14日間 合計発言: ' + c.totalMessages14d.toLocaleString() + '件</span></div>' +
+    '<div class="card"><h2>🎖️ ロール報酬（レベル達成ロール / /rank）直接編集</h2>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        '<input id="rr-level" type="number" min="1" max="200" placeholder="達成Lv (例: 5)" style="width:130px" />' +
+        rrRolePicker +
+        '<button onclick="saveRankRoleReward()">＋ ロール報酬を追加／更新</button>' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:10px">' +
+        '<label><input id="rr-notify" type="checkbox"' + (rc.notifyLevelUp ? " checked" : "") + ' /> レベルアップ通知を ON にする</label>' +
+        rrChPicker +
+        '<button onclick="saveRankNotifyConfig()">💾 通知設定を保存</button>' +
+      '</div>' +
+      '<table><thead><tr><th>達成レベル</th><th>付与ロール</th><th>操作</th></tr></thead><tbody>' + rrRows + '</tbody></table>' +
+    '</div>' +
     '<div class="card"><h2>🎁 コイン・XP・レベル手動付与／調整（イベント景品配布）</h2>' +
       '<div class="row" style="margin-bottom:8px">' +
         '<select id="adj-user-select" style="min-width:240px" onchange="onSelectAdjustUser()">' + userOpts + '</select>' +
@@ -1801,7 +1879,7 @@ refreshAll();
 let sseConnected = false;
 let pendingRefreshAfterEdit = false;
 
-const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
+const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
 
 function scheduleAutoRefresh() {
   const activeEl = document.activeElement;

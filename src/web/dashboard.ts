@@ -83,6 +83,7 @@ import {
   getGuildCoinUsers,
   getGuildPet,
   getGuildPetHallOfFame,
+  getGuildRankConfig,
   getGuildSuggestion,
   getGuildTicketConfig,
   getGuildUserXp,
@@ -130,6 +131,7 @@ import {
   setGuildAdminGuard,
   setGuildAuditLogConfig,
   setGuildAutoModConfig,
+  setGuildRankConfig,
   setGuildTempVcConfig,
   setGuildTicketConfig,
   setGuildUserXp,
@@ -570,6 +572,7 @@ function buildCommunityResponse(
       topCoins: [],
       topXp: [],
       knownUsers: [],
+      rankConfig: null,
       activity14d: [],
       totalMessages14d: 0,
     };
@@ -647,12 +650,23 @@ function buildCommunityResponse(
     activity14d.push({ date: key, count });
   }
 
+  const rawRankCfg = getGuildRankConfig(selectedGuildId);
+  const rankConfig = {
+    notifyLevelUp: rawRankCfg.notifyLevelUp,
+    notifyChannelId: rawRankCfg.notifyChannelId ?? null,
+    roleRewards: Object.entries(rawRankCfg.roleRewards ?? {})
+      .map(([lv, roleId]) => ({ level: Number(lv), roleId }))
+      .filter((r) => Number.isFinite(r.level) && r.roleId)
+      .sort((a, b) => a.level - b.level),
+  };
+
   return {
     guilds,
     selectedGuildId,
     topCoins,
     topXp,
     knownUsers,
+    rankConfig,
     activity14d,
     totalMessages14d,
   };
@@ -1530,6 +1544,78 @@ export function createDashboardServer(
         console.log(`[Dashboard:Adjust] (${guildName}) ${resolvedName}: ${summary}`);
 
         sendJson(res, 200, { ok: true, entry: logEntry });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/community/rank-rewards") {
+        const body = (await readJsonBody(req)) as {
+          guildId?: string;
+          action?: "upsert" | "remove" | "notify";
+          level?: number;
+          roleId?: string;
+          notifyLevelUp?: boolean;
+          notifyChannelId?: string | null;
+        };
+        const guildId = body.guildId?.trim();
+        if (!guildId) {
+          sendJson(res, 400, { error: "guildId is required" });
+          return;
+        }
+        const current = getGuildRankConfig(guildId);
+        const nextRewards: Record<number, string> = {
+          ...(current.roleRewards ?? {}),
+        };
+        let notifyLevelUp = current.notifyLevelUp;
+        let notifyChannelId = current.notifyChannelId;
+
+        if (body.action === "remove") {
+          const level = Math.trunc(Number(body.level));
+          if (!Number.isFinite(level) || level < 1 || level > 200) {
+            sendJson(res, 400, { error: "valid level (1-200) is required" });
+            return;
+          }
+          delete nextRewards[level];
+        } else if (body.action === "notify") {
+          if (typeof body.notifyLevelUp === "boolean") {
+            notifyLevelUp = body.notifyLevelUp;
+          }
+          if (body.notifyChannelId === null || body.notifyChannelId === "") {
+            notifyChannelId = undefined;
+          } else if (typeof body.notifyChannelId === "string") {
+            notifyChannelId = body.notifyChannelId.trim();
+          }
+        } else {
+          // upsert
+          const level = Math.trunc(Number(body.level));
+          const roleId = body.roleId?.trim();
+          if (!Number.isFinite(level) || level < 1 || level > 200 || !roleId) {
+            sendJson(res, 400, {
+              error: "level (1-200) and roleId are required",
+            });
+            return;
+          }
+          nextRewards[level] = roleId;
+        }
+
+        setGuildRankConfig({
+          guildId,
+          notifyLevelUp,
+          notifyChannelId,
+          roleRewards: nextRewards,
+          updatedAt: Date.now(),
+        });
+        const sortedRewards = Object.entries(nextRewards)
+          .map(([lv, roleId]) => ({ level: Number(lv), roleId }))
+          .sort((a, b) => a.level - b.level);
+        sendJson(res, 200, {
+          ok: true,
+          guildId,
+          rankConfig: {
+            notifyLevelUp,
+            notifyChannelId: notifyChannelId ?? null,
+            roleRewards: sortedRewards,
+          },
+        });
         return;
       }
 

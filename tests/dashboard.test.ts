@@ -79,6 +79,11 @@ describe("local web dashboard", () => {
       reviewNote?: string;
       notifyDiscord?: boolean;
     }> = [];
+    const rolePanelPosts: Array<{
+      channelId: string;
+      title: string;
+      roleCount: number;
+    }> = [];
     saveHistory("ch-hist-dash", [], "hi", [], "hello");
 
     clearActivityFeedForTest();
@@ -169,6 +174,10 @@ describe("local web dashboard", () => {
           ),
         );
         return { messageUpdated: true, notified: Boolean(opts?.notifyDiscord) };
+      },
+      onPostRolePanel: async ({ channelId, title, roles }) => {
+        rolePanelPosts.push({ channelId, title, roleCount: roles.length });
+        return { messageId: "msg-rp-001", roleCount: roles.length };
       },
     });
 
@@ -1085,6 +1094,33 @@ describe("local web dashboard", () => {
       });
       assert.equal(resyncRes.status, 200);
       assert.equal(resyncCount, 1);
+
+      // ロールパネルビルダー投稿テスト
+      const rpRes = await fetch(`${running.url}/api/ops/role-panel`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          channelId: "ch-general",
+          title: "ゲーム役割パネル",
+          description: "参加するゲームのロールを選んでください",
+          roles: [
+            { id: "role-notify", label: "通知ON" },
+            { id: "role-gamer", label: "ゲーマー" },
+          ],
+        }),
+      });
+      assert.equal(rpRes.status, 200);
+      const rpData = (await rpRes.json()) as {
+        ok: boolean;
+        messageId: string;
+        roleCount: number;
+      };
+      assert.equal(rpData.ok, true);
+      assert.equal(rpData.messageId, "msg-rp-001");
+      assert.equal(rpData.roleCount, 2);
+      assert.deepEqual(rolePanelPosts, [
+        { channelId: "ch-general", title: "ゲーム役割パネル", roleCount: 2 },
+      ]);
 
       assert.equal(
         (

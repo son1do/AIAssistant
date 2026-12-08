@@ -62,6 +62,13 @@ import { awardCommandXp, awardMessageXp } from "./discord/rankSystem.js";
 import { startRecapScheduler } from "./discord/recapGenerator.js";
 import { startReminderScheduler } from "./discord/reminders.js";
 import {
+  buildRolePanelComponents,
+  buildRolePanelEmbed,
+  deduplicateRoleItems,
+  hasDangerousRolePermissions,
+  validateRoleForPanel,
+} from "./discord/rolePanel.js";
+import {
   runRssPollCycle,
   startRssNotifierScheduler,
 } from "./discord/rssNotifier.js";
@@ -332,6 +339,53 @@ client.once(Events.ClientReady, async (readyClient) => {
           notified = true;
         }
         return { messageUpdated, notified };
+      },
+      onPostRolePanel: async ({ channelId, title, description, roles }) => {
+        const ch = await readyClient.channels.fetch(channelId);
+        if (!ch || !ch.isTextBased() || !("send" in ch) || !("guild" in ch)) {
+          throw new Error("送信可能なサーバーテキストチャンネルが見つかりません");
+        }
+        const guild = ch.guild;
+        const me =
+          guild.members.me ?? (await guild.members.fetchMe().catch(() => null));
+        if (!me) {
+          throw new Error("サーバー内の Bot メンバー情報を取得できませんでした");
+        }
+        const botHighestPos = me.roles.highest.position;
+        const resolvedItems = [];
+        for (const item of roles) {
+          const role =
+            guild.roles.cache.get(item.id) ??
+            (await guild.roles.fetch(item.id).catch(() => null));
+          if (!role) {
+            throw new Error(`ロール (${item.id}) がサーバー内に見つかりません`);
+          }
+          const check = validateRoleForPanel(
+            {
+              id: role.id,
+              name: role.name,
+              guildId: guild.id,
+              managed: role.managed,
+              position: role.position,
+              hasDangerousPermissions: hasDangerousRolePermissions(role),
+            },
+            botHighestPos,
+            botHighestPos,
+            true,
+          );
+          if (!check.ok) {
+            throw new Error(check.reason);
+          }
+          resolvedItems.push({
+            id: role.id,
+            name: item.label || role.name,
+          });
+        }
+        const unique = deduplicateRoleItems(resolvedItems);
+        const embed = buildRolePanelEmbed(title, unique, description);
+        const components = buildRolePanelComponents(unique);
+        const sent = await ch.send({ embeds: [embed], components });
+        return { messageId: sent.id, roleCount: unique.length };
       },
     })
       .then((running) => {

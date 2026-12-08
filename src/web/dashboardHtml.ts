@@ -147,6 +147,12 @@ let editingMemKey = "";
 let copyingMemKey = "";
 let matrixOnlyIncomplete = false;
 let matrixPendingEnable = null;
+const rolePanelDraft = {
+  channelId: "",
+  title: "",
+  description: "",
+  items: [],
+};
 let gifCacheBust = Date.now();
 let playgroundRunning = false;
 let playgroundMode = "single";
@@ -919,6 +925,76 @@ async function removeCountdownDirect(id) {
   if (!confirm("このカウントダウンを削除しますか？")) return;
   await api("/api/guild-admin/countdowns/" + encodeURIComponent(id), { method: "DELETE" });
   await refreshAll();
+}
+
+function onRolePanelChannelChange(chId) {
+  const prevGuild = (state.overview?.textChannels || []).find((c) => c.id === rolePanelDraft.channelId)?.guildId || "";
+  const nextGuild = (state.overview?.textChannels || []).find((c) => c.id === chId)?.guildId || "";
+  rolePanelDraft.channelId = chId;
+  if (prevGuild && nextGuild && prevGuild !== nextGuild) {
+    rolePanelDraft.items = [];
+  }
+  render();
+}
+
+function addRolePanelItem() {
+  if (rolePanelDraft.items.length >= 5) {
+    alert("ボタンは最大 5 個まで追加できます");
+    return;
+  }
+  const roleId = document.getElementById("rp-role-select")?.value?.trim() || "";
+  if (!roleId) {
+    alert("追加するロールを選択してください");
+    return;
+  }
+  if (rolePanelDraft.items.some((x) => x.id === roleId)) {
+    alert("そのロールはすでに追加されています");
+    return;
+  }
+  const roleMeta = (state.overview?.roles || []).find((r) => r.id === roleId);
+  const label = document.getElementById("rp-label")?.value?.trim() || "";
+  rolePanelDraft.items.push({
+    id: roleId,
+    name: roleMeta?.name || roleId,
+    label: label || roleMeta?.name || roleId,
+  });
+  const lblEl = document.getElementById("rp-label");
+  if (lblEl) lblEl.value = "";
+  render();
+}
+
+function removeRolePanelItem(roleId) {
+  rolePanelDraft.items = rolePanelDraft.items.filter((x) => x.id !== roleId);
+  render();
+}
+
+async function submitRolePanel() {
+  const channelId = rolePanelDraft.channelId || document.getElementById("rp-ch")?.value?.trim() || "";
+  const title = (document.getElementById("rp-title")?.value || rolePanelDraft.title || "").trim();
+  const description = (document.getElementById("rp-desc")?.value || rolePanelDraft.description || "").trim();
+  if (!channelId || !title || rolePanelDraft.items.length === 0) {
+    alert("送信先チャンネル・タイトル・ロールボタン（1個以上）を設定してください");
+    return;
+  }
+  try {
+    const res = await api("/api/ops/role-panel", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        channelId,
+        title,
+        description: description || undefined,
+        roles: rolePanelDraft.items.map((x) => ({ id: x.id, label: x.label })),
+      }),
+    });
+    rolePanelDraft.title = "";
+    rolePanelDraft.description = "";
+    rolePanelDraft.items = [];
+    alert("ロールパネルを投稿しました！（ボタン " + res.roleCount + "個 / Message ID: " + res.messageId + "）");
+    render();
+  } catch (err) {
+    alert("ロールパネル投稿エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
 }
 
 async function savePresence(mode) {
@@ -2337,6 +2413,38 @@ function renderGuildAdmin() {
     : g.countdowns.map((c) => '<tr><td>' + esc(c.title) + '</td><td>' + esc(c.targetDate) + '</td><td class="muted">' + esc(c.notifyMode === "daily" ? "毎日" : "節目のみ") + ' (' + (c.hour ?? 8) + '時)</td><td class="muted">' + esc(getChannelLabel(c.channelId)) + '</td><td><button class="danger" onclick="removeCountdownDirect(\\'' + esc(c.id) + '\\')">削除</button></td></tr>').join("");
 
   const guildOpts = g.guilds.map((x) => '<option value="' + esc(x.guildId) + '">' + esc(x.guildName) + '</option>').join("");
+  const rpChPicker = buildChannelPicker("rp-ch", "投稿先チャンネル", rolePanelDraft.channelId).replace(
+    'id="rp-ch"',
+    'id="rp-ch" onchange="onRolePanelChannelChange(this.value)"',
+  );
+  const rpGuildId = (state.overview?.textChannels || []).find((c) => c.id === rolePanelDraft.channelId)?.guildId || "";
+  const rpRoles = (state.overview?.roles || []).filter((r) => !rpGuildId || r.guildId === rpGuildId);
+  const rpRolePicker =
+    rpRoles.length > 0
+      ? '<select id="rp-role-select" style="min-width:200px"><option value="">ロールを選択...</option>' +
+          rpRoles.map((r) => '<option value="' + esc(r.id) + '">' + (rpGuildId ? "" : esc(r.guildName) + " / ") + '@' + esc(r.name) + '</option>').join("") +
+        '</select>'
+      : '<input id="rp-role-select" placeholder="ロールID" style="min-width:170px" />';
+  const rpItemChips = rolePanelDraft.items.length === 0
+    ? '<span class="muted">ロールを 1〜5 個追加してください</span>'
+    : rolePanelDraft.items.map((x) =>
+        '<span class="row" style="gap:4px;background:var(--card2);border:1px solid var(--border);border-radius:6px;padding:3px 8px">' +
+          '<span>🎭 ' + esc(x.label) + ' <span class="muted">(@' + esc(x.name) + ')</span></span>' +
+          '<button type="button" class="danger" style="padding:1px 6px;font-size:0.72rem" onclick="removeRolePanelItem(\\'' + esc(x.id) + '\\')">×</button>' +
+        '</span>'
+      ).join("");
+  const rpPreviewButtons = rolePanelDraft.items.map((x) =>
+    '<span style="display:inline-block;padding:4px 10px;border-radius:5px;background:#4e5058;color:#fff;font-size:0.78rem;font-weight:600">' + esc(x.label) + '</span>'
+  ).join(" ");
+  const rpPreviewHtml =
+    '<div class="embed-preview" style="border-left-color:#5865f2">' +
+      '<div class="embed-preview-title">🎭 ' + esc(rolePanelDraft.title || "ロールパネルタイトル") + '</div>' +
+      '<div class="embed-preview-desc">' + esc(rolePanelDraft.description || "下のボタンを押すとロールを付け外しできます（もう一度押すと解除）。") + '</div>' +
+      (rolePanelDraft.items.length > 0
+        ? '<div style="margin-top:8px;font-size:0.82rem"><strong>対象ロール</strong><br/>' + rolePanelDraft.items.map((x) => '• @' + esc(x.name)).join('<br/>') + '</div>' +
+          '<div class="row" style="margin-top:8px">' + rpPreviewButtons + '</div>'
+        : '') +
+    '</div>';
   return (
     '<div class="card">' +
       '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
@@ -2360,6 +2468,23 @@ function renderGuildAdmin() {
         '<div class="row" style="margin-bottom:6px"><input id="wel-join" style="flex:1" placeholder="参加メッセージ ({user} {server} {memberCount})" /></div>' +
         '<div class="row"><input id="wel-leave" style="flex:1" placeholder="退出メッセージ (任意)" /><label><input id="wel-send-leave" type="checkbox" /> 退出通知</label><button onclick="saveWelcomeDirect(true)">💾 保存</button><button class="danger" onclick="saveWelcomeDirect(false)">OFF</button></div>' +
       '</div>' +
+    '</div>' +
+    '<div class="card"><h2>🎭 ロールパネル（ボタン式ロール付与）ビルダー</h2>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        rpChPicker +
+        '<input id="rp-title" value="' + esc(rolePanelDraft.title) + '" placeholder="パネルタイトル (例: 役割ロール選択)" style="flex:1;min-width:200px" oninput="rolePanelDraft.title=this.value" />' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        '<input id="rp-desc" value="' + esc(rolePanelDraft.description) + '" placeholder="説明文 (任意・空=既定メッセージ)" style="flex:1;min-width:240px" oninput="rolePanelDraft.description=this.value" />' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        rpRolePicker +
+        '<input id="rp-label" placeholder="ボタン表示名 (任意・空=ロール名)" style="min-width:190px" />' +
+        '<button type="button" onclick="addRolePanelItem()">＋ ロール追加 (' + rolePanelDraft.items.length + '/5)</button>' +
+        '<button onclick="submitRolePanel()">🚀 ロールパネルを投稿</button>' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:8px">' + rpItemChips + '</div>' +
+      rpPreviewHtml +
     '</div>' +
     '<div class="card"><h2>📮 意見箱 (/suggest)</h2><table><thead><tr><th>No.</th><th>内容</th><th>状態</th><th>ステータス変更</th></tr></thead><tbody>' + sugRows + '</tbody></table></div>' +
     '<div class="card"><h2>⭐ 名言集 (/quote)</h2><table><thead><tr><th>発言者</th><th>本文</th><th>星</th><th>操作</th></tr></thead><tbody>' + qRows + '</tbody></table></div>' +
@@ -2485,7 +2610,7 @@ refreshAll();
 let sseConnected = false;
 let pendingRefreshAfterEdit = false;
 
-const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "mem-search", "mem-edit-text", "mem-copy-ch", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "bd-uid", "bd-name", "bd-m", "bd-d", "cd-title", "cd-date", "cd-hour", "rem-msg", "rem-at", "dig-time", "dig-topic", "sched-edit-at", "sched-edit-content", "sched-edit-title", "sched-edit-desc", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-model-a", "pg-model-b", "pg-tpl-name", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
+const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "mem-search", "mem-edit-text", "mem-copy-ch", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "bd-uid", "bd-name", "bd-m", "bd-d", "cd-title", "cd-date", "cd-hour", "rem-msg", "rem-at", "dig-time", "dig-topic", "sched-edit-at", "sched-edit-content", "sched-edit-title", "sched-edit-desc", "rp-title", "rp-desc", "rp-label", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-model-a", "pg-model-b", "pg-tpl-name", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
 
 function isEditingInput(el) {
   if (!el || !el.id) return false;

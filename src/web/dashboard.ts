@@ -223,6 +223,12 @@ export interface DashboardOptions {
     entry: GuildSuggestionEntry,
     options?: { notifyDiscord?: boolean },
   ) => Promise<{ messageUpdated: boolean; notified: boolean }>;
+  onPostRolePanel?: (input: {
+    channelId: string;
+    title: string;
+    description?: string;
+    roles: Array<{ id: string; label?: string }>;
+  }) => Promise<{ messageId: string; roleCount: number }>;
 }
 
 export interface RunningDashboardServer {
@@ -3333,6 +3339,48 @@ export function createDashboardServer(
         return;
       }
 
+      if (method === "POST" && url.pathname === "/api/ops/role-panel") {
+        if (!options.onPostRolePanel) {
+          sendJson(res, 501, { error: "Role panel poster is not configured" });
+          return;
+        }
+        const body = (await readJsonBody(req)) as {
+          channelId?: string;
+          title?: string;
+          description?: string;
+          roles?: Array<{ id?: string; label?: string }>;
+        };
+        const channelId = body.channelId?.trim();
+        const title = body.title?.trim();
+        const rawRoles = Array.isArray(body.roles) ? body.roles : [];
+        const roles = rawRoles
+          .map((r) => ({
+            id: r?.id?.trim() ?? "",
+            label: r?.label?.trim().slice(0, 80) || undefined,
+          }))
+          .filter((r) => r.id.length > 0)
+          .slice(0, 5);
+        if (!channelId || !title || roles.length === 0) {
+          sendJson(res, 400, {
+            error: "channelId, title, and at least one role are required",
+          });
+          return;
+        }
+        const result = await options.onPostRolePanel({
+          channelId,
+          title: title.slice(0, 100),
+          description: body.description?.trim().slice(0, 1000) || undefined,
+          roles,
+        });
+        sendJson(res, 200, {
+          ok: true,
+          channelId,
+          messageId: result.messageId,
+          roleCount: result.roleCount,
+        });
+        return;
+      }
+
       if (method === "POST" && url.pathname === "/api/circuit-breaker/reset") {
         const body = (await readJsonBody(req)) as { key?: string };
         externalApiBreaker.reset(body.key?.trim() || undefined);
@@ -3389,6 +3437,7 @@ export async function startDashboardServer(
     onRunPlayground: options.onRunPlayground,
     resolveWatchTargetFn: options.resolveWatchTargetFn,
     onSuggestionUpdated: options.onSuggestionUpdated,
+    onPostRolePanel: options.onPostRolePanel,
   });
 
   await new Promise<void>((resolve, reject) => {

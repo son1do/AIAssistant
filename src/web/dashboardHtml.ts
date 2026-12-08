@@ -66,6 +66,9 @@ export const DASHBOARD_HTML = `<!doctype html>
   <button id="tab-community" onclick="showTab('community')">🏆 ランキング＆統計</button>
   <button id="tab-monitors" onclick="showTab('monitors')">📡 /monitor 一覧</button>
   <button id="tab-tasks" onclick="showTab('tasks')">⏰ タスク・ミュート</button>
+  <button id="tab-ai" onclick="showTab('ai')">⚙️ AI設定・記憶メモ</button>
+  <button id="tab-guildadmin" onclick="showTab('guildadmin')">🛡️ サーバー管理・投稿</button>
+  <button id="tab-ops" onclick="showTab('ops')">🧰 バックアップ・操作</button>
   <button id="tab-logs" onclick="showTab('logs')">🪵 ログビューア</button>
 </nav>
 <main id="app"></main>
@@ -85,6 +88,9 @@ const state = {
   community: null,
   monitors: null,
   tasks: null,
+  ai: null,
+  guildadmin: null,
+  ops: null,
   logs: null,
 };
 
@@ -125,13 +131,16 @@ async function refreshAll() {
     const logParams = new URLSearchParams({ level: logLevel, lines: String(logLines) });
     if (logDate) logParams.set("date", logDate);
 
-    const [overview, usage, pets, community, monitors, tasks, logs] = await Promise.all([
+    const [overview, usage, pets, community, monitors, tasks, ai, guildadmin, ops, logs] = await Promise.all([
       api("/api/overview"),
       api("/api/usage" + qMonth),
       api("/api/pets"),
       api("/api/community" + qGuild),
       api("/api/monitors"),
       api("/api/tasks"),
+      api("/api/ai-settings"),
+      api("/api/guild-admin"),
+      api("/api/ops"),
       api("/api/logs?" + logParams.toString()),
     ]);
     state.overview = overview;
@@ -140,6 +149,9 @@ async function refreshAll() {
     state.community = community;
     state.monitors = monitors;
     state.tasks = tasks;
+    state.ai = ai;
+    state.guildadmin = guildadmin;
+    state.ops = ops;
     state.logs = logs;
     if (!selectedGuildId && community.selectedGuildId) {
       selectedGuildId = community.selectedGuildId;
@@ -181,6 +193,58 @@ async function removeMonitor(kind, id) {
 async function removeTask(kind, id) {
   if (!confirm("この項目 (" + kind + " / " + id + ") を削除/解除しますか？")) return;
   await api("/api/tasks/" + encodeURIComponent(kind) + "/" + encodeURIComponent(id), { method: "DELETE" });
+  await refreshAll();
+}
+
+async function addMemory() {
+  const channelId = document.getElementById("mem-ch").value.trim();
+  const text = document.getElementById("mem-text").value.trim();
+  if (!channelId || !text) { alert("チャンネルIDとメモ内容を入力してください"); return; }
+  await api("/api/memories", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ channelId, text }),
+  });
+  document.getElementById("mem-text").value = "";
+  await refreshAll();
+}
+
+async function removeMemory(channelId, id) {
+  if (!confirm("この記憶メモを削除しますか？")) return;
+  await api("/api/memories/" + encodeURIComponent(channelId) + "/" + encodeURIComponent(id), { method: "DELETE" });
+  await refreshAll();
+}
+
+async function updateSuggestionStatus(id, status) {
+  await api("/api/suggestions/" + encodeURIComponent(id) + "/status", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status }),
+  });
+  await refreshAll();
+}
+
+async function removeQuote(scopeId, id) {
+  if (!confirm("この名言を削除しますか？")) return;
+  await api("/api/quotes/" + encodeURIComponent(scopeId) + "/" + encodeURIComponent(id), { method: "DELETE" });
+  await refreshAll();
+}
+
+async function runManualBackup() {
+  const res = await api("/api/ops/backup", { method: "POST" });
+  alert("バックアップを作成しました: " + res.fileName + " (" + res.sizeKb + " KB)");
+  await refreshAll();
+}
+
+async function savePresence(mode) {
+  const kind = document.getElementById("presence-kind")?.value || "playing";
+  const text = document.getElementById("presence-text")?.value?.trim() || "";
+  if (mode === "manual" && !text) { alert("表示文言を入力してください"); return; }
+  await api("/api/ops/presence", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(mode === "manual" ? { mode, kind, text } : { mode: "auto" }),
+  });
   await refreshAll();
 }
 
@@ -238,7 +302,11 @@ function renderUsage() {
 
   return (
     '<div class="card row" style="justify-content:space-between">' +
-      '<div class="row"><strong>対象月:</strong><select onchange="selectedMonth=this.value;refreshAll()">' + opts + '</select></div>' +
+      '<div class="row"><strong>対象月:</strong><select onchange="selectedMonth=this.value;refreshAll()">' + opts + '</select>' +
+        '<a href="' + withToken("/api/usage/csv?type=daily&month=" + encodeURIComponent(u.monthKey)) + '"><button type="button">📥 日別CSV</button></a>' +
+        '<a href="' + withToken("/api/usage/csv?type=feature&month=" + encodeURIComponent(u.monthKey)) + '"><button type="button">📥 機能別CSV</button></a>' +
+        '<a href="' + withToken("/api/usage/csv?type=monthly") + '"><button type="button">📥 月別CSV</button></a>' +
+      '</div>' +
       '<div class="row"><strong>月間予算 (JPY):</strong><input id="budget-input" type="number" min="0" value="' + (u.budgetJpy ?? "") + '" placeholder="未設定" /><button onclick="saveBudget()">保存</button></div>' +
     '</div>' +
     '<div class="grid">' +
@@ -378,6 +446,84 @@ function renderLogs() {
   );
 }
 
+function renderAiSettings() {
+  const a = state.ai;
+  const chRows = a.channels.length === 0
+    ? '<tr><td colspan="6" class="muted">カスタム設定のあるチャンネルはありません</td></tr>'
+    : a.channels.map((c) => '<tr><td><code>' + esc(c.channelId) + '</code></td><td>' + esc(c.model || "既定") + '</td><td>' + esc(c.persona || "既定") + '</td><td>' + esc(c.thinkingLevel || "既定") + '</td><td>' + esc(c.translateBridge || "-") + '</td><td>' + esc(c.stickyTitle || "-") + '</td></tr>').join("");
+  const memRows = a.memories.length === 0
+    ? '<tr><td colspan="4" class="muted">登録済みの記憶メモはありません</td></tr>'
+    : a.memories.map((m) => '<tr><td><code>' + esc(m.channelId) + '</code></td><td>' + esc(m.text) + '</td><td class="muted">' + esc(m.addedBy) + '</td><td><button class="danger" onclick="removeMemory(\\'' + esc(m.channelId) + '\\',\\'' + esc(m.id) + '\\')">削除</button></td></tr>').join("");
+  return (
+    '<div class="card"><h2>⚙️ チャンネル別 AI・固定設定 (' + a.channels.length + '件)</h2><table><thead><tr><th>チャンネルID</th><th>モデル</th><th>キャラ</th><th>思考レベル</th><th>翻訳ブリッジ</th><th>固定案内</th></tr></thead><tbody>' + chRows + '</tbody></table></div>' +
+    '<div class="card"><h2>🧠 記憶メモ管理 (' + a.memories.length + '件)</h2>' +
+      '<div class="row" style="margin-bottom:10px"><input id="mem-ch" placeholder="チャンネルID" /><input id="mem-text" style="flex:1;min-width:220px" placeholder="追加する前提知識・メモ" /><button onclick="addMemory()">＋ 追加</button></div>' +
+      '<table><thead><tr><th>チャンネルID</th><th>内容</th><th>登録者</th><th>操作</th></tr></thead><tbody>' + memRows + '</tbody></table>' +
+    '</div>'
+  );
+}
+
+function renderGuildAdmin() {
+  const g = state.guildadmin;
+  const gRows = g.guilds.length === 0
+    ? '<tr><td colspan="7" class="muted">管理設定のあるサーバーはありません</td></tr>'
+    : g.guilds.map((x) => '<tr><td>' + esc(x.guildName) + '</td><td>' + (x.adminGuard ? '✅' : '-') + '</td><td>' + (x.auditLogChannelId ? '✅' : '-') + '</td><td>' + (x.autoModEnabled ? '✅' : '-') + '</td><td>' + (x.tempVcLobbyId ? '✅' : '-') + '</td><td>' + (x.ticketEnabled ? '✅' : '-') + '</td><td>' + (x.welcomeChannelId ? '✅' : '-') + '</td></tr>').join("");
+  const sugRows = g.suggestions.length === 0
+    ? '<tr><td colspan="5" class="muted">意見箱の投稿はありません</td></tr>'
+    : g.suggestions.slice(0, 30).map((s) => '<tr><td>#' + s.number + ' (' + esc(s.guildName) + ')</td><td>' + esc(s.content) + '<div class="muted">' + esc(s.authorName) + ' / 👍' + s.upvotes + ' 👎' + s.downvotes + '</div></td><td><span class="badge ok">' + esc(s.status) + '</span></td><td>' +
+        '<select onchange="updateSuggestionStatus(\\'' + esc(s.id) + '\\', this.value)">' +
+          '<option value="open"' + (s.status === "open" ? " selected" : "") + '>受付中</option>' +
+          '<option value="reviewing"' + (s.status === "reviewing" ? " selected" : "") + '>検討中</option>' +
+          '<option value="accepted"' + (s.status === "accepted" ? " selected" : "") + '>採用</option>' +
+          '<option value="declined"' + (s.status === "declined" ? " selected" : "") + '>見送り</option>' +
+        '</select></td></tr>').join("");
+  const qRows = g.quotes.length === 0
+    ? '<tr><td colspan="4" class="muted">名言クリップはありません</td></tr>'
+    : g.quotes.slice(0, 30).map((q) => '<tr><td>' + esc(q.authorName) + '<div class="muted">' + esc(q.guildName) + '</div></td><td>' + esc(q.content) + '</td><td>⭐' + q.stars + '</td><td><button class="danger" onclick="removeQuote(\\'' + esc(q.scopeId) + '\\',\\'' + esc(q.id) + '\\')">削除</button></td></tr>').join("");
+  const evRows = g.events.length === 0
+    ? '<tr><td colspan="4" class="muted">登録イベントなし</td></tr>'
+    : g.events.map((e) => '<tr><td>' + esc(e.title) + '</td><td>' + esc(e.guildName) + '</td><td>' + new Date(e.startsAt).toLocaleString() + '</td><td>参加 ' + e.goingCount + '人' + (e.closed ? ' (締切)' : '') + '</td></tr>').join("");
+  const bdRows = g.birthdays.length === 0
+    ? '<tr><td colspan="3" class="muted">登録なし</td></tr>'
+    : g.birthdays.map((b) => '<tr><td>' + esc(b.userName) + '</td><td>' + b.month + '月' + b.day + '日</td><td class="muted">' + esc(b.guildName) + '</td></tr>').join("");
+  const cdRows = g.countdowns.length === 0
+    ? '<tr><td colspan="3" class="muted">登録なし</td></tr>'
+    : g.countdowns.map((c) => '<tr><td>' + esc(c.title) + '</td><td>' + esc(c.targetDate) + '</td><td class="muted">' + esc(c.notifyMode) + '</td></tr>').join("");
+
+  return (
+    '<div class="card"><h2>🛡️ サーバー管理機能の有効状況</h2><table><thead><tr><th>サーバー</th><th>Guard</th><th>Audit</th><th>AutoMod</th><th>TempVC</th><th>Ticket</th><th>Welcome</th></tr></thead><tbody>' + gRows + '</tbody></table></div>' +
+    '<div class="card"><h2>📮 意見箱 (/suggest)</h2><table><thead><tr><th>No.</th><th>内容</th><th>状態</th><th>ステータス変更</th></tr></thead><tbody>' + sugRows + '</tbody></table></div>' +
+    '<div class="card"><h2>⭐ 名言集 (/quote)</h2><table><thead><tr><th>発言者</th><th>本文</th><th>星</th><th>操作</th></tr></thead><tbody>' + qRows + '</tbody></table></div>' +
+    '<div class="grid-2">' +
+      '<div class="card"><h2>📅 イベント (' + g.events.length + '件)</h2><table><thead><tr><th>タイトル</th><th>サーバー</th><th>日時</th><th>状況</th></tr></thead><tbody>' + evRows + '</tbody></table></div>' +
+      '<div class="card"><h2>🎂 誕生日 (' + g.birthdays.length + '件) / ⏳ カウントダウン (' + g.countdowns.length + '件)</h2><table><thead><tr><th>名前</th><th>日付</th><th>サーバー</th></tr></thead><tbody>' + bdRows + '</tbody></table><br/><table><thead><tr><th>カウントダウン</th><th>目標日</th><th>モード</th></tr></thead><tbody>' + cdRows + '</tbody></table></div>' +
+    '</div>'
+  );
+}
+
+function renderOps() {
+  const o = state.ops;
+  const p = o.presence;
+  const bkRows = o.backups.length === 0
+    ? '<tr><td colspan="3" class="muted">バックアップファイルはまだありません</td></tr>'
+    : o.backups.map((b) => '<tr><td><code>' + esc(b.fileName) + '</code></td><td>' + b.sizeKb + ' KB</td><td class="muted">' + (b.mtimeMs ? new Date(b.mtimeMs).toLocaleString() : '-') + '</td></tr>').join("");
+
+  return (
+    '<div class="card"><h2>🎮 Bot ステータス表示 (/admin presence)</h2>' +
+      '<div class="muted" style="margin-bottom:8px">現在: ' + (p.mode === "manual" ? '🔒 手動固定 (' + esc(p.kind || "playing") + ': ' + esc(p.text || "") + ')' : '🔄 5分おき自動ローテーション') + '</div>' +
+      '<div class="row">' +
+        '<select id="presence-kind"><option value="playing"' + (p.kind === "playing" ? " selected" : "") + '>プレイ中</option><option value="watching"' + (p.kind === "watching" ? " selected" : "") + '>視聴中</option><option value="listening"' + (p.kind === "listening" ? " selected" : "") + '>再生中</option><option value="competing"' + (p.kind === "competing" ? " selected" : "") + '>参戦中</option><option value="custom"' + (p.kind === "custom" ? " selected" : "") + '>カスタム</option></select>' +
+        '<input id="presence-text" style="flex:1;min-width:220px" value="' + esc(p.text || "") + '" placeholder="固定するステータスメッセージ" />' +
+        '<button onclick="savePresence(\\'manual\\')">🔒 手動固定</button>' +
+        '<button onclick="savePresence(\\'auto\\')">🔄 自動に戻す</button>' +
+      '</div>' +
+    '</div>' +
+    '<div class="card"><div class="row" style="justify-content:space-between"><h2>💾 ステート＆バックアップ管理 (state.json: ' + o.stateSizeKb + ' KB)</h2><button onclick="runManualBackup()">💾 今すぐ手動バックアップ</button></div>' +
+      '<table><thead><tr><th>ファイル名</th><th>サイズ</th><th>更新日時</th></tr></thead><tbody>' + bkRows + '</tbody></table>' +
+    '</div>'
+  );
+}
+
 function render() {
   const el = document.getElementById("app");
   if (!state.overview) { el.innerHTML = '<div class="card">読み込み中...</div>'; return; }
@@ -387,6 +533,9 @@ function render() {
   else if (activeTab === "community") el.innerHTML = renderCommunity();
   else if (activeTab === "monitors") el.innerHTML = renderMonitors();
   else if (activeTab === "tasks") el.innerHTML = renderTasks();
+  else if (activeTab === "ai") el.innerHTML = renderAiSettings();
+  else if (activeTab === "guildadmin") el.innerHTML = renderGuildAdmin();
+  else if (activeTab === "ops") el.innerHTML = renderOps();
   else el.innerHTML = renderLogs();
 }
 
@@ -396,9 +545,11 @@ refreshAll();
 let sseConnected = false;
 let pendingRefreshAfterEdit = false;
 
+const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "presence-text"]);
+
 function scheduleAutoRefresh() {
   const activeEl = document.activeElement;
-  if (activeEl && activeEl.id === "budget-input") {
+  if (activeEl && EDIT_INPUT_IDS.has(activeEl.id)) {
     pendingRefreshAfterEdit = true;
     return;
   }
@@ -406,7 +557,7 @@ function scheduleAutoRefresh() {
 }
 
 document.addEventListener("focusout", (ev) => {
-  if (pendingRefreshAfterEdit && ev.target && ev.target.id === "budget-input") {
+  if (pendingRefreshAfterEdit && ev.target && EDIT_INPUT_IDS.has(ev.target.id)) {
     pendingRefreshAfterEdit = false;
     refreshAll();
   }

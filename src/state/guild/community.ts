@@ -391,6 +391,24 @@ export function removeGuildSuggestion(id: string): boolean {
   return deleted;
 }
 
+export function getDashboardCommunityPostsSnapshot() {
+  return {
+    quotes: Object.fromEntries(
+      [...guildQuotesStore.entries()].map(([scopeId, list]) => [
+        scopeId,
+        list.map((q) => ({ ...q })),
+      ]),
+    ),
+    birthdays: Object.fromEntries(
+      [...guildBirthdayStore.entries()].map(([gid, map]) => [
+        gid,
+        Object.values(map).map((b) => ({ ...b })),
+      ]),
+    ),
+    suggestions: [...guildSuggestionStore.values()].map((s) => ({ ...s })),
+  };
+}
+
 
 registerStateSlice({
   serialize: () => ({

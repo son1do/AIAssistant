@@ -60,8 +60,8 @@ export function resolveStateDataDir(options?: {
 }
 
 const resolvedStateDir = resolveStateDataDir();
-const STATE_FILE_PATH = path.join(resolvedStateDir.dataDir, "state.json");
-const STATE_BACKUP_DIR = path.join(resolvedStateDir.dataDir, "backups");
+export const STATE_FILE_PATH = path.join(resolvedStateDir.dataDir, "state.json");
+export const STATE_BACKUP_DIR = path.join(resolvedStateDir.dataDir, "backups");
 const STATE_GUILDS_DIR = path.join(resolvedStateDir.dataDir, "guilds");
 const MAX_BACKUP_GENERATIONS = 7;
 

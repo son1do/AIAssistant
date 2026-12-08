@@ -186,6 +186,17 @@ export function setBotPresenceConfig(cfg: BotPresenceConfig): void {
   persistState();
 }
 
+export function getDashboardModerationSnapshot() {
+  return {
+    auditLogs: Object.fromEntries(guildAuditLogStore),
+    autoMods: Object.fromEntries(guildAutoModStore),
+    tempVcs: Object.fromEntries(guildTempVcStore),
+    ticketConfigs: Object.fromEntries(guildTicketConfigStore),
+    stickies: Object.fromEntries(stickyMessageStore),
+    welcomes: Object.fromEntries(guildWelcomeStore),
+  };
+}
+
 
 registerStateSlice({
   serialize: () => ({

@@ -1,4 +1,7 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
+import path from "node:path";
 import { externalApiBreaker } from "../discord/circuitBreaker.js";
 import {
   applyPetDecay,
@@ -13,10 +16,12 @@ import { renderPetCardGif } from "../discord/petRenderer.js";
 import { calculateLevelFromXp } from "../discord/rankSystem.js";
 import { getRegisteredSchedulers } from "../discord/schedulerRegistry.js";
 import {
+  buildUsageCsv,
   estimateCounterCostUsd,
   estimateUsageCostUsd,
   formatMonthKey,
   getPreviousMonthKeyFromStr,
+  type UsageExportType,
 } from "../discord/usage.js";
 import {
   listLogFiles,
@@ -24,10 +29,15 @@ import {
   type LogFilterLevel,
 } from "../logger.js";
 import {
+  addChannelMemory,
   clearUsageBudgetConfig,
+  flushPersistStateSync,
   getAllActivityGuildIds,
+  getAllCountdowns,
+  getAllDailyUsage,
   getAllDigests,
   getAllGitHubWatches,
+  getAllGuildEvents,
   getAllGuildPets,
   getAllGuildUserXp,
   getAllMonthlyUsage,
@@ -40,27 +50,45 @@ import {
   getAllTrainAlerts,
   getAllWatchSubscriptions,
   getAllWeatherAlerts,
+  getBotPresenceConfig,
+  getDashboardChatSettingsSnapshot,
+  getDashboardCommunityPostsSnapshot,
+  getDashboardModerationSnapshot,
   getGuildActivityDaily,
   getGuildCoinUsers,
   getGuildPet,
   getGuildPetHallOfFame,
+  getGuildSuggestion,
   getMonthlyUsage,
   getMutedChannels,
   getUsageBudgetConfig,
   removeChannelDigest,
+  removeChannelMemory,
   removeChannelQuakeAlert,
   removeChannelWeatherAlert,
   removeGitHubWatch,
+  removeGuildQuote,
   removePriceAlert,
   removeReminder,
   removeRssSubscription,
   removeSteamWatch,
   removeTrainAlert,
   removeWatchSubscription,
+  setBotPresenceConfig,
   setUsageBudgetConfig,
   unmuteChannel,
+  upsertGuildSuggestion,
 } from "../state.js";
-import { subscribeStateChange } from "../state/persistence.js";
+import {
+  STATE_BACKUP_DIR,
+  STATE_FILE_PATH,
+  subscribeStateChange,
+} from "../state/persistence.js";
+import type {
+  GuildSuggestStatus,
+  PresenceActivityKind,
+} from "../state/types.js";
+import { listStateBackups } from "../statePersistence.js";
 import { DASHBOARD_HTML } from "./dashboardHtml.js";
 
 const USD_TO_JPY = 150;
@@ -76,6 +104,7 @@ export interface DashboardOptions {
     botTag?: string;
     guildNames?: Record<string, string>;
   };
+  onPresenceUpdated?: () => void;
 }
 
 export interface RunningDashboardServer {
@@ -466,6 +495,178 @@ function buildTasksResponse() {
   };
 }
 
+function buildAiSettingsResponse() {
+  const chat = getDashboardChatSettingsSnapshot();
+  const mod = getDashboardModerationSnapshot();
+  const channelIds = [
+    ...new Set([
+      ...Object.keys(chat.models),
+      ...Object.keys(chat.personas),
+      ...Object.keys(chat.thinkingLevels),
+      ...Object.keys(chat.translateBridges),
+      ...Object.keys(mod.stickies),
+    ]),
+  ].sort();
+
+  const channels = channelIds.map((channelId) => ({
+    channelId,
+    model: chat.models[channelId] ?? null,
+    persona: chat.personas[channelId]?.label ?? null,
+    thinkingLevel: chat.thinkingLevels[channelId] ?? null,
+    translateBridge: chat.translateBridges[channelId]?.pair ?? null,
+    stickyTitle: mod.stickies[channelId]?.title ?? (mod.stickies[channelId] ? "固定案内" : null),
+  }));
+
+  const memories = Object.entries(chat.memories).flatMap(([channelId, list]) =>
+    list.map((m) => ({
+      channelId,
+      id: m.id,
+      text: m.text,
+      addedBy: m.addedBy,
+      createdAt: m.createdAt,
+    })),
+  );
+
+  return { channels, memories };
+}
+
+function buildGuildAdminResponse(guildNames: Record<string, string>) {
+  const chat = getDashboardChatSettingsSnapshot();
+  const mod = getDashboardModerationSnapshot();
+  const posts = getDashboardCommunityPostsSnapshot();
+  const guardSet = new Set(chat.adminGuardGuildIds);
+
+  const guildIds = [
+    ...new Set([
+      ...Object.keys(guildNames),
+      ...chat.adminGuardGuildIds,
+      ...Object.keys(mod.auditLogs),
+      ...Object.keys(mod.autoMods),
+      ...Object.keys(mod.tempVcs),
+      ...Object.keys(mod.ticketConfigs),
+      ...Object.keys(mod.welcomes),
+    ]),
+  ];
+
+  const guilds = guildIds.map((guildId) => ({
+    guildId,
+    guildName: guildNames[guildId] ?? guildId,
+    adminGuard: guardSet.has(guildId),
+    auditLogChannelId: mod.auditLogs[guildId]?.logChannelId ?? null,
+    autoModEnabled: Boolean(mod.autoMods[guildId]),
+    tempVcLobbyId: mod.tempVcs[guildId]?.lobbyChannelId ?? null,
+    ticketEnabled: Boolean(mod.ticketConfigs[guildId]),
+    welcomeChannelId: mod.welcomes[guildId]?.channelId ?? null,
+  }));
+
+  const suggestions = posts.suggestions
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .map((s) => ({
+      id: s.id,
+      guildId: s.guildId,
+      guildName: guildNames[s.guildId] ?? s.guildId,
+      number: s.number,
+      content: s.title ? `${s.title}: ${s.body}` : s.body,
+      authorName: s.anonymous ? "匿名" : s.authorName,
+      status: s.status,
+      upvotes: s.upvotes.length,
+      downvotes: s.downvotes.length,
+      createdAt: s.createdAt,
+    }));
+
+  const quotes = Object.entries(posts.quotes)
+    .flatMap(([scopeId, list]) =>
+      list.map((q) => ({
+        scopeId,
+        guildName: guildNames[scopeId] ?? scopeId,
+        id: q.id,
+        authorName: q.authorName,
+        content: q.content,
+        stars: q.stars,
+        savedAt: q.savedAt,
+      })),
+    )
+    .sort((a, b) => b.savedAt - a.savedAt);
+
+  const events = getAllGuildEvents()
+    .sort((a, b) => a.eventAt - b.eventAt)
+    .map((e) => ({
+      id: e.id,
+      guildId: e.guildId ?? "",
+      guildName: (e.guildId && guildNames[e.guildId]) || e.guildId || "-",
+      title: e.title,
+      startsAt: e.eventAt,
+      closed: Boolean(e.closed),
+      goingCount: Object.values(e.rsvps).filter((r) => r.status === "join").length,
+    }));
+
+  const birthdays = Object.entries(posts.birthdays).flatMap(([gid, list]) =>
+    list.map((b) => ({
+      guildId: gid,
+      guildName: guildNames[gid] ?? gid,
+      userId: b.userId,
+      userName: b.userName,
+      month: b.month,
+      day: b.day,
+    })),
+  );
+
+  const countdowns = getAllCountdowns().map((c) => ({
+    id: c.id,
+    channelId: c.channelId,
+    title: c.title,
+    targetDate: c.targetDate,
+    notifyMode: c.mode,
+  }));
+
+  return { guilds, suggestions, quotes, events, birthdays, countdowns };
+}
+
+function buildOpsResponse() {
+  const backupPaths = listStateBackups(STATE_BACKUP_DIR);
+  const backups = backupPaths.map((fp) => {
+    let sizeKb = 0;
+    let mtimeMs = 0;
+    try {
+      const st = fs.statSync(fp);
+      sizeKb = Number((st.size / 1024).toFixed(1));
+      mtimeMs = st.mtimeMs;
+    } catch {
+      // ignore
+    }
+    return {
+      fileName: path.basename(fp),
+      sizeKb,
+      mtimeMs,
+    };
+  });
+  const stateSizeKb = fs.existsSync(STATE_FILE_PATH)
+    ? Number((fs.statSync(STATE_FILE_PATH).size / 1024).toFixed(1))
+    : 0;
+
+  return {
+    stateSizeKb,
+    backups,
+    presence: getBotPresenceConfig(),
+  };
+}
+
+function createManualBackupNow(): { fileName: string; sizeKb: number } {
+  flushPersistStateSync(true);
+  fs.mkdirSync(STATE_BACKUP_DIR, { recursive: true });
+  const now = new Date();
+  const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}_${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}${String(now.getSeconds()).padStart(2, "0")}`;
+  const fileName = `state-manual-${stamp}.json`;
+  const dest = path.join(STATE_BACKUP_DIR, fileName);
+  if (fs.existsSync(STATE_FILE_PATH)) {
+    fs.copyFileSync(STATE_FILE_PATH, dest);
+  } else {
+    fs.writeFileSync(dest, "{}", "utf8");
+  }
+  const sizeKb = Number((fs.statSync(dest).size / 1024).toFixed(1));
+  return { fileName, sizeKb };
+}
+
 function deleteMonitorEntry(kind: string, id: string): boolean {
   switch (kind) {
     case "watch":
@@ -726,6 +927,163 @@ export function createDashboardServer(
         return;
       }
 
+      if (method === "GET" && url.pathname === "/api/usage/csv") {
+        const rawType = url.searchParams.get("type") ?? "daily";
+        const exportType: UsageExportType =
+          rawType === "monthly" || rawType === "feature" ? rawType : "daily";
+        const rawMonth = url.searchParams.get("month");
+        const monthKey =
+          rawMonth && /^\d{4}-\d{2}$/.test(rawMonth)
+            ? rawMonth
+            : formatMonthKey(new Date());
+        const { filename, csv } = buildUsageCsv(exportType, {
+          daily: getAllDailyUsage(),
+          monthly: getAllMonthlyUsage(),
+          monthKey,
+          monthBucket: getMonthlyUsage(monthKey),
+        });
+        res.writeHead(200, {
+          "Content-Type": "text/csv; charset=utf-8",
+          "Content-Disposition": `attachment; filename="${filename}"`,
+          "Cache-Control": "no-store",
+        });
+        res.end(`\uFEFF${csv}`);
+        return;
+      }
+
+      if (method === "GET" && url.pathname === "/api/ai-settings") {
+        sendJson(res, 200, buildAiSettingsResponse());
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/memories") {
+        const body = (await readJsonBody(req)) as {
+          channelId?: string;
+          text?: string;
+        };
+        const channelId = body.channelId?.trim();
+        const text = body.text?.trim();
+        if (!channelId || !text) {
+          sendJson(res, 400, { error: "channelId and text are required" });
+          return;
+        }
+        const entry = {
+          id: crypto.randomBytes(4).toString("hex"),
+          text: text.slice(0, 500),
+          addedBy: "Dashboard",
+          createdAt: Date.now(),
+        };
+        addChannelMemory(channelId, entry);
+        sendJson(res, 200, { ok: true, entry });
+        return;
+      }
+
+      if (method === "DELETE" && url.pathname.startsWith("/api/memories/")) {
+        const parts = url.pathname
+          .slice("/api/memories/".length)
+          .split("/")
+          .map((p) => decodeURIComponent(p));
+        const [channelId, id] = parts;
+        if (!channelId || !id) {
+          sendJson(res, 400, { error: "Invalid memory target" });
+          return;
+        }
+        const removed = Boolean(removeChannelMemory(channelId, id));
+        sendJson(res, removed ? 200 : 404, { ok: removed });
+        return;
+      }
+
+      if (method === "GET" && url.pathname === "/api/guild-admin") {
+        sendJson(res, 200, buildGuildAdminResponse(guildNames));
+        return;
+      }
+
+      if (
+        method === "POST" &&
+        url.pathname.startsWith("/api/suggestions/") &&
+        url.pathname.endsWith("/status")
+      ) {
+        const id = decodeURIComponent(
+          url.pathname.slice("/api/suggestions/".length, -"/status".length),
+        );
+        const body = (await readJsonBody(req)) as { status?: string };
+        const validStatuses: GuildSuggestStatus[] = [
+          "open",
+          "reviewing",
+          "accepted",
+          "declined",
+        ];
+        if (!body.status || !validStatuses.includes(body.status as GuildSuggestStatus)) {
+          sendJson(res, 400, { error: "Invalid status" });
+          return;
+        }
+        const existing = getGuildSuggestion(id);
+        if (!existing) {
+          sendJson(res, 404, { error: "Suggestion not found" });
+          return;
+        }
+        upsertGuildSuggestion({
+          ...existing,
+          status: body.status as GuildSuggestStatus,
+          reviewedBy: "Dashboard",
+          reviewedAt: Date.now(),
+        });
+        sendJson(res, 200, { ok: true, id, status: body.status });
+        return;
+      }
+
+      if (method === "DELETE" && url.pathname.startsWith("/api/quotes/")) {
+        const parts = url.pathname
+          .slice("/api/quotes/".length)
+          .split("/")
+          .map((p) => decodeURIComponent(p));
+        const [scopeId, id] = parts;
+        if (!scopeId || !id) {
+          sendJson(res, 400, { error: "Invalid quote target" });
+          return;
+        }
+        const removed = Boolean(removeGuildQuote(scopeId, id));
+        sendJson(res, removed ? 200 : 404, { ok: removed });
+        return;
+      }
+
+      if (method === "GET" && url.pathname === "/api/ops") {
+        sendJson(res, 200, buildOpsResponse());
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/ops/backup") {
+        const created = createManualBackupNow();
+        sendJson(res, 200, { ok: true, ...created });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/ops/presence") {
+        const body = (await readJsonBody(req)) as {
+          mode?: "auto" | "manual";
+          kind?: PresenceActivityKind;
+          text?: string;
+        };
+        if (body.mode === "manual") {
+          const text = body.text?.trim();
+          if (!text) {
+            sendJson(res, 400, { error: "text is required in manual mode" });
+            return;
+          }
+          setBotPresenceConfig({
+            mode: "manual",
+            kind: body.kind ?? "playing",
+            text: text.slice(0, 100),
+            updatedAt: Date.now(),
+          });
+        } else {
+          setBotPresenceConfig({ mode: "auto", updatedAt: Date.now() });
+        }
+        options.onPresenceUpdated?.();
+        sendJson(res, 200, { ok: true, presence: getBotPresenceConfig() });
+        return;
+      }
+
       if (method === "POST" && url.pathname === "/api/circuit-breaker/reset") {
         const body = (await readJsonBody(req)) as { key?: string };
         externalApiBreaker.reset(body.key?.trim() || undefined);
@@ -772,6 +1130,7 @@ export async function startDashboardServer(
   const { server, dispose } = createDashboardServer({
     token: options.token,
     getClientStats: options.getClientStats,
+    onPresenceUpdated: options.onPresenceUpdated,
   });
 
   await new Promise<void>((resolve, reject) => {

@@ -5,15 +5,20 @@ import { createInitialGuildPet } from "../src/discord/petManager.js";
 import {
   addGuildCoins,
   clearGuildCoins,
+  clearGuildQuotesForTest,
   clearGuildUserXpForTest,
   clearUsageBudgetConfig,
   muteChannel,
   removeGuildPet,
+  removeGuildSuggestion,
   removeWatchSubscription,
   saveWatchSubscription,
+  setBotPresenceConfig,
   setGuildPet,
   setGuildUserXp,
   unmuteChannel,
+  upsertGuildQuote,
+  upsertGuildSuggestion,
 } from "../src/state.js";
 import { startDashboardServer } from "../src/web/dashboard.js";
 
@@ -189,7 +194,115 @@ describe("local web dashboard", () => {
       assert.ok(Array.isArray(logs.files));
       assert.ok(Array.isArray(logs.lines));
 
-      // 10) SSE (/api/events) リアルタイム配信
+      // 10) CSV ダウンロード
+      const csvRes = await fetch(`${running.url}/api/usage/csv?type=daily`, {
+        headers: authHeaders,
+      });
+      assert.equal(csvRes.status, 200);
+      assert.match(csvRes.headers.get("content-type") ?? "", /text\/csv/);
+      const csvText = await csvRes.text();
+      assert.match(csvText, /date,requests,prompt_tokens/);
+
+      // 11) AI設定 & 記憶メモ CRUD
+      const addMemRes = await fetch(`${running.url}/api/memories`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({ channelId: "ch-mem-test", text: "ルール: 挨拶を大切に" }),
+      });
+      assert.equal(addMemRes.status, 200);
+      const addedMem = (await addMemRes.json()) as { entry: { id: string } };
+      const aiRes = await fetch(`${running.url}/api/ai-settings`, {
+        headers: authHeaders,
+      });
+      const aiData = (await aiRes.json()) as {
+        memories: Array<{ id: string; text: string }>;
+      };
+      assert.ok(aiData.memories.some((m) => m.id === addedMem.entry.id));
+      const delMemRes = await fetch(
+        `${running.url}/api/memories/ch-mem-test/${addedMem.entry.id}`,
+        { method: "DELETE", headers: authHeaders },
+      );
+      assert.equal(delMemRes.status, 200);
+
+      // 12) サーバー管理・意見箱ステータス更新・名言削除
+      const sugId = `sug-dash-${Date.now()}`;
+      upsertGuildSuggestion({
+        id: sugId,
+        guildId,
+        channelId: "ch-sug",
+        messageId: "msg-sug",
+        number: 1,
+        title: "テスト要望",
+        body: "詳細内容",
+        authorId: "u1",
+        authorName: "Alice",
+        anonymous: false,
+        status: "open",
+        upvotes: [],
+        downvotes: [],
+        createdAt: Date.now(),
+      });
+      const quoteEntry = upsertGuildQuote(guildId, {
+        id: `q-dash-${Date.now()}`,
+        messageId: `mq-${Date.now()}`,
+        channelId: "ch-q",
+        authorId: "u1",
+        authorName: "Alice",
+        content: "歴史的名言",
+        messageUrl: "https://discord.com/channels/1/2/3",
+        stars: 3,
+        savedAt: Date.now(),
+      });
+      const gaRes = await fetch(`${running.url}/api/guild-admin`, {
+        headers: authHeaders,
+      });
+      const gaData = (await gaRes.json()) as {
+        suggestions: Array<{ id: string }>;
+        quotes: Array<{ id: string }>;
+      };
+      assert.ok(gaData.suggestions.some((s) => s.id === sugId));
+      assert.ok(gaData.quotes.some((q) => q.id === quoteEntry.entry.id));
+
+      const sugUpdRes = await fetch(
+        `${running.url}/api/suggestions/${encodeURIComponent(sugId)}/status`,
+        {
+          method: "POST",
+          headers: { ...authHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify({ status: "accepted" }),
+        },
+      );
+      assert.equal(sugUpdRes.status, 200);
+      const delQuoteRes = await fetch(
+        `${running.url}/api/quotes/${encodeURIComponent(guildId)}/${encodeURIComponent(quoteEntry.entry.id)}`,
+        { method: "DELETE", headers: authHeaders },
+      );
+      assert.equal(delQuoteRes.status, 200);
+      removeGuildSuggestion(sugId);
+
+      // 13) 運用コントロール (Presence 切替 & 手動バックアップ)
+      const presRes = await fetch(`${running.url}/api/ops/presence`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "manual", kind: "watching", text: "ダッシュボード" }),
+      });
+      assert.equal(presRes.status, 200);
+      const bkRes = await fetch(`${running.url}/api/ops/backup`, {
+        method: "POST",
+        headers: authHeaders,
+      });
+      assert.equal(bkRes.status, 200);
+      const opsRes = await fetch(`${running.url}/api/ops`, {
+        headers: authHeaders,
+      });
+      const opsData = (await opsRes.json()) as {
+        presence: { mode: string; text?: string };
+        backups: Array<{ fileName: string }>;
+      };
+      assert.equal(opsData.presence.mode, "manual");
+      assert.equal(opsData.presence.text, "ダッシュボード");
+      assert.ok(opsData.backups.length >= 1);
+
+      // 14) SSE (/api/events) リアルタイム配信
       const sseController = new AbortController();
       const sseRes = await fetch(`${running.url}/api/events`, {
         headers: authHeaders,
@@ -213,6 +326,8 @@ describe("local web dashboard", () => {
       removeGuildPet(guildId);
       clearGuildCoins(guildId);
       clearGuildUserXpForTest(guildId);
+      clearGuildQuotesForTest(guildId);
+      setBotPresenceConfig({ mode: "auto", updatedAt: Date.now() });
       unmuteChannel(mutedChId);
       removeWatchSubscription(watchId);
       clearUsageBudgetConfig();

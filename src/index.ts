@@ -38,7 +38,10 @@ import {
   logGuildPermissionSelfCheck,
   logSingleGuildPermissionCheck,
 } from "./discord/permissionCheck.js";
-import { startPresenceScheduler } from "./discord/presenceManager.js";
+import {
+  applyBotPresence,
+  startPresenceScheduler,
+} from "./discord/presenceManager.js";
 import { startPriceAlertScheduler } from "./discord/priceAlert.js";
 import { startQuakeAlertScheduler } from "./discord/quakeAlert.js";
 import { awardCommandXp, awardMessageXp } from "./discord/rankSystem.js";
@@ -151,6 +154,9 @@ client.once(Events.ClientReady, async (readyClient) => {
           [...readyClient.guilds.cache.values()].map((g) => [g.id, g.name]),
         ),
       }),
+      onPresenceUpdated: () => {
+        applyBotPresence(readyClient);
+      },
     })
       .then((running) => {
         dashboardServer = running;

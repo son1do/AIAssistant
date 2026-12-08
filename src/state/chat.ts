@@ -293,6 +293,22 @@ export function clearChannelMemories(channelId: string): number {
   return count;
 }
 
+export function getDashboardChatSettingsSnapshot() {
+  return {
+    models: Object.fromEntries(modelStore),
+    personas: Object.fromEntries(personaStore),
+    thinkingLevels: Object.fromEntries(thinkingLevelStore),
+    translateBridges: Object.fromEntries(translateBridgeStore),
+    memories: Object.fromEntries(
+      [...memoryStore.entries()].map(([ch, list]) => [
+        ch,
+        list.map((m) => ({ ...m })),
+      ]),
+    ),
+    adminGuardGuildIds: [...adminGuardGuildsStore],
+  };
+}
+
 
 export function getChatStateCounts() {
   let memories = 0;

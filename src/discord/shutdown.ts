@@ -1,6 +1,7 @@
 export interface GracefulShutdownDeps {
   stopAllSchedulers: () => number;
   clearPendingTimers?: () => number;
+  closeDashboard?: () => Promise<void>;
   flushPersistStateSync: () => boolean;
   destroyClient: () => Promise<void>;
   releaseSingleInstanceLock: () => void;
@@ -61,6 +62,10 @@ export function createGracefulShutdown(
     forceTimer.unref();
 
     try {
+      if (deps.closeDashboard) {
+        await deps.closeDashboard();
+        log("[Shutdown] Web ダッシュボードを停止しました。");
+      }
       await deps.destroyClient();
     } catch (error) {
       logError("[Shutdown] client.destroy() エラー:", error);

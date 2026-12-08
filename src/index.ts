@@ -76,6 +76,10 @@ import {
   isGuildAdminGuardEnabled,
 } from "./state.js";
 import { runWithUsageUser } from "./usageContext.js";
+import {
+  startDashboardServer,
+  type RunningDashboardServer,
+} from "./web/dashboard.js";
 
 installFileLogger({
   secrets: [config.discordToken, config.geminiApiKey],
@@ -111,6 +115,8 @@ installGlobalErrorHandlers(client, {
   secrets: [config.discordToken, config.geminiApiKey],
 });
 
+let dashboardServer: RunningDashboardServer | null = null;
+
 client.once(Events.ClientReady, async (readyClient) => {
   console.log(
     `ログイン完了: ${readyClient.user.tag} (Model: ${config.geminiModel})`,
@@ -132,6 +138,27 @@ client.once(Events.ClientReady, async (readyClient) => {
   startRecapScheduler(readyClient);
   startPresenceScheduler(readyClient);
   startMemoryCleanupScheduler();
+  if (config.dashboardPort) {
+    startDashboardServer({
+      port: config.dashboardPort,
+      host: config.dashboardHost,
+      token: config.dashboardToken,
+      getClientStats: () => ({
+        guilds: readyClient.guilds.cache.size,
+        pingMs: Math.round(readyClient.ws.ping),
+        botTag: readyClient.user.tag,
+      }),
+    })
+      .then((running) => {
+        dashboardServer = running;
+        console.log(
+          `[Dashboard] ローカル管理画面を起動しました: ${running.url}${config.dashboardToken ? " (トークン認証有効)" : ""}`,
+        );
+      })
+      .catch((error) => {
+        console.error("[Dashboard] 起動エラー:", error);
+      });
+  }
   void cleanupEmptyTempVcsOnStartup(readyClient);
   logGuildPermissionSelfCheck(readyClient);
   try {
@@ -336,6 +363,12 @@ client.on(Events.GuildMemberRemove, async (member) => {
 const gracefulShutdown = createGracefulShutdown({
   stopAllSchedulers,
   clearPendingTimers: clearAllPendingStickyTimers,
+  closeDashboard: async () => {
+    if (dashboardServer) {
+      await dashboardServer.close();
+      dashboardServer = null;
+    }
+  },
   flushPersistStateSync,
   destroyClient: async () => {
     await client.destroy();

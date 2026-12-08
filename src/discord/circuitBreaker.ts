@@ -191,3 +191,57 @@ export class CircuitBreakerRegistry {
 
 export const externalApiBreaker = new CircuitBreakerRegistry();
 
+/**
+ * /admin diag 等で表示するサーキットブレーカー状態のサマリー文字列を生成する。
+ */
+export function formatCircuitBreakerSummary(
+  statuses: readonly CircuitBreakerStatus[],
+): { text: string; hasOpen: boolean } {
+  if (statuses.length === 0) {
+    return {
+      text: "✅ まだ外部 API ポーリング履歴はありません（すべて正常）",
+      hasOpen: false,
+    };
+  }
+
+  const openList = statuses.filter((s) => s.state === "open");
+  const failingList = statuses.filter(
+    (s) => s.state === "closed" && s.consecutiveFailures > 0,
+  );
+  const healthyCount = statuses.length - openList.length - failingList.length;
+
+  if (openList.length === 0 && failingList.length === 0) {
+    const names = statuses
+      .slice(0, 8)
+      .map((s) => `\`${s.key}\``)
+      .join(" / ");
+    return {
+      text: `✅ 全 ${statuses.length} 件正常（${names}${statuses.length > 8 ? " …" : ""}）`,
+      hasOpen: false,
+    };
+  }
+
+  const lines: string[] = [];
+  for (const s of openList.slice(0, 6)) {
+    const remMin = Math.max(1, Math.ceil(s.remainingMs / 60_000));
+    const err = (s.lastErrorMessage ?? "不明なエラー").slice(0, 60);
+    lines.push(
+      `🔴 \`${s.key}\`: バックオフ中（残り約 **${remMin}分** / 連続失敗 ${s.consecutiveFailures}回 / スキップ ${s.totalSkipped}回）— \`${err}\``,
+    );
+  }
+  for (const s of failingList.slice(0, 4)) {
+    const err = (s.lastErrorMessage ?? "不明なエラー").slice(0, 60);
+    lines.push(
+      `🟡 \`${s.key}\`: 連続失敗 ${s.consecutiveFailures}回（監視継続中）— \`${err}\``,
+    );
+  }
+  if (healthyCount > 0) {
+    lines.push(`🟢 その他正常: **${healthyCount}件**`);
+  }
+
+  return {
+    text: lines.join("\n").slice(0, 1020),
+    hasOpen: openList.length > 0,
+  };
+}
+

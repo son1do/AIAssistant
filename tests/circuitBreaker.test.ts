@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { CircuitBreakerRegistry } from "../src/discord/circuitBreaker.js";
+import {
+  CircuitBreakerRegistry,
+  formatCircuitBreakerSummary,
+} from "../src/discord/circuitBreaker.js";
 
 describe("CircuitBreakerRegistry", () => {
   it("閾値未満の単発失敗ではオープンせず、閾値到達で指数バックオフ（上限キャップ付き）が発動する", () => {
@@ -77,6 +80,25 @@ describe("CircuitBreakerRegistry", () => {
 
     // 正常時の成功は recovered=false
     assert.equal(breaker.recordSuccess("watch:youtube", t0 + 80_000), false);
+  });
+
+  it("formatCircuitBreakerSummary は正常時・バックオフ発生時を /admin diag 向けに整形する", () => {
+    assert.equal(formatCircuitBreakerSummary([]).hasOpen, false);
+
+    const breaker = new CircuitBreakerRegistry();
+    const opts = { failureThreshold: 2, baseBackoffMs: 120_000, maxBackoffMs: 600_000 };
+    const t0 = 1_700_000_000_000;
+    breaker.recordSuccess("weather-alert", t0);
+    breaker.recordFailure("watch:youtube", new Error("503 Service Unavailable"), t0, opts);
+    breaker.recordFailure("watch:youtube", new Error("503 Service Unavailable"), t0 + 1000, opts);
+    breaker.canAttempt("watch:youtube", t0 + 5000, opts); // skip 1
+
+    const summary = formatCircuitBreakerSummary(breaker.getAllStatuses(t0 + 5000));
+    assert.equal(summary.hasOpen, true);
+    assert.match(summary.text, /🔴 `watch:youtube`/);
+    assert.match(summary.text, /スキップ 1回/);
+    assert.match(summary.text, /503 Service Unavailable/);
+    assert.match(summary.text, /その他正常: \*\*1件\*\*/);
   });
 });
 

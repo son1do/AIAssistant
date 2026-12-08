@@ -11,6 +11,10 @@ import {
 } from "discord.js";
 import { config } from "../config.js";
 import { resolveBotOwnerIdSync } from "../discord/adminGuard.js";
+import {
+  externalApiBreaker,
+  formatCircuitBreakerSummary,
+} from "../discord/circuitBreaker.js";
 import { checkAllGuildPermissions } from "../discord/permissionCheck.js";
 import {
   applyBotPresence,
@@ -327,9 +331,14 @@ export const adminCommand: SlashCommand = {
               )
               .join("\n");
 
+    const cbStatuses = externalApiBreaker.getAllStatuses();
+    const cbSummary = formatCircuitBreakerSummary(cbStatuses);
+
     const embed = new EmbedBuilder()
       .setColor(
-        latestLog.errorCount > 0 || permWarnings.length > 0
+        latestLog.errorCount > 0 ||
+          permWarnings.length > 0 ||
+          cbSummary.hasOpen
           ? 0xfbbc04
           : 0x34a853,
       )
@@ -372,6 +381,10 @@ export const adminCommand: SlashCommand = {
             `• 使用量定期通知: **${getAllUsageNotifies().length}件**`,
             `• ミュート中チャンネル: **${getMutedChannels().length}件**`,
           ].join(" / "),
+        },
+        {
+          name: `🔌 外部 API サーキットブレーカー（${cbStatuses.length}件）`,
+          value: cbSummary.text,
         },
         {
           name: `⏱️ 稼働中スケジューラ（${getRegisteredSchedulers().length}件）`,

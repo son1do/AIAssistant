@@ -27,6 +27,15 @@ const enableGuildMembersIntent =
   /^(1|true|yes|on)$/i.test(
     process.env.ENABLE_GUILD_MEMBERS_INTENT?.trim() ?? "",
   );
+const rawDashboardPort = Number(process.env.DASHBOARD_PORT?.trim() ?? "");
+const dashboardPort =
+  Number.isInteger(rawDashboardPort) &&
+  rawDashboardPort > 0 &&
+  rawDashboardPort <= 65535
+    ? rawDashboardPort
+    : undefined;
+const dashboardHost = process.env.DASHBOARD_HOST?.trim() || "127.0.0.1";
+const dashboardToken = process.env.DASHBOARD_TOKEN?.trim() || undefined;
 
 export const config = {
   discordToken: requireEnv("DISCORD_TOKEN"),
@@ -40,5 +49,8 @@ export const config = {
   botOwnerId,
   githubToken,
   enableGuildMembersIntent,
+  dashboardPort,
+  dashboardHost,
+  dashboardToken,
   maxHistoryMessages: 20,
 } as const;

@@ -121,6 +121,10 @@ export function setGuildPet(pet: GuildPetState): void {
   persistState();
 }
 
+export function getAllGuildPets(): GuildPetState[] {
+  return [...guildPetStore.values()].map((pet) => ({ ...pet }));
+}
+
 export function removeGuildPet(guildId: string): boolean {
   const deleted = guildPetStore.delete(guildId);
   if (deleted) persistState();

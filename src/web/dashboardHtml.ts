@@ -169,6 +169,8 @@ let auditResultFilter = "";
 let auditQuery = "";
 let cmdQuery = "";
 let cmdRankScope = "30d";
+let memberQuery = "";
+let selectedMemberId = "";
 let monitorCreateKind = "watch";
 let watchCreatePlatform = "youtube";
 let editingWatchId = "";
@@ -261,6 +263,7 @@ const state = {
   usage: null,
   pets: null,
   community: null,
+  members: null,
   games: null,
   monitors: null,
   tasks: null,
@@ -412,11 +415,12 @@ async function refreshAll() {
     const logParams = new URLSearchParams({ level: logLevel, lines: String(logLines) });
     if (logDate) logParams.set("date", logDate);
 
-    const [overview, usage, pets, community, games, monitors, tasks, ai, guildadmin, commands, commandAnalytics, ops, logs, audit] = await Promise.all([
+    const [overview, usage, pets, community, members, games, monitors, tasks, ai, guildadmin, commands, commandAnalytics, ops, logs, audit] = await Promise.all([
       api("/api/overview"),
       api("/api/usage" + qMonth),
       api("/api/pets"),
       api("/api/community" + qGuild),
+      api("/api/community/members" + (memberQuery ? "?q=" + encodeURIComponent(memberQuery) : "")),
       api("/api/games"),
       api("/api/monitors"),
       api("/api/tasks"),
@@ -432,6 +436,7 @@ async function refreshAll() {
     state.usage = usage;
     state.pets = pets;
     state.community = community;
+    state.members = members;
     state.games = games;
     state.monitors = monitors;
     state.tasks = tasks;
@@ -2042,10 +2047,82 @@ function renderPets() {
   );
 }
 
+async function refreshMemberSearch() {
+  const inp = document.getElementById("member-search-input");
+  if (inp) memberQuery = inp.value;
+  state.members = await api(
+    "/api/community/members" + (memberQuery.trim() ? "?q=" + encodeURIComponent(memberQuery.trim()) : ""),
+  );
+  if (activeTab === "community") render();
+}
+
+function renderMemberSearchSection() {
+  const m = state.members || { totalMembers: 0, matchedCount: 0, members: [] };
+  const list = m.members || [];
+  const selected = selectedMemberId ? list.find((x) => x.userId === selectedMemberId) : null;
+  const detailHtml = selected
+    ? '<div style="background:var(--card2);border:1px solid var(--accent);border-radius:10px;padding:12px;margin-bottom:10px">' +
+        '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
+          '<div><strong>👤 ' + esc(selected.name) + '</strong> <span class="muted">(<code>' + esc(selected.userId) + '</code>)</span> ' +
+            (selected.guilds.length > 0 ? selected.guilds.map((gn) => '<span class="badge">' + esc(gn) + '</span>').join(" ") : '') +
+          '</div>' +
+          '<button type="button" onclick="selectedMemberId=\\'\\';render()">閉じる</button>' +
+        '</div>' +
+        '<div class="grid">' +
+          '<div class="card"><div class="muted">🪙 保有コイン</div><div class="kpi">' + selected.totalCoins.toLocaleString() + ' C</div><div class="muted">累計 ' + selected.totalEarnedCoins.toLocaleString() + ' C</div></div>' +
+          '<div class="card"><div class="muted">⭐ XP / レベル</div><div class="kpi">Lv.' + selected.maxLevel + '</div><div class="muted">' + selected.totalXp.toLocaleString() + ' XP / 発言 ' + selected.totalMessages.toLocaleString() + '回</div></div>' +
+          '<div class="card"><div class="muted">🎰 ガチャ図鑑</div><div class="kpi">' + selected.gachaUnique + ' / ' + selected.gachaTotal + '</div><div class="muted">達成率 ' + selected.gachaPercent + '% / UR ' + selected.gachaUrCount + '種 / 称号 ' + selected.titleCount + '</div></div>' +
+          '<div class="card"><div class="muted">🤖 AI 利用回数</div><div class="kpi">' + selected.aiRequests.toLocaleString() + ' 回</div><div class="muted">今月 ' + selected.aiRequestsThisMonth.toLocaleString() + '回 / ' + selected.aiTokens.toLocaleString() + ' tokens</div></div>' +
+        '</div>' +
+        '<div class="grid-2">' +
+          '<div class="card"><strong>🎂 誕生日</strong><div style="margin-top:6px">' +
+            (selected.birthdays.length === 0
+              ? '<span class="muted">未登録</span>'
+              : selected.birthdays.map((b) => '<div>' + b.month + '月' + b.day + '日 (' + (b.repeat === "once" ? "1回きり" : "毎年") + ') — ' + esc(b.guildName) + (b.note ? ' / 📝 ' + esc(b.note) : '') + '</div>').join("")) +
+          '</div></div>' +
+          '<div class="card"><strong>🎮 ゲーム戦績（計 ' + selected.games.totalPlays + ' 回）</strong><div style="margin-top:6px" class="muted">' +
+            '大喜利: ' + selected.games.ogiriPlays + '回 (優勝 ' + selected.games.ogiriWins + ' / 最高 ' + selected.games.ogiriBestScore + '点)<br/>' +
+            'ランキング: ' + selected.games.rankingPlays + '回 (優勝 ' + selected.games.rankingWins + ' / 最高 ' + selected.games.rankingBestPoints + 'pt)<br/>' +
+            'シンクロ: ' + selected.games.synchroPlays + '回 (一致 ' + selected.games.synchroMatches + '回)' +
+          '</div></div>' +
+        '</div>' +
+      '</div>'
+    : '';
+  const rows = list.length === 0
+    ? '<tr><td colspan="7" class="muted">該当するメンバーは見つかりませんでした</td></tr>'
+    : list.slice(0, 20).map((u) => {
+        const bdText = u.birthdays.length > 0 ? u.birthdays.map((b) => b.month + '/' + b.day).join(', ') : '-';
+        return '<tr' + (selectedMemberId === u.userId ? ' style="background:var(--hover-bg)"' : '') + '>' +
+          '<td><strong>' + esc(u.name) + '</strong><div class="muted" style="font-size:0.75rem"><code>' + esc(u.userId) + '</code></div></td>' +
+          '<td>' + u.totalCoins.toLocaleString() + ' C</td>' +
+          '<td>Lv.' + u.maxLevel + ' <span class="muted">(' + u.totalXp.toLocaleString() + ')</span></td>' +
+          '<td>' + u.gachaUnique + '/' + u.gachaTotal + ' <span class="muted">(' + u.gachaPercent + '%)</span></td>' +
+          '<td class="muted">' + esc(bdText) + '</td>' +
+          '<td>' + u.aiRequests.toLocaleString() + '回 / 🎮' + u.games.totalPlays + '</td>' +
+          '<td><button type="button" onclick="selectedMemberId=selectedMemberId===\\'' + esc(u.userId) + '\\'?\\'\\':\\'' + esc(u.userId) + '\\';render()">' + (selectedMemberId === u.userId ? '閉じる' : '詳細') + '</button></td>' +
+        '</tr>';
+      }).join("");
+  return (
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
+        '<h2>🔎 メンバー横断プロフィール検索 (' + m.matchedCount + ' / ' + m.totalMembers + '人)</h2>' +
+        '<div class="row">' +
+          '<input id="member-search-input" value="' + esc(memberQuery) + '" placeholder="ユーザー名 / ユーザーID / サーバー名で検索..." style="min-width:260px" onkeydown="if(event.key===\\'Enter\\')refreshMemberSearch()" />' +
+          '<button type="button" onclick="refreshMemberSearch()">🔍 検索</button>' +
+          (memberQuery ? '<button type="button" onclick="memberQuery=\\'\\';refreshMemberSearch()">クリア</button>' : '') +
+        '</div>' +
+      '</div>' +
+      detailHtml +
+      '<table><thead><tr><th>メンバー</th><th>コイン</th><th>Lv / XP</th><th>ガチャ図鑑</th><th>誕生日</th><th>AI / ゲーム</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+    '</div>'
+  );
+}
+
 function renderCommunity() {
   const c = state.community;
+  const memberSearchHtml = renderMemberSearchSection();
   if (c.guilds.length === 0) {
-    return '<div class="card muted">サーバーのランキング・統計データはまだありません</div>';
+    return memberSearchHtml + '<div class="card muted">サーバーのランキング・統計データはまだありません</div>';
   }
   const opts = c.guilds.map((g) => '<option value="' + esc(g.guildId) + '"' + (g.guildId === c.selectedGuildId ? ' selected' : '') + '>' + esc(g.guildName) + '</option>').join("");
   const coinRows = c.topCoins.length === 0
@@ -2099,6 +2176,7 @@ function renderCommunity() {
     : rc.roleRewards.map((r) => '<tr><td><strong>Lv.' + r.level + '</strong></td><td>' + esc(getRoleLabel(r.roleId)) + '</td><td><button class="danger" onclick="removeRankRoleReward(' + r.level + ')">削除</button></td></tr>').join("");
 
   return (
+    memberSearchHtml +
     '<div class="card row"><strong>対象サーバー:</strong><select onchange="selectedGuildId=this.value;refreshAll()">' + opts + '</select><span class="muted">直近14日間 合計発言: ' + c.totalMessages14d.toLocaleString() + '件</span></div>' +
     '<div class="card"><h2>🎖️ ロール報酬（レベル達成ロール / /rank）直接編集</h2>' +
       '<div class="row" style="margin-bottom:8px">' +
@@ -3202,7 +3280,7 @@ refreshAll();
 let sseConnected = false;
 let pendingRefreshAfterEdit = false;
 
-const EDIT_INPUT_IDS = new Set(["budget-input", "cmd-palette-input", "ov-gemini-reason", "us-gemini-reason", "mem-ch", "mem-text", "mem-search", "mem-edit-text", "mem-copy-ch", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "audit-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "bd-uid", "bd-name", "bd-m", "bd-d", "bd-note", "bdc-hour", "cd-title", "cd-date", "cd-hour", "rem-msg", "rem-at", "dig-time", "dig-topic", "sched-edit-at", "sched-edit-content", "sched-edit-title", "sched-edit-desc", "rp-title", "rp-desc", "rp-label", "vp-title", "vp-desc", "tvc-lobby", "tvc-tpl", "tvc-limit", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-model-a", "pg-model-b", "pg-tpl-name", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
+const EDIT_INPUT_IDS = new Set(["budget-input", "cmd-palette-input", "member-search-input", "ov-gemini-reason", "us-gemini-reason", "mem-ch", "mem-text", "mem-search", "mem-edit-text", "mem-copy-ch", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "audit-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "bd-uid", "bd-name", "bd-m", "bd-d", "bd-note", "bdc-hour", "cd-title", "cd-date", "cd-hour", "rem-msg", "rem-at", "dig-time", "dig-topic", "sched-edit-at", "sched-edit-content", "sched-edit-title", "sched-edit-desc", "rp-title", "rp-desc", "rp-label", "vp-title", "vp-desc", "tvc-lobby", "tvc-tpl", "tvc-limit", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-model-a", "pg-model-b", "pg-tpl-name", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
 
 function isEditingInput(el) {
   if (!el || !el.id) return false;
@@ -3308,6 +3386,7 @@ function buildCommandPaletteItems() {
     { cat: "機能ジャンプ", title: "⚖️ ルール同意・認証パネル (/verify) ビルダー", keywords: "verify panel 認証 ルール", run: () => showTab("guildadmin") },
     { cat: "機能ジャンプ", title: "🎭 ロールパネルビルダー", keywords: "rolepanel ロール パネル", run: () => showTab("guildadmin") },
     { cat: "機能ジャンプ", title: "📌 固定メッセージ (/sticky) ビルダー", keywords: "sticky 固定 メッセージ", run: () => showTab("ai") },
+    { cat: "機能ジャンプ", title: "🔎 メンバー横断プロフィール検索", keywords: "member profile user メンバー 検索 プロフィール", run: () => showTab("community") },
   ];
 
   const guilds = state.guildadmin?.guilds || [];

@@ -393,6 +393,32 @@ describe("local web dashboard", () => {
       assert.ok((comm.topXp[0]?.level ?? 0) >= 3);
       assert.equal(comm.activity14d.length, 14);
 
+      // 6a-2) メンバー横断プロフィール検索
+      const memSearchRes = await fetch(
+        `${running.url}/api/community/members?q=Alice`,
+        { headers: authHeaders },
+      );
+      assert.equal(memSearchRes.status, 200);
+      const memSearch = (await memSearchRes.json()) as {
+        matchedCount: number;
+        members: Array<{
+          userId: string;
+          name: string;
+          totalCoins: number;
+          maxLevel: number;
+          gachaTotal: number;
+          games: { totalPlays: number };
+        }>;
+      };
+      assert.ok(memSearch.matchedCount >= 1);
+      const aliceProf = memSearch.members.find((m) => m.userId === "u-rich");
+      assert.ok(aliceProf);
+      assert.equal(aliceProf.name, "Alice");
+      assert.equal(aliceProf.totalCoins, 500);
+      assert.ok(aliceProf.maxLevel >= 3);
+      assert.ok(aliceProf.gachaTotal > 0);
+      assert.equal(typeof aliceProf.games.totalPlays, "number");
+
       // 6b) コイン・XP・レベルの手動付与／調整（監査メモ付き）
       const adjRes = await fetch(`${running.url}/api/community/adjust`, {
         method: "POST",

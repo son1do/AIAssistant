@@ -11,6 +11,12 @@ import {
 import { externalApiBreaker } from "../src/discord/circuitBreaker.js";
 import { createInitialGuildPet } from "../src/discord/petManager.js";
 import { calculatePriceAlertProgress } from "../src/discord/priceAlert.js";
+import {
+  getRegisteredSchedulers,
+  registerInterval,
+  runSchedulerNow,
+  unregisterScheduler,
+} from "../src/discord/schedulerRegistry.js";
 import { buildSuggestionEmbed } from "../src/discord/suggestManager.js";
 import {
   assertGeminiBillingEnabled,
@@ -2453,6 +2459,54 @@ describe("local web dashboard", () => {
       const bkFileName = opsData.backups[0]?.fileName;
       assert.ok(bkFileName);
 
+      // スケジューラー稼働モニター＆手動即時実行
+      let schTickCount = 0;
+      const testSchName = `test-sch-${Date.now()}`;
+      registerInterval(testSchName, 60_000, () => {
+        schTickCount += 1;
+      });
+      try {
+        const missingSchRes = await fetch(
+          `${running.url}/api/ops/schedulers/no-such-job/run`,
+          { method: "POST", headers: authHeaders },
+        );
+        assert.equal(missingSchRes.status, 404);
+
+        const runSchRes = await fetch(
+          `${running.url}/api/ops/schedulers/${encodeURIComponent(testSchName)}/run`,
+          { method: "POST", headers: authHeaders },
+        );
+        assert.equal(runSchRes.status, 200);
+        const runSchData = (await runSchRes.json()) as {
+          ok: boolean;
+          name: string;
+          durationMs: number;
+        };
+        assert.equal(runSchData.ok, true);
+        assert.equal(runSchData.name, testSchName);
+        assert.equal(schTickCount, 1);
+
+        const ovWithSch = (await (
+          await fetch(`${running.url}/api/overview`, { headers: authHeaders })
+        ).json()) as {
+          schedulers: Array<{
+            name: string;
+            status: string;
+            runCount: number;
+            errorCount: number;
+            lastRunAt: number | null;
+          }>;
+        };
+        const foundSch = ovWithSch.schedulers.find((s) => s.name === testSchName);
+        assert.ok(foundSch);
+        assert.equal(foundSch.status, "ok");
+        assert.equal(foundSch.runCount, 1);
+        assert.equal(foundSch.errorCount, 0);
+        assert.ok(typeof foundSch.lastRunAt === "number");
+      } finally {
+        unregisterScheduler(testSchName);
+      }
+
       // バックアップ自動ローテーション世代数設定＆復元前差分プレビュー
       const badGenRes = await fetch(`${running.url}/api/ops/backup/config`, {
         method: "POST",
@@ -2790,6 +2844,39 @@ describe("local web dashboard", () => {
     assert.equal(res.triggered[1]?.status, "warning");
     assert.equal(res.triggered[1]?.usagePercent, 85);
     assert.equal(res.rules[2]?.status, "ok");
+  });
+
+  it("schedulerRegistry が実行回数・エラー記録・連続エラーリセットを追跡できる", async () => {
+    let shouldFail = true;
+    const name = `unit-sch-${Date.now()}`;
+    registerInterval(name, 60_000, async () => {
+      if (shouldFail) throw new Error("boom");
+    });
+    try {
+      const before = getRegisteredSchedulers().find((s) => s.name === name);
+      assert.equal(before?.status, "idle");
+      assert.equal(before?.runCount, 0);
+
+      const errRes = await runSchedulerNow(name);
+      assert.equal(errRes?.ok, false);
+      assert.equal(errRes?.error, "boom");
+      const afterErr = getRegisteredSchedulers().find((s) => s.name === name);
+      assert.equal(afterErr?.status, "error");
+      assert.equal(afterErr?.errorCount, 1);
+      assert.equal(afterErr?.consecutiveErrors, 1);
+      assert.equal(afterErr?.lastErrorMessage, "boom");
+
+      shouldFail = false;
+      const okRes = await runSchedulerNow(name);
+      assert.equal(okRes?.ok, true);
+      const afterOk = getRegisteredSchedulers().find((s) => s.name === name);
+      assert.equal(afterOk?.status, "ok");
+      assert.equal(afterOk?.runCount, 2);
+      assert.equal(afterOk?.errorCount, 1);
+      assert.equal(afterOk?.consecutiveErrors, 0);
+    } finally {
+      unregisterScheduler(name);
+    }
   });
 
   it("DASHBOARD_HTML 内のインライン <script> に JavaScript 構文エラーがない", () => {

@@ -1185,6 +1185,23 @@ async function previewBackupDiff(fileName) {
   }
 }
 
+async function runSchedulerNowDirect(name) {
+  try {
+    const res = await api(
+      "/api/ops/schedulers/" + encodeURIComponent(name) + "/run",
+      { method: "POST" },
+    );
+    alert(
+      res.ok
+        ? "✅ スケジューラー「" + name + "」を実行しました (" + (res.durationMs ?? 0) + " ms)"
+        : "⚠️ スケジューラー「" + name + "」でエラーが発生しました: " + (res.error || "不明なエラー"),
+    );
+    await refreshAll();
+  } catch (err) {
+    alert("スケジューラー実行エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
 async function clearAuditLogs() {
   if (!confirm("ダッシュボード操作監査ログをすべてクリアしますか？")) return;
   await api("/api/audit-log", { method: "DELETE" });
@@ -2617,7 +2634,56 @@ function renderOverview() {
     '</div>' +
     '<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h2>⚡ リアルタイム・ライブアクティビティ (' + filteredActs.length + ' / ' + acts.length + '件)</h2><div class="row"><select onchange="actKindFilter=this.value;render()">' + actKindOpts + '</select><select onchange="actGuildFilter=this.value;render()">' + actGuildOpts + '</select></div></div><table><thead><tr><th>時刻</th><th>種別</th><th>場所・ユーザー</th><th>内容</th></tr></thead><tbody>' + actRows + '</tbody></table></div>' +
     '<div class="card"><h2>🔐 環境変数・設定チェックリスト（設定済み ' + envConfiguredCount + ' / ' + envChecklist.length + '・秘密値マスク表示）</h2><table><thead><tr><th>環境変数</th><th>状態</th><th>現在値</th><th>用途・ヒント</th></tr></thead><tbody>' + envRows + '</tbody></table></div>' +
-    '<div class="card"><h2>⏱️ 稼働中スケジューラ</h2><div class="muted">' + o.schedulers.map((s) => esc(s.name) + ' (' + Math.round(s.intervalMs / 1000) + 's)').join(" / ") + '</div></div>'
+    (() => {
+      const schList = o.schedulers || [];
+      const schErrCount = schList.filter((s) => s.status === "error" || (s.consecutiveErrors || 0) > 0).length;
+      const schOkCount = schList.filter((s) => s.status === "ok").length;
+      const fmtInterval = (ms) => {
+        const sec = Math.round((ms || 0) / 1000);
+        if (sec < 60) return sec + "秒";
+        if (sec % 3600 === 0) return (sec / 3600) + "時間";
+        if (sec % 60 === 0) return (sec / 60) + "分";
+        return Math.floor(sec / 60) + "分" + (sec % 60) + "秒";
+      };
+      const schRows = schList.length === 0
+        ? '<tr><td colspan="7" class="muted">登録されている定期スケジューラーはありません</td></tr>'
+        : schList.map((s) => {
+            const stBadge = s.status === "running"
+              ? '<span class="badge warn">🔵 実行中</span>'
+              : s.status === "error"
+                ? '<span class="badge open">🔴 エラー (連続' + (s.consecutiveErrors || 1) + '回)</span>'
+                : s.status === "ok"
+                  ? '<span class="badge ok">🟢 正常</span>'
+                  : '<span class="badge">⚪ 待機中</span>';
+            const runInfo = (s.runCount || 0) + '回' +
+              ((s.errorCount || 0) > 0 ? ' / <span style="color:#ef4444">誤' + s.errorCount + '</span>' : '') +
+              (s.lastDurationMs != null ? ' <span class="muted">(' + s.lastDurationMs + 'ms)</span>' : '');
+            const timeInfo = (s.lastRunAt ? new Date(s.lastRunAt).toLocaleTimeString("ja-JP") : "未実行") +
+              (s.nextRunAt ? '<div class="muted" style="font-size:0.74rem">次回: ' + new Date(s.nextRunAt).toLocaleTimeString("ja-JP") + '</div>' : '');
+            const errInfo = s.lastErrorMessage
+              ? '<span style="color:#ef4444;font-size:0.78rem" title="' + esc(s.lastErrorMessage) + '">' + esc(s.lastErrorMessage.slice(0, 60)) + '</span>'
+              : '<span class="muted">なし</span>';
+            return '<tr>' +
+              '<td><code>' + esc(s.name) + '</code></td>' +
+              '<td>' + esc(fmtInterval(s.intervalMs)) + '</td>' +
+              '<td>' + stBadge + '</td>' +
+              '<td>' + runInfo + '</td>' +
+              '<td style="white-space:nowrap">' + timeInfo + '</td>' +
+              '<td>' + errInfo + '</td>' +
+              '<td><button type="button" onclick="runSchedulerNowDirect(\\'' + esc(s.name) + '\\')">▶️ 今すぐ実行</button></td>' +
+            '</tr>';
+          }).join("");
+      return '<div class="card">' +
+        '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">' +
+          '<h2 style="margin:0">⏱️ スケジューラー稼働モニター (' + schList.length + '件)</h2>' +
+          '<div class="row">' +
+            '<span class="badge ok">🟢 正常 ' + schOkCount + '</span>' +
+            (schErrCount > 0 ? '<span class="badge open">🔴 エラー ' + schErrCount + '</span>' : '<span class="badge">エラーなし</span>') +
+          '</div>' +
+        '</div>' +
+        '<table><thead><tr><th>ジョブ名</th><th>間隔</th><th>状態</th><th>実行 / 誤</th><th>最終実行 / 次回</th><th>直近エラー</th><th>操作</th></tr></thead><tbody>' + schRows + '</tbody></table>' +
+      '</div>';
+    })()
   );
 }
 
@@ -5274,6 +5340,19 @@ function collectDashboardAlerts() {
         detail: "連続失敗 " + cb.consecutiveFailures + "回 / スキップ " + cb.totalSkipped + "回" + (cb.lastErrorMessage ? " — " + cb.lastErrorMessage.slice(0, 80) : ""),
         actionLabel: "🔁 解除",
         run: () => { closeAlertCenter(); resetBreaker(cb.key); },
+      });
+    }
+  }
+
+  for (const sch of o?.schedulers || []) {
+    if (sch.status === "error" || (sch.consecutiveErrors || 0) > 0) {
+      alerts.push({
+        key: "sch-err-" + sch.name + "-" + (sch.consecutiveErrors || 1),
+        level: (sch.consecutiveErrors || 0) >= 3 ? "critical" : "warn",
+        title: "⏱️ スケジューラー異常: " + sch.name + " (連続エラー " + (sch.consecutiveErrors || 1) + "回)",
+        detail: sch.lastErrorMessage || "定期ジョブ実行中にエラーが発生しました",
+        actionLabel: "稼働モニターへ",
+        run: () => { closeAlertCenter(); showTab("overview"); },
       });
     }
   }

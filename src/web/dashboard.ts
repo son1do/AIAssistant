@@ -39,7 +39,10 @@ import {
   getRankTitleForLevel,
   xpRequiredForLevel,
 } from "../discord/rankSystem.js";
-import { getRegisteredSchedulers } from "../discord/schedulerRegistry.js";
+import {
+  getRegisteredSchedulers,
+  runSchedulerNow,
+} from "../discord/schedulerRegistry.js";
 import { evaluateScheduleCandidates } from "../discord/schedulePoll.js";
 import {
   buildUsageCsv,
@@ -2270,6 +2273,9 @@ function describeDashboardAuditAction(
   }
   if (pathname === "/api/ops/resync-commands") {
     return { category: "運用", label: "スラッシュコマンド再同期" };
+  }
+  if (pathname.startsWith("/api/ops/schedulers/")) {
+    return { category: "運用", label: "スケジューラー手動即時実行" };
   }
   if (pathname === "/api/ops/presence") {
     return { category: "運用", label: "Bot プレゼンス変更" };
@@ -5885,6 +5891,23 @@ export function createDashboardServer(
 
       if (method === "GET" && url.pathname === "/api/ops") {
         sendJson(res, 200, buildOpsResponse());
+        return;
+      }
+
+      if (
+        method === "POST" &&
+        url.pathname.startsWith("/api/ops/schedulers/") &&
+        url.pathname.endsWith("/run")
+      ) {
+        const name = decodeURIComponent(
+          url.pathname.slice("/api/ops/schedulers/".length, -"/run".length),
+        );
+        const result = await runSchedulerNow(name);
+        if (!result) {
+          sendJson(res, 404, { error: "Scheduler not found" });
+          return;
+        }
+        sendJson(res, 200, { name, ...result });
         return;
       }
 

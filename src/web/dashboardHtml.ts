@@ -886,6 +886,7 @@ async function saveBirthdayDirect() {
   const userName = document.getElementById("bd-name")?.value?.trim() || "";
   const month = Number(document.getElementById("bd-m")?.value || "0");
   const day = Number(document.getElementById("bd-d")?.value || "0");
+  const repeat = document.getElementById("bd-repeat")?.value === "once" ? "once" : "yearly";
   if (!guildId || !userId || month < 1 || month > 12 || day < 1 || day > 31) {
     alert("サーバー・ユーザーID・月(1-12)・日(1-31)を入力してください");
     return;
@@ -894,7 +895,7 @@ async function saveBirthdayDirect() {
     await api("/api/guild-admin/birthdays", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ guildId, userId, userName, month, day }),
+      body: JSON.stringify({ guildId, userId, userName, month, day, repeat }),
     });
     ["bd-uid", "bd-name", "bd-m", "bd-d"].forEach((id) => {
       const el = document.getElementById(id);
@@ -2521,8 +2522,8 @@ function renderGuildAdmin() {
         '</div></td>' +
       '</tr>').join("");
   const bdRows = g.birthdays.length === 0
-    ? '<tr><td colspan="4" class="muted">登録なし</td></tr>'
-    : g.birthdays.map((b) => '<tr><td>' + esc(b.userName) + ' <span class="muted">(' + esc(b.userId) + ')</span></td><td>' + b.month + '月' + b.day + '日</td><td class="muted">' + esc(b.guildName) + '</td><td><button class="danger" onclick="removeBirthdayDirect(\\'' + esc(b.guildId) + '\\',\\'' + esc(b.userId) + '\\')">削除</button></td></tr>').join("");
+    ? '<tr><td colspan="5" class="muted">登録なし</td></tr>'
+    : g.birthdays.map((b) => '<tr><td>' + esc(b.userName) + ' <span class="muted">(' + esc(b.userId) + ')</span></td><td>' + b.month + '月' + b.day + '日</td><td>' + (b.repeat === "once" ? '<span class="badge open">1回きり</span>' : '<span class="badge ok">毎年</span>') + '</td><td class="muted">' + esc(b.guildName) + '</td><td><button class="danger" onclick="removeBirthdayDirect(\\'' + esc(b.guildId) + '\\',\\'' + esc(b.userId) + '\\')">削除</button></td></tr>').join("");
   const cdRows = g.countdowns.length === 0
     ? '<tr><td colspan="5" class="muted">登録なし</td></tr>'
     : g.countdowns.map((c) => '<tr><td>' + esc(c.title) + '</td><td>' + esc(c.targetDate) + '</td><td class="muted">' + esc(c.notifyMode === "daily" ? "毎日" : "節目のみ") + ' (' + (c.hour ?? 8) + '時)</td><td class="muted">' + esc(getChannelLabel(c.channelId)) + '</td><td><button class="danger" onclick="removeCountdownDirect(\\'' + esc(c.id) + '\\')">削除</button></td></tr>').join("");
@@ -2639,9 +2640,10 @@ function renderGuildAdmin() {
           '<input id="bd-name" placeholder="表示名" style="width:120px" />' +
           '<input id="bd-m" type="number" min="1" max="12" placeholder="月" style="width:62px" />' +
           '<input id="bd-d" type="number" min="1" max="31" placeholder="日" style="width:62px" />' +
+          '<select id="bd-repeat"><option value="yearly">毎年</option><option value="once">1回きり</option></select>' +
           '<button onclick="saveBirthdayDirect()">＋ 登録</button>' +
         '</div>' +
-        '<table><thead><tr><th>名前</th><th>日付</th><th>サーバー</th><th>操作</th></tr></thead><tbody>' + bdRows + '</tbody></table>' +
+        '<table><thead><tr><th>名前</th><th>日付</th><th>頻度</th><th>サーバー</th><th>操作</th></tr></thead><tbody>' + bdRows + '</tbody></table>' +
       '</div>' +
       '<div class="card"><h2>⏳ カウントダウン登録＆管理 (' + g.countdowns.length + '件)</h2>' +
         '<div class="row" style="margin-bottom:8px">' +

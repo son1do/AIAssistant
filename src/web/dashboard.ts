@@ -1076,6 +1076,7 @@ function buildGuildAdminResponse(guildNames: Record<string, string>) {
       userName: b.userName,
       month: b.month,
       day: b.day,
+      repeat: b.repeat === "once" ? "once" : "yearly",
       note: b.note ?? null,
     })),
   );
@@ -3320,6 +3321,7 @@ export function createDashboardServer(
           userName?: string;
           month?: number;
           day?: number;
+          repeat?: string;
           note?: string;
         };
         const guildId = body.guildId?.trim();
@@ -3342,15 +3344,17 @@ export function createDashboardServer(
           });
           return;
         }
+        const repeat = body.repeat === "once" ? "once" : "yearly";
         setGuildBirthday(guildId, {
           userId,
           userName: (userName ?? userId).slice(0, 80),
           month,
           day,
+          repeat,
           note: body.note?.trim().slice(0, 120) || undefined,
           updatedAt: Date.now(),
         });
-        sendJson(res, 200, { ok: true, guildId, userId, month, day });
+        sendJson(res, 200, { ok: true, guildId, userId, month, day, repeat });
         return;
       }
 

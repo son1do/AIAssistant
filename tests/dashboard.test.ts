@@ -987,9 +987,19 @@ describe("local web dashboard", () => {
           userName: "Bob",
           month: 7,
           day: 14,
+          repeat: "once",
         }),
       });
       assert.equal(bdCreateRes.status, 200);
+      const gaAfterBd = (await (
+        await fetch(`${running.url}/api/guild-admin`, { headers: authHeaders })
+      ).json()) as {
+        birthdays: Array<{ userId: string; repeat: string }>;
+      };
+      assert.equal(
+        gaAfterBd.birthdays.find((b) => b.userId === "u-bday")?.repeat,
+        "once",
+      );
       const bdDelRes = await fetch(
         `${running.url}/api/guild-admin/birthdays/${encodeURIComponent(guildId)}/u-bday`,
         { method: "DELETE", headers: authHeaders },

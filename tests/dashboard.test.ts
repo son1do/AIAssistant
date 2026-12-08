@@ -445,6 +445,69 @@ describe("local web dashboard", () => {
       );
       assert.equal(delWeatherRes.status, 200);
 
+      // 14c) チャンネル AI 設定直接編集・管理者ガード切替・バックアップ DL & 復元・パストラバーサル拒否
+      const aiChRes = await fetch(`${running.url}/api/ai-settings/channel`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          channelId: "ch-ai-edit",
+          model: "gemini-2.5-flash",
+          thinkingLevel: "low",
+        }),
+      });
+      assert.equal(aiChRes.status, 200);
+      const aiChReset = await fetch(`${running.url}/api/ai-settings/channel`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          channelId: "ch-ai-edit",
+          model: "default",
+          thinkingLevel: "high",
+        }),
+      });
+      assert.equal(aiChReset.status, 200);
+
+      const guardOnRes = await fetch(`${running.url}/api/guild-admin/guard`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({ guildId, enabled: true }),
+      });
+      assert.equal(guardOnRes.status, 200);
+      const guardOffRes = await fetch(`${running.url}/api/guild-admin/guard`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({ guildId, enabled: false }),
+      });
+      assert.equal(guardOffRes.status, 200);
+
+      const stateDlRes = await fetch(
+        `${running.url}/api/ops/backup/download?file=state.json`,
+        { headers: authHeaders },
+      );
+      assert.equal(stateDlRes.status, 200);
+      assert.match(stateDlRes.headers.get("content-type") ?? "", /application\/json/);
+
+      const badDlRes = await fetch(
+        `${running.url}/api/ops/backup/download?file=..%2F.env`,
+        { headers: authHeaders },
+      );
+      assert.equal(badDlRes.status, 400);
+
+      const bkFileName = opsData.backups[0]?.fileName;
+      assert.ok(bkFileName);
+      const restoreRes = await fetch(`${running.url}/api/ops/backup/restore`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({ fileName: bkFileName }),
+      });
+      assert.equal(restoreRes.status, 200);
+      const restoreData = (await restoreRes.json()) as {
+        ok: boolean;
+        preRestoreBackup: string;
+      };
+      assert.equal(restoreData.ok, true);
+      assert.match(restoreData.preRestoreBackup, /^state-pre-restore-/);
+
       // 15) SSE (/api/events) リアルタイム配信
       const sseController = new AbortController();
       const sseRes = await fetch(`${running.url}/api/events`, {

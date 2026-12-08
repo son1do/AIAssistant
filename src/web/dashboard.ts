@@ -90,20 +90,26 @@ import {
   saveRssSubscription,
   saveTrainAlert,
   setBotPresenceConfig,
+  setChannelModel,
+  setChannelThinkingLevel,
   setChannelWeatherAlert,
+  setGuildAdminGuard,
   setUsageBudgetConfig,
   unmuteChannel,
   upsertGuildSuggestion,
 } from "../state.js";
 import {
   isGuildSplitPersistenceEnabled,
+  restoreStateFromParsed,
   STATE_BACKUP_DIR,
   STATE_FILE_PATH,
   subscribeStateChange,
 } from "../state/persistence.js";
 import type {
   GuildSuggestStatus,
+  PersistedState,
   PresenceActivityKind,
+  ThinkingLevelKey,
 } from "../state/types.js";
 import { listStateBackups } from "../statePersistence.js";
 import { DASHBOARD_HTML } from "./dashboardHtml.js";
@@ -910,12 +916,23 @@ function buildOpsResponse() {
   };
 }
 
-function createManualBackupNow(): { fileName: string; sizeKb: number } {
+function isSafeBackupFileName(fileName: string): boolean {
+  return (
+    /^[A-Za-z0-9._-]+\.json$/.test(fileName) &&
+    path.basename(fileName) === fileName &&
+    !fileName.includes("..")
+  );
+}
+
+function createManualBackupNow(prefix = "state-manual"): {
+  fileName: string;
+  sizeKb: number;
+} {
   flushPersistStateSync(true);
   fs.mkdirSync(STATE_BACKUP_DIR, { recursive: true });
   const now = new Date();
   const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}_${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}${String(now.getSeconds()).padStart(2, "0")}`;
-  const fileName = `state-manual-${stamp}.json`;
+  const fileName = `${prefix}-${stamp}.json`;
   const dest = path.join(STATE_BACKUP_DIR, fileName);
   if (fs.existsSync(STATE_FILE_PATH)) {
     fs.copyFileSync(STATE_FILE_PATH, dest);
@@ -1338,6 +1355,38 @@ export function createDashboardServer(
         return;
       }
 
+      if (method === "POST" && url.pathname === "/api/ai-settings/channel") {
+        const body = (await readJsonBody(req)) as {
+          channelId?: string;
+          model?: string | null;
+          thinkingLevel?: ThinkingLevelKey | "default" | null;
+        };
+        const channelId = body.channelId?.trim();
+        if (!channelId) {
+          sendJson(res, 400, { error: "channelId is required" });
+          return;
+        }
+        let appliedModel: string | undefined;
+        let appliedThinking: ThinkingLevelKey | undefined;
+        if (body.model !== undefined) {
+          appliedModel = setChannelModel(channelId, body.model ?? "default");
+        }
+        if (body.thinkingLevel !== undefined) {
+          const level: ThinkingLevelKey =
+            body.thinkingLevel === "low" || body.thinkingLevel === "medium"
+              ? body.thinkingLevel
+              : "high";
+          appliedThinking = setChannelThinkingLevel(channelId, level);
+        }
+        sendJson(res, 200, {
+          ok: true,
+          channelId,
+          model: appliedModel,
+          thinkingLevel: appliedThinking,
+        });
+        return;
+      }
+
       if (method === "POST" && url.pathname === "/api/memories") {
         const body = (await readJsonBody(req)) as {
           channelId?: string;
@@ -1377,6 +1426,21 @@ export function createDashboardServer(
 
       if (method === "GET" && url.pathname === "/api/guild-admin") {
         sendJson(res, 200, buildGuildAdminResponse(guildNames));
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/guild-admin/guard") {
+        const body = (await readJsonBody(req)) as {
+          guildId?: string;
+          enabled?: boolean;
+        };
+        const guildId = body.guildId?.trim();
+        if (!guildId || typeof body.enabled !== "boolean") {
+          sendJson(res, 400, { error: "guildId and boolean enabled are required" });
+          return;
+        }
+        setGuildAdminGuard(guildId, body.enabled);
+        sendJson(res, 200, { ok: true, guildId, enabled: body.enabled });
         return;
       }
 
@@ -1437,6 +1501,64 @@ export function createDashboardServer(
       if (method === "POST" && url.pathname === "/api/ops/backup") {
         const created = createManualBackupNow();
         sendJson(res, 200, { ok: true, ...created });
+        return;
+      }
+
+      if (method === "GET" && url.pathname === "/api/ops/backup/download") {
+        const rawFile = url.searchParams.get("file")?.trim() || "state.json";
+        let targetPath: string;
+        let downloadName: string;
+        if (rawFile === "state.json") {
+          flushPersistStateSync(true);
+          targetPath = STATE_FILE_PATH;
+          downloadName = "state.json";
+        } else {
+          if (!isSafeBackupFileName(rawFile)) {
+            sendJson(res, 400, { error: "Invalid backup filename" });
+            return;
+          }
+          targetPath = path.join(STATE_BACKUP_DIR, rawFile);
+          downloadName = rawFile;
+        }
+        if (!fs.existsSync(targetPath)) {
+          sendJson(res, 404, { error: "Backup file not found" });
+          return;
+        }
+        const content = fs.readFileSync(targetPath, "utf8");
+        res.writeHead(200, {
+          "Content-Type": "application/json; charset=utf-8",
+          "Content-Disposition": `attachment; filename="${downloadName}"`,
+          "Cache-Control": "no-store",
+        });
+        res.end(content);
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/ops/backup/restore") {
+        const body = (await readJsonBody(req)) as { fileName?: string };
+        const fileName = body.fileName?.trim() ?? "";
+        if (!isSafeBackupFileName(fileName)) {
+          sendJson(res, 400, { error: "Invalid backup filename" });
+          return;
+        }
+        const targetPath = path.join(STATE_BACKUP_DIR, fileName);
+        if (!fs.existsSync(targetPath)) {
+          sendJson(res, 404, { error: "Backup file not found" });
+          return;
+        }
+        const raw = fs.readFileSync(targetPath, "utf8");
+        const parsed = JSON.parse(raw) as unknown;
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          sendJson(res, 400, { error: "Invalid JSON state object" });
+          return;
+        }
+        const preBackup = createManualBackupNow("state-pre-restore");
+        restoreStateFromParsed(parsed as PersistedState);
+        sendJson(res, 200, {
+          ok: true,
+          restoredFrom: fileName,
+          preRestoreBackup: preBackup.fileName,
+        });
         return;
       }
 

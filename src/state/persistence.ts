@@ -321,6 +321,17 @@ export function hasPendingPersistState(): boolean {
   return mainPersister.hasPending();
 }
 
+/**
+ * 検証済みの PersistedState オブジェクトから全スライスを再ハイドレートし、即時同期保存する。
+ */
+export function restoreStateFromParsed(parsed: PersistedState): void {
+  for (const slice of registeredSlices) {
+    slice.hydrate(parsed);
+  }
+  persistState();
+  flushPersistStateSync(true);
+}
+
 export function loadAllStateSlices(onLoaded?: () => void): void {
   if (hasLoaded) return;
   hasLoaded = true;

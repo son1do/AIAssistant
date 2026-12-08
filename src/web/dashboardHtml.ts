@@ -332,6 +332,39 @@ async function runManualBackup() {
   await refreshAll();
 }
 
+async function restoreBackup(fileName) {
+  if (!confirm("バックアップ「" + fileName + "」から復元しますか？\\n（現在の状態は自動で事前退避されます）")) return;
+  const res = await api("/api/ops/backup/restore", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ fileName }),
+  });
+  alert("復元しました: " + res.restoredFrom + "\\n事前退避: " + res.preRestoreBackup);
+  await refreshAll();
+}
+
+async function saveChannelAiSettings() {
+  const channelId = document.getElementById("ai-ch")?.value?.trim() || "";
+  if (!channelId) { alert("対象チャンネルを選択してください"); return; }
+  const model = document.getElementById("ai-model")?.value?.trim() || "default";
+  const thinkingLevel = document.getElementById("ai-thinking")?.value || "high";
+  await api("/api/ai-settings/channel", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ channelId, model, thinkingLevel }),
+  });
+  await refreshAll();
+}
+
+async function toggleGuildGuard(guildId, nextEnabled) {
+  await api("/api/guild-admin/guard", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ guildId, enabled: nextEnabled }),
+  });
+  await refreshAll();
+}
+
 async function savePresence(mode) {
   const kind = document.getElementById("presence-kind")?.value || "playing";
   const text = document.getElementById("presence-text")?.value?.trim() || "";
@@ -828,7 +861,15 @@ function renderAiSettings() {
     ? '<tr><td colspan="3" class="muted">保持中の会話履歴はありません</td></tr>'
     : a.conversations.map((h) => '<tr><td><code>' + esc(h.channelId) + '</code></td><td>' + h.messageCount + ' 件</td><td><button class="danger" onclick="clearChannelHistory(\\'' + esc(h.channelId) + '\\')">履歴リセット</button></td></tr>').join("");
   return (
-    '<div class="card"><h2>⚙️ チャンネル別 AI・固定設定 (' + a.channels.length + '件)</h2><table><thead><tr><th>チャンネルID</th><th>モデル</th><th>キャラ</th><th>思考レベル</th><th>翻訳ブリッジ</th><th>固定案内</th></tr></thead><tbody>' + chRows + '</tbody></table></div>' +
+    '<div class="card"><h2>⚙️ チャンネル別 AI・固定設定 (' + a.channels.length + '件)</h2>' +
+      '<div class="row" style="margin-bottom:10px">' +
+        buildChannelPicker("ai-ch", "チャンネルID") +
+        '<input id="ai-model" placeholder="モデルID (空=既定)" style="min-width:190px" />' +
+        '<select id="ai-thinking"><option value="high">思考: high (既定)</option><option value="medium">思考: medium</option><option value="low">思考: low</option></select>' +
+        '<button onclick="saveChannelAiSettings()">💾 設定保存</button>' +
+      '</div>' +
+      '<table><thead><tr><th>チャンネル</th><th>モデル</th><th>キャラ</th><th>思考レベル</th><th>翻訳ブリッジ</th><th>固定案内</th></tr></thead><tbody>' + chRows + '</tbody></table>' +
+    '</div>' +
     '<div class="card"><h2>🧠 記憶メモ管理 (' + a.memories.length + '件)</h2>' +
       '<div class="row" style="margin-bottom:10px">' + buildChannelPicker("mem-ch", "チャンネルID") + '<input id="mem-text" style="flex:1;min-width:220px" placeholder="追加する前提知識・メモ" /><button onclick="addMemory()">＋ 追加</button></div>' +
       '<table><thead><tr><th>チャンネルID</th><th>内容</th><th>登録者</th><th>操作</th></tr></thead><tbody>' + memRows + '</tbody></table>' +
@@ -841,7 +882,7 @@ function renderGuildAdmin() {
   const g = state.guildadmin;
   const gRows = g.guilds.length === 0
     ? '<tr><td colspan="7" class="muted">管理設定のあるサーバーはありません</td></tr>'
-    : g.guilds.map((x) => '<tr><td>' + esc(x.guildName) + '</td><td>' + (x.adminGuard ? '✅' : '-') + '</td><td>' + (x.auditLogChannelId ? '✅' : '-') + '</td><td>' + (x.autoModEnabled ? '✅' : '-') + '</td><td>' + (x.tempVcLobbyId ? '✅' : '-') + '</td><td>' + (x.ticketEnabled ? '✅' : '-') + '</td><td>' + (x.welcomeChannelId ? '✅' : '-') + '</td></tr>').join("");
+    : g.guilds.map((x) => '<tr><td>' + esc(x.guildName) + '</td><td><button onclick="toggleGuildGuard(\\'' + esc(x.guildId) + '\\',' + (!x.adminGuard) + ')">' + (x.adminGuard ? '🔒 ON' : '🔓 OFF') + '</button></td><td>' + (x.auditLogChannelId ? '✅' : '-') + '</td><td>' + (x.autoModEnabled ? '✅' : '-') + '</td><td>' + (x.tempVcLobbyId ? '✅' : '-') + '</td><td>' + (x.ticketEnabled ? '✅' : '-') + '</td><td>' + (x.welcomeChannelId ? '✅' : '-') + '</td></tr>').join("");
   const sugRows = g.suggestions.length === 0
     ? '<tr><td colspan="5" class="muted">意見箱の投稿はありません</td></tr>'
     : g.suggestions.slice(0, 30).map((s) => '<tr><td>#' + s.number + ' (' + esc(s.guildName) + ')</td><td>' + esc(s.content) + '<div class="muted">' + esc(s.authorName) + ' / 👍' + s.upvotes + ' 👎' + s.downvotes + '</div></td><td><span class="badge ok">' + esc(s.status) + '</span></td><td>' +
@@ -879,8 +920,8 @@ function renderOps() {
   const o = state.ops;
   const p = o.presence;
   const bkRows = o.backups.length === 0
-    ? '<tr><td colspan="3" class="muted">バックアップファイルはまだありません</td></tr>'
-    : o.backups.map((b) => '<tr><td><code>' + esc(b.fileName) + '</code></td><td>' + b.sizeKb + ' KB</td><td class="muted">' + (b.mtimeMs ? new Date(b.mtimeMs).toLocaleString() : '-') + '</td></tr>').join("");
+    ? '<tr><td colspan="4" class="muted">バックアップファイルはまだありません</td></tr>'
+    : o.backups.map((b) => '<tr><td><code>' + esc(b.fileName) + '</code></td><td>' + b.sizeKb + ' KB</td><td class="muted">' + (b.mtimeMs ? new Date(b.mtimeMs).toLocaleString() : '-') + '</td><td class="row"><a href="' + withToken("/api/ops/backup/download?file=" + encodeURIComponent(b.fileName)) + '"><button type="button">📥 DL</button></a><button class="danger" onclick="restoreBackup(\\'' + esc(b.fileName) + '\\')">⏪ 復元</button></td></tr>').join("");
 
   return (
     '<div class="card"><h2>🎮 Bot ステータス表示 (/admin presence)</h2>' +
@@ -903,8 +944,8 @@ function renderOps() {
       '<input id="ann-msg" style="flex:1;min-width:240px" placeholder="送信するお知らせメッセージ" />' +
       '<button onclick="sendAnnouncement()">📤 送信</button>' +
     '</div></div>' +
-    '<div class="card"><div class="row" style="justify-content:space-between"><h2>💾 ステート＆バックアップ管理 (state.json: ' + o.stateSizeKb + ' KB)</h2><button onclick="runManualBackup()">💾 今すぐ手動バックアップ</button></div>' +
-      '<table><thead><tr><th>ファイル名</th><th>サイズ</th><th>更新日時</th></tr></thead><tbody>' + bkRows + '</tbody></table>' +
+    '<div class="card"><div class="row" style="justify-content:space-between"><h2>💾 ステート＆バックアップ管理 (state.json: ' + o.stateSizeKb + ' KB)</h2><div class="row"><a href="' + withToken("/api/ops/backup/download?file=state.json") + '"><button type="button">📥 state.json DL</button></a><button onclick="runManualBackup()">💾 今すぐ手動バックアップ</button></div></div>' +
+      '<table><thead><tr><th>ファイル名</th><th>サイズ</th><th>更新日時</th><th>操作</th></tr></thead><tbody>' + bkRows + '</tbody></table>' +
     '</div>'
   );
 }
@@ -943,7 +984,7 @@ refreshAll();
 let sseConnected = false;
 let pendingRefreshAfterEdit = false;
 
-const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "presence-text", "ann-ch", "ann-msg", "log-search", "cmd-search", "mon-ch", "mon-val", "mon-title"]);
+const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "presence-text", "ann-ch", "ann-msg", "log-search", "cmd-search", "mon-ch", "mon-val", "mon-title", "ai-ch", "ai-model"]);
 
 function scheduleAutoRefresh() {
   const activeEl = document.activeElement;

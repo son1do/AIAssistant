@@ -369,6 +369,7 @@ export function markUsageBudgetAlerted(monthKey: string, level: 80 | 100): void 
 
 const MAX_COMMAND_USAGE_DAILY_KEYS = 90;
 const commandUsageDailyStore = new Map<string, Record<string, number>>();
+const commandUsageTotalStore = new Map<string, number>();
 
 export function recordCommandExecution(
   commandName: string,
@@ -384,6 +385,7 @@ export function recordCommandExecution(
   const dayMap = { ...(commandUsageDailyStore.get(dateKey) ?? {}) };
   dayMap[key] = (dayMap[key] ?? 0) + 1;
   commandUsageDailyStore.set(dateKey, dayMap);
+  commandUsageTotalStore.set(key, (commandUsageTotalStore.get(key) ?? 0) + 1);
   if (commandUsageDailyStore.size > MAX_COMMAND_USAGE_DAILY_KEYS) {
     const oldest = [...commandUsageDailyStore.keys()].sort()[0];
     if (oldest) commandUsageDailyStore.delete(oldest);
@@ -395,6 +397,10 @@ export function getAllCommandUsageDaily(): Array<[string, Record<string, number>
   return [...commandUsageDailyStore.entries()]
     .sort((a, b) => a[0].localeCompare(b[0]))
     .map(([dateKey, counts]) => [dateKey, { ...counts }]);
+}
+
+export function getAllCommandUsageTotal(): Record<string, number> {
+  return Object.fromEntries(commandUsageTotalStore);
 }
 
 export function getGeminiBillingConfig(): GeminiBillingConfig {
@@ -429,6 +435,7 @@ registerStateSlice({
     usageDaily: Object.fromEntries(usageDailyStore),
     usageMonthly: Object.fromEntries(usageMonthlyStore),
     commandUsageDaily: Object.fromEntries(commandUsageDailyStore),
+    commandUsageTotal: Object.fromEntries(commandUsageTotalStore),
     usageNotifies: Object.fromEntries(usageNotifyStore),
     ...(usageBudgetConfig ? { usageBudget: usageBudgetConfig } : {}),
     geminiBilling: geminiBillingConfig,
@@ -659,6 +666,27 @@ registerStateSlice({
         }
         if (Object.keys(cleaned).length > 0) {
           commandUsageDailyStore.set(dateKey, cleaned);
+        }
+      }
+    }
+
+    commandUsageTotalStore.clear();
+    if (
+      parsed.commandUsageTotal &&
+      typeof parsed.commandUsageTotal === "object"
+    ) {
+      for (const [cmd, cnt] of Object.entries(parsed.commandUsageTotal)) {
+        if (typeof cnt === "number" && cnt > 0) {
+          commandUsageTotalStore.set(cmd, Math.floor(cnt));
+        }
+      }
+    } else {
+      for (const counts of commandUsageDailyStore.values()) {
+        for (const [cmd, cnt] of Object.entries(counts)) {
+          commandUsageTotalStore.set(
+            cmd,
+            (commandUsageTotalStore.get(cmd) ?? 0) + cnt,
+          );
         }
       }
     }

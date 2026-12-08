@@ -168,6 +168,7 @@ let auditCatFilter = "";
 let auditResultFilter = "";
 let auditQuery = "";
 let cmdQuery = "";
+let cmdRankScope = "30d";
 let monitorCreateKind = "watch";
 let watchCreatePlatform = "youtube";
 let editingWatchId = "";
@@ -2342,15 +2343,26 @@ function renderCommands() {
   const an = state.commandAnalytics || {
     windowDays: 30,
     totalExecutions30d: 0,
+    totalExecutionsAllTime: 0,
     totalRegisteredCommands: list.length,
     activeCommandCount: 0,
+    activeCommandCountAllTime: 0,
     ranking: [],
+    rankingAllTime: [],
     unused30d: [],
+    unusedAllTime: [],
   };
-  const maxRankCount = Math.max(1, ...(an.ranking || []).map((r) => r.count));
-  const rankRows = (an.ranking || []).length === 0
-    ? '<tr><td colspan="4" class="muted">直近 30 日間のコマンド実行データはまだありません</td></tr>'
-    : an.ranking.map((r, i) => {
+  const isAll = cmdRankScope === "all";
+  const scopeLabel = isAll ? "累計（全期間）" : "直近30日";
+  const currentRanking = isAll ? (an.rankingAllTime || []) : (an.ranking || []);
+  const currentUnused = isAll ? (an.unusedAllTime || []) : (an.unused30d || []);
+  const currentActiveCount = isAll
+    ? (an.activeCommandCountAllTime ?? an.activeCommandCount)
+    : an.activeCommandCount;
+  const maxRankCount = Math.max(1, ...currentRanking.map((r) => r.count));
+  const rankRows = currentRanking.length === 0
+    ? '<tr><td colspan="4" class="muted">' + scopeLabel + 'のコマンド実行データはまだありません</td></tr>'
+    : currentRanking.map((r, i) => {
         const wPct = Math.max(4, Math.round((r.count / maxRankCount) * 100));
         return '<tr>' +
           '<td>#' + (i + 1) + '</td>' +
@@ -2359,9 +2371,9 @@ function renderCommands() {
           '<td class="muted">' + esc(r.lastUsedDate) + '</td>' +
         '</tr>';
       }).join("");
-  const unusedRows = (an.unused30d || []).length === 0
-    ? '<tr><td colspan="2" class="muted">直近 30 日間で未使用のコマンドはありません 🎉</td></tr>'
-    : an.unused30d.map((u) => '<tr><td><code>/' + esc(u.name) + '</code>' + (u.subcommandCount > 0 ? ' <span class="muted">(' + u.subcommandCount + '個)</span>' : '') + '</td><td class="muted">' + esc(u.description) + '</td></tr>').join("");
+  const unusedRows = currentUnused.length === 0
+    ? '<tr><td colspan="2" class="muted">' + scopeLabel + 'で未使用のコマンドはありません 🎉</td></tr>'
+    : currentUnused.map((u) => '<tr><td><code>/' + esc(u.name) + '</code>' + (u.subcommandCount > 0 ? ' <span class="muted">(' + u.subcommandCount + '個)</span>' : '') + '</td><td class="muted">' + esc(u.description) + '</td></tr>').join("");
 
   const q = cmdQuery.trim().toLowerCase();
   const filtered = !q
@@ -2382,12 +2394,22 @@ function renderCommands() {
   return (
     '<div class="grid">' +
       '<div class="card"><div class="muted">直近30日 総実行回数</div><div class="kpi">' + an.totalExecutions30d.toLocaleString() + ' 回</div></div>' +
-      '<div class="card"><div class="muted">利用されたコマンド</div><div class="kpi">' + an.activeCommandCount + ' / ' + an.totalRegisteredCommands + '</div></div>' +
-      '<div class="card"><div class="muted">30日間 未使用コマンド</div><div class="kpi">' + (an.unused30d || []).length + ' 件</div></div>' +
+      '<div class="card"><div class="muted">累計 総実行回数（全期間）</div><div class="kpi">' + (an.totalExecutionsAllTime ?? an.totalExecutions30d).toLocaleString() + ' 回</div></div>' +
+      '<div class="card"><div class="muted">利用されたコマンド (' + scopeLabel + ')</div><div class="kpi">' + currentActiveCount + ' / ' + an.totalRegisteredCommands + '</div></div>' +
+      '<div class="card"><div class="muted">未使用コマンド (' + scopeLabel + ')</div><div class="kpi">' + currentUnused.length + ' 件</div></div>' +
     '</div>' +
     '<div class="grid-2">' +
-      '<div class="card"><h2>🏆 コマンド利用ランキング（直近30日）</h2><table><thead><tr><th>順位</th><th>コマンド / 機能</th><th>回数</th><th>最終利用</th></tr></thead><tbody>' + rankRows + '</tbody></table></div>' +
-      '<div class="card"><h2>💤 30日間 未使用コマンド (' + (an.unused30d || []).length + '件)</h2><div style="max-height:420px;overflow:auto"><table><thead><tr><th>コマンド</th><th>説明</th></tr></thead><tbody>' + unusedRows + '</tbody></table></div></div>' +
+      '<div class="card">' +
+        '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
+          '<h2>🏆 コマンド利用ランキング（' + scopeLabel + '）</h2>' +
+          '<div class="row">' +
+            '<button type="button" class="' + (!isAll ? "active" : "") + '" onclick="cmdRankScope=\\'30d\\';render()">📅 直近30日</button>' +
+            '<button type="button" class="' + (isAll ? "active" : "") + '" onclick="cmdRankScope=\\'all\\';render()">🏅 累計</button>' +
+          '</div>' +
+        '</div>' +
+        '<table><thead><tr><th>順位</th><th>コマンド / 機能</th><th>回数</th><th>最終利用</th></tr></thead><tbody>' + rankRows + '</tbody></table>' +
+      '</div>' +
+      '<div class="card"><h2>💤 ' + scopeLabel + ' 未使用コマンド (' + currentUnused.length + '件)</h2><div style="max-height:420px;overflow:auto"><table><thead><tr><th>コマンド</th><th>説明</th></tr></thead><tbody>' + unusedRows + '</tbody></table></div></div>' +
     '</div>' +
     '<div class="card row" style="justify-content:space-between">' +
       '<div class="row"><strong>コマンド検索:</strong><input id="cmd-search" style="min-width:260px" value="' + esc(cmdQuery) + '" placeholder="例: monitor / pet / weather / 監査" oninput="cmdQuery=this.value;render()" /></div>' +

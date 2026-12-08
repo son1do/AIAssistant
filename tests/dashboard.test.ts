@@ -266,6 +266,11 @@ describe("local web dashboard", () => {
       }>;
       assert.ok(cmds.length >= 60);
 
+      // 60日前のコマンド実行は直近30日ランキングには含まれず、累計ランキングに含まれる
+      const oldCmdDate = new Date();
+      oldCmdDate.setDate(oldCmdDate.getDate() - 60);
+      recordCommandExecution("dice", oldCmdDate);
+
       const cmdAnRes = await fetch(`${running.url}/api/commands/analytics`, {
         headers: authHeaders,
       });
@@ -273,13 +278,20 @@ describe("local web dashboard", () => {
       const cmdAn = (await cmdAnRes.json()) as {
         windowDays: number;
         totalExecutions30d: number;
+        totalExecutionsAllTime: number;
         ranking: Array<{ feature: string; count: number }>;
+        rankingAllTime: Array<{ feature: string; count: number }>;
         unused30d: Array<{ name: string }>;
+        unusedAllTime: Array<{ name: string }>;
       };
       assert.equal(cmdAn.windowDays, 30);
       assert.ok(cmdAn.totalExecutions30d >= 3);
+      assert.ok(cmdAn.totalExecutionsAllTime > cmdAn.totalExecutions30d);
       assert.ok(cmdAn.ranking.some((r) => r.feature === "/pet" && r.count >= 2));
+      assert.ok(!cmdAn.ranking.some((r) => r.feature === "/dice"));
+      assert.ok(cmdAn.rankingAllTime.some((r) => r.feature === "/dice" && r.count >= 1));
       assert.ok(!cmdAn.unused30d.some((u) => u.name === "pet"));
+      assert.ok(!cmdAn.unusedAllTime.some((u) => u.name === "dice"));
       assert.ok(
         cmds.some(
           (c) =>

@@ -758,6 +758,7 @@ export interface PersistedState {
   usageDaily?: Record<string, UsageBucket>;
   usageMonthly?: Record<string, UsageBucket>;
   commandUsageDaily?: Record<string, Record<string, number>>;
+  commandUsageTotal?: Record<string, number>;
   usageNotifies?: Record<string, UsageNotifyConfig>;
   usageBudget?: UsageBudgetConfig;
   geminiBilling?: GeminiBillingConfig;

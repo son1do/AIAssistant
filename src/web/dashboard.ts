@@ -55,6 +55,7 @@ import {
   flushPersistStateSync,
   getAllActivityGuildIds,
   getAllCommandUsageDaily,
+  getAllCommandUsageTotal,
   getAllCountdowns,
   getAllDailyUsage,
   getAllDigests,
@@ -1438,13 +1439,92 @@ function buildCommandAnalyticsResponse() {
       subcommandCount: c.subcommands.length,
     }));
 
+  // 累計（全期間）集計: 永続化累計 + 全月別 byFeature + 30日集計の最大値で二重計上を防ぎつつ網羅
+  const lastUsedAllTime = new Map<string, string>();
+  for (const [dateKey, counts] of getAllCommandUsageDaily()) {
+    for (const [feat, cnt] of Object.entries(counts)) {
+      if (cnt <= 0) continue;
+      const prev = lastUsedAllTime.get(feat);
+      if (!prev || dateKey > prev) lastUsedAllTime.set(feat, dateKey);
+    }
+  }
+  for (const [dateKey, bucket] of getAllDailyUsage()) {
+    for (const [feat, counter] of Object.entries(bucket.byFeature ?? {})) {
+      if (counter.requests <= 0) continue;
+      const prev = lastUsedAllTime.get(feat);
+      if (!prev || dateKey > prev) lastUsedAllTime.set(feat, dateKey);
+    }
+  }
+  const monthlyFeatureSum = new Map<string, number>();
+  for (const [monthKey, bucket] of getAllMonthlyUsage()) {
+    for (const [feat, counter] of Object.entries(bucket.byFeature ?? {})) {
+      if (counter.requests <= 0) continue;
+      monthlyFeatureSum.set(
+        feat,
+        (monthlyFeatureSum.get(feat) ?? 0) + counter.requests,
+      );
+      if (!lastUsedAllTime.has(feat)) {
+        lastUsedAllTime.set(feat, monthKey);
+      }
+    }
+  }
+
+  const totalCmdMap = getAllCommandUsageTotal();
+  const allTimeCounts = new Map<string, number>();
+  const allKeys = new Set<string>([
+    ...Object.keys(totalCmdMap),
+    ...monthlyFeatureSum.keys(),
+    ...agg.keys(),
+  ]);
+  let totalExecutionsAllTime = 0;
+  for (const feat of allKeys) {
+    const cnt = Math.max(
+      totalCmdMap[feat] ?? 0,
+      monthlyFeatureSum.get(feat) ?? 0,
+      agg.get(feat)?.count ?? 0,
+    );
+    if (cnt <= 0) continue;
+    allTimeCounts.set(feat, cnt);
+    totalExecutionsAllTime += cnt;
+  }
+
+  const rankingAllTime = [...allTimeCounts.entries()]
+    .map(([feature, count]) => ({
+      feature,
+      count,
+      sharePercent:
+        totalExecutionsAllTime > 0
+          ? Math.round((count / totalExecutionsAllTime) * 100)
+          : 0,
+      lastUsedDate: lastUsedAllTime.get(feature) ?? "-",
+    }))
+    .sort((a, b) => b.count - a.count || b.lastUsedDate.localeCompare(a.lastUsedDate))
+    .slice(0, 30);
+
+  const usedSlashAllTimeSet = new Set(
+    [...allTimeCounts.keys()]
+      .filter((k) => k.startsWith("/"))
+      .map((k) => k.slice(1).toLowerCase()),
+  );
+  const unusedAllTime = registered
+    .filter((c) => !usedSlashAllTimeSet.has(c.name.toLowerCase()))
+    .map((c) => ({
+      name: c.name,
+      description: c.description,
+      subcommandCount: c.subcommands.length,
+    }));
+
   return {
     windowDays,
     totalExecutions30d,
+    totalExecutionsAllTime,
     totalRegisteredCommands: registered.length,
     activeCommandCount: registered.length - unused30d.length,
+    activeCommandCountAllTime: registered.length - unusedAllTime.length,
     ranking,
+    rankingAllTime,
     unused30d,
+    unusedAllTime,
   };
 }
 

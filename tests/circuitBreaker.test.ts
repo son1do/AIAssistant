@@ -79,3 +79,4 @@ describe("CircuitBreakerRegistry", () => {
     assert.equal(breaker.recordSuccess("watch:youtube", t0 + 80_000), false);
   });
 });
+

@@ -567,6 +567,61 @@ describe("local web dashboard", () => {
       assert.equal(delQuoteRes.status, 200);
       removeGuildSuggestion(sugId);
 
+      // 12b) サーバー別機能 ON/OFF マトリクス一括トグル
+      for (const reqBody of [
+        { guildId, feature: "guard", enabled: true },
+        { guildId, feature: "automod", enabled: true },
+        { guildId, feature: "ticket", enabled: true },
+        { guildId, feature: "audit", enabled: true, channelId: "ch-audit-mx" },
+        { guildId, feature: "welcome", enabled: true, channelId: "ch-wel-mx" },
+        { guildId, feature: "tempvc", enabled: true, channelId: "vc-lobby-mx" },
+      ]) {
+        const res = await fetch(`${running.url}/api/guild-admin/matrix-toggle`, {
+          method: "POST",
+          headers: { ...authHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify(reqBody),
+        });
+        assert.equal(res.status, 200);
+      }
+      const gaAfterOn = (await (
+        await fetch(`${running.url}/api/guild-admin`, { headers: authHeaders })
+      ).json()) as {
+        guilds: Array<{
+          guildId: string;
+          adminGuard: boolean;
+          autoModEnabled: boolean;
+          auditLogChannelId: string | null;
+          welcomeChannelId: string | null;
+          ticketEnabled: boolean;
+          tempVcLobbyId: string | null;
+        }>;
+      };
+      const mxGuild = gaAfterOn.guilds.find((x) => x.guildId === guildId);
+      assert.equal(mxGuild?.adminGuard, true);
+      assert.equal(mxGuild?.autoModEnabled, true);
+      assert.equal(mxGuild?.auditLogChannelId, "ch-audit-mx");
+      assert.equal(mxGuild?.welcomeChannelId, "ch-wel-mx");
+      assert.equal(mxGuild?.ticketEnabled, true);
+      assert.equal(mxGuild?.tempVcLobbyId, "vc-lobby-mx");
+
+      // チャンネル必須機能で channelId 欠落は 400
+      const badAudit = await fetch(`${running.url}/api/guild-admin/matrix-toggle`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({ guildId, feature: "audit", enabled: true }),
+      });
+      assert.equal(badAudit.status, 400);
+
+      // すべて OFF に戻す
+      for (const feature of ["guard", "automod", "ticket", "audit", "welcome", "tempvc"]) {
+        const offRes = await fetch(`${running.url}/api/guild-admin/matrix-toggle`, {
+          method: "POST",
+          headers: { ...authHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify({ guildId, feature, enabled: false }),
+        });
+        assert.equal(offRes.status, 200);
+      }
+
       // 13) 運用コントロール (Presence 切替 & 手動バックアップ)
       const presRes = await fetch(`${running.url}/api/ops/presence`, {
         method: "POST",

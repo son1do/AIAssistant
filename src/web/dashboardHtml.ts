@@ -86,6 +86,9 @@ export const DASHBOARD_HTML = `<!doctype html>
   .cal-legend { display: inline-flex; align-items: center; gap: 4px; font-size: 0.74rem; color: var(--muted); }
   .cal-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; border: 1px solid var(--border); }
   .pg-output { background: var(--log-bg); border: 1px solid var(--border); border-radius: 8px; padding: 12px; white-space: pre-wrap; word-break: break-word; line-height: 1.55; font-size: 0.88rem; min-height: 80px; }
+  .mx-btn { padding: 3px 10px; border-radius: 999px; font-size: 0.78rem; min-width: 72px; font-weight: 600; }
+  .mx-on { background: rgba(63, 185, 80, .18); color: var(--ok); border-color: rgba(63, 185, 80, .5); }
+  .mx-off { background: var(--card2); color: var(--muted); border-color: var(--border); }
 </style>
 </head>
 <body>
@@ -137,6 +140,8 @@ let cmdQuery = "";
 let monitorCreateKind = "watch";
 let watchCreatePlatform = "youtube";
 let editingWatchId = "";
+let matrixOnlyIncomplete = false;
+let matrixPendingEnable = null;
 let gifCacheBust = Date.now();
 let playgroundRunning = false;
 let playgroundResult = null;
@@ -432,6 +437,62 @@ async function toggleGuildGuard(guildId, nextEnabled) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ guildId, enabled: nextEnabled }),
   });
+  await refreshAll();
+}
+
+async function toggleGuildMatrix(guildId, guildName, feature, nextEnabled) {
+  if (nextEnabled && (feature === "audit" || feature === "welcome" || feature === "tempvc")) {
+    matrixPendingEnable = { guildId, guildName, feature };
+    render();
+    return;
+  }
+  await api("/api/guild-admin/matrix-toggle", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ guildId, feature, enabled: nextEnabled }),
+  });
+  if (matrixPendingEnable && matrixPendingEnable.guildId === guildId && matrixPendingEnable.feature === feature) {
+    matrixPendingEnable = null;
+  }
+  await refreshAll();
+}
+
+async function confirmMatrixEnable() {
+  if (!matrixPendingEnable) return;
+  const channelId = document.getElementById("matrix-ch-input")?.value?.trim() || "";
+  if (!channelId) { alert("対象チャンネルを選択または入力してください"); return; }
+  try {
+    await api("/api/guild-admin/matrix-toggle", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        guildId: matrixPendingEnable.guildId,
+        feature: matrixPendingEnable.feature,
+        enabled: true,
+        channelId,
+      }),
+    });
+    matrixPendingEnable = null;
+    await refreshAll();
+  } catch (e) {
+    alert("有効化エラー: " + (e instanceof Error ? e.message : String(e)));
+  }
+}
+
+async function bulkToggleMatrixFeature(feature, enabled) {
+  const guilds = state.guildadmin?.guilds || [];
+  if (guilds.length === 0) return;
+  const label = feature === "guard" ? "Guard" : feature === "automod" ? "AutoMod" : "Ticket";
+  if (!confirm("全 " + guilds.length + " サーバーの " + label + " を一括 " + (enabled ? "ON" : "OFF") + " にしますか？")) return;
+  await Promise.all(
+    guilds.map((g) =>
+      api("/api/guild-admin/matrix-toggle", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ guildId: g.guildId, feature, enabled }),
+      }),
+    ),
+  );
   await refreshAll();
 }
 
@@ -1449,9 +1510,58 @@ function renderPlayground() {
 
 function renderGuildAdmin() {
   const g = state.guildadmin;
-  const gRows = g.guilds.length === 0
-    ? '<tr><td colspan="7" class="muted">管理設定のあるサーバーはありません</td></tr>'
-    : g.guilds.map((x) => '<tr><td>' + esc(x.guildName) + '</td><td><button onclick="toggleGuildGuard(\\'' + esc(x.guildId) + '\\',' + (!x.adminGuard) + ')">' + (x.adminGuard ? '🔒 ON' : '🔓 OFF') + '</button></td><td>' + (x.auditLogChannelId ? '✅' : '-') + '</td><td>' + (x.autoModEnabled ? '✅' : '-') + '</td><td>' + (x.tempVcLobbyId ? '✅' : '-') + '</td><td>' + (x.ticketEnabled ? '✅' : '-') + '</td><td>' + (x.welcomeChannelId ? '✅' : '-') + '</td></tr>').join("");
+  const countEnabled = (x) =>
+    (x.adminGuard ? 1 : 0) +
+    (x.autoModEnabled ? 1 : 0) +
+    (x.auditLogChannelId ? 1 : 0) +
+    (x.welcomeChannelId ? 1 : 0) +
+    (x.ticketEnabled ? 1 : 0) +
+    (x.tempVcLobbyId ? 1 : 0);
+  const totalSlots = g.guilds.length * 6;
+  const enabledSlots = g.guilds.reduce((s, x) => s + countEnabled(x), 0);
+  const coveragePct = totalSlots > 0 ? Math.round((enabledSlots / totalSlots) * 100) : 0;
+  const visibleGuilds = matrixOnlyIncomplete
+    ? g.guilds.filter((x) => countEnabled(x) < 6)
+    : g.guilds;
+
+  const mxCell = (x, feature, isOn, tip) =>
+    '<td><button class="mx-btn ' + (isOn ? "mx-on" : "mx-off") + '" title="' + esc(tip || "") + '" onclick="toggleGuildMatrix(\\'' + esc(x.guildId) + '\\',\\'' + esc(x.guildName) + '\\',\\'' + feature + '\\',' + (!isOn) + ')">' + (isOn ? "✅ ON" : "⚪ OFF") + '</button></td>';
+
+  const gRows = visibleGuilds.length === 0
+    ? '<tr><td colspan="8" class="muted">' + (matrixOnlyIncomplete ? "未設定のあるサーバーはありません 🎉" : "管理設定のあるサーバーはありません") + '</td></tr>'
+    : visibleGuilds.map((x) => {
+        const cnt = countEnabled(x);
+        return '<tr>' +
+          '<td><strong>' + esc(x.guildName) + '</strong></td>' +
+          '<td><span class="badge ' + (cnt === 6 ? "ok" : cnt >= 3 ? "warn" : "open") + '">' + cnt + '/6</span></td>' +
+          mxCell(x, "guard", x.adminGuard, "管理者ガード (/mod guard)") +
+          mxCell(x, "automod", x.autoModEnabled, "AutoMod (招待リンク・連投対策)") +
+          mxCell(x, "audit", Boolean(x.auditLogChannelId), x.auditLogChannelId ? "ログ先: " + getChannelLabel(x.auditLogChannelId) : "クリックして監査ログを有効化") +
+          mxCell(x, "welcome", Boolean(x.welcomeChannelId), x.welcomeChannelId ? "通知先: " + getChannelLabel(x.welcomeChannelId) : "クリックしてウェルカムを有効化") +
+          mxCell(x, "ticket", x.ticketEnabled, "問い合わせチケット機能") +
+          mxCell(x, "tempvc", Boolean(x.tempVcLobbyId), x.tempVcLobbyId ? "ロビーVC: " + x.tempVcLobbyId : "クリックして TempVC ロビーを設定") +
+        '</tr>';
+      }).join("");
+
+  let pendingMatrixBar = "";
+  if (matrixPendingEnable) {
+    const p = matrixPendingEnable;
+    const featName = p.feature === "audit" ? "監査ログ (Audit)" : p.feature === "welcome" ? "ウェルカム (Welcome)" : "TempVC ロビー";
+    const guildChs = (state.overview?.textChannels || []).filter((c) => c.guildId === p.guildId);
+    const chInput =
+      p.feature !== "tempvc" && guildChs.length > 0
+        ? '<select id="matrix-ch-input" style="min-width:220px">' +
+            guildChs.map((c) => '<option value="' + esc(c.id) + '">#' + esc(c.name) + '</option>').join("") +
+          '</select>'
+        : '<input id="matrix-ch-input" style="min-width:220px" placeholder="' + (p.feature === "tempvc" ? "ロビーボイスチャンネルID" : "送信先チャンネルID") + '" />';
+    pendingMatrixBar =
+      '<div class="row" style="margin-top:10px;padding:10px;border-radius:8px;background:var(--card2);border:1px solid var(--accent)">' +
+        '<strong>🔧 ' + esc(p.guildName) + ' — ' + featName + ' を有効化:</strong>' +
+        chInput +
+        '<button onclick="confirmMatrixEnable()">✅ 有効化</button>' +
+        '<button onclick="matrixPendingEnable=null;render()">キャンセル</button>' +
+      '</div>';
+  }
   const sugRows = g.suggestions.length === 0
     ? '<tr><td colspan="5" class="muted">意見箱の投稿はありません</td></tr>'
     : g.suggestions.slice(0, 30).map((s) => '<tr><td>#' + s.number + ' (' + esc(s.guildName) + ')</td><td>' + esc(s.content) + '<div class="muted">' + esc(s.authorName) + ' / 👍' + s.upvotes + ' 👎' + s.downvotes + '</div></td><td><span class="badge ok">' + esc(s.status) + '</span></td><td>' +
@@ -1476,7 +1586,18 @@ function renderGuildAdmin() {
 
   const guildOpts = g.guilds.map((x) => '<option value="' + esc(x.guildId) + '">' + esc(x.guildName) + '</option>').join("");
   return (
-    '<div class="card"><h2>🛡️ サーバー管理機能の有効状況</h2><table><thead><tr><th>サーバー</th><th>Guard</th><th>Audit</th><th>AutoMod</th><th>TempVC</th><th>Ticket</th><th>Welcome</th></tr></thead><tbody>' + gRows + '</tbody></table></div>' +
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
+        '<h2>🛡️ サーバー別機能 ON/OFF マトリクス（有効 ' + enabledSlots + '/' + totalSlots + '・' + coveragePct + '%）</h2>' +
+        '<div class="row">' +
+          '<button class="' + (matrixOnlyIncomplete ? "active" : "") + '" onclick="matrixOnlyIncomplete=!matrixOnlyIncomplete;render()">⚠️ 未設定ありのみ</button>' +
+          '<button onclick="bulkToggleMatrixFeature(\\'guard\\',true)">全 Guard ON</button>' +
+          '<button onclick="bulkToggleMatrixFeature(\\'automod\\',true)">全 AutoMod ON</button>' +
+        '</div>' +
+      '</div>' +
+      '<table><thead><tr><th>サーバー</th><th>充足</th><th>Guard</th><th>AutoMod</th><th>Audit</th><th>Welcome</th><th>Ticket</th><th>TempVC</th></tr></thead><tbody>' + gRows + '</tbody></table>' +
+      pendingMatrixBar +
+    '</div>' +
     '<div class="grid-2">' +
       '<div class="card"><h2>🤖 AutoMod 直接編集</h2>' +
         '<div class="row" style="margin-bottom:8px"><select id="am-guild">' + guildOpts + '</select><label><input id="am-inv" type="checkbox" checked /> 招待URL拒否</label><label><input id="am-spam" type="checkbox" checked /> 連投検知</label><label><input id="am-del" type="checkbox" checked /> 自動削除</label></div>' +
@@ -1581,7 +1702,7 @@ refreshAll();
 let sseConnected = false;
 let pendingRefreshAfterEdit = false;
 
-const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
+const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
 
 function scheduleAutoRefresh() {
   const activeEl = document.activeElement;

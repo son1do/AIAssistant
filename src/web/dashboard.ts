@@ -78,6 +78,7 @@ import {
   getGuildPet,
   getGuildPetHallOfFame,
   getGuildSuggestion,
+  getGuildTicketConfig,
   getMonthlyUsage,
   getMutedChannels,
   getUsageBudgetConfig,
@@ -90,8 +91,11 @@ import {
   removeChannelTranslateBridge,
   removeChannelWeatherAlert,
   removeGitHubWatch,
+  removeGuildAuditLogConfig,
   removeGuildAutoModConfig,
   removeGuildQuote,
+  removeGuildTempVcConfig,
+  removeGuildTicketConfig,
   removeGuildWelcomeConfig,
   removePriceAlert,
   removeReminder,
@@ -117,7 +121,10 @@ import {
   setChannelTranslateBridge,
   setChannelWeatherAlert,
   setGuildAdminGuard,
+  setGuildAuditLogConfig,
   setGuildAutoModConfig,
+  setGuildTempVcConfig,
+  setGuildTicketConfig,
   setGuildWelcomeConfig,
   setUsageBudgetConfig,
   unmuteChannel,
@@ -1867,6 +1874,110 @@ export function createDashboardServer(
         }
         setGuildAdminGuard(guildId, body.enabled);
         sendJson(res, 200, { ok: true, guildId, enabled: body.enabled });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/guild-admin/matrix-toggle") {
+        const body = (await readJsonBody(req)) as {
+          guildId?: string;
+          feature?: string;
+          enabled?: boolean;
+          channelId?: string;
+        };
+        const guildId = body.guildId?.trim();
+        const feature = body.feature?.trim();
+        if (!guildId || !feature || typeof body.enabled !== "boolean") {
+          sendJson(res, 400, {
+            error: "guildId, feature, and boolean enabled are required",
+          });
+          return;
+        }
+        const channelId = body.channelId?.trim();
+        if (feature === "guard") {
+          setGuildAdminGuard(guildId, body.enabled);
+        } else if (feature === "automod") {
+          if (body.enabled) {
+            setGuildAutoModConfig({
+              guildId,
+              blockInvites: true,
+              blockSpam: true,
+              spamMaxMessages: 5,
+              spamWindowSec: 8,
+              deleteOffending: true,
+              updatedAt: Date.now(),
+            });
+          } else {
+            removeGuildAutoModConfig(guildId);
+          }
+        } else if (feature === "ticket") {
+          if (body.enabled) {
+            const prev = getGuildTicketConfig(guildId);
+            setGuildTicketConfig({
+              guildId,
+              supportRoleId: prev?.supportRoleId,
+              logChannelId: prev?.logChannelId,
+              counter: prev?.counter ?? 0,
+              updatedAt: Date.now(),
+            });
+          } else {
+            removeGuildTicketConfig(guildId);
+          }
+        } else if (feature === "audit") {
+          if (body.enabled) {
+            if (!channelId) {
+              sendJson(res, 400, { error: "監査ログの送信先チャンネルを指定してください" });
+              return;
+            }
+            setGuildAuditLogConfig({
+              guildId,
+              logChannelId: channelId,
+              updatedAt: Date.now(),
+            });
+          } else {
+            removeGuildAuditLogConfig(guildId);
+          }
+        } else if (feature === "welcome") {
+          if (body.enabled) {
+            if (!channelId) {
+              sendJson(res, 400, { error: "ウェルカム通知先チャンネルを指定してください" });
+              return;
+            }
+            setGuildWelcomeConfig({
+              guildId,
+              channelId,
+              welcomeMessage:
+                "ようこそ {user} さん！ **{server}** へ！（現在 {memberCount} 人）",
+              sendLeave: false,
+              updatedAt: Date.now(),
+            });
+          } else {
+            removeGuildWelcomeConfig(guildId);
+          }
+        } else if (feature === "tempvc") {
+          if (body.enabled) {
+            if (!channelId) {
+              sendJson(res, 400, { error: "TempVC のロビーボイスチャンネルIDを指定してください" });
+              return;
+            }
+            setGuildTempVcConfig({
+              guildId,
+              lobbyChannelId: channelId,
+              nameTemplate: "🔊 {user} の部屋",
+              updatedAt: Date.now(),
+            });
+          } else {
+            removeGuildTempVcConfig(guildId);
+          }
+        } else {
+          sendJson(res, 400, { error: `Unsupported feature: ${feature}` });
+          return;
+        }
+        sendJson(res, 200, {
+          ok: true,
+          guildId,
+          feature,
+          enabled: body.enabled,
+        });
         return;
       }
 

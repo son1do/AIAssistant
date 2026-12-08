@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import {
   ensureDailyBackup,
+  listStateBackups,
   readJsonStateWithRecovery,
   writeJsonAtomically,
   writeJsonAtomicallyAsync,
@@ -63,7 +64,42 @@ const resolvedStateDir = resolveStateDataDir();
 export const STATE_FILE_PATH = path.join(resolvedStateDir.dataDir, "state.json");
 export const STATE_BACKUP_DIR = path.join(resolvedStateDir.dataDir, "backups");
 const STATE_GUILDS_DIR = path.join(resolvedStateDir.dataDir, "guilds");
-const MAX_BACKUP_GENERATIONS = 7;
+const DEFAULT_BACKUP_GENERATIONS = 7;
+export const MIN_BACKUP_GENERATIONS = 1;
+export const MAX_BACKUP_GENERATIONS_LIMIT = 90;
+let maxBackupGenerations = DEFAULT_BACKUP_GENERATIONS;
+
+export function getBackupMaxGenerations(): number {
+  return maxBackupGenerations;
+}
+
+export function setBackupMaxGenerations(generations: number): {
+  maxGenerations: number;
+  prunedCount: number;
+} {
+  const clamped = Math.max(
+    MIN_BACKUP_GENERATIONS,
+    Math.min(MAX_BACKUP_GENERATIONS_LIMIT, Math.trunc(generations)),
+  );
+  maxBackupGenerations = clamped;
+  persistState();
+
+  let prunedCount = 0;
+  try {
+    const backups = listStateBackups(STATE_BACKUP_DIR);
+    for (const oldPath of backups.slice(clamped)) {
+      try {
+        fs.unlinkSync(oldPath);
+        prunedCount += 1;
+      } catch {
+        // ignore
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return { maxGenerations: clamped, prunedCount };
+}
 
 if (resolvedStateDir.isTempTestDir) {
   process.once("exit", () => {
@@ -216,7 +252,9 @@ export function createDebouncedPersister(options: {
 }
 
 function buildPersistedPayload(): PersistedState {
-  const payload: PersistedState = {};
+  const payload: PersistedState = {
+    backupMaxGenerations: maxBackupGenerations,
+  };
   for (const slice of registeredSlices) {
     Object.assign(payload, slice.serialize());
   }
@@ -244,7 +282,7 @@ const mainPersister = createDebouncedPersister({
     }
     try {
       ensureDailyBackup(STATE_BACKUP_DIR, json, {
-        maxGenerations: MAX_BACKUP_GENERATIONS,
+        maxGenerations: maxBackupGenerations,
       });
     } catch (backupError) {
       console.error("[State] 日次バックアップの作成に失敗しました:", backupError);
@@ -268,7 +306,7 @@ const mainPersister = createDebouncedPersister({
     }
     try {
       ensureDailyBackup(STATE_BACKUP_DIR, json, {
-        maxGenerations: MAX_BACKUP_GENERATIONS,
+        maxGenerations: maxBackupGenerations,
       });
     } catch (backupError) {
       console.error("[State] 日次バックアップの作成に失敗しました:", backupError);
@@ -325,6 +363,18 @@ export function hasPendingPersistState(): boolean {
  * 検証済みの PersistedState オブジェクトから全スライスを再ハイドレートし、即時同期保存する。
  */
 export function restoreStateFromParsed(parsed: PersistedState): void {
+  if (
+    typeof parsed.backupMaxGenerations === "number" &&
+    Number.isFinite(parsed.backupMaxGenerations)
+  ) {
+    maxBackupGenerations = Math.max(
+      MIN_BACKUP_GENERATIONS,
+      Math.min(
+        MAX_BACKUP_GENERATIONS_LIMIT,
+        Math.trunc(parsed.backupMaxGenerations),
+      ),
+    );
+  }
   for (const slice of registeredSlices) {
     slice.hydrate(parsed);
   }
@@ -363,6 +413,19 @@ export function loadAllStateSlices(onLoaded?: () => void): void {
       guildLoaded.guildStates.size > 0
         ? mergeGuildScopedState(baseData ?? {}, guildLoaded.guildStates)
         : (baseData ?? {});
+
+    if (
+      typeof mergedData.backupMaxGenerations === "number" &&
+      Number.isFinite(mergedData.backupMaxGenerations)
+    ) {
+      maxBackupGenerations = Math.max(
+        MIN_BACKUP_GENERATIONS,
+        Math.min(
+          MAX_BACKUP_GENERATIONS_LIMIT,
+          Math.trunc(mergedData.backupMaxGenerations),
+        ),
+      );
+    }
 
     for (const slice of registeredSlices) {
       slice.hydrate(mergedData);

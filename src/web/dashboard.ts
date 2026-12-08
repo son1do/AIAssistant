@@ -192,8 +192,12 @@ import {
   upsertGuildSuggestion,
 } from "../state.js";
 import {
+  getBackupMaxGenerations,
   isGuildSplitPersistenceEnabled,
+  MAX_BACKUP_GENERATIONS_LIMIT,
+  MIN_BACKUP_GENERATIONS,
   restoreStateFromParsed,
+  setBackupMaxGenerations,
   STATE_BACKUP_DIR,
   STATE_FILE_PATH,
   subscribeStateChange,
@@ -2177,6 +2181,9 @@ function describeDashboardAuditAction(
   if (pathname === "/api/ops/backup/restore") {
     return { category: "復元", label: "バックアップから復元" };
   }
+  if (pathname === "/api/ops/backup/config") {
+    return { category: "バックアップ", label: "バックアップ保存世代数設定" };
+  }
   if (pathname === "/api/ops/backup") {
     return { category: "バックアップ", label: "手動バックアップ作成" };
   }
@@ -2768,6 +2775,102 @@ function buildStateStorageBreakdown(backupsTotalKb: number) {
   };
 }
 
+export interface StateBackupSectionDiff {
+  key: string;
+  label: string;
+  currentCount: number;
+  backupCount: number;
+  delta: number;
+  currentKb: number;
+  backupKb: number;
+}
+
+export interface StateBackupDiffResult {
+  currentTotalKb: number;
+  backupTotalKb: number;
+  changedCount: number;
+  unchangedCount: number;
+  addedSections: number;
+  removedSections: number;
+  sections: StateBackupSectionDiff[];
+}
+
+function measureStateValue(value: unknown): { count: number; kb: number } {
+  if (value === undefined || value === null) return { count: 0, kb: 0 };
+  const bytes = Buffer.byteLength(JSON.stringify(value) ?? "", "utf8");
+  const count = Array.isArray(value)
+    ? value.length
+    : typeof value === "object"
+      ? Object.keys(value as Record<string, unknown>).length
+      : 1;
+  return { count, kb: Number((bytes / 1024).toFixed(1)) };
+}
+
+export function computeStateBackupDiff(
+  currentObj: Record<string, unknown>,
+  backupObj: Record<string, unknown>,
+): StateBackupDiffResult {
+  const keys = new Set<string>([
+    ...Object.keys(currentObj),
+    ...Object.keys(backupObj),
+  ]);
+  const sections: StateBackupSectionDiff[] = [];
+  let changedCount = 0;
+  let unchangedCount = 0;
+  let addedSections = 0;
+  let removedSections = 0;
+
+  for (const key of keys) {
+    const cur = measureStateValue(currentObj[key]);
+    const bak = measureStateValue(backupObj[key]);
+    const delta = bak.count - cur.count;
+    const isChanged = delta !== 0 || cur.kb !== bak.kb;
+    if (isChanged) {
+      changedCount += 1;
+      if (delta > 0) addedSections += 1;
+      else if (delta < 0) removedSections += 1;
+    } else {
+      unchangedCount += 1;
+    }
+    sections.push({
+      key,
+      label: STATE_SECTION_LABELS[key] ?? key,
+      currentCount: cur.count,
+      backupCount: bak.count,
+      delta,
+      currentKb: cur.kb,
+      backupKb: bak.kb,
+    });
+  }
+
+  sections.sort((a, b) => {
+    const aCh = a.delta !== 0 || a.currentKb !== a.backupKb ? 1 : 0;
+    const bCh = b.delta !== 0 || b.currentKb !== b.backupKb ? 1 : 0;
+    if (bCh !== aCh) return bCh - aCh;
+    if (Math.abs(b.delta) !== Math.abs(a.delta)) {
+      return Math.abs(b.delta) - Math.abs(a.delta);
+    }
+    return b.backupKb - a.backupKb;
+  });
+
+  const currentTotalKb = Number(
+    (Buffer.byteLength(JSON.stringify(currentObj), "utf8") / 1024).toFixed(1),
+  );
+  const backupTotalKb = Number(
+    (Buffer.byteLength(JSON.stringify(backupObj), "utf8") / 1024).toFixed(1),
+  );
+
+  return {
+    currentTotalKb,
+    backupTotalKb,
+    changedCount,
+    unchangedCount,
+    addedSections,
+    removedSections,
+    sections,
+  };
+}
+
 function buildOpsResponse() {
   const backupPaths = listStateBackups(STATE_BACKUP_DIR);
   const backups = backupPaths.map((fp) => {
@@ -2792,6 +2895,7 @@ function buildOpsResponse() {
 
   return {
     stateSizeKb,
+    backupMaxGenerations: getBackupMaxGenerations(),
     backups,
     storage,
     presence: getBotPresenceConfig(),
@@ -5653,6 +5757,68 @@ export function createDashboardServer(
       if (method === "POST" && url.pathname === "/api/ops/backup") {
         const created = createManualBackupNow();
         sendJson(res, 200, { ok: true, ...created });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/ops/backup/config") {
+        const body = (await readJsonBody(req)) as { maxGenerations?: number };
+        const raw = Number(body.maxGenerations);
+        if (
+          !Number.isFinite(raw) ||
+          raw < MIN_BACKUP_GENERATIONS ||
+          raw > MAX_BACKUP_GENERATIONS_LIMIT
+        ) {
+          sendJson(res, 400, {
+            error: `maxGenerations must be between ${MIN_BACKUP_GENERATIONS} and ${MAX_BACKUP_GENERATIONS_LIMIT}`,
+          });
+          return;
+        }
+        const saved = setBackupMaxGenerations(raw);
+        sendJson(res, 200, { ok: true, ...saved });
+        return;
+      }
+
+      if (method === "GET" && url.pathname === "/api/ops/backup/diff") {
+        const fileName = url.searchParams.get("file")?.trim() ?? "";
+        if (!isSafeBackupFileName(fileName)) {
+          sendJson(res, 400, { error: "Invalid backup filename" });
+          return;
+        }
+        const targetPath = path.join(STATE_BACKUP_DIR, fileName);
+        if (!fs.existsSync(targetPath)) {
+          sendJson(res, 404, { error: "Backup file not found" });
+          return;
+        }
+        let backupObj: Record<string, unknown>;
+        try {
+          const parsed = JSON.parse(fs.readFileSync(targetPath, "utf8")) as unknown;
+          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+            sendJson(res, 400, { error: "Invalid backup JSON object" });
+            return;
+          }
+          backupObj = parsed as Record<string, unknown>;
+        } catch {
+          sendJson(res, 400, { error: "Failed to parse backup JSON" });
+          return;
+        }
+
+        flushPersistStateSync(true);
+        let currentObj: Record<string, unknown> = {};
+        try {
+          if (fs.existsSync(STATE_FILE_PATH)) {
+            const curParsed = JSON.parse(
+              fs.readFileSync(STATE_FILE_PATH, "utf8"),
+            ) as unknown;
+            if (curParsed && typeof curParsed === "object" && !Array.isArray(curParsed)) {
+              currentObj = curParsed as Record<string, unknown>;
+            }
+          }
+        } catch {
+          // ignore
+        }
+
+        const diff = computeStateBackupDiff(currentObj, backupObj);
+        sendJson(res, 200, { fileName, ...diff });
         return;
       }
 

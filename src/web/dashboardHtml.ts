@@ -248,6 +248,7 @@ let recapUseAi = true;
 let rankSimXp = 0;
 let rankSimTargetLv = 10;
 let rankSimDailyMsgs = 15;
+let backupDiffPreview = null;
 let globalGuildFilter = (() => {
   try { return localStorage.getItem("dashboard-global-guild") || ""; } catch { return ""; }
 })();
@@ -1101,8 +1102,42 @@ async function restoreBackup(fileName) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ fileName }),
   });
+  backupDiffPreview = null;
   alert("復元しました: " + res.restoredFrom + "\\n事前退避: " + res.preRestoreBackup);
   await refreshAll();
+}
+
+async function saveBackupRetentionDirect() {
+  const val = Number(document.getElementById("bk-max-gen")?.value);
+  if (!Number.isFinite(val) || val < 1 || val > 90) {
+    alert("保存世代数は 1〜90 の整数で指定してください");
+    return;
+  }
+  try {
+    const res = await api("/api/ops/backup/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ maxGenerations: Math.trunc(val) }),
+    });
+    alert(
+      "💾 バックアップ保存世代数を " + res.maxGenerations + " 世代に更新しました" +
+      (res.prunedCount > 0 ? "（古いバックアップ " + res.prunedCount + " 件を整理）" : ""),
+    );
+    await refreshAll();
+  } catch (err) {
+    alert("保存世代数の更新に失敗しました: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function previewBackupDiff(fileName) {
+  try {
+    backupDiffPreview = await api(
+      "/api/ops/backup/diff?file=" + encodeURIComponent(fileName),
+    );
+    render();
+  } catch (err) {
+    alert("差分プレビュー取得エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
 }
 
 async function clearAuditLogs() {
@@ -4648,7 +4683,39 @@ function renderOps() {
   const p = o.presence;
   const bkRows = o.backups.length === 0
     ? '<tr><td colspan="4" class="muted">バックアップファイルはまだありません</td></tr>'
-    : o.backups.map((b) => '<tr><td><code>' + esc(b.fileName) + '</code></td><td>' + b.sizeKb + ' KB</td><td class="muted">' + (b.mtimeMs ? new Date(b.mtimeMs).toLocaleString() : '-') + '</td><td class="row"><a href="' + withToken("/api/ops/backup/download?file=" + encodeURIComponent(b.fileName)) + '"><button type="button">📥 DL</button></a><button class="danger" onclick="restoreBackup(\\'' + esc(b.fileName) + '\\')">⏪ 復元</button></td></tr>').join("");
+    : o.backups.map((b) => '<tr><td><code>' + esc(b.fileName) + '</code></td><td>' + b.sizeKb + ' KB</td><td class="muted">' + (b.mtimeMs ? new Date(b.mtimeMs).toLocaleString() : '-') + '</td><td class="row"><button type="button" onclick="previewBackupDiff(\\'' + esc(b.fileName) + '\\')">🔍 差分</button><a href="' + withToken("/api/ops/backup/download?file=" + encodeURIComponent(b.fileName)) + '"><button type="button">📥 DL</button></a><button class="danger" onclick="restoreBackup(\\'' + esc(b.fileName) + '\\')">⏪ 復元</button></td></tr>').join("");
+  const bkMaxGen = o.backupMaxGenerations ?? 7;
+  const bkDiffHtml = !backupDiffPreview
+    ? ""
+    : (() => {
+        const d = backupDiffPreview;
+        const changedRows = (d.sections || []).filter((s) => s.delta !== 0 || s.currentKb !== s.backupKb);
+        const rowsHtml = changedRows.length === 0
+          ? '<tr><td colspan="4" class="muted">現在の state.json と件数・容量の差分はありません</td></tr>'
+          : changedRows.slice(0, 25).map((s) => {
+              const badge = s.delta > 0
+                ? '<span class="badge ok">+' + s.delta + '件</span>'
+                : s.delta < 0
+                  ? '<span class="badge open">' + s.delta + '件</span>'
+                  : '<span class="badge warn">容量変化</span>';
+              return '<tr>' +
+                '<td><strong>' + esc(s.label) + '</strong> <span class="muted">(<code>' + esc(s.key) + '</code>)</span></td>' +
+                '<td>' + s.currentCount.toLocaleString() + ' → <strong>' + s.backupCount.toLocaleString() + '</strong> 件</td>' +
+                '<td>' + badge + '</td>' +
+                '<td class="muted">' + s.currentKb + ' KB → ' + s.backupKb + ' KB</td>' +
+              '</tr>';
+            }).join("");
+        return '<div style="margin-top:12px;padding:12px;border:1px solid var(--accent);border-radius:8px;background:var(--bg)">' +
+          '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">' +
+            '<div><strong>🔍 復元前差分プレビュー: <code>' + esc(d.fileName) + '</code></strong> <span class="muted">(サイズ: ' + d.currentTotalKb + ' KB → ' + d.backupTotalKb + ' KB / 変化あり ' + d.changedCount + ' / 変化なし ' + d.unchangedCount + ' セクション)</span></div>' +
+            '<div class="row">' +
+              '<button type="button" class="danger" onclick="restoreBackup(\\'' + esc(d.fileName) + '\\')">⏪ この内容で復元を実行</button>' +
+              '<button type="button" onclick="backupDiffPreview=null;render()">閉じる</button>' +
+            '</div>' +
+          '</div>' +
+          '<table><thead><tr><th>機能データ</th><th>現在 → 復元後</th><th>差分</th><th>容量変化</th></tr></thead><tbody>' + rowsHtml + '</tbody></table>' +
+        '</div>';
+      })();
   const st = o.storage || {
     totalKb: o.stateSizeKb,
     backupsTotalKb: 0,
@@ -4714,8 +4781,16 @@ function renderOps() {
       '</div>' +
       '<table><thead><tr><th>機能データ</th><th>件数</th><th>容量 / 占有率</th><th>診断</th></tr></thead><tbody>' + stRows + '</tbody></table>' +
     '</div>' +
-    '<div class="card"><div class="row" style="justify-content:space-between"><h2>💾 ステート＆バックアップ管理 (state.json: ' + o.stateSizeKb + ' KB)</h2><div class="row"><a href="' + withToken("/api/ops/backup/download?file=state.json") + '"><button type="button">📥 state.json DL</button></a><button onclick="runManualBackup()">💾 今すぐ手動バックアップ</button></div></div>' +
+    '<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h2>💾 ステート＆バックアップ管理 (state.json: ' + o.stateSizeKb + ' KB)</h2><div class="row"><a href="' + withToken("/api/ops/backup/download?file=state.json") + '"><button type="button">📥 state.json DL</button></a><button onclick="runManualBackup()">💾 今すぐ手動バックアップ</button></div></div>' +
+      '<div class="row" style="margin-bottom:10px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg)">' +
+        '<strong>🔄 自動ローテーション設定:</strong>' +
+        '<span class="muted">日次バックアップ保存世代数</span>' +
+        '<input id="bk-max-gen" type="number" min="1" max="90" value="' + bkMaxGen + '" style="width:74px" />' +
+        '<span class="muted">世代 (1〜90)</span>' +
+        '<button type="button" onclick="saveBackupRetentionDirect()">💾 世代数を保存＆古い分を整理</button>' +
+      '</div>' +
       '<table><thead><tr><th>ファイル名</th><th>サイズ</th><th>更新日時</th><th>操作</th></tr></thead><tbody>' + bkRows + '</tbody></table>' +
+      bkDiffHtml +
     '</div>'
   );
 }

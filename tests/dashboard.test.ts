@@ -48,6 +48,7 @@ import {
   buildCommandTrends,
   buildRankCurveSummary,
   buildSuggestionStats,
+  computeStateBackupDiff,
   startDashboardServer,
 } from "../src/web/dashboard.js";
 import { DASHBOARD_HTML } from "../src/web/dashboardHtml.js";
@@ -2398,6 +2399,60 @@ describe("local web dashboard", () => {
 
       const bkFileName = opsData.backups[0]?.fileName;
       assert.ok(bkFileName);
+
+      // バックアップ自動ローテーション世代数設定＆復元前差分プレビュー
+      const badGenRes = await fetch(`${running.url}/api/ops/backup/config`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({ maxGenerations: 0 }),
+      });
+      assert.equal(badGenRes.status, 400);
+
+      const setGenRes = await fetch(`${running.url}/api/ops/backup/config`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({ maxGenerations: 14 }),
+      });
+      assert.equal(setGenRes.status, 200);
+      const setGenData = (await setGenRes.json()) as {
+        ok: boolean;
+        maxGenerations: number;
+      };
+      assert.equal(setGenData.ok, true);
+      assert.equal(setGenData.maxGenerations, 14);
+      const opsAfterGen = (await (
+        await fetch(`${running.url}/api/ops`, { headers: authHeaders })
+      ).json()) as { backupMaxGenerations: number };
+      assert.equal(opsAfterGen.backupMaxGenerations, 14);
+
+      const badDiffRes = await fetch(
+        `${running.url}/api/ops/backup/diff?file=..%2Fsecret.json`,
+        { headers: authHeaders },
+      );
+      assert.equal(badDiffRes.status, 400);
+
+      const diffRes = await fetch(
+        `${running.url}/api/ops/backup/diff?file=${encodeURIComponent(bkFileName)}`,
+        { headers: authHeaders },
+      );
+      assert.equal(diffRes.status, 200);
+      const diffData = (await diffRes.json()) as {
+        fileName: string;
+        currentTotalKb: number;
+        backupTotalKb: number;
+        sections: Array<{ key: string; delta: number }>;
+      };
+      assert.equal(diffData.fileName, bkFileName);
+      assert.equal(typeof diffData.currentTotalKb, "number");
+      assert.equal(typeof diffData.backupTotalKb, "number");
+      assert.ok(Array.isArray(diffData.sections));
+
+      await fetch(`${running.url}/api/ops/backup/config`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({ maxGenerations: 7 }),
+      });
+
       const restoreRes = await fetch(`${running.url}/api/ops/backup/restore`, {
         method: "POST",
         headers: { ...authHeaders, "Content-Type": "application/json" },
@@ -2612,6 +2667,31 @@ describe("local web dashboard", () => {
     assert.equal(curve.rewardMilestones[0]?.achievedUsers, 2);
     assert.equal(curve.rewardMilestones[1]?.requiredXp, 2700);
     assert.equal(curve.rewardMilestones[1]?.achievedUsers, 1);
+  });
+
+  it("computeStateBackupDiff が現在とバックアップの件数・容量差分を算出できる", () => {
+    const diff = computeStateBackupDiff(
+      {
+        reminders: [{ id: "r1" }, { id: "r2" }],
+        mutedChannels: ["ch1"],
+        histories: { ch1: [{ role: "user", text: "hi" }] },
+      },
+      {
+        reminders: [{ id: "r1" }],
+        mutedChannels: ["ch1"],
+        rssSubscriptions: [{ id: "rss1" }, { id: "rss2" }, { id: "rss3" }],
+      },
+    );
+    assert.equal(diff.changedCount, 3);
+    assert.equal(diff.unchangedCount, 1);
+    assert.equal(diff.addedSections, 1);
+    assert.equal(diff.removedSections, 2);
+    const rss = diff.sections.find((s) => s.key === "rssSubscriptions");
+    assert.equal(rss?.currentCount, 0);
+    assert.equal(rss?.backupCount, 3);
+    assert.equal(rss?.delta, 3);
+    const rem = diff.sections.find((s) => s.key === "reminders");
+    assert.equal(rem?.delta, -1);
   });
 
   it("DASHBOARD_HTML 内のインライン <script> に JavaScript 構文エラーがない", () => {

@@ -778,6 +778,7 @@ export interface PersistedState {
   usageNotifies?: Record<string, UsageNotifyConfig>;
   usageBudget?: UsageBudgetConfig;
   geminiBilling?: GeminiBillingConfig;
+  backupMaxGenerations?: number;
   mutedChannels?: string[];
   adminGuardGuilds?: string[];
   dailyFortunes?: Record<string, DailyFortuneEntry>;

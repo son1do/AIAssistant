@@ -12,6 +12,10 @@ import { externalApiBreaker } from "../src/discord/circuitBreaker.js";
 import { createInitialGuildPet } from "../src/discord/petManager.js";
 import { calculatePriceAlertProgress } from "../src/discord/priceAlert.js";
 import { buildSuggestionEmbed } from "../src/discord/suggestManager.js";
+import {
+  assertGeminiBillingEnabled,
+  GeminiApiDisabledError,
+} from "../src/gemini/core.js";
 import { appendLogLine, summarizeRecentErrors } from "../src/logger.js";
 import {
   addGuildCoins,
@@ -38,6 +42,7 @@ import {
   upsertGuildQuote,
   upsertGuildSuggestion,
 } from "../src/state.js";
+import { runWithUsageUser } from "../src/usageContext.js";
 import {
   buildBirthdayCalendar,
   buildCommandTrends,
@@ -457,6 +462,72 @@ describe("local web dashboard", () => {
         headers: { ...authHeaders, "Content-Type": "application/json" },
         body: JSON.stringify({ enabled: true, autoStopOnBudget100: false }),
       });
+
+      // 4a) 特定サーバーのみ課金機能を停止・ガード検証・再開
+      const guildStopRes = await fetch(`${running.url}/api/gemini/billing/guild`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          guildId,
+          enabled: false,
+          reason: "このサーバーのテスト節約",
+        }),
+      });
+      assert.equal(guildStopRes.status, 200);
+      const guildStopData = (await guildStopRes.json()) as {
+        ok: boolean;
+        guildId: string;
+        enabled: boolean;
+        geminiBilling: {
+          enabled: boolean;
+          disabledGuilds?: Record<string, { reason?: string }>;
+        };
+      };
+      assert.equal(guildStopData.ok, true);
+      assert.equal(guildStopData.enabled, false);
+      assert.equal(guildStopData.geminiBilling.enabled, true);
+      assert.equal(
+        guildStopData.geminiBilling.disabledGuilds?.[guildId]?.reason,
+        "このサーバーのテスト節約",
+      );
+
+      // 停止対象サーバーのコンテキストではブロックされ、別サーバーでは通過する
+      await runWithUsageUser(
+        { userId: "u1", userName: "Alice", guildId },
+        async () => {
+          assert.throws(
+            () => assertGeminiBillingEnabled(),
+            (err) => err instanceof GeminiApiDisabledError,
+          );
+        },
+      );
+      await runWithUsageUser(
+        { userId: "u1", userName: "Alice", guildId: "other-guild-999" },
+        async () => {
+          assert.doesNotThrow(() => assertGeminiBillingEnabled());
+        },
+      );
+
+      // 再開して解除確認
+      const guildResumeRes = await fetch(
+        `${running.url}/api/gemini/billing/guild`,
+        {
+          method: "POST",
+          headers: { ...authHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify({ guildId, enabled: true }),
+        },
+      );
+      assert.equal(guildResumeRes.status, 200);
+      const guildResumeData = (await guildResumeRes.json()) as {
+        geminiBilling: { disabledGuilds?: Record<string, unknown> };
+      };
+      assert.equal(guildResumeData.geminiBilling.disabledGuilds?.[guildId], undefined);
+      await runWithUsageUser(
+        { userId: "u1", userName: "Alice", guildId },
+        async () => {
+          assert.doesNotThrow(() => assertGeminiBillingEnabled());
+        },
+      );
       assert.equal(usage.budgetJpy, 1500);
       assert.equal(usage.trend.length, 6);
       assert.equal(typeof usage.ioRatio.inputPercent, "number");
@@ -2328,7 +2399,11 @@ describe("local web dashboard", () => {
       unmuteChannel(mutedChId);
       removeWatchSubscription(watchId);
       clearUsageBudgetConfig();
-      setGeminiBillingConfig({ enabled: true, autoStopOnBudget100: false });
+      setGeminiBillingConfig({
+        enabled: true,
+        autoStopOnBudget100: false,
+        disabledGuilds: {},
+      });
       externalApiBreaker.reset();
     }
   });

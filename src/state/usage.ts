@@ -2,6 +2,7 @@ import { getCurrentUsageUser } from "../usageContext.js";
 import { persistState, registerStateSlice } from "./persistence.js";
 import type {
   GeminiBillingConfig,
+  GeminiBillingGuildOverride,
   UsageBucket,
   UsageBudgetConfig,
   UsageCounter,
@@ -404,11 +405,29 @@ export function getAllCommandUsageTotal(): Record<string, number> {
 }
 
 export function getGeminiBillingConfig(): GeminiBillingConfig {
-  return { ...geminiBillingConfig };
+  return {
+    ...geminiBillingConfig,
+    ...(geminiBillingConfig.disabledGuilds
+      ? {
+          disabledGuilds: Object.fromEntries(
+            Object.entries(geminiBillingConfig.disabledGuilds).map(([k, v]) => [
+              k,
+              { ...v },
+            ]),
+          ),
+        }
+      : {}),
+  };
 }
 
 export function isGeminiBillingEnabled(): boolean {
   return geminiBillingConfig.enabled;
+}
+
+export function isGeminiBillingEnabledForGuild(guildId?: string): boolean {
+  if (!geminiBillingConfig.enabled) return false;
+  if (guildId && geminiBillingConfig.disabledGuilds?.[guildId]) return false;
+  return true;
 }
 
 export function setGeminiBillingConfig(
@@ -419,15 +438,48 @@ export function setGeminiBillingConfig(
     typeof next.autoStopOnBudget100 === "boolean"
       ? next.autoStopOnBudget100
       : geminiBillingConfig.autoStopOnBudget100;
+  const disabledGuilds =
+    next.disabledGuilds !== undefined
+      ? next.disabledGuilds
+      : geminiBillingConfig.disabledGuilds;
+  const hasDisabledGuilds =
+    disabledGuilds && Object.keys(disabledGuilds).length > 0;
   geminiBillingConfig = {
     enabled: Boolean(next.enabled),
     ...(trimmedReason ? { reason: trimmedReason } : {}),
     ...(autoStop ? { autoStopOnBudget100: true } : {}),
     ...(typeof next.updatedAt === "number" ? { updatedAt: next.updatedAt } : {}),
     ...(next.updatedBy ? { updatedBy: next.updatedBy } : {}),
+    ...(hasDisabledGuilds ? { disabledGuilds: { ...disabledGuilds } } : {}),
   };
   persistState();
-  return { ...geminiBillingConfig };
+  return getGeminiBillingConfig();
+}
+
+export function setGuildGeminiBillingDisabled(
+  guildId: string,
+  disabled: boolean,
+  meta?: GeminiBillingGuildOverride,
+): GeminiBillingConfig {
+  const nextMap: Record<string, GeminiBillingGuildOverride> = {
+    ...(geminiBillingConfig.disabledGuilds ?? {}),
+  };
+  if (disabled) {
+    const trimmedReason = meta?.reason?.trim() || undefined;
+    nextMap[guildId] = {
+      ...(trimmedReason ? { reason: trimmedReason } : {}),
+      ...(typeof meta?.updatedAt === "number"
+        ? { updatedAt: meta.updatedAt }
+        : { updatedAt: Date.now() }),
+      ...(meta?.updatedBy ? { updatedBy: meta.updatedBy } : {}),
+    };
+  } else {
+    delete nextMap[guildId];
+  }
+  return setGeminiBillingConfig({
+    ...geminiBillingConfig,
+    disabledGuilds: nextMap,
+  });
 }
 
 registerStateSlice({
@@ -719,6 +771,30 @@ registerStateSlice({
         typeof parsed.geminiBilling.reason === "string"
           ? parsed.geminiBilling.reason.trim() || undefined
           : undefined;
+      const disabledGuilds: Record<string, GeminiBillingGuildOverride> = {};
+      if (
+        parsed.geminiBilling.disabledGuilds &&
+        typeof parsed.geminiBilling.disabledGuilds === "object"
+      ) {
+        for (const [gid, ov] of Object.entries(
+          parsed.geminiBilling.disabledGuilds,
+        )) {
+          if (!gid || !ov || typeof ov !== "object") continue;
+          const r =
+            typeof ov.reason === "string"
+              ? ov.reason.trim() || undefined
+              : undefined;
+          disabledGuilds[gid] = {
+            ...(r ? { reason: r } : {}),
+            ...(typeof ov.updatedAt === "number"
+              ? { updatedAt: ov.updatedAt }
+              : {}),
+            ...(typeof ov.updatedBy === "string"
+              ? { updatedBy: ov.updatedBy }
+              : {}),
+          };
+        }
+      }
       geminiBillingConfig = {
         enabled: parsed.geminiBilling.enabled,
         ...(trimmedReason ? { reason: trimmedReason } : {}),
@@ -731,6 +807,7 @@ registerStateSlice({
         ...(typeof parsed.geminiBilling.updatedBy === "string"
           ? { updatedBy: parsed.geminiBilling.updatedBy }
           : {}),
+        ...(Object.keys(disabledGuilds).length > 0 ? { disabledGuilds } : {}),
       };
     }
   },

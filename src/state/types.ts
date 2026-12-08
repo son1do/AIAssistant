@@ -153,12 +153,19 @@ export interface UsageBudgetConfig {
   alertedMonth100?: string;
 }
 
+export interface GeminiBillingGuildOverride {
+  reason?: string;
+  updatedAt?: number;
+  updatedBy?: string;
+}
+
 export interface GeminiBillingConfig {
   enabled: boolean;
   reason?: string;
   autoStopOnBudget100?: boolean;
   updatedAt?: number;
   updatedBy?: string;
+  disabledGuilds?: Record<string, GeminiBillingGuildOverride>;
 }
 
 export type FortuneRank =

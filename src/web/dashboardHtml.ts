@@ -692,6 +692,45 @@ async function toggleGeminiAutoStop(checked) {
   await refreshAll();
 }
 
+async function toggleGuildGeminiBilling(guildId, nextEnabled, guildLabel) {
+  let reason = "";
+  if (!nextEnabled) {
+    const input = prompt(
+      "サーバー「" + (guildLabel || guildId) + "」の Gemini 課金機能を停止します。理由メモがあれば入力してください（省略可）:",
+      "",
+    );
+    if (input === null) return;
+    reason = input.trim();
+  }
+  await api("/api/gemini/billing/guild", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      guildId,
+      enabled: Boolean(nextEnabled),
+      reason: nextEnabled ? null : reason,
+    }),
+  });
+  await refreshAll();
+}
+
+async function disableGuildGeminiBillingByInput(prefix) {
+  const sel = document.getElementById(prefix + "-gemini-guild-id");
+  const reasonEl = document.getElementById(prefix + "-gemini-guild-reason");
+  const guildId = sel ? sel.value.trim() : "";
+  if (!guildId) {
+    alert("対象サーバーを選択または入力してください");
+    return;
+  }
+  const reason = reasonEl ? reasonEl.value.trim() : "";
+  await api("/api/gemini/billing/guild", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ guildId, enabled: false, reason }),
+  });
+  await refreshAll();
+}
+
 function renderGeminiBillingCard(prefix) {
   const cfg = state.overview?.geminiBilling || state.usage?.geminiBilling || { enabled: true };
   const budgetJpy = state.usage?.budgetJpy;
@@ -705,11 +744,51 @@ function renderGeminiBillingCard(prefix) {
   const budgetHint = budgetJpy
     ? "（現在の月間予算: ¥" + Number(budgetJpy).toLocaleString() + "）"
     : "（⚠️ 月間予算が未設定です。使用量タブで予算を設定してください）";
+  const disabledGuilds = cfg.disabledGuilds || {};
+  const disabledGuildIds = Object.keys(disabledGuilds);
+  const guildNameMap = new Map();
+  for (const g of (state.guildAdmin?.guilds || [])) {
+    if (g.guildId) guildNameMap.set(g.guildId, g.guildName || g.guildId);
+  }
+  for (const ch of (state.overview?.textChannels || [])) {
+    if (ch.guildId && !guildNameMap.has(ch.guildId)) {
+      guildNameMap.set(ch.guildId, ch.guildName || ch.guildId);
+    }
+  }
+  for (const gid of disabledGuildIds) {
+    if (!guildNameMap.has(gid)) guildNameMap.set(gid, gid);
+  }
+  const allGuildEntries = [...guildNameMap.entries()];
+  const guildRowsHtml = allGuildEntries.length === 0
+    ? '<div class="muted" style="font-size:0.82rem">参加サーバー情報がありません</div>'
+    : '<table style="margin-top:6px"><thead><tr><th>サーバー</th><th>課金機能の状態</th><th>操作</th></tr></thead><tbody>' +
+        allGuildEntries.map(([gid, gname]) => {
+          const ov = disabledGuilds[gid];
+          const isDisabled = Boolean(ov);
+          const badge = !cfg.enabled
+            ? '<span class="badge open">全体停止中</span>' + (isDisabled ? ' <span class="badge warn">個別停止設定あり</span>' : '')
+            : isDisabled
+              ? '<span class="badge open">⏸️ このサーバーのみ停止中</span>' + (ov.reason ? ' <span class="muted">(' + esc(ov.reason) + ')</span>' : '')
+              : '<span class="badge ok">🟢 有効</span>';
+          return '<tr>' +
+            '<td><strong>' + esc(gname) + '</strong> <span class="muted" style="font-size:0.76rem">(' + esc(gid) + ')</span></td>' +
+            '<td>' + badge + '</td>' +
+            '<td>' +
+              (isDisabled
+                ? '<button type="button" onclick="toggleGuildGeminiBilling(\\'' + esc(gid) + '\\', true, \\'' + esc(gname) + '\\')">🟢 再開</button>'
+                : '<button type="button" class="danger" onclick="toggleGuildGeminiBilling(\\'' + esc(gid) + '\\', false, \\'' + esc(gname) + '\\')">⏸️ このサーバーのみ停止</button>') +
+            '</td>' +
+          '</tr>';
+        }).join("") +
+      '</tbody></table>';
+  const disabledSummaryBadge = disabledGuildIds.length > 0
+    ? ' <span class="badge warn">🏠 ' + disabledGuildIds.length + 'サーバー個別停止中</span>'
+    : '';
   return (
     '<div class="card">' +
       '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
         '<h2>💳 Gemini API 課金機能コントロール</h2>' +
-        '<div>' + statusBadge + '</div>' +
+        '<div>' + statusBadge + disabledSummaryBadge + '</div>' +
       '</div>' +
       '<div class="row" style="margin-bottom:8px">' +
         '<input id="' + prefix + '-gemini-reason" value="' + reasonVal + '" placeholder="停止理由メモ（任意・例: 今月の予算節約のため）" style="flex:1;min-width:220px" />' +
@@ -720,6 +799,11 @@ function renderGeminiBillingCard(prefix) {
       '<div class="row" style="justify-content:space-between">' +
         '<label><input type="checkbox" ' + (cfg.autoStopOnBudget100 ? "checked" : "") + ' onchange="toggleGeminiAutoStop(this.checked)" /> 🛑 月間予算 100% 到達時に自動で Gemini API を停止する（オートストップ） <span class="muted">' + budgetHint + '</span></label>' +
         '<span class="muted">最終更新: ' + updatedText + '</span>' +
+      '</div>' +
+      '<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border)">' +
+        '<div style="font-weight:700;font-size:0.9rem;margin-bottom:4px">🏠 サーバー別 課金機能コントロール（特定サーバーのみ停止）</div>' +
+        '<div class="muted" style="font-size:0.78rem;margin-bottom:6px">全体の課金機能が ON のまま、指定したサーバーからの Gemini API 利用だけをブロックできます。</div>' +
+        guildRowsHtml +
       '</div>' +
     '</div>'
   );

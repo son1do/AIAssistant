@@ -6,6 +6,7 @@ import {
   type Tool,
 } from "@google/genai";
 import { config } from "../config.js";
+import { getCurrentUsageUser } from "../usageContext.js";
 import { getErrorStatus, isLongQuotaLimit } from "../discord/stream.js";
 import {
   getChannelMemories,
@@ -37,10 +38,19 @@ export class GeminiApiDisabledError extends Error {
   }
 }
 
-export function assertGeminiBillingEnabled(): void {
+export function assertGeminiBillingEnabled(guildId?: string): void {
   const billing = getGeminiBillingConfig();
   if (!billing.enabled) {
     throw new GeminiApiDisabledError(billing.reason);
+  }
+  const effectiveGuildId = guildId ?? getCurrentUsageUser()?.guildId;
+  if (effectiveGuildId && billing.disabledGuilds?.[effectiveGuildId]) {
+    const ov = billing.disabledGuilds[effectiveGuildId];
+    throw new GeminiApiDisabledError(
+      ov.reason
+        ? `このサーバーでは課金機能が停止されています: ${ov.reason}`
+        : "このサーバーでは課金機能が停止されています",
+    );
   }
 }
 

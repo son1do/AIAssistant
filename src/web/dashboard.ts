@@ -178,6 +178,7 @@ import {
   setGuildUserXp,
   setGuildWelcomeConfig,
   setGeminiBillingConfig,
+  setGuildGeminiBillingDisabled,
   setUsageBudgetConfig,
   setUsageNotify,
   unmuteChannel,
@@ -2093,7 +2094,7 @@ function describeDashboardAuditAction(
   if (pathname.startsWith("/api/usage/notifies")) {
     return { category: "コスト", label: "使用量定期通知 (/usage notify) 操作" };
   }
-  if (pathname === "/api/gemini/billing") {
+  if (pathname.startsWith("/api/gemini/billing")) {
     return { category: "コスト", label: "Gemini API 課金機能切替・自動停止設定" };
   }
   if (pathname === "/api/ops/verify-panel") {
@@ -3095,6 +3096,28 @@ export function createDashboardServer(
           updatedBy: "Dashboard",
         });
         sendJson(res, 200, { ok: true, geminiBilling: saved });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/gemini/billing/guild") {
+        const body = (await readJsonBody(req)) as {
+          guildId?: string;
+          enabled?: boolean;
+          reason?: string | null;
+        };
+        const guildId = body.guildId?.trim() ?? "";
+        if (!guildId) {
+          sendJson(res, 400, { error: "guildId is required" });
+          return;
+        }
+        const enabled = body.enabled !== false;
+        const reason = body.reason?.trim().slice(0, 120) || undefined;
+        const saved = setGuildGeminiBillingDisabled(guildId, !enabled, {
+          reason,
+          updatedAt: Date.now(),
+          updatedBy: "Dashboard",
+        });
+        sendJson(res, 200, { ok: true, guildId, enabled, geminiBilling: saved });
         return;
       }
 

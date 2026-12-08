@@ -2172,6 +2172,135 @@ function describeDashboardAuditAction(
   return { category: method === "DELETE" ? "削除" : "設定変更", label: `${method} ${pathname}` };
 }
 
+export interface CommandTrendItem {
+  feature: string;
+  current7d: number;
+  previous7d: number;
+  delta: number;
+  growthPercent: number | null;
+  status: "new" | "rising" | "falling" | "steady";
+}
+
+export interface CommandTrendsSummary {
+  totalCurrent7d: number;
+  totalPrevious7d: number;
+  overallDelta: number;
+  overallGrowthPercent: number | null;
+  dailySeries14d: Array<{ date: string; count: number }>;
+  risingTop: CommandTrendItem[];
+  fallingTop: CommandTrendItem[];
+  allTrends: CommandTrendItem[];
+}
+
+export function buildCommandTrends(
+  perDayMerged: Map<string, Map<string, number>>,
+  now: Date = new Date(),
+): CommandTrendsSummary {
+  const current7Keys = new Set<string>();
+  const previous7Keys = new Set<string>();
+  const dailySeries14d: Array<{ date: string; count: number }> = [];
+
+  for (let i = 13; i >= 0; i--) {
+    const d = new Date(now);
+    d.setDate(now.getDate() - i);
+    const key = formatLocalDateKey(d);
+    if (i < 7) current7Keys.add(key);
+    else previous7Keys.add(key);
+
+    const dayMap = perDayMerged.get(key);
+    let daySum = 0;
+    if (dayMap) {
+      for (const cnt of dayMap.values()) {
+        if (cnt > 0) daySum += cnt;
+      }
+    }
+    dailySeries14d.push({ date: key, count: daySum });
+  }
+
+  const featureCur = new Map<string, number>();
+  const featurePrev = new Map<string, number>();
+  let totalCurrent7d = 0;
+  let totalPrevious7d = 0;
+
+  for (const key of current7Keys) {
+    const dayMap = perDayMerged.get(key);
+    if (!dayMap) continue;
+    for (const [feat, cnt] of dayMap.entries()) {
+      if (cnt <= 0) continue;
+      featureCur.set(feat, (featureCur.get(feat) ?? 0) + cnt);
+      totalCurrent7d += cnt;
+    }
+  }
+  for (const key of previous7Keys) {
+    const dayMap = perDayMerged.get(key);
+    if (!dayMap) continue;
+    for (const [feat, cnt] of dayMap.entries()) {
+      if (cnt <= 0) continue;
+      featurePrev.set(feat, (featurePrev.get(feat) ?? 0) + cnt);
+      totalPrevious7d += cnt;
+    }
+  }
+
+  const allFeatures = new Set<string>([
+    ...featureCur.keys(),
+    ...featurePrev.keys(),
+  ]);
+  const allTrends: CommandTrendItem[] = [];
+  for (const feature of allFeatures) {
+    const current7d = featureCur.get(feature) ?? 0;
+    const previous7d = featurePrev.get(feature) ?? 0;
+    const delta = current7d - previous7d;
+    const growthPercent =
+      previous7d > 0
+        ? Math.round((delta / previous7d) * 1000) / 10
+        : null;
+    const status: CommandTrendItem["status"] =
+      previous7d === 0 && current7d > 0
+        ? "new"
+        : delta > 0
+          ? "rising"
+          : delta < 0
+            ? "falling"
+            : "steady";
+    allTrends.push({
+      feature,
+      current7d,
+      previous7d,
+      delta,
+      growthPercent,
+      status,
+    });
+  }
+
+  const risingTop = allTrends
+    .filter((t) => t.delta > 0)
+    .sort((a, b) => b.delta - a.delta || b.current7d - a.current7d)
+    .slice(0, 5);
+  const fallingTop = allTrends
+    .filter((t) => t.delta < 0)
+    .sort((a, b) => a.delta - b.delta || b.previous7d - a.previous7d)
+    .slice(0, 5);
+
+  const overallDelta = totalCurrent7d - totalPrevious7d;
+  const overallGrowthPercent =
+    totalPrevious7d > 0
+      ? Math.round((overallDelta / totalPrevious7d) * 1000) / 10
+      : null;
+
+  return {
+    totalCurrent7d,
+    totalPrevious7d,
+    overallDelta,
+    overallGrowthPercent,
+    dailySeries14d,
+    risingTop,
+    fallingTop,
+    allTrends: allTrends.sort(
+      (a, b) => Math.abs(b.delta) - Math.abs(a.delta) || b.current7d - a.current7d,
+    ),
+  };
+}
+
 function buildCommandAnalyticsResponse() {
   const windowDays = 30;
   const today = new Date();
@@ -2319,17 +2448,46 @@ function buildCommandAnalyticsResponse() {
       subcommandCount: c.subcommands.length,
     }));
 
+  const unused30dDetailed = unused30d.map((u) => {
+    const slashKey = `/${u.name}`;
+    const lastUsed = lastUsedAllTime.get(slashKey) ?? null;
+    const neverUsed = !usedSlashAllTimeSet.has(u.name.toLowerCase());
+    return {
+      ...u,
+      lastUsedDate: lastUsed,
+      neverUsed,
+    };
+  });
+  const dormantCount = unused30dDetailed.filter((u) => !u.neverUsed).length;
+  const neverUsedCount = unusedAllTime.length;
+  const activeCommandCount = registered.length - unused30d.length;
+  const activeCommandCountAllTime = registered.length - unusedAllTime.length;
+  const coveragePercent30d =
+    registered.length > 0
+      ? Math.round((activeCommandCount / registered.length) * 1000) / 10
+      : 0;
+  const coveragePercentAllTime =
+    registered.length > 0
+      ? Math.round((activeCommandCountAllTime / registered.length) * 1000) / 10
+      : 0;
+  const trends = buildCommandTrends(perDayMerged, today);
+
   return {
     windowDays,
     totalExecutions30d,
     totalExecutionsAllTime,
     totalRegisteredCommands: registered.length,
-    activeCommandCount: registered.length - unused30d.length,
-    activeCommandCountAllTime: registered.length - unusedAllTime.length,
+    activeCommandCount,
+    activeCommandCountAllTime,
+    coveragePercent30d,
+    coveragePercentAllTime,
+    dormantCount,
+    neverUsedCount,
     ranking,
     rankingAllTime,
-    unused30d,
+    unused30d: unused30dDetailed,
     unusedAllTime,
+    trends,
   };
 }
 

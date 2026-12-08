@@ -40,6 +40,7 @@ import {
 } from "../src/state.js";
 import {
   buildBirthdayCalendar,
+  buildCommandTrends,
   buildSuggestionStats,
   startDashboardServer,
 } from "../src/web/dashboard.js";
@@ -367,14 +368,34 @@ describe("local web dashboard", () => {
         windowDays: number;
         totalExecutions30d: number;
         totalExecutionsAllTime: number;
+        coveragePercent30d: number;
+        dormantCount: number;
+        neverUsedCount: number;
         ranking: Array<{ feature: string; count: number }>;
         rankingAllTime: Array<{ feature: string; count: number }>;
-        unused30d: Array<{ name: string }>;
+        unused30d: Array<{
+          name: string;
+          neverUsed: boolean;
+          lastUsedDate: string | null;
+        }>;
         unusedAllTime: Array<{ name: string }>;
+        trends: {
+          totalCurrent7d: number;
+          dailySeries14d: Array<{ date: string; count: number }>;
+          risingTop: Array<{ feature: string; delta: number }>;
+        };
       };
       assert.equal(cmdAn.windowDays, 30);
       assert.ok(cmdAn.totalExecutions30d >= 3);
       assert.ok(cmdAn.totalExecutionsAllTime > cmdAn.totalExecutions30d);
+      assert.ok(cmdAn.coveragePercent30d > 0);
+      assert.ok(cmdAn.dormantCount >= 1);
+      assert.equal(cmdAn.neverUsedCount, cmdAn.unusedAllTime.length);
+      assert.equal(cmdAn.trends.dailySeries14d.length, 14);
+      assert.ok(cmdAn.trends.totalCurrent7d >= 3);
+      assert.ok(cmdAn.trends.risingTop.some((t) => t.feature === "/pet"));
+      const dormantDice = cmdAn.unused30d.find((u) => u.name === "dice");
+      assert.ok(dormantDice && dormantDice.neverUsed === false && Boolean(dormantDice.lastUsedDate));
       assert.ok(cmdAn.ranking.some((r) => r.feature === "/pet" && r.count >= 2));
       assert.ok(!cmdAn.ranking.some((r) => r.feature === "/dice"));
       assert.ok(cmdAn.rankingAllTime.some((r) => r.feature === "/dice" && r.count >= 1));
@@ -2379,6 +2400,30 @@ describe("local web dashboard", () => {
       ["u2", "u1", "u3", "u4"],
     );
     assert.equal(cal.upcoming[2]?.daysUntil, 16);
+  });
+
+  it("buildCommandTrends が直近7日 vs 前7日の成長トレンドと14日推移を算出できる", () => {
+    const now = new Date(2026, 11, 9, 12, 0, 0); // 2026-12-09
+    const perDay = new Map<string, Map<string, number>>([
+      // 直近7日 (12/03 - 12/09)
+      ["2026-12-09", new Map([["/pet", 10], ["/newcmd", 4]])],
+      ["2026-12-08", new Map([["/pet", 5], ["/oldcmd", 1]])],
+      // 前7日 (11/26 - 12/02)
+      ["2026-12-01", new Map([["/pet", 5], ["/oldcmd", 6]])],
+    ]);
+    const tr = buildCommandTrends(perDay, now);
+    assert.equal(tr.dailySeries14d.length, 14);
+    assert.equal(tr.totalCurrent7d, 20);
+    assert.equal(tr.totalPrevious7d, 11);
+    assert.equal(tr.overallDelta, 9);
+    assert.equal(tr.overallGrowthPercent, 81.8);
+    assert.equal(tr.risingTop[0]?.feature, "/pet");
+    assert.equal(tr.risingTop[0]?.delta, 10);
+    assert.equal(tr.risingTop[0]?.growthPercent, 200);
+    assert.equal(tr.risingTop[1]?.feature, "/newcmd");
+    assert.equal(tr.risingTop[1]?.status, "new");
+    assert.equal(tr.fallingTop[0]?.feature, "/oldcmd");
+    assert.equal(tr.fallingTop[0]?.delta, -5);
   });
 
   it("DASHBOARD_HTML 内のインライン <script> に JavaScript 構文エラーがない", () => {

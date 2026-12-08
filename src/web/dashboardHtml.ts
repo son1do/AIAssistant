@@ -257,6 +257,7 @@ let sugStatusFilter = "all";
 let sugSortOrder = "newest";
 let bdCalendarGuildFilter = "all";
 let usageNotifyTargetType = "channel";
+let cmdUnusedMode = "all";
 let playgroundRunning = false;
 let playgroundMode = "single";
 let playgroundResult = null;
@@ -2942,10 +2943,58 @@ function renderCommands() {
   const isAll = cmdRankScope === "all";
   const scopeLabel = isAll ? "累計（全期間）" : "直近30日";
   const currentRanking = isAll ? (an.rankingAllTime || []) : (an.ranking || []);
-  const currentUnused = isAll ? (an.unusedAllTime || []) : (an.unused30d || []);
+  const rawUnused = isAll ? (an.unusedAllTime || []) : (an.unused30d || []);
+  const currentUnused = isAll
+    ? rawUnused
+    : rawUnused.filter((u) => {
+        if (cmdUnusedMode === "never") return Boolean(u.neverUsed);
+        if (cmdUnusedMode === "dormant") return !u.neverUsed;
+        return true;
+      });
   const currentActiveCount = isAll
     ? (an.activeCommandCountAllTime ?? an.activeCommandCount)
     : an.activeCommandCount;
+  const currentCoverage = isAll
+    ? (an.coveragePercentAllTime ?? 0)
+    : (an.coveragePercent30d ?? 0);
+  const tr = an.trends || {
+    totalCurrent7d: 0,
+    totalPrevious7d: 0,
+    overallDelta: 0,
+    overallGrowthPercent: null,
+    dailySeries14d: [],
+    risingTop: [],
+    fallingTop: [],
+  };
+  const overallGrowthLabel = tr.overallGrowthPercent != null
+    ? (tr.overallGrowthPercent > 0 ? "+" : "") + tr.overallGrowthPercent + "%"
+    : tr.totalCurrent7d > 0 ? "NEW" : "0%";
+  const overallGrowthColor = tr.overallDelta > 0 ? "#22c55e" : tr.overallDelta < 0 ? "#ef4444" : "var(--muted)";
+  const daily14 = tr.dailySeries14d || [];
+  const maxDaily14 = Math.max(1, ...daily14.map((d) => d.count));
+  const daily14BarsHtml = daily14.length === 0
+    ? '<div class="muted">データなし</div>'
+    : daily14.map((d, idx) => {
+        const hPct = d.count > 0 ? Math.max(8, Math.round((d.count / maxDaily14) * 100)) : 2;
+        const isRecent7 = idx >= 7;
+        return '<div class="mini-bar-col" title="' + esc(d.date) + ': ' + d.count + '回 (' + (isRecent7 ? "直近7日" : "前7日") + ')">' +
+          '<div class="mini-bar" style="height:' + hPct + '%;background:' + (isRecent7 ? "var(--accent)" : "rgba(139,148,158,0.45)") + '"></div>' +
+          '<div class="muted" style="font-size:0.68rem">' + esc(d.date.slice(5)) + '</div>' +
+        '</div>';
+      }).join("");
+  const formatTrendBadge = (t) => {
+    if (t.status === "new") return '<span class="badge ok">🆕 NEW</span>';
+    const pctText = t.growthPercent != null ? " (" + (t.growthPercent > 0 ? "+" : "") + t.growthPercent + "%)" : "";
+    if (t.delta > 0) return '<span class="badge ok">📈 +' + t.delta + pctText + '</span>';
+    if (t.delta < 0) return '<span class="badge open">📉 ' + t.delta + pctText + '</span>';
+    return '<span class="badge">±0</span>';
+  };
+  const risingRows = (tr.risingTop || []).length === 0
+    ? '<tr><td colspan="3" class="muted">直近7日で伸びた機能はまだありません</td></tr>'
+    : tr.risingTop.map((t) => '<tr><td><code>' + esc(t.feature) + '</code></td><td>' + t.previous7d + ' → <strong>' + t.current7d + '</strong>回</td><td>' + formatTrendBadge(t) + '</td></tr>').join("");
+  const fallingRows = (tr.fallingTop || []).length === 0
+    ? '<tr><td colspan="3" class="muted">直近7日で減少した機能はありません</td></tr>'
+    : tr.fallingTop.map((t) => '<tr><td><code>' + esc(t.feature) + '</code></td><td>' + t.previous7d + ' → <strong>' + t.current7d + '</strong>回</td><td>' + formatTrendBadge(t) + '</td></tr>').join("");
   const maxRankCount = Math.max(1, ...currentRanking.map((r) => r.count));
   const rankRows = currentRanking.length === 0
     ? '<tr><td colspan="4" class="muted">' + scopeLabel + 'のコマンド実行データはまだありません</td></tr>'
@@ -2959,8 +3008,15 @@ function renderCommands() {
         '</tr>';
       }).join("");
   const unusedRows = currentUnused.length === 0
-    ? '<tr><td colspan="2" class="muted">' + scopeLabel + 'で未使用のコマンドはありません 🎉</td></tr>'
-    : currentUnused.map((u) => '<tr><td><code>/' + esc(u.name) + '</code>' + (u.subcommandCount > 0 ? ' <span class="muted">(' + u.subcommandCount + '個)</span>' : '') + '</td><td class="muted">' + esc(u.description) + '</td></tr>').join("");
+    ? '<tr><td colspan="3" class="muted">' + scopeLabel + 'で該当する未使用コマンドはありません 🎉</td></tr>'
+    : currentUnused.map((u) => {
+        const stateCell = isAll
+          ? '<span class="badge open">累計0回</span>'
+          : (u.neverUsed
+              ? '<span class="badge open">累計0回</span>'
+              : '<span class="badge warn" title="最終利用: ' + esc(u.lastUsedDate || "-") + '">休眠 (' + esc(u.lastUsedDate || "-") + ')</span>');
+        return '<tr><td><code>/' + esc(u.name) + '</code>' + (u.subcommandCount > 0 ? ' <span class="muted">(' + u.subcommandCount + '個)</span>' : '') + '</td><td>' + stateCell + '</td><td class="muted">' + esc(u.description) + '</td></tr>';
+      }).join("");
 
   const q = cmdQuery.trim().toLowerCase();
   const filtered = !q
@@ -2980,10 +3036,21 @@ function renderCommands() {
       }).join("");
   return (
     '<div class="grid">' +
-      '<div class="card"><div class="muted">直近30日 総実行回数</div><div class="kpi">' + an.totalExecutions30d.toLocaleString() + ' 回</div></div>' +
+      '<div class="card"><div class="muted">直近30日 総実行回数</div><div class="kpi">' + an.totalExecutions30d.toLocaleString() + ' 回</div><div class="muted" style="font-size:0.78rem">直近7日: ' + tr.totalCurrent7d + '回 (<span style="color:' + overallGrowthColor + ';font-weight:700">' + overallGrowthLabel + '</span> vs 前7日 ' + tr.totalPrevious7d + '回)</div></div>' +
       '<div class="card"><div class="muted">累計 総実行回数（全期間）</div><div class="kpi">' + (an.totalExecutionsAllTime ?? an.totalExecutions30d).toLocaleString() + ' 回</div></div>' +
-      '<div class="card"><div class="muted">利用されたコマンド (' + scopeLabel + ')</div><div class="kpi">' + currentActiveCount + ' / ' + an.totalRegisteredCommands + '</div></div>' +
-      '<div class="card"><div class="muted">未使用コマンド (' + scopeLabel + ')</div><div class="kpi">' + currentUnused.length + ' 件</div></div>' +
+      '<div class="card"><div class="muted">コマンド利用率 (' + scopeLabel + ')</div><div class="kpi">' + currentActiveCount + ' / ' + an.totalRegisteredCommands + ' <span class="muted" style="font-size:0.9rem">(' + currentCoverage + '%)</span></div><div class="bar-bg" style="margin-top:4px"><div class="bar-fill ok" style="width:' + currentCoverage + '%"></div></div></div>' +
+      '<div class="card"><div class="muted">未使用コマンド (' + scopeLabel + ')</div><div class="kpi">' + rawUnused.length + ' 件</div><div class="muted" style="font-size:0.78rem">累計0回: ' + (an.neverUsedCount ?? (an.unusedAllTime || []).length) + '件 / 休眠: ' + (an.dormantCount ?? 0) + '件</div></div>' +
+    '</div>' +
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">' +
+        '<h2 style="margin:0">📈 機能別成長トレンド比較（直近7日 vs 前7日）</h2>' +
+        '<span class="muted" style="font-size:0.8rem">青: 直近7日 (' + tr.totalCurrent7d + '回) / 灰: 前7日 (' + tr.totalPrevious7d + '回)</span>' +
+      '</div>' +
+      '<div class="mini-bars" style="margin-bottom:12px">' + daily14BarsHtml + '</div>' +
+      '<div class="grid-2">' +
+        '<div><h3 style="margin:0 0 6px">🔥 急上昇 Top 5</h3><table><thead><tr><th>機能</th><th>前7日→直近7日</th><th>増減</th></tr></thead><tbody>' + risingRows + '</tbody></table></div>' +
+        '<div><h3 style="margin:0 0 6px">📉 減少 Top 5</h3><table><thead><tr><th>機能</th><th>前7日→直近7日</th><th>増減</th></tr></thead><tbody>' + fallingRows + '</tbody></table></div>' +
+      '</div>' +
     '</div>' +
     '<div class="grid-2">' +
       '<div class="card">' +
@@ -2996,7 +3063,19 @@ function renderCommands() {
         '</div>' +
         '<table><thead><tr><th>順位</th><th>コマンド / 機能</th><th>回数</th><th>最終利用</th></tr></thead><tbody>' + rankRows + '</tbody></table>' +
       '</div>' +
-      '<div class="card"><h2>💤 ' + scopeLabel + ' 未使用コマンド (' + currentUnused.length + '件)</h2><div style="max-height:420px;overflow:auto"><table><thead><tr><th>コマンド</th><th>説明</th></tr></thead><tbody>' + unusedRows + '</tbody></table></div></div>' +
+      '<div class="card">' +
+        '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">' +
+          '<h2 style="margin:0">💤 ' + scopeLabel + ' 未使用コマンド (' + currentUnused.length + '件)</h2>' +
+          (!isAll
+            ? '<div class="row" style="gap:4px">' +
+                '<button type="button" class="' + (cmdUnusedMode === "all" ? "active" : "") + '" onclick="cmdUnusedMode=\\'all\\';render()">すべて</button>' +
+                '<button type="button" class="' + (cmdUnusedMode === "never" ? "active" : "") + '" onclick="cmdUnusedMode=\\'never\\';render()">累計0回</button>' +
+                '<button type="button" class="' + (cmdUnusedMode === "dormant" ? "active" : "") + '" onclick="cmdUnusedMode=\\'dormant\\';render()">休眠のみ</button>' +
+              '</div>'
+            : '') +
+        '</div>' +
+        '<div style="max-height:420px;overflow:auto"><table><thead><tr><th>コマンド</th><th>状態</th><th>説明</th></tr></thead><tbody>' + unusedRows + '</tbody></table></div>' +
+      '</div>' +
     '</div>' +
     '<div class="card row" style="justify-content:space-between">' +
       '<div class="row"><strong>コマンド検索:</strong><input id="cmd-search" style="min-width:260px" value="' + esc(cmdQuery) + '" placeholder="例: monitor / pet / weather / 監査" oninput="cmdQuery=this.value;render()" /></div>' +

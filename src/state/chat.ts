@@ -306,6 +306,10 @@ export function getDashboardChatSettingsSnapshot() {
       ]),
     ),
     adminGuardGuildIds: [...adminGuardGuildsStore],
+    conversations: [...conversationStore.entries()].map(([channelId, hist]) => ({
+      channelId,
+      messageCount: hist.length,
+    })),
   };
 }
 

@@ -3,6 +3,7 @@ import fs from "node:fs";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import path from "node:path";
 import { externalApiBreaker } from "../discord/circuitBreaker.js";
+import { GACHA_ITEMS } from "../discord/coinManager.js";
 import {
   applyPetDecay,
   determinePetPersonality,
@@ -30,6 +31,7 @@ import {
 } from "../logger.js";
 import {
   addChannelMemory,
+  clearHistory,
   clearUsageBudgetConfig,
   flushPersistStateSync,
   getAllActivityGuildIds,
@@ -53,6 +55,7 @@ import {
   getBotPresenceConfig,
   getDashboardChatSettingsSnapshot,
   getDashboardCommunityPostsSnapshot,
+  getDashboardGamesSnapshot,
   getDashboardModerationSnapshot,
   getGuildActivityDaily,
   getGuildCoinUsers,
@@ -105,6 +108,10 @@ export interface DashboardOptions {
     guildNames?: Record<string, string>;
   };
   onPresenceUpdated?: () => void;
+  onTriggerMonitorPoll?: (
+    kind: "watch" | "github" | "rss" | "steam",
+  ) => Promise<{ checked: number; notified: number; errors: number }>;
+  onSendAnnouncement?: (channelId: string, message: string) => Promise<void>;
 }
 
 export interface RunningDashboardServer {
@@ -227,6 +234,61 @@ function buildUsageResponse(monthParam?: string | null) {
     ioTotal > 0 ? Math.round((bucket.promptTokens / ioTotal) * 100) : 0;
   const outputPercent = ioTotal > 0 ? 100 - inputPercent : 0;
 
+  // 3時間ごとの時間帯別アクティビティ
+  const hourBuckets = [
+    "00-03",
+    "03-06",
+    "06-09",
+    "09-12",
+    "12-15",
+    "15-18",
+    "18-21",
+    "21-24",
+  ].map((label, idx) => {
+    let count = 0;
+    for (let h = idx * 3; h < idx * 3 + 3; h++) {
+      count += bucket.byHour?.[String(h).padStart(2, "0")] ?? 0;
+    }
+    return { label, count };
+  });
+
+  // ヘビーユーザー Top 10
+  const topUsers = Object.entries(bucket.byUser ?? {})
+    .map(([userId, u]) => ({
+      userId,
+      name: u.name || userId,
+      requests: u.requests,
+      totalTokens: u.totalTokens,
+    }))
+    .sort((a, b) => b.totalTokens - a.totalTokens)
+    .slice(0, 10);
+
+  // サーバー別内訳
+  const byGuild = Object.entries(bucket.byGuild ?? {})
+    .map(([guildId, g]) => ({
+      guildId,
+      name: g.name || guildId,
+      requests: g.requests,
+      totalTokens: g.totalTokens,
+    }))
+    .sort((a, b) => b.totalTokens - a.totalTokens)
+    .slice(0, 10);
+
+  // Flash 系（gemini-2.5-flash 単価）へ寄せた場合の節約試算
+  const flashEstUsd = estimateCounterCostUsd("gemini-2.5-flash", {
+    requests: bucket.requests,
+    promptTokens: bucket.promptTokens,
+    candidatesTokens: bucket.candidatesTokens,
+    thoughtsTokens: bucket.thoughtsTokens,
+    totalTokens: bucket.totalTokens,
+  });
+  const savedUsd = Math.max(0, costUsd - flashEstUsd);
+  const flashSavings = {
+    savedUsd: Number(savedUsd.toFixed(4)),
+    savedJpy: Math.round(savedUsd * USD_TO_JPY),
+    flashEstJpy: Math.round(flashEstUsd * USD_TO_JPY),
+  };
+
   const h = bucket.health;
   const healthSummary = h
     ? (() => {
@@ -279,6 +341,10 @@ function buildUsageResponse(monthParam?: string | null) {
         : null,
     models,
     heavyFeatures,
+    hourBuckets,
+    topUsers,
+    byGuild,
+    flashSavings,
     healthSummary,
     trend,
   };
@@ -527,7 +593,134 @@ function buildAiSettingsResponse() {
     })),
   );
 
-  return { channels, memories };
+  const conversations = chat.conversations.sort(
+    (a, b) => b.messageCount - a.messageCount,
+  );
+
+  return { channels, memories, conversations };
+}
+
+function buildGamesResponse(guildNames: Record<string, string>) {
+  const games = getDashboardGamesSnapshot();
+  const todayKey = formatLocalDateKey(new Date());
+
+  // 戦績リーダーボード横断集計
+  const playerMap = new Map<
+    string,
+    {
+      userId: string;
+      name: string;
+      ogiriPlays: number;
+      ogiriAvg: number;
+      rankingPlays: number;
+      rankingBest: number;
+      synchroPlays: number;
+      synchroMatches: number;
+    }
+  >();
+
+  const ensurePlayer = (userId: string, name: string) => {
+    const existing = playerMap.get(userId);
+    if (existing) {
+      if (name && existing.name === userId) existing.name = name;
+      return existing;
+    }
+    const created = {
+      userId,
+      name: name || userId,
+      ogiriPlays: 0,
+      ogiriAvg: 0,
+      rankingPlays: 0,
+      rankingBest: 0,
+      synchroPlays: 0,
+      synchroMatches: 0,
+    };
+    playerMap.set(userId, created);
+    return created;
+  };
+
+  for (const guildMap of Object.values(games.ogiriStats)) {
+    for (const [uid, s] of Object.entries(guildMap)) {
+      const p = ensurePlayer(uid, s.name);
+      p.ogiriPlays += s.roundsPlayed;
+      if (s.roundsPlayed > 0) {
+        p.ogiriAvg = Math.round((s.totalScore / s.roundsPlayed) * 10) / 10;
+      }
+    }
+  }
+  for (const guildMap of Object.values(games.rankingStats)) {
+    for (const [uid, s] of Object.entries(guildMap)) {
+      const p = ensurePlayer(uid, s.name);
+      p.rankingPlays += s.gamesPlayed;
+      p.rankingBest = Math.max(p.rankingBest, s.totalPoints);
+    }
+  }
+  for (const srv of Object.values(games.synchroStats)) {
+    for (const [uid, s] of Object.entries(srv.users ?? {})) {
+      const p = ensurePlayer(uid, s.name);
+      p.synchroPlays += s.rounds;
+      p.synchroMatches += s.majorityHits;
+    }
+  }
+
+  const leaderboard = [...playerMap.values()]
+    .sort(
+      (a, b) =>
+        b.ogiriPlays +
+        b.rankingPlays +
+        b.synchroPlays -
+        (a.ogiriPlays + a.rankingPlays + a.synchroPlays),
+    )
+    .slice(0, 15);
+
+  // ガチャコレクション & UR 所持状況
+  const totalGachaItems = GACHA_ITEMS.length;
+  const urIds = new Set(
+    GACHA_ITEMS.filter((i) => i.rarity === "UR").map((i) => i.id),
+  );
+  const gachaCollections = getAllProgressionGuildIds()
+    .flatMap((gid) =>
+      getGuildCoinUsers(gid)
+        .filter(
+          (u) =>
+            Object.keys(u.collection ?? {}).length > 0 ||
+            (u.ownedTitles?.length ?? 0) > 0,
+        )
+        .map((u) => {
+          const ownedIds = Object.keys(u.collection ?? {});
+          const urCount = ownedIds.filter((id) => urIds.has(id)).length;
+          return {
+            guildId: gid,
+            guildName: guildNames[gid] ?? gid,
+            userId: u.userId,
+            userName: u.userName,
+            uniqueCount: ownedIds.length,
+            totalItems: totalGachaItems,
+            completionPercent:
+              totalGachaItems > 0
+                ? Math.round((ownedIds.length / totalGachaItems) * 100)
+                : 0,
+            urCount,
+            titles: u.ownedTitles ?? [],
+            equippedTitle: u.equippedTitle ?? null,
+          };
+        }),
+    )
+    .sort((a, b) => b.uniqueCount - a.uniqueCount)
+    .slice(0, 20);
+
+  // 本日の AI おみくじ結果
+  const todayFortunes = games.dailyFortunes
+    .filter((f) => f.dateKey === todayKey)
+    .map((f) => ({
+      userId: f.userId,
+      rank: f.rank,
+      summary: f.headline,
+      luckyItem: f.luckyItem,
+      luckyColor: f.luckyColor,
+    }));
+
+  return { leaderboard, gachaCollections, todayFortunes, todayKey };
 }
 
 function buildGuildAdminResponse(guildNames: Record<string, string>) {
@@ -1084,6 +1277,65 @@ export function createDashboardServer(
         return;
       }
 
+      if (method === "GET" && url.pathname === "/api/games") {
+        sendJson(res, 200, buildGamesResponse(guildNames));
+        return;
+      }
+
+      if (method === "DELETE" && url.pathname.startsWith("/api/history/")) {
+        const channelId = decodeURIComponent(
+          url.pathname.slice("/api/history/".length),
+        );
+        if (!channelId) {
+          sendJson(res, 400, { error: "Invalid channelId" });
+          return;
+        }
+        const cleared = clearHistory(channelId);
+        sendJson(res, cleared ? 200 : 404, { ok: cleared, channelId });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/ops/poll") {
+        const body = (await readJsonBody(req)) as { kind?: string };
+        const kind = body.kind;
+        if (
+          kind !== "watch" &&
+          kind !== "github" &&
+          kind !== "rss" &&
+          kind !== "steam"
+        ) {
+          sendJson(res, 400, { error: "Invalid poll kind" });
+          return;
+        }
+        if (!options.onTriggerMonitorPoll) {
+          sendJson(res, 501, { error: "Monitor poll trigger not configured" });
+          return;
+        }
+        const result = await options.onTriggerMonitorPoll(kind);
+        sendJson(res, 200, { ok: true, kind, ...result });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/ops/announce") {
+        const body = (await readJsonBody(req)) as {
+          channelId?: string;
+          message?: string;
+        };
+        const channelId = body.channelId?.trim();
+        const message = body.message?.trim();
+        if (!channelId || !message) {
+          sendJson(res, 400, { error: "channelId and message are required" });
+          return;
+        }
+        if (!options.onSendAnnouncement) {
+          sendJson(res, 501, { error: "Announcement sender not configured" });
+          return;
+        }
+        await options.onSendAnnouncement(channelId, message.slice(0, 1900));
+        sendJson(res, 200, { ok: true, channelId });
+        return;
+      }
+
       if (method === "POST" && url.pathname === "/api/circuit-breaker/reset") {
         const body = (await readJsonBody(req)) as { key?: string };
         externalApiBreaker.reset(body.key?.trim() || undefined);
@@ -1131,6 +1383,8 @@ export async function startDashboardServer(
     token: options.token,
     getClientStats: options.getClientStats,
     onPresenceUpdated: options.onPresenceUpdated,
+    onTriggerMonitorPoll: options.onTriggerMonitorPoll,
+    onSendAnnouncement: options.onSendAnnouncement,
   });
 
   await new Promise<void>((resolve, reject) => {

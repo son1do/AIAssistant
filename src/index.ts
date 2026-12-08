@@ -26,7 +26,10 @@ import { startCountdownScheduler } from "./discord/countdownManager.js";
 import { startDigestScheduler } from "./discord/digests.js";
 import { installGlobalErrorHandlers } from "./discord/errorHandler.js";
 import { startEventReminderScheduler } from "./discord/eventManager.js";
-import { startGitHubWatchScheduler } from "./discord/githubWatch.js";
+import {
+  runGitHubWatchPollCycle,
+  startGitHubWatchScheduler,
+} from "./discord/githubWatch.js";
 import {
   dispatchButtonInteraction,
   dispatchModalInteraction,
@@ -47,11 +50,17 @@ import { startQuakeAlertScheduler } from "./discord/quakeAlert.js";
 import { awardCommandXp, awardMessageXp } from "./discord/rankSystem.js";
 import { startRecapScheduler } from "./discord/recapGenerator.js";
 import { startReminderScheduler } from "./discord/reminders.js";
-import { startRssNotifierScheduler } from "./discord/rssNotifier.js";
+import {
+  runRssPollCycle,
+  startRssNotifierScheduler,
+} from "./discord/rssNotifier.js";
 import { stopAllSchedulers } from "./discord/schedulerRegistry.js";
 import { createGracefulShutdown } from "./discord/shutdown.js";
 import { recordMessageForStats } from "./discord/statsManager.js";
-import { startSteamWatchScheduler } from "./discord/steamWatcher.js";
+import {
+  runSteamPollCycle,
+  startSteamWatchScheduler,
+} from "./discord/steamWatcher.js";
 import {
   clearAllPendingStickyTimers,
   handleStickyOnMessage,
@@ -62,7 +71,10 @@ import {
 } from "./discord/tempVc.js";
 import { startTrainAlertScheduler } from "./discord/trainStatus.js";
 import { startUsageNotifyScheduler } from "./discord/usage.js";
-import { startWatchNotifierScheduler } from "./discord/watchNotifier.js";
+import {
+  runWatchPollCycle,
+  startWatchNotifierScheduler,
+} from "./discord/watchNotifier.js";
 import { startWeatherAlertScheduler } from "./discord/weatherAlert.js";
 import {
   handleGuildMemberAdd,
@@ -156,6 +168,19 @@ client.once(Events.ClientReady, async (readyClient) => {
       }),
       onPresenceUpdated: () => {
         applyBotPresence(readyClient);
+      },
+      onTriggerMonitorPoll: async (kind) => {
+        if (kind === "watch") return runWatchPollCycle(readyClient);
+        if (kind === "github") return runGitHubWatchPollCycle(readyClient);
+        if (kind === "rss") return runRssPollCycle(readyClient);
+        return runSteamPollCycle(readyClient);
+      },
+      onSendAnnouncement: async (channelId, message) => {
+        const ch = await readyClient.channels.fetch(channelId);
+        if (!ch || !ch.isTextBased() || !("send" in ch)) {
+          throw new Error("送信可能なテキストチャンネルが見つかりません");
+        }
+        await ch.send({ content: message });
       },
     })
       .then((running) => {

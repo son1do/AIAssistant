@@ -12,6 +12,7 @@ import {
   removeGuildPet,
   removeGuildSuggestion,
   removeWatchSubscription,
+  saveHistory,
   saveWatchSubscription,
   setBotPresenceConfig,
   setGuildPet,
@@ -54,6 +55,10 @@ describe("local web dashboard", () => {
       maxBackoffMs: 60_000,
     });
 
+    const pollCalls: string[] = [];
+    const announced: Array<{ channelId: string; message: string }> = [];
+    saveHistory("ch-hist-dash", [], "hi", [], "hello");
+
     const running = await startDashboardServer({
       port: 0,
       host: "127.0.0.1",
@@ -64,6 +69,13 @@ describe("local web dashboard", () => {
         botTag: "TestBot#0001",
         guildNames: { [guildId]: "テストサーバー" },
       }),
+      onTriggerMonitorPoll: async (kind) => {
+        pollCalls.push(kind);
+        return { checked: 3, notified: 1, errors: 0 };
+      },
+      onSendAnnouncement: async (channelId, message) => {
+        announced.push({ channelId, message });
+      },
     });
 
     const authHeaders = { Authorization: "Bearer secret-123" };
@@ -302,7 +314,43 @@ describe("local web dashboard", () => {
       assert.equal(opsData.presence.text, "ダッシュボード");
       assert.ok(opsData.backups.length >= 1);
 
-      // 14) SSE (/api/events) リアルタイム配信
+      // 14) ゲーム・ガチャ・おみくじ API & 会話履歴リセット & 手動チェック & アナウンス
+      const gamesRes = await fetch(`${running.url}/api/games`, {
+        headers: authHeaders,
+      });
+      assert.equal(gamesRes.status, 200);
+      const gamesData = (await gamesRes.json()) as {
+        leaderboard: unknown[];
+        gachaCollections: unknown[];
+        todayFortunes: unknown[];
+      };
+      assert.ok(Array.isArray(gamesData.leaderboard));
+      assert.ok(Array.isArray(gamesData.gachaCollections));
+      assert.ok(Array.isArray(gamesData.todayFortunes));
+
+      const clearHistRes = await fetch(`${running.url}/api/history/ch-hist-dash`, {
+        method: "DELETE",
+        headers: authHeaders,
+      });
+      assert.equal(clearHistRes.status, 200);
+
+      const pollRes = await fetch(`${running.url}/api/ops/poll`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "watch" }),
+      });
+      assert.equal(pollRes.status, 200);
+      assert.deepEqual(pollCalls, ["watch"]);
+
+      const annRes = await fetch(`${running.url}/api/ops/announce`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({ channelId: "ch-ann", message: "テスト告知" }),
+      });
+      assert.equal(annRes.status, 200);
+      assert.deepEqual(announced, [{ channelId: "ch-ann", message: "テスト告知" }]);
+
+      // 15) SSE (/api/events) リアルタイム配信
       const sseController = new AbortController();
       const sseRes = await fetch(`${running.url}/api/events`, {
         headers: authHeaders,

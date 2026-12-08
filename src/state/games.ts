@@ -268,6 +268,19 @@ export function getSynchroServerStats(
   return synchroStatsStore.get(scopeId);
 }
 
+export function getDashboardGamesSnapshot() {
+  return {
+    dailyFortunes: [...dailyFortuneStore.entries()].map(([userId, f]) => ({
+      userId,
+      ...f,
+    })),
+    rankingStats: Object.fromEntries(rankingStatsStore),
+    ogiriStats: Object.fromEntries(ogiriStatsStore),
+    ogiriHallOfFame: Object.fromEntries(ogiriHallOfFameStore),
+    synchroStats: Object.fromEntries(synchroStatsStore),
+  };
+}
+
 
 registerStateSlice({
   serialize: () => ({

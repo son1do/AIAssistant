@@ -64,6 +64,7 @@ export const DASHBOARD_HTML = `<!doctype html>
   <button id="tab-usage" onclick="showTab('usage')">📊 API使用量・健全性</button>
   <button id="tab-pets" onclick="showTab('pets')">🐾 ペット＆殿堂入り</button>
   <button id="tab-community" onclick="showTab('community')">🏆 ランキング＆統計</button>
+  <button id="tab-games" onclick="showTab('games')">🎮 ゲーム・ガチャ・おみくじ</button>
   <button id="tab-monitors" onclick="showTab('monitors')">📡 /monitor 一覧</button>
   <button id="tab-tasks" onclick="showTab('tasks')">⏰ タスク・ミュート</button>
   <button id="tab-ai" onclick="showTab('ai')">⚙️ AI設定・記憶メモ</button>
@@ -86,6 +87,7 @@ const state = {
   usage: null,
   pets: null,
   community: null,
+  games: null,
   monitors: null,
   tasks: null,
   ai: null,
@@ -131,11 +133,12 @@ async function refreshAll() {
     const logParams = new URLSearchParams({ level: logLevel, lines: String(logLines) });
     if (logDate) logParams.set("date", logDate);
 
-    const [overview, usage, pets, community, monitors, tasks, ai, guildadmin, ops, logs] = await Promise.all([
+    const [overview, usage, pets, community, games, monitors, tasks, ai, guildadmin, ops, logs] = await Promise.all([
       api("/api/overview"),
       api("/api/usage" + qMonth),
       api("/api/pets"),
       api("/api/community" + qGuild),
+      api("/api/games"),
       api("/api/monitors"),
       api("/api/tasks"),
       api("/api/ai-settings"),
@@ -147,6 +150,7 @@ async function refreshAll() {
     state.usage = usage;
     state.pets = pets;
     state.community = community;
+    state.games = games;
     state.monitors = monitors;
     state.tasks = tasks;
     state.ai = ai;
@@ -248,6 +252,35 @@ async function savePresence(mode) {
   await refreshAll();
 }
 
+async function clearChannelHistory(channelId) {
+  if (!confirm("チャンネル (" + channelId + ") の会話履歴をリセットしますか？")) return;
+  await api("/api/history/" + encodeURIComponent(channelId), { method: "DELETE" });
+  await refreshAll();
+}
+
+async function triggerPoll(kind) {
+  const res = await api("/api/ops/poll", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ kind }),
+  });
+  alert(kind + " 手動チェック完了: 確認 " + res.checked + "件 / 通知 " + res.notified + "件 / エラー " + res.errors + "件");
+  await refreshAll();
+}
+
+async function sendAnnouncement() {
+  const channelId = document.getElementById("ann-ch")?.value?.trim() || "";
+  const message = document.getElementById("ann-msg")?.value?.trim() || "";
+  if (!channelId || !message) { alert("チャンネルIDとメッセージを入力してください"); return; }
+  await api("/api/ops/announce", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ channelId, message }),
+  });
+  document.getElementById("ann-msg").value = "";
+  alert("アナウンスを送信しました！");
+}
+
 function renderOverview() {
   const o = state.overview;
   const cbRows = o.circuitBreakers.length === 0
@@ -290,6 +323,18 @@ function renderUsage() {
 
   const trendRows = u.trend.map((t) => '<tr><td>' + esc(t.month) + '</td><td>' + t.requests + '回</td><td>' + t.totalTokens.toLocaleString() + '</td><td>$' + t.costUsd.toFixed(4) + ' (¥' + t.costJpy.toLocaleString() + ')</td></tr>').join("");
 
+  const maxHour = Math.max(1, ...(u.hourBuckets || []).map((b) => b.count));
+  const hourBars = (u.hourBuckets || []).map((b) => {
+    const hPct = Math.round((b.count / maxHour) * 100);
+    return '<div class="mini-bar-col" title="' + esc(b.label) + '時: ' + b.count + '回"><div class="mini-bar" style="height:' + Math.max(3, hPct) + '%"></div><div class="mini-bar-lbl">' + esc(b.label) + '</div></div>';
+  }).join("");
+  const userRows = (u.topUsers || []).length === 0
+    ? '<tr><td colspan="3" class="muted">データなし</td></tr>'
+    : u.topUsers.map((x, i) => '<tr><td>#' + (i + 1) + ' ' + esc(x.name) + '</td><td>' + x.requests + '回</td><td>' + x.totalTokens.toLocaleString() + '</td></tr>').join("");
+  const guildRows = (u.byGuild || []).length === 0
+    ? '<tr><td colspan="3" class="muted">データなし</td></tr>'
+    : u.byGuild.map((x) => '<tr><td>' + esc(x.name) + '</td><td>' + x.requests + '回</td><td>' + x.totalTokens.toLocaleString() + '</td></tr>').join("");
+
   const h = u.healthSummary;
   const healthHtml = !h
     ? '<div class="muted">この月の健全性データはまだありません</div>'
@@ -313,6 +358,7 @@ function renderUsage() {
       '<div class="card"><div class="muted">リクエスト数</div><div class="kpi">' + u.total.requests.toLocaleString() + '</div></div>' +
       '<div class="card"><div class="muted">総トークン</div><div class="kpi">' + u.total.totalTokens.toLocaleString() + '</div></div>' +
       '<div class="card"><div class="muted">概算コスト</div><div class="kpi">¥' + u.costJpy.toLocaleString() + ' <span class="muted">($' + u.costUsd.toFixed(4) + ')</span></div></div>' +
+      '<div class="card"><div class="muted">💡 Flash 節約試算</div><div class="kpi">¥' + (u.flashSavings?.savedJpy ?? 0).toLocaleString() + '</div><div class="muted">全件Flashなら ¥' + (u.flashSavings?.flashEstJpy ?? 0).toLocaleString() + '</div></div>' +
     '</div>' +
     (u.budgetJpy ? '<div class="card"><div class="muted">月間予算進捗: ¥' + u.costJpy.toLocaleString() + ' / ¥' + u.budgetJpy.toLocaleString() + ' (' + u.budgetPercent + '%)</div><div class="bar-bg"><div class="bar-fill ' + budgetClass + '" style="width:' + pct + '%"></div></div></div>' : '') +
     '<div class="card"><h3>⚖️ 入力 / 出力トークン比率</h3><div class="muted">入力 ' + inPct + '% (' + u.total.promptTokens.toLocaleString() + ') / 出力 ' + outPct + '% (' + u.total.candidatesTokens.toLocaleString() + ')</div><div class="split-bar"><div class="split-in" style="width:' + inPct + '%"></div><div class="split-out" style="width:' + outPct + '%"></div></div></div>' +
@@ -320,6 +366,11 @@ function renderUsage() {
     '<div class="grid-2">' +
       '<div class="card"><h2>🧠 モデル別内訳</h2><table><thead><tr><th>モデル</th><th>回数</th><th>トークン</th><th>コスト</th></tr></thead><tbody>' + modelRows + '</tbody></table></div>' +
       '<div class="card"><h2>🔥 1回あたり重い機能 Top 5</h2><table><thead><tr><th>機能</th><th>回数</th><th>平均</th><th>合計</th></tr></thead><tbody>' + featureRows + '</tbody></table></div>' +
+    '</div>' +
+    '<div class="card"><h2>🕒 時間帯別アクティビティ（3時間ごと）</h2><div class="mini-bars">' + hourBars + '</div></div>' +
+    '<div class="grid-2">' +
+      '<div class="card"><h2>👤 ヘビーユーザー Top 10</h2><table><thead><tr><th>ユーザー</th><th>回数</th><th>総トークン</th></tr></thead><tbody>' + userRows + '</tbody></table></div>' +
+      '<div class="card"><h2>🏠 サーバー別内訳</h2><table><thead><tr><th>サーバー</th><th>回数</th><th>総トークン</th></tr></thead><tbody>' + guildRows + '</tbody></table></div>' +
     '</div>' +
     '<div class="card"><h2>📈 直近 6 ヶ月トレンド</h2><table><thead><tr><th>月</th><th>回数</th><th>総トークン</th><th>概算コスト</th></tr></thead><tbody>' + trendRows + '</tbody></table></div>'
   );
@@ -446,6 +497,25 @@ function renderLogs() {
   );
 }
 
+function renderGames() {
+  const g = state.games;
+  const lbRows = g.leaderboard.length === 0
+    ? '<tr><td colspan="4" class="muted">ゲーム戦績はまだありません</td></tr>'
+    : g.leaderboard.map((p, i) => '<tr><td>#' + (i + 1) + ' ' + esc(p.name) + '</td><td>' + p.ogiriPlays + '回 (平均 ' + p.ogiriAvg + ')</td><td>' + p.rankingPlays + '回 (最高 ' + p.rankingBest + ')</td><td>' + p.synchroPlays + '回 (一致 ' + p.synchroMatches + ')</td></tr>').join("");
+  const gachaRows = g.gachaCollections.length === 0
+    ? '<tr><td colspan="5" class="muted">ガチャ記録はまだありません</td></tr>'
+    : g.gachaCollections.map((c) => '<tr><td>' + esc(c.userName) + '<div class="muted">' + esc(c.guildName) + '</div></td><td>' + c.uniqueCount + ' / ' + c.totalItems + ' (' + c.completionPercent + '%)</td><td>UR ' + c.urCount + '種</td><td>' + esc(c.equippedTitle || "-") + '</td><td class="muted">' + c.titles.length + '個</td></tr>').join("");
+  const fortRows = g.todayFortunes.length === 0
+    ? '<tr><td colspan="4" class="muted">今日 (' + esc(g.todayKey) + ') のおみくじ結果はありません</td></tr>'
+    : g.todayFortunes.map((f) => '<tr><td><code>' + esc(f.userId) + '</code></td><td><span class="badge ok">' + esc(f.rank) + '</span></td><td>' + esc(f.summary) + '</td><td class="muted">' + esc(f.luckyItem) + ' / ' + esc(f.luckyColor) + '</td></tr>').join("");
+
+  return (
+    '<div class="card"><h2>🏆 パーティゲーム通算戦績 Top 15</h2><table><thead><tr><th>プレイヤー</th><th>大喜利</th><th>ランキング</th><th>シンクロ</th></tr></thead><tbody>' + lbRows + '</tbody></table></div>' +
+    '<div class="card"><h2>🎰 ガチャ図鑑＆称号コレクション</h2><table><thead><tr><th>ユーザー</th><th>コンプ率</th><th>UR</th><th>装備中称号</th><th>所持数</th></tr></thead><tbody>' + gachaRows + '</tbody></table></div>' +
+    '<div class="card"><h2>⛩️ 本日の AI おみくじ (' + esc(g.todayKey) + ')</h2><table><thead><tr><th>ユーザーID</th><th>運勢</th><th>総評</th><th>ラッキー</th></tr></thead><tbody>' + fortRows + '</tbody></table></div>'
+  );
+}
+
 function renderAiSettings() {
   const a = state.ai;
   const chRows = a.channels.length === 0
@@ -454,12 +524,16 @@ function renderAiSettings() {
   const memRows = a.memories.length === 0
     ? '<tr><td colspan="4" class="muted">登録済みの記憶メモはありません</td></tr>'
     : a.memories.map((m) => '<tr><td><code>' + esc(m.channelId) + '</code></td><td>' + esc(m.text) + '</td><td class="muted">' + esc(m.addedBy) + '</td><td><button class="danger" onclick="removeMemory(\\'' + esc(m.channelId) + '\\',\\'' + esc(m.id) + '\\')">削除</button></td></tr>').join("");
+  const histRows = (a.conversations || []).length === 0
+    ? '<tr><td colspan="3" class="muted">保持中の会話履歴はありません</td></tr>'
+    : a.conversations.map((h) => '<tr><td><code>' + esc(h.channelId) + '</code></td><td>' + h.messageCount + ' 件</td><td><button class="danger" onclick="clearChannelHistory(\\'' + esc(h.channelId) + '\\')">履歴リセット</button></td></tr>').join("");
   return (
     '<div class="card"><h2>⚙️ チャンネル別 AI・固定設定 (' + a.channels.length + '件)</h2><table><thead><tr><th>チャンネルID</th><th>モデル</th><th>キャラ</th><th>思考レベル</th><th>翻訳ブリッジ</th><th>固定案内</th></tr></thead><tbody>' + chRows + '</tbody></table></div>' +
     '<div class="card"><h2>🧠 記憶メモ管理 (' + a.memories.length + '件)</h2>' +
       '<div class="row" style="margin-bottom:10px"><input id="mem-ch" placeholder="チャンネルID" /><input id="mem-text" style="flex:1;min-width:220px" placeholder="追加する前提知識・メモ" /><button onclick="addMemory()">＋ 追加</button></div>' +
       '<table><thead><tr><th>チャンネルID</th><th>内容</th><th>登録者</th><th>操作</th></tr></thead><tbody>' + memRows + '</tbody></table>' +
-    '</div>'
+    '</div>' +
+    '<div class="card"><h2>💬 チャンネル会話履歴 (' + (a.conversations || []).length + '件)</h2><table><thead><tr><th>チャンネルID</th><th>保持メッセージ数</th><th>操作</th></tr></thead><tbody>' + histRows + '</tbody></table></div>'
   );
 }
 
@@ -518,6 +592,17 @@ function renderOps() {
         '<button onclick="savePresence(\\'auto\\')">🔄 自動に戻す</button>' +
       '</div>' +
     '</div>' +
+    '<div class="card"><h2>📡 外部監視 今すぐ手動チェック実行</h2><div class="row">' +
+      '<button onclick="triggerPoll(\\'watch\\')">📺 YouTube/Twitch</button>' +
+      '<button onclick="triggerPoll(\\'github\\')">🐙 GitHub</button>' +
+      '<button onclick="triggerPoll(\\'rss\\')">📰 RSS</button>' +
+      '<button onclick="triggerPoll(\\'steam\\')">🎮 Steam</button>' +
+    '</div></div>' +
+    '<div class="card"><h2>📢 Bot からアナウンス送信</h2><div class="row">' +
+      '<input id="ann-ch" placeholder="送信先チャンネルID" />' +
+      '<input id="ann-msg" style="flex:1;min-width:240px" placeholder="送信するお知らせメッセージ" />' +
+      '<button onclick="sendAnnouncement()">📤 送信</button>' +
+    '</div></div>' +
     '<div class="card"><div class="row" style="justify-content:space-between"><h2>💾 ステート＆バックアップ管理 (state.json: ' + o.stateSizeKb + ' KB)</h2><button onclick="runManualBackup()">💾 今すぐ手動バックアップ</button></div>' +
       '<table><thead><tr><th>ファイル名</th><th>サイズ</th><th>更新日時</th></tr></thead><tbody>' + bkRows + '</tbody></table>' +
     '</div>'
@@ -531,6 +616,7 @@ function render() {
   else if (activeTab === "usage") el.innerHTML = renderUsage();
   else if (activeTab === "pets") el.innerHTML = renderPets();
   else if (activeTab === "community") el.innerHTML = renderCommunity();
+  else if (activeTab === "games") el.innerHTML = renderGames();
   else if (activeTab === "monitors") el.innerHTML = renderMonitors();
   else if (activeTab === "tasks") el.innerHTML = renderTasks();
   else if (activeTab === "ai") el.innerHTML = renderAiSettings();
@@ -545,7 +631,7 @@ refreshAll();
 let sseConnected = false;
 let pendingRefreshAfterEdit = false;
 
-const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "presence-text"]);
+const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "presence-text", "ann-ch", "ann-msg"]);
 
 function scheduleAutoRefresh() {
   const activeEl = document.activeElement;

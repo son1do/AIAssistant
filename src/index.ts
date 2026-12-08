@@ -6,123 +6,65 @@ import {
   registerSlashCommands,
   registerSlashCommandsForGuild,
 } from "./commands/index.js";
-import { handleHelpSelectMenu } from "./commands/help.js";
 import { config } from "./config.js";
 import {
   hasAdminOrOwnerPermission,
   isAdminGuardedButton,
   isAdminGuardedCommand,
 } from "./discord/adminGuard.js";
-import { handleAnisonButton } from "./discord/anisonGame.js";
 import {
   handleMessageDeleteAudit,
   handleMessageUpdateAudit,
 } from "./discord/auditLog.js";
 import { handleAutoModMessage } from "./discord/autoMod.js";
 import { startBirthdayScheduler } from "./discord/birthdayManager.js";
-import { handleBluffButton, handleBluffModal } from "./discord/bluffGame.js";
 import {
   awardCommandCoins,
   awardMessageCoins,
-  handleGachaButton,
 } from "./discord/coinManager.js";
-import { handleCodenamesButton } from "./discord/codenamesGame.js";
 import { startCountdownScheduler } from "./discord/countdownManager.js";
-import { handleDebateButton } from "./discord/debateGame.js";
 import { startDigestScheduler } from "./discord/digests.js";
-import {
-  handleEventButton,
-  startEventReminderScheduler,
-} from "./discord/eventManager.js";
-import { startGitHubWatchScheduler } from "./discord/githubWatch.js";
 import { installGlobalErrorHandlers } from "./discord/errorHandler.js";
-import { handleInsiderButton } from "./discord/insiderGame.js";
-import { handleIntroButton } from "./discord/introGame.js";
-import { handleItoButton, handleItoModal } from "./discord/itoGame.js";
+import { startEventReminderScheduler } from "./discord/eventManager.js";
+import { startGitHubWatchScheduler } from "./discord/githubWatch.js";
+import {
+  dispatchButtonInteraction,
+  dispatchModalInteraction,
+  dispatchSelectMenuInteraction,
+} from "./discord/interactionRouter.js";
 import { startMemoryCleanupScheduler } from "./discord/memoryCleanup.js";
 import { handleMessageLinkExpansion } from "./discord/messageLinkExpander.js";
-import {
-  handleJustOneButton,
-  handleJustOneModal,
-} from "./discord/justoneGame.js";
-import { handleNazoButton } from "./discord/nazoGame.js";
-import { handleOgiriButton, handleOgiriModal } from "./discord/ogiriGame.js";
 import {
   logGuildPermissionSelfCheck,
   logSingleGuildPermissionCheck,
 } from "./discord/permissionCheck.js";
+import { startPresenceScheduler } from "./discord/presenceManager.js";
 import { startPriceAlertScheduler } from "./discord/priceAlert.js";
 import { startQuakeAlertScheduler } from "./discord/quakeAlert.js";
-import {
-  handleQuickLauncherButton,
-  handleQuickLauncherModal,
-} from "./discord/quickLauncher.js";
-import {
-  handleRankingButton,
-  handleRankingModal,
-} from "./discord/rankingGame.js";
 import { awardCommandXp, awardMessageXp } from "./discord/rankSystem.js";
 import { startRecapScheduler } from "./discord/recapGenerator.js";
 import { startReminderScheduler } from "./discord/reminders.js";
-import { startPresenceScheduler } from "./discord/presenceManager.js";
-import {
-  handlePetButton,
-  handlePetModal,
-  handlePetSelectMenu,
-} from "./discord/petManager.js";
-import { handleReplyActionButton } from "./discord/replyActions.js";
-import { handleRolePanelButton } from "./discord/rolePanel.js";
 import { startRssNotifierScheduler } from "./discord/rssNotifier.js";
-import { handleRpgButton } from "./discord/rpgGame.js";
-import { handleScheduleButton } from "./discord/schedulePoll.js";
 import { stopAllSchedulers } from "./discord/schedulerRegistry.js";
 import { createGracefulShutdown } from "./discord/shutdown.js";
-import {
-  handleStatsButton,
-  recordMessageForStats,
-} from "./discord/statsManager.js";
+import { recordMessageForStats } from "./discord/statsManager.js";
 import { startSteamWatchScheduler } from "./discord/steamWatcher.js";
 import {
   clearAllPendingStickyTimers,
   handleStickyOnMessage,
 } from "./discord/stickyManager.js";
-import { handleSuggestButton } from "./discord/suggestManager.js";
 import {
-  handleUsageButton,
-  startUsageNotifyScheduler,
-} from "./discord/usage.js";
-import {
-  handleVerifyButton,
-  handleVerifyModal,
-} from "./discord/verifyPanel.js";
+  cleanupEmptyTempVcsOnStartup,
+  handleTempVcVoiceStateUpdate,
+} from "./discord/tempVc.js";
+import { startTrainAlertScheduler } from "./discord/trainStatus.js";
+import { startUsageNotifyScheduler } from "./discord/usage.js";
 import { startWatchNotifierScheduler } from "./discord/watchNotifier.js";
 import { startWeatherAlertScheduler } from "./discord/weatherAlert.js";
 import {
   handleGuildMemberAdd,
   handleGuildMemberRemove,
 } from "./discord/welcomeManager.js";
-import {
-  handleSurvivalButton,
-  handleSurvivalModal,
-} from "./discord/survivalGame.js";
-import {
-  handleSynchroButton,
-  handleSynchroModal,
-} from "./discord/synchroGame.js";
-import {
-  cleanupEmptyTempVcsOnStartup,
-  handleTempVcVoiceStateUpdate,
-} from "./discord/tempVc.js";
-import {
-  handleTicketButton,
-  handleTicketModal,
-} from "./discord/ticketManager.js";
-import { startTrainAlertScheduler } from "./discord/trainStatus.js";
-import {
-  handleTuringButton,
-  handleTuringModal,
-} from "./discord/turingGame.js";
-import { handleWordWolfButton } from "./discord/wordwolfGame.js";
 import { handleMessage } from "./handlers/message.js";
 import { handleQuoteReaction } from "./handlers/quoteReaction.js";
 import { handleReactionTranslate } from "./handlers/reaction.js";
@@ -307,54 +249,15 @@ client.on(Events.InteractionCreate, async (interaction) => {
           });
           return;
         }
-        if (await handleRpgButton(interaction)) return;
-        if (await handleWordWolfButton(interaction)) return;
-        if (await handleOgiriButton(interaction)) return;
-        if (await handleNazoButton(interaction)) return;
-        if (await handleSurvivalButton(interaction)) return;
-        if (await handleRankingButton(interaction)) return;
-        if (await handleTuringButton(interaction)) return;
-        if (await handleItoButton(interaction)) return;
-        if (await handleJustOneButton(interaction)) return;
-        if (await handleSynchroButton(interaction)) return;
-        if (await handleBluffButton(interaction)) return;
-        if (await handleInsiderButton(interaction)) return;
-        if (await handleCodenamesButton(interaction)) return;
-        if (await handleAnisonButton(interaction)) return;
-        if (await handleUsageButton(interaction)) return;
-        if (await handleQuickLauncherButton(interaction)) return;
-        if (await handleReplyActionButton(interaction)) return;
-        if (await handleDebateButton(interaction)) return;
-        if (await handleScheduleButton(interaction)) return;
-        if (await handleEventButton(interaction)) return;
-        if (await handleRolePanelButton(interaction)) return;
-        if (await handleTicketButton(interaction)) return;
-        if (await handleVerifyButton(interaction)) return;
-        if (await handleStatsButton(interaction)) return;
-        if (await handlePetButton(interaction)) return;
-        if (await handleGachaButton(interaction)) return;
-        if (await handleSuggestButton(interaction)) return;
-        await handleIntroButton(interaction);
+        await dispatchButtonInteraction(interaction);
         return;
       }
       if (interaction.isStringSelectMenu()) {
-        if (await handleHelpSelectMenu(interaction)) return;
-        if (await handlePetSelectMenu(interaction)) return;
+        await dispatchSelectMenuInteraction(interaction);
         return;
       }
       if (interaction.isModalSubmit()) {
-        if (await handleOgiriModal(interaction)) return;
-        if (await handleSurvivalModal(interaction)) return;
-        if (await handleRankingModal(interaction)) return;
-        if (await handleTuringModal(interaction)) return;
-        if (await handleItoModal(interaction)) return;
-        if (await handleJustOneModal(interaction)) return;
-        if (await handleSynchroModal(interaction)) return;
-        if (await handleQuickLauncherModal(interaction)) return;
-        if (await handleTicketModal(interaction)) return;
-        if (await handleVerifyModal(interaction)) return;
-        if (await handlePetModal(interaction)) return;
-        await handleBluffModal(interaction);
+        await dispatchModalInteraction(interaction);
       }
     } catch (error) {
       console.error("[InteractionCreate] 未処理エラー:", error);

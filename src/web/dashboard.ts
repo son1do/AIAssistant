@@ -1514,6 +1514,86 @@ function computeStateDiff(
   };
 }
 
+function describeDashboardAuditAction(
+  method: string,
+  pathname: string,
+): { category: string; label: string } {
+  if (pathname === "/api/ops/backup/restore") {
+    return { category: "復元", label: "バックアップから復元" };
+  }
+  if (pathname === "/api/ops/backup") {
+    return { category: "バックアップ", label: "手動バックアップ作成" };
+  }
+  if (pathname === "/api/ops/announce") {
+    return { category: "アナウンス", label: "アナウンス送信 / 予約投稿" };
+  }
+  if (pathname === "/api/ops/role-panel") {
+    return { category: "Discord投稿", label: "ロールパネル投稿" };
+  }
+  if (pathname === "/api/ops/resync-commands") {
+    return { category: "運用", label: "スラッシュコマンド再同期" };
+  }
+  if (pathname === "/api/ops/presence") {
+    return { category: "運用", label: "Bot プレゼンス変更" };
+  }
+  if (pathname === "/api/ops/poll") {
+    return { category: "監視", label: "監視手動チェック実行" };
+  }
+  if (pathname === "/api/ops/cleanup") {
+    return { category: "運用", label: "インメモリ掃除実行" };
+  }
+  if (pathname === "/api/circuit-breaker/reset") {
+    return { category: "障害対応", label: "サーキットブレーカーリセット" };
+  }
+  if (pathname === "/api/usage/budget") {
+    return { category: "コスト", label: "月間予算設定変更" };
+  }
+  if (pathname.startsWith("/api/ai/playground")) {
+    return { category: "AI試運転", label: pathname.endsWith("/compare") ? "AI プレイグラウンド A/B 比較" : "AI プレイグラウンド実行" };
+  }
+  if (pathname.startsWith("/api/ai-settings/")) {
+    return { category: "AI設定", label: `AI・チャンネル設定変更 (${pathname.slice("/api/ai-settings/".length)})` };
+  }
+  if (pathname.startsWith("/api/guild-admin/")) {
+    return { category: "サーバー設定", label: `サーバー管理変更 (${pathname.slice("/api/guild-admin/".length)})` };
+  }
+  if (pathname.startsWith("/api/community/")) {
+    return { category: "コミュニティ", label: pathname.includes("adjust") ? "コイン・XP・レベル手動調整" : "ロール報酬設定変更" };
+  }
+  if (pathname.startsWith("/api/monitors")) {
+    return {
+      category: "監視",
+      label: method === "DELETE" ? "監視登録を削除" : pathname.includes("options") ? "監視詳細設定を更新" : "監視を新規登録",
+    };
+  }
+  if (pathname.startsWith("/api/tasks")) {
+    return {
+      category: "タスク",
+      label: method === "DELETE"
+        ? "タスク / 予約 / ミュート削除"
+        : pathname.endsWith("/send-now")
+          ? "予約投稿を即時送信"
+          : "タスク / 予約投稿を登録・編集",
+    };
+  }
+  if (pathname.startsWith("/api/memories")) {
+    return {
+      category: "記憶メモ",
+      label: method === "DELETE" ? "記憶メモを削除" : "記憶メモを追加・更新・インポート",
+    };
+  }
+  if (pathname.startsWith("/api/suggestions/")) {
+    return { category: "意見箱", label: "意見箱ステータス・コメント更新" };
+  }
+  if (pathname.startsWith("/api/quotes/")) {
+    return { category: "削除", label: "名言を削除" };
+  }
+  if (pathname.startsWith("/api/history/")) {
+    return { category: "削除", label: "チャンネル会話履歴リセット" };
+  }
+  return { category: method === "DELETE" ? "削除" : "設定変更", label: `${method} ${pathname}` };
+}
+
 function buildCommandsResponse() {
   return getRegisteredSlashCommands()
     .map((cmd) => {
@@ -1726,6 +1806,15 @@ export function createDashboardServer(
     afterLevel: number;
     memo: string;
   }> = [];
+  const dashboardAuditLogs: Array<{
+    ts: number;
+    method: string;
+    path: string;
+    category: string;
+    label: string;
+    statusCode: number;
+    ok: boolean;
+  }> = [];
   const sampleMetrics = () => {
     const mem = process.memoryUsage();
     const cs = options.getClientStats?.();
@@ -1750,6 +1839,42 @@ export function createDashboardServer(
 
       if (url.pathname.startsWith("/api/") && !checkAuth(req, url, options.token)) {
         sendJson(res, 401, { error: "Unauthorized" });
+        return;
+      }
+
+      if (
+        (method === "POST" || method === "DELETE") &&
+        url.pathname.startsWith("/api/") &&
+        url.pathname !== "/api/audit-log"
+      ) {
+        const meta = describeDashboardAuditAction(method, url.pathname);
+        res.on("finish", () => {
+          dashboardAuditLogs.unshift({
+            ts: Date.now(),
+            method,
+            path: url.pathname,
+            category: meta.category,
+            label: meta.label,
+            statusCode: res.statusCode,
+            ok: res.statusCode >= 200 && res.statusCode < 400,
+          });
+          if (dashboardAuditLogs.length > 200) {
+            dashboardAuditLogs.length = 200;
+          }
+        });
+      }
+
+      if (method === "GET" && url.pathname === "/api/audit-log") {
+        sendJson(res, 200, {
+          total: dashboardAuditLogs.length,
+          items: dashboardAuditLogs,
+        });
+        return;
+      }
+
+      if (method === "DELETE" && url.pathname === "/api/audit-log") {
+        dashboardAuditLogs.length = 0;
+        sendJson(res, 200, { ok: true });
         return;
       }
 

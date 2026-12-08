@@ -112,6 +112,7 @@ export const DASHBOARD_HTML = `<!doctype html>
   <button id="tab-overview" class="active" onclick="showTab('overview')"><span>🩺 概要・障害監視</span><span id="badge-overview" class="nav-badge" style="display:none"></span></button>
   <button id="tab-usage" onclick="showTab('usage')"><span>📊 API使用量・健全性</span><span id="badge-usage" class="nav-badge" style="display:none"></span></button>
   <button id="tab-logs" onclick="showTab('logs')"><span>🪵 ログビューア</span><span id="badge-logs" class="nav-badge" style="display:none"></span></button>
+  <button id="tab-audit" onclick="showTab('audit')"><span>🕵️ 操作監査ログ</span><span id="badge-audit" class="nav-badge" style="display:none"></span></button>
   <div class="nav-group">コミュニティ・遊び</div>
   <button id="tab-pets" onclick="showTab('pets')"><span>🐾 ペット＆殿堂入り</span><span id="badge-pets" class="nav-badge" style="display:none"></span></button>
   <button id="tab-community" onclick="showTab('community')"><span>🏆 ランキング＆統計</span></button>
@@ -143,6 +144,9 @@ let actKindFilter = "";
 let actGuildFilter = "";
 let modHistKindFilter = "";
 let modHistGuildFilter = "";
+let auditCatFilter = "";
+let auditResultFilter = "";
+let auditQuery = "";
 let cmdQuery = "";
 let monitorCreateKind = "watch";
 let watchCreatePlatform = "youtube";
@@ -237,6 +241,7 @@ const state = {
   commands: null,
   ops: null,
   logs: null,
+  audit: null,
 };
 
 function applyTheme(theme) {
@@ -286,6 +291,7 @@ function updateSidebarBadges() {
     : 0;
   setNavBadge("badge-tasks", taskTotal > 0 ? String(taskTotal) : "");
   setNavBadge("badge-commands", state.commands?.length ? String(state.commands.length) : "");
+  setNavBadge("badge-audit", state.audit?.total ? String(state.audit.total) : "");
 }
 
 function withToken(path) {
@@ -367,7 +373,7 @@ async function refreshAll() {
     const logParams = new URLSearchParams({ level: logLevel, lines: String(logLines) });
     if (logDate) logParams.set("date", logDate);
 
-    const [overview, usage, pets, community, games, monitors, tasks, ai, guildadmin, commands, ops, logs] = await Promise.all([
+    const [overview, usage, pets, community, games, monitors, tasks, ai, guildadmin, commands, ops, logs, audit] = await Promise.all([
       api("/api/overview"),
       api("/api/usage" + qMonth),
       api("/api/pets"),
@@ -380,6 +386,7 @@ async function refreshAll() {
       api("/api/commands"),
       api("/api/ops"),
       api("/api/logs?" + logParams.toString()),
+      api("/api/audit-log"),
     ]);
     state.overview = overview;
     state.usage = usage;
@@ -393,6 +400,7 @@ async function refreshAll() {
     state.commands = commands;
     state.ops = ops;
     state.logs = logs;
+    state.audit = audit;
     updateSidebarBadges();
     if (!selectedGuildId && community.selectedGuildId) {
       selectedGuildId = community.selectedGuildId;
@@ -649,6 +657,12 @@ async function inspectBackupDiff(fileName) {
   } catch (err) {
     alert("差分取得エラー: " + (err instanceof Error ? err.message : String(err)));
   }
+}
+
+async function clearAuditLogs() {
+  if (!confirm("ダッシュボード操作監査ログをすべてクリアしますか？")) return;
+  await api("/api/audit-log", { method: "DELETE" });
+  await refreshAll();
 }
 
 async function saveChannelAiSettings() {
@@ -2774,6 +2788,48 @@ function renderOps() {
   );
 }
 
+function renderAuditLog() {
+  const a = state.audit || { total: 0, items: [] };
+  const items = a.items || [];
+  const cats = [...new Set(items.map((x) => x.category).filter(Boolean))];
+  const q = auditQuery.trim().toLowerCase();
+  const filtered = items.filter((x) =>
+    (!auditCatFilter || x.category === auditCatFilter) &&
+    (!auditResultFilter || (auditResultFilter === "ok" ? x.ok : !x.ok)) &&
+    (!q || x.label.toLowerCase().includes(q) || x.path.toLowerCase().includes(q) || x.category.toLowerCase().includes(q))
+  );
+  const catOpts = ['<option value="">全カテゴリ</option>']
+    .concat(cats.map((c) => '<option value="' + esc(c) + '"' + (auditCatFilter === c ? " selected" : "") + '>' + esc(c) + '</option>'))
+    .join("");
+  const rows = filtered.length === 0
+    ? '<tr><td colspan="5" class="muted">' + (items.length === 0 ? "まだ操作履歴はありません（設定変更・復元・送信・削除を行うと自動記録されます）" : "該当する操作履歴はありません") + '</td></tr>'
+    : filtered.map((x) => '<tr>' +
+        '<td class="muted" style="white-space:nowrap">' + esc(new Date(x.ts).toLocaleString()) + '</td>' +
+        '<td><span class="badge">' + esc(x.category) + '</span></td>' +
+        '<td>' + esc(x.label) + '</td>' +
+        '<td class="muted"><code>' + esc(x.method) + ' ' + esc(x.path) + '</code></td>' +
+        '<td><span class="badge ' + (x.ok ? "ok" : "open") + '">' + (x.ok ? "✅ " : "❌ ") + x.statusCode + '</span></td>' +
+      '</tr>').join("");
+  return (
+    '<div class="card row" style="justify-content:space-between">' +
+      '<div class="row">' +
+        '<strong>カテゴリ:</strong><select onchange="auditCatFilter=this.value;render()">' + catOpts + '</select>' +
+        '<strong>結果:</strong><select onchange="auditResultFilter=this.value;render()">' +
+          '<option value=""' + (auditResultFilter === "" ? " selected" : "") + '>すべて</option>' +
+          '<option value="ok"' + (auditResultFilter === "ok" ? " selected" : "") + '>成功のみ</option>' +
+          '<option value="err"' + (auditResultFilter === "err" ? " selected" : "") + '>失敗のみ</option>' +
+        '</select>' +
+        '<input id="audit-search" value="' + esc(auditQuery) + '" placeholder="操作内容・パスで検索..." style="min-width:220px" oninput="auditQuery=this.value;render()" />' +
+      '</div>' +
+      '<div class="row">' +
+        '<span class="muted">表示中: ' + filtered.length + ' / 全 ' + items.length + ' 件</span>' +
+        '<button class="danger" onclick="clearAuditLogs()">🗑️ 履歴クリア</button>' +
+      '</div>' +
+    '</div>' +
+    '<div class="card"><h2>🕵️ ダッシュボード操作監査ログ</h2><table><thead><tr><th>日時</th><th>カテゴリ</th><th>操作内容</th><th>エンドポイント</th><th>結果</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+  );
+}
+
 function render() {
   const el = document.getElementById("app");
   if (!state.overview) { el.innerHTML = '<div class="card">読み込み中...</div>'; return; }
@@ -2791,8 +2847,9 @@ function render() {
   else if (activeTab === "guildadmin") el.innerHTML = renderGuildAdmin();
   else if (activeTab === "commands") el.innerHTML = renderCommands();
   else if (activeTab === "ops") el.innerHTML = renderOps();
+  else if (activeTab === "audit") el.innerHTML = renderAuditLog();
   else el.innerHTML = renderLogs();
-  if (prevFocusId && (prevFocusId === "log-search" || prevFocusId === "cmd-search" || prevFocusId === "mem-search")) {
+  if (prevFocusId && (prevFocusId === "log-search" || prevFocusId === "cmd-search" || prevFocusId === "mem-search" || prevFocusId === "audit-search")) {
     const restored = document.getElementById(prevFocusId);
     if (restored) {
       restored.focus();
@@ -2813,7 +2870,7 @@ refreshAll();
 let sseConnected = false;
 let pendingRefreshAfterEdit = false;
 
-const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "mem-search", "mem-edit-text", "mem-copy-ch", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "bd-uid", "bd-name", "bd-m", "bd-d", "cd-title", "cd-date", "cd-hour", "rem-msg", "rem-at", "dig-time", "dig-topic", "sched-edit-at", "sched-edit-content", "sched-edit-title", "sched-edit-desc", "rp-title", "rp-desc", "rp-label", "tvc-lobby", "tvc-tpl", "tvc-limit", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-model-a", "pg-model-b", "pg-tpl-name", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
+const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "mem-search", "mem-edit-text", "mem-copy-ch", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "audit-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "bd-uid", "bd-name", "bd-m", "bd-d", "cd-title", "cd-date", "cd-hour", "rem-msg", "rem-at", "dig-time", "dig-topic", "sched-edit-at", "sched-edit-content", "sched-edit-title", "sched-edit-desc", "rp-title", "rp-desc", "rp-label", "tvc-lobby", "tvc-tpl", "tvc-limit", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-model-a", "pg-model-b", "pg-tpl-name", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
 
 function isEditingInput(el) {
   if (!el || !el.id) return false;

@@ -1501,6 +1501,31 @@ describe("local web dashboard", () => {
       assert.equal(restoreData.ok, true);
       assert.match(restoreData.preRestoreBackup, /^state-pre-restore-/);
 
+      // 14c) ダッシュボード操作監査ログの自動記録＆クリア
+      const auditRes = await fetch(`${running.url}/api/audit-log`, {
+        headers: authHeaders,
+      });
+      assert.equal(auditRes.status, 200);
+      const auditData = (await auditRes.json()) as {
+        total: number;
+        items: Array<{ path: string; category: string; ok: boolean }>;
+      };
+      assert.ok(auditData.total > 0);
+      assert.ok(
+        auditData.items.some(
+          (i) => i.path === "/api/ops/backup/restore" && i.category === "復元",
+        ),
+      );
+      const clearAuditRes = await fetch(`${running.url}/api/audit-log`, {
+        method: "DELETE",
+        headers: authHeaders,
+      });
+      assert.equal(clearAuditRes.status, 200);
+      const auditAfterClear = (await (
+        await fetch(`${running.url}/api/audit-log`, { headers: authHeaders })
+      ).json()) as { total: number };
+      assert.equal(auditAfterClear.total, 0);
+
       // 15) SSE (/api/events) リアルタイム配信
       const sseController = new AbortController();
       const sseRes = await fetch(`${running.url}/api/events`, {

@@ -242,6 +242,9 @@ let recapPreview = null;
 let recapPreviewMonth = new Date().toISOString().slice(0, 7);
 let recapCustomEditorial = "";
 let recapUseAi = true;
+let rankSimXp = 0;
+let rankSimTargetLv = 10;
+let rankSimDailyMsgs = 15;
 let playgroundRunning = false;
 let playgroundMode = "single";
 let playgroundResult = null;
@@ -2685,6 +2688,94 @@ function renderMemberSearchSection() {
   );
 }
 
+function calcRankXpForLevel(level) {
+  if (level <= 1) return 0;
+  const n = level - 1;
+  return 100 * n + 25 * n * (n - 1);
+}
+
+function calcRankLevelFromXp(xp) {
+  const safe = Math.max(0, Math.floor(Number(xp) || 0));
+  let lv = 1;
+  while (calcRankXpForLevel(lv + 1) <= safe && lv < 200) lv += 1;
+  const floor = calcRankXpForLevel(lv);
+  const next = calcRankXpForLevel(lv + 1);
+  const span = Math.max(1, next - floor);
+  return {
+    level: lv,
+    currentLevelXp: safe - floor,
+    nextLevelXp: span,
+    progressPercent: Math.min(100, Math.round(((safe - floor) / span) * 100)),
+  };
+}
+
+function buildRankCurveSvg(curve) {
+  const pts = curve && Array.isArray(curve.points) ? curve.points : [];
+  if (pts.length < 2) return '<div class="muted">曲線データがありません</div>';
+  const W = 640;
+  const H = 200;
+  const padL = 54;
+  const padR = 16;
+  const padT = 22;
+  const padB = 28;
+  const innerW = W - padL - padR;
+  const innerH = H - padT - padB;
+  const maxXp = Math.max(100, pts[pts.length - 1].requiredXp || 100);
+  const xAt = (idx) => padL + (idx / (pts.length - 1)) * innerW;
+  const yAt = (xp) => padT + innerH - (xp / maxXp) * innerH;
+
+  const lineCoords = pts.map((p, i) => xAt(i).toFixed(1) + "," + yAt(p.requiredXp).toFixed(1)).join(" ");
+  const areaCoords =
+    xAt(0).toFixed(1) + "," + (padT + innerH).toFixed(1) + " " +
+    lineCoords + " " +
+    xAt(pts.length - 1).toFixed(1) + "," + (padT + innerH).toFixed(1);
+
+  const yTicks = [0, 0.5, 1].map((r) => {
+    const val = Math.round(maxXp * r);
+    const y = yAt(val).toFixed(1);
+    return '<line x1="' + padL + '" y1="' + y + '" x2="' + (W - padR) + '" y2="' + y + '" stroke="rgba(139,148,158,0.22)" stroke-dasharray="3 3" />' +
+      '<text x="' + (padL - 6) + '" y="' + (Number(y) + 4) + '" text-anchor="end" fill="#8b949e" font-size="10">' + val.toLocaleString() + '</text>';
+  }).join("");
+
+  const xStep = Math.max(1, Math.ceil(pts.length / 8));
+  const xTicks = pts
+    .filter((_, i) => i === 0 || i === pts.length - 1 || i % xStep === 0)
+    .map((p) => {
+      const idx = p.level - 1;
+      const x = xAt(idx).toFixed(1);
+      return '<text x="' + x + '" y="' + (H - 8) + '" text-anchor="middle" fill="#8b949e" font-size="10">Lv.' + p.level + '</text>';
+    }).join("");
+
+  const rewardMarkers = pts
+    .filter((p) => Boolean(p.roleId))
+    .map((p) => {
+      const x = xAt(p.level - 1).toFixed(1);
+      const y = yAt(p.requiredXp).toFixed(1);
+      const rName = getRoleLabel(p.roleId);
+      return '<line x1="' + x + '" y1="' + padT + '" x2="' + x + '" y2="' + (padT + innerH) + '" stroke="#f59e0b" stroke-width="1.5" stroke-dasharray="4 3" />' +
+        '<circle cx="' + x + '" cy="' + y + '" r="5" fill="#f59e0b" stroke="#0b0e14" stroke-width="1.5"><title>Lv.' + p.level + ' (' + p.requiredXp.toLocaleString() + ' XP) / ' + esc(rName) + ' / 到達 ' + p.achievedUsers + '人</title></circle>' +
+        '<text x="' + x + '" y="' + (padT - 6) + '" text-anchor="middle" fill="#f59e0b" font-size="10" font-weight="700">Lv.' + p.level + '🎖️</text>';
+    }).join("");
+
+  let highestMarker = "";
+  if (curve.highestMemberLevel >= 1 && curve.highestMemberLevel <= pts.length) {
+    const hp = pts[curve.highestMemberLevel - 1];
+    const hx = xAt(hp.level - 1).toFixed(1);
+    const hy = yAt(hp.requiredXp).toFixed(1);
+    highestMarker =
+      '<circle cx="' + hx + '" cy="' + hy + '" r="4.5" fill="#22c55e" stroke="#0b0e14" stroke-width="1.5"><title>現在のサーバー最高: Lv.' + hp.level + ' (' + hp.requiredXp.toLocaleString() + ' XP〜)</title></circle>';
+  }
+
+  return '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto;max-height:220px;display:block;background:var(--bg);border:1px solid var(--border);border-radius:8px">' +
+    yTicks +
+    '<polygon points="' + areaCoords + '" fill="rgba(88,101,242,0.16)" />' +
+    '<polyline fill="none" stroke="#5865f2" stroke-width="2.5" points="' + lineCoords + '" />' +
+    rewardMarkers +
+    highestMarker +
+    xTicks +
+  '</svg>';
+}
+
 function renderCommunity() {
   const c = state.community;
   const memberSearchHtml = renderMemberSearchSection();
@@ -2738,14 +2829,56 @@ function renderCommunity() {
           guildChsForRank.map((ch) => '<option value="' + esc(ch.id) + '"' + (rc.notifyChannelId === ch.id ? " selected" : "") + '>#' + esc(ch.name) + '</option>').join("") +
         '</select>'
       : '<input id="rr-notify-ch" value="' + esc(rc.notifyChannelId || "") + '" placeholder="通知チャンネルID (任意)" style="width:170px" />';
+  const milestoneMap = new Map(
+    ((c.rankCurve && c.rankCurve.rewardMilestones) || []).map((m) => [m.level, m]),
+  );
   const rrRows = rc.roleRewards.length === 0
-    ? '<tr><td colspan="3" class="muted">レベル達成ロール報酬はまだ設定されていません</td></tr>'
-    : rc.roleRewards.map((r) => '<tr><td><strong>Lv.' + r.level + '</strong></td><td>' + esc(getRoleLabel(r.roleId)) + '</td><td><button class="danger" onclick="removeRankRoleReward(' + r.level + ')">削除</button></td></tr>').join("");
+    ? '<tr><td colspan="6" class="muted">レベル達成ロール報酬はまだ設定されていません</td></tr>'
+    : rc.roleRewards.map((r) => {
+        const ms = milestoneMap.get(r.level);
+        const reqXp = ms ? ms.requiredXp : calcRankXpForLevel(r.level);
+        const estMsgs = ms ? ms.estimatedMessages : Math.ceil(reqXp / 20);
+        const achieved = ms ? ms.achievedUsers : 0;
+        const titleTxt = ms ? ms.title : "-";
+        return '<tr>' +
+          '<td><strong>Lv.' + r.level + '</strong></td>' +
+          '<td>' + reqXp.toLocaleString() + ' XP <span class="muted">(約' + estMsgs.toLocaleString() + '発言)</span></td>' +
+          '<td class="muted">' + esc(titleTxt) + '</td>' +
+          '<td>' + esc(getRoleLabel(r.roleId)) + '</td>' +
+          '<td><span class="badge ok">' + achieved + '人到達</span></td>' +
+          '<td><button class="danger" onclick="removeRankRoleReward(' + r.level + ')">削除</button></td>' +
+        '</tr>';
+      }).join("");
+  const rankCurveSvgHtml = c.rankCurve ? buildRankCurveSvg(c.rankCurve) : "";
+  const simCur = calcRankLevelFromXp(rankSimXp);
+  const simTargetLvSafe = Math.max(1, Math.min(200, Math.floor(Number(rankSimTargetLv) || 10)));
+  const simTargetXp = calcRankXpForLevel(simTargetLvSafe);
+  const simRemainXp = Math.max(0, simTargetXp - Math.max(0, Number(rankSimXp) || 0));
+  const simDailySafe = Math.max(1, Math.floor(Number(rankSimDailyMsgs) || 15));
+  const simEstMsgs = Math.ceil(simRemainXp / 20);
+  const simEstDays = Math.ceil(simEstMsgs / simDailySafe);
+  const simNextReward = rc.roleRewards.find((r) => r.level > simCur.level);
+  const rankSimHtml =
+    '<div style="margin-top:12px;padding:12px;border:1px solid var(--border);border-radius:8px;background:var(--bg)">' +
+      '<div style="font-weight:700;font-size:0.9rem;margin-bottom:8px">🧮 XP・到達日数シミュレーター（1発言 = 平均 20 XP 換算）</div>' +
+      '<div class="row" style="margin-bottom:8px;flex-wrap:wrap">' +
+        '<label style="font-size:0.82rem">現在XP: <input type="number" min="0" value="' + rankSimXp + '" style="width:105px" oninput="rankSimXp=Math.max(0,Number(this.value)||0);render()" /></label>' +
+        '<label style="font-size:0.82rem">目標Lv: <input type="number" min="1" max="200" value="' + simTargetLvSafe + '" style="width:72px" oninput="rankSimTargetLv=Math.max(1,Math.min(200,Number(this.value)||1));render()" /></label>' +
+        '<label style="font-size:0.82rem">1日の発言数: <input type="number" min="1" max="500" value="' + simDailySafe + '" style="width:72px" oninput="rankSimDailyMsgs=Math.max(1,Number(this.value)||1);render()" /></label>' +
+        (simNextReward ? '<button type="button" onclick="rankSimTargetLv=' + simNextReward.level + ';render()">🎖️ 次の報酬 Lv.' + simNextReward.level + ' を目標に設定</button>' : '') +
+      '</div>' +
+      '<div class="grid" style="gap:8px">' +
+        '<div class="card" style="margin:0;padding:8px"><div class="kpi-label">現在レベル</div><div class="kpi" style="font-size:1.2rem">Lv.' + simCur.level + '</div><div class="bar-bg" style="margin-top:4px"><div class="bar-fill" style="width:' + simCur.progressPercent + '%"></div></div><div class="muted" style="font-size:0.74rem;margin-top:2px">次Lvまで ' + (simCur.nextLevelXp - simCur.currentLevelXp).toLocaleString() + ' XP</div></div>' +
+        '<div class="card" style="margin:0;padding:8px"><div class="kpi-label">目標 Lv.' + simTargetLvSafe + ' の必要XP</div><div class="kpi" style="font-size:1.2rem">' + simTargetXp.toLocaleString() + ' XP</div><div class="muted" style="font-size:0.74rem">残り ' + simRemainXp.toLocaleString() + ' XP</div></div>' +
+        '<div class="card" style="margin:0;padding:8px"><div class="kpi-label">目安発言数</div><div class="kpi" style="font-size:1.2rem">' + (simRemainXp === 0 ? "到達済み 🎉" : "約 " + simEstMsgs.toLocaleString() + " 回") + '</div><div class="muted" style="font-size:0.74rem">1日 ' + simDailySafe + ' 発言ペース</div></div>' +
+        '<div class="card" style="margin:0;padding:8px"><div class="kpi-label">到達予想日数</div><div class="kpi" style="font-size:1.2rem;color:var(--accent)">' + (simRemainXp === 0 ? "0 日" : "約 " + simEstDays.toLocaleString() + " 日") + '</div><div class="muted" style="font-size:0.74rem">' + (simNextReward ? "次の報酬: Lv." + simNextReward.level + " " + esc(getRoleLabel(simNextReward.roleId)) : "未獲得の報酬なし") + '</div></div>' +
+      '</div>' +
+    '</div>';
 
   return (
     memberSearchHtml +
     '<div class="card row"><strong>対象サーバー:</strong><select onchange="selectedGuildId=this.value;refreshAll()">' + opts + '</select><span class="muted">直近14日間 合計発言: ' + c.totalMessages14d.toLocaleString() + '件</span></div>' +
-    '<div class="card"><h2>🎖️ ロール報酬（レベル達成ロール / /rank）直接編集</h2>' +
+    '<div class="card"><h2>🎖️ ランク報酬（/rank）レベル曲線＆XPシミュレーター</h2>' +
       '<div class="row" style="margin-bottom:8px">' +
         '<input id="rr-level" type="number" min="1" max="200" placeholder="達成Lv (例: 5)" style="width:130px" />' +
         rrRolePicker +
@@ -2756,7 +2889,17 @@ function renderCommunity() {
         rrChPicker +
         '<button onclick="saveRankNotifyConfig()">💾 通知設定を保存</button>' +
       '</div>' +
-      '<table><thead><tr><th>達成レベル</th><th>付与ロール</th><th>操作</th></tr></thead><tbody>' + rrRows + '</tbody></table>' +
+      (rankCurveSvgHtml
+        ? '<div style="margin-bottom:10px">' +
+            '<div class="row" style="justify-content:space-between;font-size:0.8rem;margin-bottom:4px">' +
+              '<strong>📈 レベル別 必要XP曲線（Lv.1〜' + c.rankCurve.maxLevel + '）</strong>' +
+              '<span class="muted">青線: 累計必要XP ／ 🟡縦線: ロール報酬 ／ 🟢点: 最高到達 (Lv.' + c.rankCurve.highestMemberLevel + ')</span>' +
+            '</div>' +
+            rankCurveSvgHtml +
+          '</div>'
+        : '') +
+      '<table><thead><tr><th>達成レベル</th><th>必要XP（目安発言）</th><th>称号</th><th>付与ロール</th><th>到達人数</th><th>操作</th></tr></thead><tbody>' + rrRows + '</tbody></table>' +
+      rankSimHtml +
     '</div>' +
     '<div class="card"><h2>🎁 コイン・XP・レベル手動付与／調整（イベント景品配布）</h2>' +
       '<div class="row" style="margin-bottom:8px">' +

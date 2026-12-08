@@ -36,6 +36,7 @@ import {
 import type { ActiveTempVcSnapshot } from "../discord/tempVc.js";
 import {
   calculateLevelFromXp,
+  getRankTitleForLevel,
   xpRequiredForLevel,
 } from "../discord/rankSystem.js";
 import { getRegisteredSchedulers } from "../discord/schedulerRegistry.js";
@@ -664,6 +665,104 @@ function formatLocalDateKey(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
+export interface RankCurvePoint {
+  level: number;
+  requiredXp: number;
+  stepXp: number;
+  title: string;
+  roleId: string | null;
+  achievedUsers: number;
+  exactUsers: number;
+}
+
+export interface RankRewardMilestone {
+  level: number;
+  roleId: string;
+  requiredXp: number;
+  title: string;
+  achievedUsers: number;
+  estimatedMessages: number;
+}
+
+export interface RankCurveSummary {
+  maxLevel: number;
+  totalXpMembers: number;
+  highestMemberLevel: number;
+  points: RankCurvePoint[];
+  rewardMilestones: RankRewardMilestone[];
+}
+
+const AVG_MESSAGE_XP_ESTIMATE = 20;
+
+export function buildRankCurveSummary(
+  roleRewards: Array<{ level: number; roleId: string }>,
+  allXpUsers: Array<{ xp: number }>,
+  explicitMaxLevel?: number,
+): RankCurveSummary {
+  const userLevels = allXpUsers.map((u) => calculateLevelFromXp(u.xp).level);
+  const highestMemberLevel =
+    userLevels.length > 0 ? Math.max(...userLevels) : 0;
+  const highestRewardLevel =
+    roleRewards.length > 0 ? Math.max(...roleRewards.map((r) => r.level)) : 0;
+  const maxLevel = Math.min(
+    50,
+    Math.max(
+      10,
+      explicitMaxLevel ??
+        Math.max(20, highestRewardLevel + 2, highestMemberLevel + 2),
+    ),
+  );
+
+  const rewardMap = new Map<number, string>();
+  for (const r of roleRewards) {
+    if (r.level >= 1 && r.roleId) rewardMap.set(r.level, r.roleId);
+  }
+
+  const points: RankCurvePoint[] = [];
+  for (let lv = 1; lv <= maxLevel; lv += 1) {
+    const requiredXp = xpRequiredForLevel(lv);
+    const prevXp = lv > 1 ? xpRequiredForLevel(lv - 1) : 0;
+    let achievedUsers = 0;
+    let exactUsers = 0;
+    for (const ul of userLevels) {
+      if (ul >= lv) achievedUsers += 1;
+      if (ul === lv) exactUsers += 1;
+    }
+    points.push({
+      level: lv,
+      requiredXp,
+      stepXp: lv > 1 ? requiredXp - prevXp : 0,
+      title: getRankTitleForLevel(lv),
+      roleId: rewardMap.get(lv) ?? null,
+      achievedUsers,
+      exactUsers,
+    });
+  }
+
+  const rewardMilestones: RankRewardMilestone[] = [...roleRewards]
+    .sort((a, b) => a.level - b.level)
+    .map((r) => {
+      const requiredXp = xpRequiredForLevel(r.level);
+      const achievedUsers = userLevels.filter((ul) => ul >= r.level).length;
+      return {
+        level: r.level,
+        roleId: r.roleId,
+        requiredXp,
+        title: getRankTitleForLevel(r.level),
+        achievedUsers,
+        estimatedMessages: Math.ceil(requiredXp / AVG_MESSAGE_XP_ESTIMATE),
+      };
+    });
+
+  return {
+    maxLevel,
+    totalXpMembers: allXpUsers.length,
+    highestMemberLevel,
+    points,
+    rewardMilestones,
+  };
+}
+
 function buildCommunityResponse(
   guildIdParam: string | null,
   guildNames: Record<string, string>,
@@ -693,6 +792,7 @@ function buildCommunityResponse(
       topXp: [],
       knownUsers: [],
       rankConfig: null,
+      rankCurve: null,
       activity14d: [],
       totalMessages14d: 0,
     };
@@ -780,6 +880,8 @@ function buildCommunityResponse(
       .sort((a, b) => a.level - b.level),
   };
 
+  const rankCurve = buildRankCurveSummary(rankConfig.roleRewards, allXpUsers);
+
   return {
     guilds,
     selectedGuildId,
@@ -787,6 +889,7 @@ function buildCommunityResponse(
     topXp,
     knownUsers,
     rankConfig,
+    rankCurve,
     activity14d,
     totalMessages14d,
   };

@@ -46,6 +46,7 @@ import { runWithUsageUser } from "../src/usageContext.js";
 import {
   buildBirthdayCalendar,
   buildCommandTrends,
+  buildRankCurveSummary,
   buildSuggestionStats,
   startDashboardServer,
 } from "../src/web/dashboard.js";
@@ -773,6 +774,31 @@ describe("local web dashboard", () => {
       assert.deepEqual(rrNotifyData.rankConfig.roleRewards, [
         { level: 5, roleId: "role-notify" },
       ]);
+
+      // ランク曲線＆報酬マイルストーンの確認
+      const commWithCurve = (await (
+        await fetch(
+          `${running.url}/api/community?guildId=${encodeURIComponent(guildId)}`,
+          { headers: authHeaders },
+        )
+      ).json()) as {
+        rankCurve: {
+          maxLevel: number;
+          highestMemberLevel: number;
+          points: Array<{ level: number; requiredXp: number; roleId: string | null }>;
+          rewardMilestones: Array<{
+            level: number;
+            roleId: string;
+            requiredXp: number;
+            achievedUsers: number;
+          }>;
+        };
+      };
+      assert.ok(commWithCurve.rankCurve.maxLevel >= 20);
+      assert.equal(commWithCurve.rankCurve.points[4]?.level, 5);
+      assert.equal(commWithCurve.rankCurve.points[4]?.requiredXp, 700);
+      assert.equal(commWithCurve.rankCurve.points[4]?.roleId, "role-notify");
+      assert.equal(commWithCurve.rankCurve.rewardMilestones[0]?.achievedUsers, 1);
 
       const rrRemoveRes = await fetch(`${running.url}/api/community/rank-rewards`, {
         method: "POST",
@@ -2563,6 +2589,29 @@ describe("local web dashboard", () => {
     assert.equal(tr.risingTop[1]?.status, "new");
     assert.equal(tr.fallingTop[0]?.feature, "/oldcmd");
     assert.equal(tr.fallingTop[0]?.delta, -5);
+  });
+
+  it("buildRankCurveSummary がレベル曲線・報酬マイルストーン・到達人数を算出できる", () => {
+    const curve = buildRankCurveSummary(
+      [
+        { level: 5, roleId: "role-lv5" },
+        { level: 10, roleId: "role-lv10" },
+      ],
+      [{ xp: 0 }, { xp: 750 }, { xp: 2800 }],
+      12,
+    );
+    assert.equal(curve.maxLevel, 12);
+    assert.equal(curve.totalXpMembers, 3);
+    assert.equal(curve.highestMemberLevel, 10);
+    assert.equal(curve.points[0]?.requiredXp, 0);
+    assert.equal(curve.points[1]?.requiredXp, 100);
+    assert.equal(curve.points[4]?.requiredXp, 700);
+    assert.equal(curve.points[4]?.roleId, "role-lv5");
+    assert.equal(curve.points[4]?.achievedUsers, 2);
+    assert.equal(curve.rewardMilestones.length, 2);
+    assert.equal(curve.rewardMilestones[0]?.achievedUsers, 2);
+    assert.equal(curve.rewardMilestones[1]?.requiredXp, 2700);
+    assert.equal(curve.rewardMilestones[1]?.achievedUsers, 1);
   });
 
   it("DASHBOARD_HTML 内のインライン <script> に JavaScript 構文エラーがない", () => {

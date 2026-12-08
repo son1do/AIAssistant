@@ -348,7 +348,17 @@ function esc(s) {
 function getChannelLabel(channelId) {
   const list = state.overview?.textChannels || [];
   const found = list.find((c) => c.id === channelId);
-  return found ? found.guildName + " / #" + found.name : channelId;
+  if (found) return found.guildName + " / #" + found.name;
+  const vList = state.overview?.voiceChannels || [];
+  const vFound = vList.find((c) => c.id === channelId);
+  if (vFound) return vFound.guildName + " / 🔊 " + vFound.name;
+  return channelId;
+}
+
+function formatChannelDisplay(channelId) {
+  const label = getChannelLabel(channelId);
+  if (label === channelId) return '<code>' + esc(channelId) + '</code>';
+  return esc(label) + ' <span class="muted">(<code>' + esc(channelId) + '</code>)</span>';
 }
 
 function buildChannelPicker(id, placeholder, selectedId = "") {
@@ -2457,7 +2467,7 @@ function renderAiSettings() {
   const a = state.ai;
   const chRows = a.channels.length === 0
     ? '<tr><td colspan="6" class="muted">カスタム設定のあるチャンネルはありません</td></tr>'
-    : a.channels.map((c) => '<tr><td><code>' + esc(c.channelId) + '</code></td><td>' + esc(c.model || "既定") + '</td><td>' + esc(c.persona || "既定") + '</td><td>' + esc(c.thinkingLevel || "既定") + '</td><td>' + esc(c.translateBridge || "-") + '</td><td>' + esc(c.stickyTitle || "-") + '</td></tr>').join("");
+    : a.channels.map((c) => '<tr><td>' + formatChannelDisplay(c.channelId) + '</td><td>' + esc(c.model || "既定") + '</td><td>' + esc(c.persona || "既定") + '</td><td>' + esc(c.thinkingLevel || "既定") + '</td><td>' + esc(c.translateBridge || "-") + '</td><td>' + esc(c.stickyTitle || "-") + '</td></tr>').join("");
   const memChannels = [...new Set(a.memories.map((m) => m.channelId))];
   const mq = memQuery.trim().toLowerCase();
   const filteredMems = a.memories.filter((m) =>
@@ -2503,7 +2513,7 @@ function renderAiSettings() {
       }).join("");
   const histRows = (a.conversations || []).length === 0
     ? '<tr><td colspan="3" class="muted">保持中の会話履歴はありません</td></tr>'
-    : a.conversations.map((h) => '<tr><td><code>' + esc(h.channelId) + '</code></td><td>' + h.messageCount + ' 件</td><td><button class="danger" onclick="clearChannelHistory(\\'' + esc(h.channelId) + '\\')">履歴リセット</button></td></tr>').join("");
+    : a.conversations.map((h) => '<tr><td>' + formatChannelDisplay(h.channelId) + '</td><td>' + h.messageCount + ' 件</td><td><button class="danger" onclick="clearChannelHistory(\\'' + esc(h.channelId) + '\\')">履歴リセット</button></td></tr>').join("");
   const presetOpts = (a.personaPresets || [])
     .map((p) => '<option value="' + esc(p.key) + '">' + esc(p.label) + '</option>')
     .join("");
@@ -2730,7 +2740,7 @@ function renderGuildAdmin() {
           mxCell(x, "audit", Boolean(x.auditLogChannelId), x.auditLogChannelId ? "ログ先: " + getChannelLabel(x.auditLogChannelId) : "クリックして監査ログを有効化") +
           mxCell(x, "welcome", Boolean(x.welcomeChannelId), x.welcomeChannelId ? "通知先: " + getChannelLabel(x.welcomeChannelId) : "クリックしてウェルカムを有効化") +
           mxCell(x, "ticket", x.ticketEnabled, "問い合わせチケット機能") +
-          mxCell(x, "tempvc", Boolean(x.tempVcLobbyId), x.tempVcLobbyId ? "ロビーVC: " + x.tempVcLobbyId : "クリックして TempVC ロビーを設定") +
+          mxCell(x, "tempvc", Boolean(x.tempVcLobbyId), x.tempVcLobbyId ? "ロビーVC: " + getChannelLabel(x.tempVcLobbyId) : "クリックして TempVC ロビーを設定") +
         '</tr>';
       }).join("");
 

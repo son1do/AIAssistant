@@ -117,6 +117,31 @@ describe("local web dashboard", () => {
         { method: "DELETE", headers: authHeaders },
       );
       assert.equal(delRes.status, 200);
+
+      // 8) SSE (/api/events) で状態変更時にリアルタイム update イベントが配信される
+      const sseController = new AbortController();
+      const sseRes = await fetch(`${running.url}/api/events`, {
+        headers: authHeaders,
+        signal: sseController.signal,
+      });
+      assert.equal(sseRes.status, 200);
+      assert.match(sseRes.headers.get("content-type") ?? "", /text\/event-stream/);
+
+      const reader = sseRes.body?.getReader();
+      assert.ok(reader);
+      const decoder = new TextDecoder();
+
+      // 初回 connected イベントを受信
+      const firstChunk = await reader.read();
+      assert.match(decoder.decode(firstChunk.value), /event: connected/);
+
+      // サーキットブレーカーへ変更を起こすと update イベントが飛んでくる
+      externalApiBreaker.recordFailure("weather-alert", new Error("503"));
+      const updateChunk = await reader.read();
+      assert.match(decoder.decode(updateChunk.value), /event: update/);
+
+      sseController.abort();
+      await reader.cancel().catch(() => {});
     } finally {
       await running.close();
       removeGuildPet(guildId);

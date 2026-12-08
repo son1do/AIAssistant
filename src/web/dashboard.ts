@@ -39,6 +39,7 @@ import {
   removeWatchSubscription,
   setUsageBudgetConfig,
 } from "../state.js";
+import { subscribeStateChange } from "../state/persistence.js";
 
 const USD_TO_JPY = 150;
 const MAX_BODY_BYTES = 64 * 1024;
@@ -306,6 +307,7 @@ const DASHBOARD_HTML = `<!doctype html>
 <header>
   <h1>🤖 Discord Gemini Bot 管理ダッシュボード</h1>
   <div class="row">
+    <span id="live-badge" class="badge ok">🟢 自動更新 接続中...</span>
     <span id="status-line" class="muted">読み込み中...</span>
     <button onclick="refreshAll()">🔄 更新</button>
   </div>
@@ -462,20 +464,125 @@ function render() {
 }
 
 refreshAll();
+
+// Server-Sent Events (SSE) で変更を検知したら自動更新
+let sseConnected = false;
+let pendingRefreshAfterEdit = false;
+
+function scheduleAutoRefresh() {
+  const activeEl = document.activeElement;
+  if (activeEl && activeEl.id === "budget-input") {
+    pendingRefreshAfterEdit = true;
+    return;
+  }
+  refreshAll();
+}
+
+document.addEventListener("focusout", (ev) => {
+  if (pendingRefreshAfterEdit && ev.target && ev.target.id === "budget-input") {
+    pendingRefreshAfterEdit = false;
+    refreshAll();
+  }
+});
+
+function connectEvents() {
+  const badge = document.getElementById("live-badge");
+  const url = token ? "/api/events?token=" + encodeURIComponent(token) : "/api/events";
+  const es = new EventSource(url);
+  es.onopen = () => {
+    sseConnected = true;
+    if (badge) {
+      badge.className = "badge ok";
+      badge.textContent = "🟢 自動更新 ON";
+    }
+  };
+  es.addEventListener("update", () => {
+    scheduleAutoRefresh();
+  });
+  es.onerror = () => {
+    sseConnected = false;
+    if (badge) {
+      badge.className = "badge open";
+      badge.textContent = "🟠 再接続中...";
+    }
+  };
+}
+
+connectEvents();
+setInterval(() => {
+  if (!sseConnected && document.visibilityState === "visible") {
+    scheduleAutoRefresh();
+  }
+}, 15000);
 </script>
 </body>
 </html>`;
 
+export interface DashboardServerHandle {
+  server: http.Server;
+  dispose(): void;
+}
+
 export function createDashboardServer(
   options: Omit<DashboardOptions, "port" | "host">,
-): http.Server {
-  return http.createServer(async (req, res) => {
+): DashboardServerHandle {
+  const sseClients = new Set<ServerResponse>();
+  let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  let pendingReason = "state";
+
+  const broadcastUpdate = (reason: string) => {
+    pendingReason = reason;
+    if (debounceTimer) return;
+    debounceTimer = setTimeout(() => {
+      debounceTimer = null;
+      const payload = `event: update\ndata: ${JSON.stringify({ reason: pendingReason, ts: Date.now() })}\n\n`;
+      for (const clientRes of [...sseClients]) {
+        try {
+          clientRes.write(payload);
+        } catch {
+          sseClients.delete(clientRes);
+        }
+      }
+    }, 200);
+    debounceTimer.unref();
+  };
+
+  const unsubState = subscribeStateChange(() => broadcastUpdate("state"));
+  const unsubBreaker = externalApiBreaker.subscribe(() =>
+    broadcastUpdate("circuit-breaker"),
+  );
+  const keepAliveTimer = setInterval(() => {
+    for (const clientRes of [...sseClients]) {
+      try {
+        clientRes.write(": keepalive\n\n");
+      } catch {
+        sseClients.delete(clientRes);
+      }
+    }
+  }, 25_000);
+  keepAliveTimer.unref();
+
+  const server = http.createServer(async (req, res) => {
     try {
       const method = req.method ?? "GET";
       const url = new URL(req.url ?? "/", "http://127.0.0.1");
 
       if (url.pathname.startsWith("/api/") && !checkAuth(req, url, options.token)) {
         sendJson(res, 401, { error: "Unauthorized" });
+        return;
+      }
+
+      if (method === "GET" && url.pathname === "/api/events") {
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache, no-transform",
+          Connection: "keep-alive",
+        });
+        res.write(`event: connected\ndata: ${JSON.stringify({ ts: Date.now() })}\n\n`);
+        sseClients.add(res);
+        req.on("close", () => {
+          sseClients.delete(res);
+        });
         return;
       }
 
@@ -574,13 +681,33 @@ export function createDashboardServer(
       });
     }
   });
+
+  const dispose = () => {
+    unsubState();
+    unsubBreaker();
+    clearInterval(keepAliveTimer);
+    if (debounceTimer) {
+      clearTimeout(debounceTimer);
+      debounceTimer = null;
+    }
+    for (const clientRes of [...sseClients]) {
+      try {
+        clientRes.end();
+      } catch {
+        // ignore
+      }
+    }
+    sseClients.clear();
+  };
+
+  return { server, dispose };
 }
 
 export async function startDashboardServer(
   options: DashboardOptions,
 ): Promise<RunningDashboardServer> {
   const host = options.host ?? "127.0.0.1";
-  const server = createDashboardServer({
+  const { server, dispose } = createDashboardServer({
     token: options.token,
     getClientStats: options.getClientStats,
   });
@@ -604,6 +731,7 @@ export async function startDashboardServer(
     port: boundPort,
     close: () =>
       new Promise<void>((resolve) => {
+        dispose();
         server.close(() => resolve());
       }),
   };

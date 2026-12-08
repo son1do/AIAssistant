@@ -46,6 +46,24 @@ function normalizeErrorMessage(error: unknown): string {
  */
 export class CircuitBreakerRegistry {
   private readonly entries = new Map<string, InternalCircuitEntry>();
+  private readonly listeners = new Set<(key?: string) => void>();
+
+  subscribe(listener: (key?: string) => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private emitChange(key?: string): void {
+    for (const listener of this.listeners) {
+      try {
+        listener(key);
+      } catch {
+        // ignore
+      }
+    }
+  }
 
   private getOrCreate(
     key: string,
@@ -107,6 +125,7 @@ export class CircuitBreakerRegistry {
     entry.lastSucceededAtMs = nowMs;
     if (wasFailing) {
       console.log(`[CircuitBreaker:${key}] 外部APIが復旧したため通常間隔へ復帰しました。`);
+      this.emitChange(key);
     }
     return wasFailing;
   }
@@ -132,6 +151,7 @@ export class CircuitBreakerRegistry {
 
     const { failureThreshold, baseBackoffMs, maxBackoffMs } = entry.options;
     if (entry.consecutiveFailures < failureThreshold) {
+      this.emitChange(key);
       return {
         opened: false,
         backoffMs: 0,
@@ -148,6 +168,7 @@ export class CircuitBreakerRegistry {
     console.warn(
       `[CircuitBreaker:${key}] 連続失敗 ${entry.consecutiveFailures} 回のため ${backoffMin} 分間ポーリングをバックオフします (${entry.lastErrorMessage})`,
     );
+    this.emitChange(key);
 
     return {
       opened: true,
@@ -186,6 +207,7 @@ export class CircuitBreakerRegistry {
     } else {
       this.entries.clear();
     }
+    this.emitChange(key);
   }
 }
 

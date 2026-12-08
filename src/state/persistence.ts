@@ -289,8 +289,24 @@ export function registerStateSlice(slice: StateSlice): void {
   registeredSlices.push(slice);
 }
 
+const stateChangeListeners = new Set<() => void>();
+
+export function subscribeStateChange(listener: () => void): () => void {
+  stateChangeListeners.add(listener);
+  return () => {
+    stateChangeListeners.delete(listener);
+  };
+}
+
 export function persistState(): void {
   mainPersister.schedule();
+  for (const listener of stateChangeListeners) {
+    try {
+      listener();
+    } catch {
+      // 購読者側の例外で永続化を妨げない
+    }
+  }
 }
 
 export function flushPersistStateAsync(): Promise<void> {

@@ -1349,7 +1349,7 @@ async function saveRankRoleReward() {
   const guildId = state.community?.selectedGuildId || "";
   const level = Number(document.getElementById("rr-level")?.value || "0");
   const roleId = document.getElementById("rr-role")?.value?.trim() || "";
-  if (!guildId || !Number.isFinite(level) || level < 1 || level > 200 || !roleId) {
+  if (!guildId || !Number.isFinite(level) || level < 1 || level > 500 || !roleId) {
     alert("達成レベル (1〜200) と付与するロールを選択してください");
     return;
   }
@@ -2986,7 +2986,7 @@ function calcRankXpForLevel(level) {
 function calcRankLevelFromXp(xp) {
   const safe = Math.max(0, Math.floor(Number(xp) || 0));
   let lv = 1;
-  while (calcRankXpForLevel(lv + 1) <= safe && lv < 200) lv += 1;
+  while (calcRankXpForLevel(lv + 1) <= safe && lv < 500) lv += 1;
   const floor = calcRankXpForLevel(lv);
   const next = calcRankXpForLevel(lv + 1);
   const span = Math.max(1, next - floor);
@@ -3140,7 +3140,7 @@ function renderCommunity() {
       }).join("");
   const rankCurveSvgHtml = c.rankCurve ? buildRankCurveSvg(c.rankCurve) : "";
   const simCur = calcRankLevelFromXp(rankSimXp);
-  const simTargetLvSafe = Math.max(1, Math.min(200, Math.floor(Number(rankSimTargetLv) || 10)));
+  const simTargetLvSafe = Math.max(1, Math.min(500, Math.floor(Number(rankSimTargetLv) || 10)));
   const simTargetXp = calcRankXpForLevel(simTargetLvSafe);
   const simRemainXp = Math.max(0, simTargetXp - Math.max(0, Number(rankSimXp) || 0));
   const simDailySafe = Math.max(1, Math.floor(Number(rankSimDailyMsgs) || 15));
@@ -3152,7 +3152,7 @@ function renderCommunity() {
       '<div style="font-weight:700;font-size:0.9rem;margin-bottom:8px">🧮 XP・到達日数シミュレーター（1発言 = 平均 20 XP 換算）</div>' +
       '<div class="row" style="margin-bottom:8px;flex-wrap:wrap">' +
         '<label style="font-size:0.82rem">現在XP: <input type="number" min="0" value="' + rankSimXp + '" style="width:105px" oninput="rankSimXp=Math.max(0,Number(this.value)||0);render()" /></label>' +
-        '<label style="font-size:0.82rem">目標Lv: <input type="number" min="1" max="200" value="' + simTargetLvSafe + '" style="width:72px" oninput="rankSimTargetLv=Math.max(1,Math.min(200,Number(this.value)||1));render()" /></label>' +
+        '<label style="font-size:0.82rem">目標Lv: <input type="number" min="1" max="500" value="' + simTargetLvSafe + '" style="width:72px" oninput="rankSimTargetLv=Math.max(1,Math.min(500,Number(this.value)||1));render()" /></label>' +
         '<label style="font-size:0.82rem">1日の発言数: <input type="number" min="1" max="500" value="' + simDailySafe + '" style="width:72px" oninput="rankSimDailyMsgs=Math.max(1,Number(this.value)||1);render()" /></label>' +
         (simNextReward ? '<button type="button" onclick="rankSimTargetLv=' + simNextReward.level + ';render()">🎖️ 次の報酬 Lv.' + simNextReward.level + ' を目標に設定</button>' : '') +
       '</div>' +
@@ -3169,7 +3169,7 @@ function renderCommunity() {
     '<div class="card row"><strong>対象サーバー:</strong><select onchange="selectedGuildId=this.value;refreshAll()">' + opts + '</select><span class="muted">直近14日間 合計発言: ' + c.totalMessages14d.toLocaleString() + '件</span></div>' +
     '<div class="card"><h2>🎖️ ランク報酬（/rank）レベル曲線＆XPシミュレーター</h2>' +
       '<div class="row" style="margin-bottom:8px">' +
-        '<input id="rr-level" type="number" min="1" max="200" placeholder="達成Lv (例: 5)" style="width:130px" />' +
+        '<input id="rr-level" type="number" min="1" max="500" placeholder="達成Lv (例: 5)" style="width:130px" />' +
         rrRolePicker +
         '<button onclick="saveRankRoleReward()">＋ ロール報酬を追加／更新</button>' +
       '</div>' +
@@ -3199,7 +3199,7 @@ function renderCommunity() {
       '<div class="row" style="margin-bottom:8px">' +
         '<input id="adj-coin" type="number" placeholder="コイン増減 (例: 500 / -100)" style="width:190px" />' +
         '<input id="adj-xp" type="number" placeholder="XP増減 (例: 300 / -50)" style="width:175px" />' +
-        '<input id="adj-level" type="number" min="1" max="200" placeholder="レベル直接指定 (任意)" style="width:165px" />' +
+        '<input id="adj-level" type="number" min="1" max="500" placeholder="レベル直接指定 (任意)" style="width:165px" />' +
         '<button type="button" onclick="quickFillAdjust(\\'adj-coin\\',100)">+100 C</button>' +
         '<button type="button" onclick="quickFillAdjust(\\'adj-coin\\',500)">+500 C</button>' +
         '<button type="button" onclick="quickFillAdjust(\\'adj-xp\\',100)">+100 XP</button>' +

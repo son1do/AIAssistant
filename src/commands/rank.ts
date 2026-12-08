@@ -9,6 +9,7 @@ import {
 import {
   buildRankCardEmbed,
   getRankTitleForLevel,
+  MAX_RANK_LEVEL,
   RANK_TITLES,
 } from "../discord/rankSystem.js";
 import { resolveManageableRoleForCommand } from "../discord/roleGuard.js";
@@ -71,9 +72,9 @@ export const rankCommand: SlashCommand = {
         .addIntegerOption((opt) =>
           opt
             .setName("level")
-            .setDescription("解放レベル（2〜100）")
+            .setDescription(`解放レベル（2〜${MAX_RANK_LEVEL}）`)
             .setMinValue(2)
-            .setMaxValue(100)
+            .setMaxValue(MAX_RANK_LEVEL)
             .setRequired(true),
         )
         .addRoleOption((opt) =>
@@ -90,9 +91,9 @@ export const rankCommand: SlashCommand = {
         .addIntegerOption((opt) =>
           opt
             .setName("level")
-            .setDescription("解除するレベル")
+            .setDescription(`解除するレベル（2〜${MAX_RANK_LEVEL}）`)
             .setMinValue(2)
-            .setMaxValue(100)
+            .setMaxValue(MAX_RANK_LEVEL)
             .setRequired(true),
         ),
     ),

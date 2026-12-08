@@ -39,7 +39,15 @@ export function pruneRankCooldowns(now = Date.now()): number {
   return removed;
 }
 
+export const MAX_RANK_LEVEL = 500;
+
 export const RANK_TITLES: Array<{ minLevel: number; title: string }> = [
+  { minLevel: 500, title: "✨ 宇宙の絶対神" },
+  { minLevel: 300, title: "☀️ 天界の創造主" },
+  { minLevel: 200, title: "🐉 龍神クラス" },
+  { minLevel: 150, title: "💎 永遠の超越者" },
+  { minLevel: 100, title: "🏆 世紀の英雄" },
+  { minLevel: 75, title: "🌠 星界の覇者" },
   { minLevel: 50, title: "🌌 神話級マスター" },
   { minLevel: 30, title: "🌟 レジェンド" },
   { minLevel: 20, title: "👑 サーバーの賢者" },

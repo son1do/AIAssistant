@@ -5,6 +5,7 @@ import {
   buildXpProgressBar,
   calculateLevelFromXp,
   getRankTitleForLevel,
+  MAX_RANK_LEVEL,
   xpRequiredForLevel,
 } from "../src/discord/rankSystem.js";
 import {
@@ -38,6 +39,14 @@ describe("rankSystem", () => {
     assert.match(getRankTitleForLevel(1), /ルーキー/);
     assert.match(getRankTitleForLevel(5), /常連/);
     assert.match(getRankTitleForLevel(50), /神話級マスター/);
+    assert.match(getRankTitleForLevel(75), /星界の覇者/);
+    assert.match(getRankTitleForLevel(100), /世紀の英雄/);
+    assert.match(getRankTitleForLevel(150), /永遠の超越者/);
+    assert.match(getRankTitleForLevel(200), /龍神クラス/);
+    assert.match(getRankTitleForLevel(300), /天界の創造主/);
+    assert.match(getRankTitleForLevel(500), /宇宙の絶対神/);
+    assert.equal(MAX_RANK_LEVEL, 500);
+    assert.equal(calculateLevelFromXp(xpRequiredForLevel(500)).level, 500);
 
     assert.match(buildXpProgressBar(0.5, 10), /█████░░░░░.*50%/);
   });

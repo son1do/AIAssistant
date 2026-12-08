@@ -37,6 +37,7 @@ import type { ActiveTempVcSnapshot } from "../discord/tempVc.js";
 import {
   calculateLevelFromXp,
   getRankTitleForLevel,
+  MAX_RANK_LEVEL,
   xpRequiredForLevel,
 } from "../discord/rankSystem.js";
 import {
@@ -787,7 +788,7 @@ export function buildRankCurveSummary(
   const highestRewardLevel =
     roleRewards.length > 0 ? Math.max(...roleRewards.map((r) => r.level)) : 0;
   const maxLevel = Math.min(
-    50,
+    MAX_RANK_LEVEL,
     Math.max(
       10,
       explicitMaxLevel ??
@@ -3562,9 +3563,11 @@ export function createDashboardServer(
             : null;
         if (
           rawSetLevel !== null &&
-          (!Number.isFinite(rawSetLevel) || rawSetLevel < 1 || rawSetLevel > 200)
+          (!Number.isFinite(rawSetLevel) || rawSetLevel < 1 || rawSetLevel > MAX_RANK_LEVEL)
         ) {
-          sendJson(res, 400, { error: "setLevel must be an integer between 1 and 200" });
+          sendJson(res, 400, {
+            error: `setLevel must be an integer between 1 and ${MAX_RANK_LEVEL}`,
+          });
           return;
         }
         if (coinDelta === 0 && xpDelta === 0 && rawSetLevel === null) {
@@ -3687,8 +3690,10 @@ export function createDashboardServer(
 
         if (body.action === "remove") {
           const level = Math.trunc(Number(body.level));
-          if (!Number.isFinite(level) || level < 1 || level > 200) {
-            sendJson(res, 400, { error: "valid level (1-200) is required" });
+          if (!Number.isFinite(level) || level < 1 || level > MAX_RANK_LEVEL) {
+            sendJson(res, 400, {
+              error: `valid level (1-${MAX_RANK_LEVEL}) is required`,
+            });
             return;
           }
           delete nextRewards[level];
@@ -3705,9 +3710,9 @@ export function createDashboardServer(
           // upsert
           const level = Math.trunc(Number(body.level));
           const roleId = body.roleId?.trim();
-          if (!Number.isFinite(level) || level < 1 || level > 200 || !roleId) {
+          if (!Number.isFinite(level) || level < 1 || level > MAX_RANK_LEVEL || !roleId) {
             sendJson(res, 400, {
-              error: "level (1-200) and roleId are required",
+              error: `level (1-${MAX_RANK_LEVEL}) and roleId are required`,
             });
             return;
           }

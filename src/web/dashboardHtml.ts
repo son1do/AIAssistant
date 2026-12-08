@@ -997,6 +997,55 @@ async function submitRolePanel() {
   }
 }
 
+function loadTicketFormForGuild() {
+  const guildId = document.getElementById("tk-guild")?.value?.trim() || "";
+  const g = (state.guildadmin?.guilds || []).find((x) => x.guildId === guildId);
+  const roleEl = document.getElementById("tk-role");
+  const chEl = document.getElementById("tk-log-ch");
+  if (roleEl) roleEl.value = g?.ticketSupportRoleId || "";
+  if (chEl) chEl.value = g?.ticketLogChannelId || "";
+}
+
+async function saveTicketDirect(enabled) {
+  const guildId = document.getElementById("tk-guild")?.value?.trim() || "";
+  if (!guildId) { alert("対象サーバーを選択してください"); return; }
+  const supportRoleId = document.getElementById("tk-role")?.value?.trim() || null;
+  const logChannelId = document.getElementById("tk-log-ch")?.value?.trim() || null;
+  await api("/api/guild-admin/ticket", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ guildId, enabled, supportRoleId, logChannelId }),
+  });
+  await refreshAll();
+}
+
+function loadTempVcFormForGuild() {
+  const guildId = document.getElementById("tvc-guild")?.value?.trim() || "";
+  const g = (state.guildadmin?.guilds || []).find((x) => x.guildId === guildId);
+  const lobbyEl = document.getElementById("tvc-lobby");
+  const tplEl = document.getElementById("tvc-tpl");
+  const limEl = document.getElementById("tvc-limit");
+  if (lobbyEl) lobbyEl.value = g?.tempVcLobbyId || "";
+  if (tplEl) tplEl.value = g?.tempVcNameTemplate || "🔊 {user} の部屋";
+  if (limEl) limEl.value = g?.tempVcUserLimit ? String(g.tempVcUserLimit) : "";
+}
+
+async function saveTempVcDirect(enabled) {
+  const guildId = document.getElementById("tvc-guild")?.value?.trim() || "";
+  if (!guildId) { alert("対象サーバーを選択してください"); return; }
+  const lobbyChannelId = document.getElementById("tvc-lobby")?.value?.trim() || "";
+  if (enabled && !lobbyChannelId) { alert("ロビーボイスチャンネルを選択または入力してください"); return; }
+  const nameTemplate = document.getElementById("tvc-tpl")?.value?.trim() || "🔊 {user} の部屋";
+  const limitRaw = document.getElementById("tvc-limit")?.value?.trim() || "";
+  const userLimit = limitRaw ? Number(limitRaw) : null;
+  await api("/api/guild-admin/tempvc", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ guildId, enabled, lobbyChannelId, nameTemplate, userLimit }),
+  });
+  await refreshAll();
+}
+
 async function savePresence(mode) {
   const kind = document.getElementById("presence-kind")?.value || "playing";
   const text = document.getElementById("presence-text")?.value?.trim() || "";
@@ -2353,12 +2402,17 @@ function renderGuildAdmin() {
     const p = matrixPendingEnable;
     const featName = p.feature === "audit" ? "監査ログ (Audit)" : p.feature === "welcome" ? "ウェルカム (Welcome)" : "TempVC ロビー";
     const guildChs = (state.overview?.textChannels || []).filter((c) => c.guildId === p.guildId);
+    const guildVcs = (state.overview?.voiceChannels || []).filter((c) => c.guildId === p.guildId);
     const chInput =
-      p.feature !== "tempvc" && guildChs.length > 0
+      p.feature === "tempvc" && guildVcs.length > 0
         ? '<select id="matrix-ch-input" style="min-width:220px">' +
-            guildChs.map((c) => '<option value="' + esc(c.id) + '">#' + esc(c.name) + '</option>').join("") +
+            guildVcs.map((c) => '<option value="' + esc(c.id) + '">🔊 ' + esc(c.name) + '</option>').join("") +
           '</select>'
-        : '<input id="matrix-ch-input" style="min-width:220px" placeholder="' + (p.feature === "tempvc" ? "ロビーボイスチャンネルID" : "送信先チャンネルID") + '" />';
+        : p.feature !== "tempvc" && guildChs.length > 0
+          ? '<select id="matrix-ch-input" style="min-width:220px">' +
+              guildChs.map((c) => '<option value="' + esc(c.id) + '">#' + esc(c.name) + '</option>').join("") +
+            '</select>'
+          : '<input id="matrix-ch-input" style="min-width:220px" placeholder="' + (p.feature === "tempvc" ? "ロビーボイスチャンネルID" : "送信先チャンネルID") + '" />';
     pendingMatrixBar =
       '<div class="row" style="margin-top:10px;padding:10px;border-radius:8px;background:var(--card2);border:1px solid var(--accent)">' +
         '<strong>🔧 ' + esc(p.guildName) + ' — ' + featName + ' を有効化:</strong>' +
@@ -2436,6 +2490,13 @@ function renderGuildAdmin() {
   const rpPreviewButtons = rolePanelDraft.items.map((x) =>
     '<span style="display:inline-block;padding:4px 10px;border-radius:5px;background:#4e5058;color:#fff;font-size:0.78rem;font-weight:600">' + esc(x.label) + '</span>'
   ).join(" ");
+  const voiceList = state.overview?.voiceChannels || [];
+  const tvcLobbyPicker =
+    voiceList.length > 0
+      ? '<select id="tvc-lobby" style="min-width:210px"><option value="">ロビーVCを選択...</option>' +
+          voiceList.map((v) => '<option value="' + esc(v.id) + '">' + esc(v.guildName) + ' / 🔊 ' + esc(v.name) + '</option>').join("") +
+        '</select>'
+      : '<input id="tvc-lobby" placeholder="ロビーボイスチャンネルID" style="min-width:190px" />';
   const rpPreviewHtml =
     '<div class="embed-preview" style="border-left-color:#5865f2">' +
       '<div class="embed-preview-title">🎭 ' + esc(rolePanelDraft.title || "ロールパネルタイトル") + '</div>' +
@@ -2467,6 +2528,16 @@ function renderGuildAdmin() {
         '<div class="row" style="margin-bottom:8px"><select id="wel-guild">' + guildOpts + '</select>' + buildChannelPicker("wel-ch", "通知チャンネル") + '</div>' +
         '<div class="row" style="margin-bottom:6px"><input id="wel-join" style="flex:1" placeholder="参加メッセージ ({user} {server} {memberCount})" /></div>' +
         '<div class="row"><input id="wel-leave" style="flex:1" placeholder="退出メッセージ (任意)" /><label><input id="wel-send-leave" type="checkbox" /> 退出通知</label><button onclick="saveWelcomeDirect(true)">💾 保存</button><button class="danger" onclick="saveWelcomeDirect(false)">OFF</button></div>' +
+      '</div>' +
+    '</div>' +
+    '<div class="grid-2">' +
+      '<div class="card"><h2>🎫 チケット (/ticket) 直接編集</h2>' +
+        '<div class="row" style="margin-bottom:8px"><select id="tk-guild" onchange="loadTicketFormForGuild()">' + guildOpts + '</select>' + buildRolePicker("tk-role") + '</div>' +
+        '<div class="row">' + buildChannelPicker("tk-log-ch", "ログチャンネル (任意)") + '<button onclick="saveTicketDirect(true)">💾 保存</button><button class="danger" onclick="saveTicketDirect(false)">OFF</button></div>' +
+      '</div>' +
+      '<div class="card"><h2>🔊 TempVC (/tempvc) 直接編集</h2>' +
+        '<div class="row" style="margin-bottom:8px"><select id="tvc-guild" onchange="loadTempVcFormForGuild()">' + guildOpts + '</select>' + tvcLobbyPicker + '</div>' +
+        '<div class="row"><input id="tvc-tpl" value="🔊 {user} の部屋" placeholder="VC名テンプレート ({user})" style="flex:1;min-width:160px" /><input id="tvc-limit" type="number" min="0" max="99" placeholder="上限 (0=無制限)" style="width:120px" /><button onclick="saveTempVcDirect(true)">💾 保存</button><button class="danger" onclick="saveTempVcDirect(false)">OFF</button></div>' +
       '</div>' +
     '</div>' +
     '<div class="card"><h2>🎭 ロールパネル（ボタン式ロール付与）ビルダー</h2>' +
@@ -2610,7 +2681,7 @@ refreshAll();
 let sseConnected = false;
 let pendingRefreshAfterEdit = false;
 
-const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "mem-search", "mem-edit-text", "mem-copy-ch", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "bd-uid", "bd-name", "bd-m", "bd-d", "cd-title", "cd-date", "cd-hour", "rem-msg", "rem-at", "dig-time", "dig-topic", "sched-edit-at", "sched-edit-content", "sched-edit-title", "sched-edit-desc", "rp-title", "rp-desc", "rp-label", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-model-a", "pg-model-b", "pg-tpl-name", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
+const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "mem-search", "mem-edit-text", "mem-copy-ch", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "bd-uid", "bd-name", "bd-m", "bd-d", "cd-title", "cd-date", "cd-hour", "rem-msg", "rem-at", "dig-time", "dig-topic", "sched-edit-at", "sched-edit-content", "sched-edit-title", "sched-edit-desc", "rp-title", "rp-desc", "rp-label", "tvc-lobby", "tvc-tpl", "tvc-limit", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-model-a", "pg-model-b", "pg-tpl-name", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
 
 function isEditingInput(el) {
   if (!el || !el.id) return false;

@@ -222,6 +222,20 @@ client.once(Events.ClientReady, async (readyClient) => {
           .sort((a, b) =>
             `${a.guildName}/${a.name}`.localeCompare(`${b.guildName}/${b.name}`),
           ),
+        voiceChannels: [...readyClient.guilds.cache.values()]
+          .flatMap((g) =>
+            [...g.channels.cache.values()]
+              .filter((ch) => ch.type === ChannelType.GuildVoice)
+              .map((ch) => ({
+                id: ch.id,
+                name: ch.name,
+                guildId: g.id,
+                guildName: g.name,
+              })),
+          )
+          .sort((a, b) =>
+            `${a.guildName}/${a.name}`.localeCompare(`${b.guildName}/${b.name}`),
+          ),
         roles: [...readyClient.guilds.cache.values()]
           .flatMap((g) =>
             [...g.roles.cache.values()]

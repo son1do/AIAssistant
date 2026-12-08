@@ -192,6 +192,12 @@ export interface DashboardOptions {
       guildId: string;
       guildName: string;
     }>;
+    voiceChannels?: Array<{
+      id: string;
+      name: string;
+      guildId: string;
+      guildName: string;
+    }>;
     roles?: Array<{
       id: string;
       name: string;
@@ -1006,7 +1012,12 @@ function buildGuildAdminResponse(guildNames: Record<string, string>) {
     auditLogChannelId: mod.auditLogs[guildId]?.logChannelId ?? null,
     autoModEnabled: Boolean(mod.autoMods[guildId]),
     tempVcLobbyId: mod.tempVcs[guildId]?.lobbyChannelId ?? null,
+    tempVcNameTemplate: mod.tempVcs[guildId]?.nameTemplate ?? null,
+    tempVcUserLimit: mod.tempVcs[guildId]?.userLimit ?? null,
     ticketEnabled: Boolean(mod.ticketConfigs[guildId]),
+    ticketSupportRoleId: mod.ticketConfigs[guildId]?.supportRoleId ?? null,
+    ticketLogChannelId: mod.ticketConfigs[guildId]?.logChannelId ?? null,
+    ticketCounter: mod.ticketConfigs[guildId]?.counter ?? 0,
     welcomeChannelId: mod.welcomes[guildId]?.channelId ?? null,
   }));
 
@@ -1369,6 +1380,7 @@ export function createDashboardServer(
           },
           permissionChecks: clientStats.permissionChecks ?? [],
           textChannels: clientStats.textChannels ?? [],
+          voiceChannels: clientStats.voiceChannels ?? [],
           roles: clientStats.roles ?? [],
           recentActivities: getRecentActivityEvents(50),
           metricsHistory,
@@ -2603,6 +2615,101 @@ export function createDashboardServer(
         }
         setGuildAdminGuard(guildId, body.enabled);
         sendJson(res, 200, { ok: true, guildId, enabled: body.enabled });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/guild-admin/ticket") {
+        const body = (await readJsonBody(req)) as {
+          guildId?: string;
+          enabled?: boolean;
+          supportRoleId?: string | null;
+          logChannelId?: string | null;
+        };
+        const guildId = body.guildId?.trim();
+        if (!guildId) {
+          sendJson(res, 400, { error: "guildId is required" });
+          return;
+        }
+        if (body.enabled === false) {
+          removeGuildTicketConfig(guildId);
+          sendJson(res, 200, { ok: true, guildId, enabled: false });
+          return;
+        }
+        const prev = getGuildTicketConfig(guildId);
+        const supportRoleId =
+          body.supportRoleId === null || body.supportRoleId === ""
+            ? undefined
+            : typeof body.supportRoleId === "string"
+              ? body.supportRoleId.trim()
+              : prev?.supportRoleId;
+        const logChannelId =
+          body.logChannelId === null || body.logChannelId === ""
+            ? undefined
+            : typeof body.logChannelId === "string"
+              ? body.logChannelId.trim()
+              : prev?.logChannelId;
+        setGuildTicketConfig({
+          guildId,
+          supportRoleId,
+          logChannelId,
+          counter: prev?.counter ?? 0,
+          updatedAt: Date.now(),
+        });
+        sendJson(res, 200, {
+          ok: true,
+          guildId,
+          enabled: true,
+          supportRoleId: supportRoleId ?? null,
+          logChannelId: logChannelId ?? null,
+        });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/guild-admin/tempvc") {
+        const body = (await readJsonBody(req)) as {
+          guildId?: string;
+          enabled?: boolean;
+          lobbyChannelId?: string;
+          nameTemplate?: string;
+          userLimit?: number | null;
+        };
+        const guildId = body.guildId?.trim();
+        if (!guildId) {
+          sendJson(res, 400, { error: "guildId is required" });
+          return;
+        }
+        if (body.enabled === false) {
+          removeGuildTempVcConfig(guildId);
+          sendJson(res, 200, { ok: true, guildId, enabled: false });
+          return;
+        }
+        const lobbyChannelId = body.lobbyChannelId?.trim();
+        if (!lobbyChannelId) {
+          sendJson(res, 400, { error: "lobbyChannelId is required" });
+          return;
+        }
+        const nameTemplate =
+          body.nameTemplate?.trim().slice(0, 80) || "🔊 {user} の部屋";
+        const limitNum = Number(body.userLimit ?? 0);
+        const userLimit =
+          Number.isFinite(limitNum) && limitNum >= 1 && limitNum <= 99
+            ? Math.floor(limitNum)
+            : undefined;
+        setGuildTempVcConfig({
+          guildId,
+          lobbyChannelId,
+          nameTemplate,
+          userLimit,
+          updatedAt: Date.now(),
+        });
+        sendJson(res, 200, {
+          ok: true,
+          guildId,
+          enabled: true,
+          lobbyChannelId,
+          nameTemplate,
+          userLimit: userLimit ?? null,
+        });
         return;
       }
 

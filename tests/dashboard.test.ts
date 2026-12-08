@@ -1122,6 +1122,70 @@ describe("local web dashboard", () => {
         { channelId: "ch-general", title: "ゲーム役割パネル", roleCount: 2 },
       ]);
 
+      // チケット＆TempVC 直接編集テスト
+      const tkRes = await fetch(`${running.url}/api/guild-admin/ticket`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          guildId,
+          enabled: true,
+          supportRoleId: "role-notify",
+          logChannelId: "ch-general",
+        }),
+      });
+      assert.equal(tkRes.status, 200);
+      const tkData = (await tkRes.json()) as {
+        enabled: boolean;
+        supportRoleId: string | null;
+        logChannelId: string | null;
+      };
+      assert.equal(tkData.enabled, true);
+      assert.equal(tkData.supportRoleId, "role-notify");
+      assert.equal(tkData.logChannelId, "ch-general");
+      assert.equal(
+        (
+          await fetch(`${running.url}/api/guild-admin/ticket`, {
+            method: "POST",
+            headers: { ...authHeaders, "Content-Type": "application/json" },
+            body: JSON.stringify({ guildId, enabled: false }),
+          })
+        ).status,
+        200,
+      );
+
+      const tvcRes = await fetch(`${running.url}/api/guild-admin/tempvc`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          guildId,
+          enabled: true,
+          lobbyChannelId: "vc-lobby-1",
+          nameTemplate: "🎮 {user} の作業部屋",
+          userLimit: 6,
+        }),
+      });
+      assert.equal(tvcRes.status, 200);
+      const tvcData = (await tvcRes.json()) as {
+        enabled: boolean;
+        lobbyChannelId: string;
+        nameTemplate: string;
+        userLimit: number | null;
+      };
+      assert.equal(tvcData.enabled, true);
+      assert.equal(tvcData.lobbyChannelId, "vc-lobby-1");
+      assert.equal(tvcData.nameTemplate, "🎮 {user} の作業部屋");
+      assert.equal(tvcData.userLimit, 6);
+      assert.equal(
+        (
+          await fetch(`${running.url}/api/guild-admin/tempvc`, {
+            method: "POST",
+            headers: { ...authHeaders, "Content-Type": "application/json" },
+            body: JSON.stringify({ guildId, enabled: false }),
+          })
+        ).status,
+        200,
+      );
+
       assert.equal(
         (
           await fetch(`${running.url}/api/ai-settings/mute`, {

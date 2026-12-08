@@ -256,6 +256,7 @@ let gifCacheBust = Date.now();
 let sugStatusFilter = "all";
 let sugSortOrder = "newest";
 let bdCalendarGuildFilter = "all";
+let usageNotifyTargetType = "channel";
 let playgroundRunning = false;
 let playgroundMode = "single";
 let playgroundResult = null;
@@ -538,6 +539,68 @@ async function saveBudget() {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ monthlyBudgetJpy: val > 0 ? val : null }),
+  });
+  await refreshAll();
+}
+
+async function saveUsageNotifyDirect() {
+  const targetType = document.getElementById("un-target-type")?.value || "channel";
+  const targetId = targetType === "dm"
+    ? (document.getElementById("un-dm-id")?.value.trim() || "")
+    : (document.getElementById("un-ch-id")?.value.trim() || "");
+  const frequency = document.getElementById("un-freq")?.value || "monthly";
+  const time = document.getElementById("un-time")?.value.trim() || "09:00";
+  const skipIfEmpty = Boolean(document.getElementById("un-skip-empty")?.checked);
+  if (!targetId) {
+    alert(targetType === "dm" ? "DM 送信先のユーザーIDを入力してください" : "通知先チャンネルを選択してください");
+    return;
+  }
+  try {
+    await api("/api/usage/notifies", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ targetType, targetId, frequency, time, skipIfEmpty }),
+    });
+    await refreshAll();
+  } catch (err) {
+    alert("定期通知の保存に失敗しました: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function toggleUsageNotifySkipDirect(id) {
+  const list = state.usage?.usageNotifies || [];
+  const item = list.find((n) => n.id === id);
+  if (!item) return;
+  await api("/api/usage/notifies", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      id: item.id,
+      targetType: item.targetType,
+      targetId: item.targetId,
+      frequency: item.frequency,
+      time: item.time,
+      skipIfEmpty: !item.skipIfEmpty,
+    }),
+  });
+  await refreshAll();
+}
+
+async function testUsageNotifyDirect(id) {
+  try {
+    const res = await api("/api/usage/notifies/" + encodeURIComponent(id) + "/test", {
+      method: "POST",
+    });
+    alert(res.outcome === "skipped" ? "ℹ️ 利用0件のためスキップされました" : "✅ テスト使用量レポートを送信しました！");
+  } catch (err) {
+    alert("テスト送信に失敗しました: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function removeUsageNotifyDirect(id) {
+  if (!confirm("この使用量定期通知を削除しますか？")) return;
+  await api("/api/usage/notifies/" + encodeURIComponent(id), {
+    method: "DELETE",
   });
   await refreshAll();
 }
@@ -2299,6 +2362,48 @@ function renderUsage() {
       '<span class="cal-swatch cal-lv4"></span> 多' +
     '</span>';
 
+  const unFreqLabel = {
+    daily: "📅 毎日",
+    weekly: "🗓️ 毎週月曜",
+    monthly: "📆 毎月1日",
+  };
+  const unList = u.usageNotifies || [];
+  const unRows = unList.length === 0
+    ? '<tr><td colspan="6" class="muted">登録されている使用量定期通知はありません</td></tr>'
+    : unList.map((n) => '<tr>' +
+        '<td>' + (n.targetType === "dm" ? '✉️ DM: <code>' + esc(n.targetId) + '</code>' : '📢 ' + esc(getChannelLabel(n.targetId))) + '</td>' +
+        '<td><span class="badge ok">' + esc(unFreqLabel[n.frequency] || n.frequency) + '</span></td>' +
+        '<td><code>' + esc(n.time) + '</code></td>' +
+        '<td><button type="button" style="padding:2px 8px;font-size:0.76rem" title="クリックで0件スキップを切替" onclick="toggleUsageNotifySkipDirect(\\'' + esc(n.id) + '\\')">' + (n.skipIfEmpty ? '⏭️ スキップON' : '📨 毎回送信') + '</button></td>' +
+        '<td class="muted">' + (n.lastSentDate ? esc(n.lastSentDate) : '未送信') + '</td>' +
+        '<td><div class="row">' +
+          '<button type="button" onclick="testUsageNotifyDirect(\\'' + esc(n.id) + '\\')">🧪 テスト送信</button>' +
+          '<button type="button" class="danger" onclick="removeUsageNotifyDirect(\\'' + esc(n.id) + '\\')">削除</button>' +
+        '</div></td>' +
+      '</tr>').join("");
+  const usageNotifyCardHtml =
+    '<div class="card">' +
+      '<h2>📬 使用量定期通知 (/usage notify) (' + unList.length + '件)</h2>' +
+      '<div class="row" style="margin-bottom:8px;flex-wrap:wrap">' +
+        '<select id="un-target-type" onchange="usageNotifyTargetType=this.value;render()">' +
+          '<option value="channel"' + (usageNotifyTargetType === "channel" ? " selected" : "") + '>📢 チャンネル</option>' +
+          '<option value="dm"' + (usageNotifyTargetType === "dm" ? " selected" : "") + '>✉️ DM (ユーザーID)</option>' +
+        '</select>' +
+        (usageNotifyTargetType === "dm"
+          ? '<input id="un-dm-id" placeholder="送信先ユーザーID" style="min-width:170px" />'
+          : buildChannelPicker("un-ch-id", "通知先チャンネル")) +
+        '<select id="un-freq">' +
+          '<option value="monthly">📆 毎月1日</option>' +
+          '<option value="weekly">🗓️ 毎週月曜</option>' +
+          '<option value="daily">📅 毎日</option>' +
+        '</select>' +
+        '<input id="un-time" type="time" value="09:00" title="送信時刻 (HH:MM)" />' +
+        '<label style="font-size:0.82rem"><input id="un-skip-empty" type="checkbox" /> 利用0件のときはスキップ</label>' +
+        '<button type="button" onclick="saveUsageNotifyDirect()">＋ 追加 / 更新</button>' +
+      '</div>' +
+      '<table><thead><tr><th>送信先</th><th>頻度</th><th>時刻</th><th>0件スキップ</th><th>最終送信日</th><th>操作</th></tr></thead><tbody>' + unRows + '</tbody></table>' +
+    '</div>';
+
   return (
     '<div class="card row" style="justify-content:space-between">' +
       '<div class="row"><strong>対象月:</strong><select onchange="selectedMonth=this.value;refreshAll()">' + opts + '</select>' +
@@ -2316,6 +2421,7 @@ function renderUsage() {
     '</div>' +
     (u.budgetJpy ? '<div class="card"><div class="muted">月間予算進捗: ¥' + u.costJpy.toLocaleString() + ' / ¥' + u.budgetJpy.toLocaleString() + ' (' + u.budgetPercent + '%)</div><div class="bar-bg"><div class="bar-fill ' + budgetClass + '" style="width:' + pct + '%"></div></div></div>' : '') +
     renderGeminiBillingCard("us") +
+    usageNotifyCardHtml +
     '<div class="card"><div class="row" style="justify-content:space-between"><h2>🗓️ 日別コストカレンダー（' + esc(u.monthKey) + ' ヒートマップ）</h2>' + hmLegend + '</div><div class="cal-grid">' + hmHeads + hmEmptyCells + hmCells + '</div></div>' +
     '<div class="card"><h3>⚖️ 入力 / 出力トークン比率</h3><div class="muted">入力 ' + inPct + '% (' + u.total.promptTokens.toLocaleString() + ') / 出力 ' + outPct + '% (' + u.total.candidatesTokens.toLocaleString() + ')</div><div class="split-bar"><div class="split-in" style="width:' + inPct + '%"></div><div class="split-out" style="width:' + outPct + '%"></div></div></div>' +
     '<div class="card"><h2>🩺 API 健全性レポート</h2>' + healthHtml + '</div>' +

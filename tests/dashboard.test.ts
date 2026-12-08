@@ -112,6 +112,7 @@ describe("local web dashboard", () => {
       mentionJoined: boolean;
       mentionMaybe: boolean;
     }> = [];
+    const usageNotifyTests: Array<{ id: string; targetType: string; targetId: string }> = [];
     saveHistory("ch-hist-dash", [], "hi", [], "hello");
 
     clearActivityFeedForTest();
@@ -231,6 +232,14 @@ describe("local web dashboard", () => {
         price: symbol === "USDJPY=X" ? 152 : 100,
         currency: "JPY",
       }),
+      onTestUsageNotify: async (cfg) => {
+        usageNotifyTests.push({
+          id: cfg.id,
+          targetType: cfg.targetType,
+          targetId: cfg.targetId,
+        });
+        return "sent";
+      },
     });
 
     const authHeaders = { Authorization: "Bearer secret-123" };
@@ -385,6 +394,69 @@ describe("local web dashboard", () => {
       assert.equal(usage.budgetJpy, 1500);
       assert.equal(usage.trend.length, 6);
       assert.equal(typeof usage.ioRatio.inputPercent, "number");
+
+      // 4b) 使用量定期通知 (/usage notify) の追加・バリデーション・テスト送信・削除
+      const badUnRes = await fetch(`${running.url}/api/usage/notifies`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          targetType: "channel",
+          targetId: "ch-un",
+          frequency: "daily",
+          time: "25:99",
+        }),
+      });
+      assert.equal(badUnRes.status, 400);
+
+      const addUnRes = await fetch(`${running.url}/api/usage/notifies`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          targetType: "channel",
+          targetId: "ch-un",
+          frequency: "weekly",
+          time: "08:30",
+          skipIfEmpty: true,
+        }),
+      });
+      assert.equal(addUnRes.status, 200);
+      const addUnData = (await addUnRes.json()) as {
+        ok: boolean;
+        entry: { id: string; frequency: string; time: string; skipIfEmpty: boolean };
+      };
+      assert.equal(addUnData.ok, true);
+      assert.equal(addUnData.entry.id, "channel:ch-un");
+      assert.equal(addUnData.entry.frequency, "weekly");
+      assert.equal(addUnData.entry.time, "08:30");
+      assert.equal(addUnData.entry.skipIfEmpty, true);
+
+      const usageWithNotify = (await (
+        await fetch(`${running.url}/api/usage`, { headers: authHeaders })
+      ).json()) as {
+        usageNotifies: Array<{ id: string; frequency: string; skipIfEmpty: boolean }>;
+      };
+      assert.ok(
+        usageWithNotify.usageNotifies.some(
+          (n) => n.id === "channel:ch-un" && n.frequency === "weekly" && n.skipIfEmpty,
+        ),
+      );
+
+      const testUnRes = await fetch(
+        `${running.url}/api/usage/notifies/${encodeURIComponent("channel:ch-un")}/test`,
+        { method: "POST", headers: authHeaders },
+      );
+      assert.equal(testUnRes.status, 200);
+      const testUnData = (await testUnRes.json()) as { ok: boolean; outcome: string };
+      assert.equal(testUnData.ok, true);
+      assert.equal(testUnData.outcome, "sent");
+      assert.equal(usageNotifyTests.length, 1);
+      assert.equal(usageNotifyTests[0]?.targetId, "ch-un");
+
+      const delUnRes = await fetch(
+        `${running.url}/api/usage/notifies/${encodeURIComponent("channel:ch-un")}`,
+        { method: "DELETE", headers: authHeaders },
+      );
+      assert.equal(delUnRes.status, 200);
 
       // 5) ペット一覧 & 動くドット絵 GIF 配信
       const petsRes = await fetch(`${running.url}/api/pets`, {

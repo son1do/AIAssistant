@@ -80,6 +80,7 @@ import {
   getAllScheduledAnnouncements,
   getAllSteamWatches,
   getAllTrainAlerts,
+  getAllUsageNotifies,
   getAllWatchSubscriptions,
   getAllWeatherAlerts,
   getBotPresenceConfig,
@@ -109,6 +110,7 @@ import {
   getSchedulePoll,
   getGeminiBillingConfig,
   getUsageBudgetConfig,
+  getUsageNotify,
   muteChannel,
   PERSONA_PRESETS,
   removeChannelDigest,
@@ -137,6 +139,7 @@ import {
   removeSchedulePoll,
   removeSteamWatch,
   removeTrainAlert,
+  removeUsageNotify,
   removeWatchSubscription,
   saveCountdown,
   saveGitHubWatch,
@@ -172,6 +175,7 @@ import {
   setGuildWelcomeConfig,
   setGeminiBillingConfig,
   setUsageBudgetConfig,
+  setUsageNotify,
   unmuteChannel,
   updateChannelMemory,
   upsertGuildSuggestion,
@@ -191,6 +195,9 @@ import type {
   ScheduledAnnouncementEmbed,
   ThinkingLevelKey,
   TranslateBridgePair,
+  UsageNotifyConfig,
+  UsageNotifyFrequency,
+  UsageNotifyTargetType,
 } from "../state/types.js";
 import { listStateBackups } from "../statePersistence.js";
 import { DASHBOARD_HTML } from "./dashboardHtml.js";
@@ -282,6 +289,7 @@ export interface DashboardOptions {
     mentionMaybe: boolean;
   }) => Promise<{ messageId: string; mentionedCount: number }>;
   fetchPriceQuoteFn?: (symbol: string) => Promise<{ price: number; currency: string }>;
+  onTestUsageNotify?: (cfg: UsageNotifyConfig) => Promise<"sent" | "skipped">;
 }
 
 export interface RunningDashboardServer {
@@ -557,6 +565,15 @@ function buildUsageResponse(monthParam?: string | null) {
     healthSummary,
     trend,
     dailyHeatmap,
+    usageNotifies: getAllUsageNotifies().map((n) => ({
+      id: n.id,
+      targetType: n.targetType,
+      targetId: n.targetId,
+      frequency: n.frequency,
+      time: n.time,
+      skipIfEmpty: Boolean(n.skipIfEmpty),
+      lastSentDate: n.lastSentDate ?? null,
+    })),
   };
 }
 
@@ -2033,6 +2050,9 @@ function describeDashboardAuditAction(
   if (pathname === "/api/usage/budget") {
     return { category: "コスト", label: "月間予算設定変更" };
   }
+  if (pathname.startsWith("/api/usage/notifies")) {
+    return { category: "コスト", label: "使用量定期通知 (/usage notify) 操作" };
+  }
   if (pathname === "/api/gemini/billing") {
     return { category: "コスト", label: "Gemini API 課金機能切替・自動停止設定" };
   }
@@ -2766,6 +2786,84 @@ export function createDashboardServer(
         }
         const saved = setUsageBudgetConfig(Math.round(body.monthlyBudgetJpy));
         sendJson(res, 200, { ok: true, budgetJpy: saved.monthlyBudgetJpy });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/usage/notifies") {
+        const body = (await readJsonBody(req)) as {
+          id?: string;
+          targetType?: UsageNotifyTargetType;
+          targetId?: string;
+          frequency?: UsageNotifyFrequency;
+          time?: string;
+          skipIfEmpty?: boolean;
+        };
+        const targetType: UsageNotifyTargetType =
+          body.targetType === "dm" ? "dm" : "channel";
+        const targetId = body.targetId?.trim() ?? "";
+        if (!targetId) {
+          sendJson(res, 400, { error: "targetId is required" });
+          return;
+        }
+        const validFreqs: UsageNotifyFrequency[] = ["daily", "weekly", "monthly"];
+        const frequency: UsageNotifyFrequency =
+          body.frequency && validFreqs.includes(body.frequency)
+            ? body.frequency
+            : "monthly";
+        const time = (body.time?.trim() || "09:00");
+        if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
+          sendJson(res, 400, { error: "time must be HH:MM (00:00 - 23:59)" });
+          return;
+        }
+        const id = body.id?.trim() || `${targetType}:${targetId}`;
+        const existing = getUsageNotify(id);
+        const entry: UsageNotifyConfig = {
+          id,
+          targetType,
+          targetId,
+          frequency,
+          time,
+          skipIfEmpty: Boolean(body.skipIfEmpty),
+          lastSentDate: existing?.lastSentDate,
+        };
+        setUsageNotify(entry);
+        sendJson(res, 200, { ok: true, entry });
+        return;
+      }
+
+      if (
+        method === "POST" &&
+        url.pathname.startsWith("/api/usage/notifies/") &&
+        url.pathname.endsWith("/test")
+      ) {
+        const id = decodeURIComponent(
+          url.pathname.slice("/api/usage/notifies/".length, -"/test".length),
+        );
+        const cfg = getUsageNotify(id);
+        if (!cfg) {
+          sendJson(res, 404, { error: "Usage notify config not found" });
+          return;
+        }
+        if (!options.onTestUsageNotify) {
+          sendJson(res, 501, {
+            error: "Test usage notify is unavailable in this environment",
+          });
+          return;
+        }
+        const outcome = await options.onTestUsageNotify(cfg);
+        sendJson(res, 200, { ok: true, outcome });
+        return;
+      }
+
+      if (
+        method === "DELETE" &&
+        url.pathname.startsWith("/api/usage/notifies/")
+      ) {
+        const id = decodeURIComponent(
+          url.pathname.slice("/api/usage/notifies/".length),
+        );
+        const removed = removeUsageNotify(id);
+        sendJson(res, removed ? 200 : 404, { ok: removed });
         return;
       }
 
@@ -5657,6 +5755,7 @@ export async function startDashboardServer(
     onTestWelcome: options.onTestWelcome,
     onRemindEvent: options.onRemindEvent,
     fetchPriceQuoteFn: options.fetchPriceQuoteFn,
+    onTestUsageNotify: options.onTestUsageNotify,
   });
 
   await new Promise<void>((resolve, reject) => {

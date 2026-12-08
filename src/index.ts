@@ -103,7 +103,10 @@ import {
   handleTempVcVoiceStateUpdate,
 } from "./discord/tempVc.js";
 import { startTrainAlertScheduler } from "./discord/trainStatus.js";
-import { startUsageNotifyScheduler } from "./discord/usage.js";
+import {
+  sendUsageNotifyReport,
+  startUsageNotifyScheduler,
+} from "./discord/usage.js";
 import {
   runWatchPollCycle,
   startWatchNotifierScheduler,
@@ -567,6 +570,8 @@ client.once(Events.ClientReady, async (readyClient) => {
         });
         return { messageId: sent.id, mentionedCount: mentions.length };
       },
+      onTestUsageNotify: (cfg) =>
+        sendUsageNotifyReport(readyClient, cfg, { isTest: true }),
     })
       .then((running) => {
         dashboardServer = running;

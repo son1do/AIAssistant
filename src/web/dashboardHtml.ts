@@ -8,14 +8,28 @@ export const DASHBOARD_HTML = `<!doctype html>
   :root { color-scheme: dark; --bg: #0f1117; --card: #181c26; --card2: #121620; --border: #2a3040; --text: #e6edf3; --muted: #8b949e; --accent: #58a6ff; --ok: #3fb950; --warn: #d29922; --err: #f85149; }
   * { box-sizing: border-box; }
   body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); }
-  header { display: flex; justify-content: space-between; align-items: center; padding: 14px 20px; border-bottom: 1px solid var(--border); background: var(--card); gap: 10px; flex-wrap: wrap; }
+  header { position: sticky; top: 0; z-index: 10; display: flex; justify-content: space-between; align-items: center; padding: 12px 20px; border-bottom: 1px solid var(--border); background: var(--card); gap: 10px; flex-wrap: wrap; }
   header h1 { margin: 0; font-size: 1.05rem; }
-  nav { display: flex; gap: 6px; padding: 10px 20px; border-bottom: 1px solid var(--border); flex-wrap: wrap; background: #131722; }
+  .layout { display: flex; min-height: calc(100vh - 53px); }
+  nav.sidebar { width: 236px; flex-shrink: 0; display: flex; flex-direction: column; gap: 4px; padding: 14px 10px; border-right: 1px solid var(--border); background: #131722; }
+  .nav-group { font-size: 0.72rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; padding: 10px 10px 4px; }
+  .nav-group:first-child { padding-top: 2px; }
+  nav.sidebar button { width: 100%; text-align: left; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid transparent; background: transparent; color: var(--text); border-radius: 7px; font-size: 0.86rem; transition: background .12s, border-color .12s; }
+  nav.sidebar button:hover { background: #1d2333; border-color: var(--border); }
+  nav.sidebar button.active { background: rgba(88, 166, 255, .16); color: var(--accent); border-color: rgba(88, 166, 255, .45); border-left: 3px solid var(--accent); font-weight: 600; }
   button { background: #212635; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 12px; cursor: pointer; font-size: 0.84rem; }
   button:hover { border-color: var(--accent); }
   button.active { background: var(--accent); color: #0b0e14; border-color: var(--accent); font-weight: 600; }
   button.danger { border-color: var(--err); color: var(--err); }
-  main { padding: 20px; max-width: 1180px; margin: 0 auto; }
+  main { flex: 1; min-width: 0; padding: 20px 24px; max-width: 1240px; }
+  @media (max-width: 780px) {
+    .layout { flex-direction: column; }
+    nav.sidebar { width: 100%; flex-direction: row; overflow-x: auto; border-right: none; border-bottom: 1px solid var(--border); padding: 8px 12px; gap: 6px; }
+    .nav-group { display: none; }
+    nav.sidebar button { width: auto; white-space: nowrap; flex-shrink: 0; }
+    nav.sidebar button.active { border-left-width: 1px; }
+    main { padding: 14px; }
+  }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 14px; }
   .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; margin-bottom: 14px; }
   .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin-bottom: 14px; }
@@ -59,20 +73,25 @@ export const DASHBOARD_HTML = `<!doctype html>
     <button onclick="refreshAll()">🔄 更新</button>
   </div>
 </header>
-<nav>
+<div class="layout">
+<nav class="sidebar">
+  <div class="nav-group">監視・分析</div>
   <button id="tab-overview" class="active" onclick="showTab('overview')">🩺 概要・障害監視</button>
   <button id="tab-usage" onclick="showTab('usage')">📊 API使用量・健全性</button>
+  <button id="tab-logs" onclick="showTab('logs')">🪵 ログビューア</button>
+  <div class="nav-group">コミュニティ・遊び</div>
   <button id="tab-pets" onclick="showTab('pets')">🐾 ペット＆殿堂入り</button>
   <button id="tab-community" onclick="showTab('community')">🏆 ランキング＆統計</button>
   <button id="tab-games" onclick="showTab('games')">🎮 ゲーム・ガチャ・おみくじ</button>
+  <div class="nav-group">設定・管理</div>
   <button id="tab-monitors" onclick="showTab('monitors')">📡 /monitor 一覧</button>
   <button id="tab-tasks" onclick="showTab('tasks')">⏰ タスク・ミュート</button>
   <button id="tab-ai" onclick="showTab('ai')">⚙️ AI設定・記憶メモ</button>
   <button id="tab-guildadmin" onclick="showTab('guildadmin')">🛡️ サーバー管理・投稿</button>
   <button id="tab-ops" onclick="showTab('ops')">🧰 バックアップ・操作</button>
-  <button id="tab-logs" onclick="showTab('logs')">🪵 ログビューア</button>
 </nav>
 <main id="app"></main>
+</div>
 <script>
 const token = new URLSearchParams(location.search).get("token") || "";
 let activeTab = "overview";

@@ -81,6 +81,11 @@ import {
   handleStickyOnMessage,
 } from "./discord/stickyManager.js";
 import {
+  buildSuggestionComponents,
+  buildSuggestionEmbed,
+  SUGGEST_STATUS_META,
+} from "./discord/suggestManager.js";
+import {
   cleanupEmptyTempVcsOnStartup,
   handleTempVcVoiceStateUpdate,
 } from "./discord/tempVc.js";
@@ -105,7 +110,6 @@ import {
   flushPersistStateSync,
   isChannelMuted,
   isGuildAdminGuardEnabled,
-  recordCommandExecution,
 } from "./state.js";
 import { runWithUsageUser } from "./usageContext.js";
 import {
@@ -290,6 +294,45 @@ client.once(Events.ClientReady, async (readyClient) => {
           latencyMs: Date.now() - startedAt,
         };
       },
+      onSuggestionUpdated: async (entry, opts) => {
+        let messageUpdated = false;
+        let notified = false;
+        const ch = await readyClient.channels
+          .fetch(entry.channelId)
+          .catch(() => null);
+        if (!ch || !ch.isTextBased() || !("send" in ch)) {
+          return { messageUpdated, notified };
+        }
+        const embed = buildSuggestionEmbed(entry);
+        const components = buildSuggestionComponents(entry);
+        let originalMsg = null;
+        if (entry.messageId && "messages" in ch) {
+          originalMsg = await ch.messages
+            .fetch(entry.messageId)
+            .catch(() => null);
+          if (originalMsg && originalMsg.editable) {
+            await originalMsg.edit({ embeds: [embed], components });
+            messageUpdated = true;
+          }
+        }
+        if (opts?.notifyDiscord) {
+          const meta = SUGGEST_STATUS_META[entry.status];
+          const lines = [
+            `🛡️ 提案 **#${entry.number}「${entry.title}」** のステータスが ${meta.emoji} **${meta.label}** に更新されました。`,
+          ];
+          if (entry.reviewNote) {
+            lines.push(`💬 **管理者コメント**: ${entry.reviewNote}`);
+          }
+          const content = lines.join("\n");
+          if (originalMsg) {
+            await originalMsg.reply({ content });
+          } else {
+            await ch.send({ content });
+          }
+          notified = true;
+        }
+        return { messageUpdated, notified };
+      },
     })
       .then((running) => {
         dashboardServer = running;
@@ -360,9 +403,6 @@ client.on(Events.InteractionCreate, async (interaction) => {
   };
   await runWithUsageUser(usageUser, async () => {
     try {
-      if (interaction.isChatInputCommand()) {
-        recordCommandExecution(interaction.commandName);
-      }
       if (interaction.isAutocomplete()) {
         await dispatchAutocomplete(interaction);
         return;

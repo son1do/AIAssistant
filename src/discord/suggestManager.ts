@@ -100,10 +100,15 @@ export function buildSuggestionEmbed(entry: GuildSuggestionEntry): EmbedBuilder 
     },
   ];
 
-  if (entry.reviewedBy && entry.status !== "open") {
+  if ((entry.reviewedBy && entry.status !== "open") || entry.reviewNote) {
+    const header =
+      entry.reviewedBy && entry.status !== "open"
+        ? `${meta.emoji} **${meta.label}**（更新: ${entry.reviewedBy}）`
+        : `更新: ${entry.reviewedBy ?? "管理者"}`;
+    const noteLine = entry.reviewNote ? `\n💬 ${entry.reviewNote}` : "";
     fields.push({
-      name: "🛡️ 管理者判断",
-      value: `${meta.emoji} **${meta.label}**（更新: ${entry.reviewedBy}）`,
+      name: "🛡️ 管理者判断・コメント",
+      value: `${header}${noteLine}`.slice(0, 1024),
       inline: false,
     });
   }

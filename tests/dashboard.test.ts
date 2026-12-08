@@ -9,6 +9,7 @@ import {
 } from "../src/discord/activityFeed.js";
 import { externalApiBreaker } from "../src/discord/circuitBreaker.js";
 import { createInitialGuildPet } from "../src/discord/petManager.js";
+import { buildSuggestionEmbed } from "../src/discord/suggestManager.js";
 import { appendLogLine, summarizeRecentErrors } from "../src/logger.js";
 import {
   addGuildCoins,
@@ -71,6 +72,12 @@ describe("local web dashboard", () => {
       model?: string;
       systemInstruction?: string;
       thinkingLevel?: string;
+    }> = [];
+    const suggestionSyncCalls: Array<{
+      id: string;
+      status: string;
+      reviewNote?: string;
+      notifyDiscord?: boolean;
     }> = [];
     saveHistory("ch-hist-dash", [], "hi", [], "hello");
 
@@ -148,6 +155,21 @@ describe("local web dashboard", () => {
         lastItemId: platform === "youtube" ? "INIT_VID_01" : undefined,
         isLive: platform === "twitch" ? false : undefined,
       }),
+      onSuggestionUpdated: async (entry, opts) => {
+        suggestionSyncCalls.push({
+          id: entry.id,
+          status: entry.status,
+          reviewNote: entry.reviewNote,
+          notifyDiscord: opts?.notifyDiscord,
+        });
+        const embed = buildSuggestionEmbed(entry).toJSON();
+        assert.ok(
+          embed.fields?.some((f) =>
+            entry.reviewNote ? f.value.includes(entry.reviewNote) : true,
+          ),
+        );
+        return { messageUpdated: true, notified: Boolean(opts?.notifyDiscord) };
+      },
     });
 
     const authHeaders = { Authorization: "Bearer secret-123" };
@@ -662,10 +684,33 @@ describe("local web dashboard", () => {
         {
           method: "POST",
           headers: { ...authHeaders, "Content-Type": "application/json" },
-          body: JSON.stringify({ status: "accepted" }),
+          body: JSON.stringify({
+            status: "accepted",
+            reviewNote: "素晴らしいアイデアなので次回アップデートで採用します！",
+            notifyDiscord: true,
+          }),
         },
       );
       assert.equal(sugUpdRes.status, 200);
+      const sugUpdData = (await sugUpdRes.json()) as {
+        ok: boolean;
+        status: string;
+        reviewNote: string | null;
+        discordSync: { messageUpdated: boolean; notified: boolean };
+      };
+      assert.equal(sugUpdData.ok, true);
+      assert.equal(sugUpdData.status, "accepted");
+      assert.equal(
+        sugUpdData.reviewNote,
+        "素晴らしいアイデアなので次回アップデートで採用します！",
+      );
+      assert.equal(sugUpdData.discordSync.messageUpdated, true);
+      assert.equal(sugUpdData.discordSync.notified, true);
+      assert.equal(suggestionSyncCalls.length, 1);
+      assert.equal(
+        suggestionSyncCalls[0]?.reviewNote,
+        "素晴らしいアイデアなので次回アップデートで採用します！",
+      );
       const delQuoteRes = await fetch(
         `${running.url}/api/quotes/${encodeURIComponent(guildId)}/${encodeURIComponent(quoteEntry.entry.id)}`,
         { method: "DELETE", headers: authHeaders },

@@ -155,6 +155,7 @@ import {
   subscribeStateChange,
 } from "../state/persistence.js";
 import type {
+  GuildSuggestionEntry,
   GuildSuggestStatus,
   PersistedState,
   PresenceActivityKind,
@@ -215,6 +216,10 @@ export interface DashboardOptions {
     thinkingLevel?: ThinkingLevelKey;
   }) => Promise<{ text: string; usedModel: string; latencyMs: number }>;
   resolveWatchTargetFn?: typeof resolveWatchTarget;
+  onSuggestionUpdated?: (
+    entry: GuildSuggestionEntry,
+    options?: { notifyDiscord?: boolean },
+  ) => Promise<{ messageUpdated: boolean; notified: boolean }>;
 }
 
 export interface RunningDashboardServer {
@@ -1002,6 +1007,8 @@ function buildGuildAdminResponse(guildNames: Record<string, string>) {
       content: s.title ? `${s.title}: ${s.body}` : s.body,
       authorName: s.anonymous ? "匿名" : s.authorName,
       status: s.status,
+      reviewNote: s.reviewNote ?? null,
+      reviewedBy: s.reviewedBy ?? null,
       upvotes: s.upvotes.length,
       downvotes: s.downvotes.length,
       createdAt: s.createdAt,
@@ -2291,7 +2298,11 @@ export function createDashboardServer(
         const id = decodeURIComponent(
           url.pathname.slice("/api/suggestions/".length, -"/status".length),
         );
-        const body = (await readJsonBody(req)) as { status?: string };
+        const body = (await readJsonBody(req)) as {
+          status?: string;
+          reviewNote?: string;
+          notifyDiscord?: boolean;
+        };
         const validStatuses: GuildSuggestStatus[] = [
           "open",
           "reviewing",
@@ -2307,13 +2318,35 @@ export function createDashboardServer(
           sendJson(res, 404, { error: "Suggestion not found" });
           return;
         }
-        upsertGuildSuggestion({
+        const nextReviewNote =
+          body.reviewNote !== undefined
+            ? body.reviewNote.trim().slice(0, 500) || undefined
+            : existing.reviewNote;
+        const updatedEntry: GuildSuggestionEntry = {
           ...existing,
           status: body.status as GuildSuggestStatus,
+          reviewNote: nextReviewNote,
           reviewedBy: "Dashboard",
           reviewedAt: Date.now(),
+        };
+        upsertGuildSuggestion(updatedEntry);
+        let discordSync = { messageUpdated: false, notified: false };
+        if (options.onSuggestionUpdated) {
+          try {
+            discordSync = await options.onSuggestionUpdated(updatedEntry, {
+              notifyDiscord: body.notifyDiscord !== false,
+            });
+          } catch (syncErr) {
+            console.error("[Dashboard:Suggest] Discord 同期エラー:", syncErr);
+          }
+        }
+        sendJson(res, 200, {
+          ok: true,
+          id,
+          status: updatedEntry.status,
+          reviewNote: updatedEntry.reviewNote ?? null,
+          discordSync,
         });
-        sendJson(res, 200, { ok: true, id, status: body.status });
         return;
       }
 
@@ -2941,6 +2974,7 @@ export async function startDashboardServer(
     onResyncCommands: options.onResyncCommands,
     onRunPlayground: options.onRunPlayground,
     resolveWatchTargetFn: options.resolveWatchTargetFn,
+    onSuggestionUpdated: options.onSuggestionUpdated,
   });
 
   await new Promise<void>((resolve, reject) => {

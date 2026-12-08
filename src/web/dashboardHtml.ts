@@ -386,12 +386,20 @@ async function removeMemory(channelId, id) {
   await refreshAll();
 }
 
-async function updateSuggestionStatus(id, status) {
-  await api("/api/suggestions/" + encodeURIComponent(id) + "/status", {
+async function submitSuggestionReview(id) {
+  const status = document.getElementById("sug-st-" + id)?.value || "open";
+  const reviewNote = document.getElementById("sug-note-" + id)?.value?.trim() || "";
+  const notifyDiscord = Boolean(document.getElementById("sug-notify-" + id)?.checked);
+  const res = await api("/api/suggestions/" + encodeURIComponent(id) + "/status", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ status }),
+    body: JSON.stringify({ status, reviewNote, notifyDiscord }),
   });
+  const sync = res.discordSync || {};
+  const msg = sync.messageUpdated || sync.notified
+    ? "更新しました（元投稿反映: " + (sync.messageUpdated ? "✅" : "-") + " / Discord通知: " + (sync.notified ? "✅" : "-") + "）"
+    : "ステータス・コメントを更新しました";
+  alert(msg);
   await refreshAll();
 }
 
@@ -1851,14 +1859,28 @@ function renderGuildAdmin() {
       '</div>';
   }
   const sugRows = g.suggestions.length === 0
-    ? '<tr><td colspan="5" class="muted">意見箱の投稿はありません</td></tr>'
-    : g.suggestions.slice(0, 30).map((s) => '<tr><td>#' + s.number + ' (' + esc(s.guildName) + ')</td><td>' + esc(s.content) + '<div class="muted">' + esc(s.authorName) + ' / 👍' + s.upvotes + ' 👎' + s.downvotes + '</div></td><td><span class="badge ok">' + esc(s.status) + '</span></td><td>' +
-        '<select onchange="updateSuggestionStatus(\\'' + esc(s.id) + '\\', this.value)">' +
-          '<option value="open"' + (s.status === "open" ? " selected" : "") + '>受付中</option>' +
-          '<option value="reviewing"' + (s.status === "reviewing" ? " selected" : "") + '>検討中</option>' +
-          '<option value="accepted"' + (s.status === "accepted" ? " selected" : "") + '>採用</option>' +
-          '<option value="declined"' + (s.status === "declined" ? " selected" : "") + '>見送り</option>' +
-        '</select></td></tr>').join("");
+    ? '<tr><td colspan="4" class="muted">意見箱の投稿はありません</td></tr>'
+    : g.suggestions.slice(0, 30).map((s) => '<tr>' +
+        '<td style="white-space:nowrap">#' + s.number + '<div class="muted">' + esc(s.guildName) + '</div></td>' +
+        '<td>' + esc(s.content) +
+          '<div class="muted">' + esc(s.authorName) + ' / 👍' + s.upvotes + ' 👎' + s.downvotes + '</div>' +
+          (s.reviewNote ? '<div style="margin-top:4px;font-size:0.8rem">💬 <strong>管理コメント:</strong> ' + esc(s.reviewNote) + '</div>' : '') +
+        '</td>' +
+        '<td><span class="badge ok">' + esc(s.status) + '</span></td>' +
+        '<td>' +
+          '<div class="row" style="margin-bottom:6px">' +
+            '<select id="sug-st-' + esc(s.id) + '">' +
+              '<option value="open"' + (s.status === "open" ? " selected" : "") + '>💡 受付中</option>' +
+              '<option value="reviewing"' + (s.status === "reviewing" ? " selected" : "") + '>🔎 検討中</option>' +
+              '<option value="accepted"' + (s.status === "accepted" ? " selected" : "") + '>✅ 採用</option>' +
+              '<option value="declined"' + (s.status === "declined" ? " selected" : "") + '>❌ 見送り</option>' +
+            '</select>' +
+            '<label style="font-size:0.78rem"><input id="sug-notify-' + esc(s.id) + '" type="checkbox" checked /> Discord通知</label>' +
+            '<button onclick="submitSuggestionReview(\\'' + esc(s.id) + '\\')">💾 反映</button>' +
+          '</div>' +
+          '<input id="sug-note-' + esc(s.id) + '" value="' + esc(s.reviewNote || "") + '" placeholder="採用・見送り理由や返信コメント（任意）" style="width:100%;min-width:220px" />' +
+        '</td>' +
+      '</tr>').join("");
   const qRows = g.quotes.length === 0
     ? '<tr><td colspan="4" class="muted">名言クリップはありません</td></tr>'
     : g.quotes.slice(0, 30).map((q) => '<tr><td>' + esc(q.authorName) + '<div class="muted">' + esc(q.guildName) + '</div></td><td>' + esc(q.content) + '</td><td>⭐' + q.stars + '</td><td><button class="danger" onclick="removeQuote(\\'' + esc(q.scopeId) + '\\',\\'' + esc(q.id) + '\\')">削除</button></td></tr>').join("");
@@ -2032,9 +2054,14 @@ let pendingRefreshAfterEdit = false;
 
 const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "bd-uid", "bd-name", "bd-m", "bd-d", "cd-title", "cd-date", "cd-hour", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
 
+function isEditingInput(el) {
+  if (!el || !el.id) return false;
+  return EDIT_INPUT_IDS.has(el.id) || el.id.startsWith("sug-note-");
+}
+
 function scheduleAutoRefresh() {
   const activeEl = document.activeElement;
-  if (activeEl && EDIT_INPUT_IDS.has(activeEl.id)) {
+  if (isEditingInput(activeEl)) {
     pendingRefreshAfterEdit = true;
     return;
   }
@@ -2042,7 +2069,7 @@ function scheduleAutoRefresh() {
 }
 
 document.addEventListener("focusout", (ev) => {
-  if (pendingRefreshAfterEdit && ev.target && EDIT_INPUT_IDS.has(ev.target.id)) {
+  if (pendingRefreshAfterEdit && isEditingInput(ev.target)) {
     pendingRefreshAfterEdit = false;
     refreshAll();
   }

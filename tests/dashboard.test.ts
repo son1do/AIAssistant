@@ -36,7 +36,11 @@ import {
   upsertGuildQuote,
   upsertGuildSuggestion,
 } from "../src/state.js";
-import { buildSuggestionStats, startDashboardServer } from "../src/web/dashboard.js";
+import {
+  buildBirthdayCalendar,
+  buildSuggestionStats,
+  startDashboardServer,
+} from "../src/web/dashboard.js";
 import { DASHBOARD_HTML } from "../src/web/dashboardHtml.js";
 
 describe("local web dashboard", () => {
@@ -1193,10 +1197,25 @@ describe("local web dashboard", () => {
         await fetch(`${running.url}/api/guild-admin`, { headers: authHeaders })
       ).json()) as {
         birthdays: Array<{ userId: string; repeat: string }>;
+        birthdayCalendar: {
+          currentMonth: number;
+          nextMonth: number;
+          months: Array<{
+            month: number;
+            count: number;
+            entries: Array<{ userId: string; day: number }>;
+          }>;
+        };
       };
       assert.equal(
         gaAfterBd.birthdays.find((b) => b.userId === "u-bday")?.repeat,
         "once",
+      );
+      assert.equal(gaAfterBd.birthdayCalendar.months.length, 12);
+      const julyMonth = gaAfterBd.birthdayCalendar.months[6];
+      assert.equal(julyMonth?.month, 7);
+      assert.ok(
+        julyMonth?.entries.some((e) => e.userId === "u-bday" && e.day === 14),
       );
 
       // 誕生日の頻度切替 (once -> yearly) & メモ編集
@@ -2164,6 +2183,41 @@ describe("local web dashboard", () => {
       stats.topRated.map((t) => t.id),
       ["s2", "s4", "s1", "s5", "s6"],
     );
+  });
+
+  it("buildBirthdayCalendar が 12 ヶ月分類・年またぎの今月/来月・直近予定を算出できる", () => {
+    // 2026-12-20 12:00 JST (= 2026-12-20T03:00:00Z)
+    const now = new Date("2026-12-20T03:00:00Z");
+    const cal = buildBirthdayCalendar(
+      [
+        { guildId: "g1", guildName: "G1", userId: "u1", userName: "Alice", month: 12, day: 25, repeat: "yearly", note: null },
+        { guildId: "g1", guildName: "G1", userId: "u2", userName: "Bob", month: 12, day: 20, repeat: "once", note: "今日" },
+        { guildId: "g1", guildName: "G1", userId: "u3", userName: "Carol", month: 1, day: 5, repeat: "yearly", note: null },
+        { guildId: "g2", guildName: "G2", userId: "u4", userName: "Dave", month: 12, day: 1, repeat: "yearly", note: null },
+      ],
+      now,
+    );
+    assert.equal(cal.currentMonth, 12);
+    assert.equal(cal.currentDay, 20);
+    assert.equal(cal.nextMonth, 1);
+    assert.equal(cal.months.length, 12);
+    assert.equal(cal.thisMonthCount, 3);
+    assert.equal(cal.nextMonthCount, 1);
+    assert.equal(cal.months[11]?.isCurrentMonth, true);
+    assert.equal(cal.months[0]?.isNextMonth, true);
+    // 12月は日付昇順 (1, 20, 25)
+    assert.deepEqual(
+      cal.months[11]?.entries.map((e) => e.day),
+      [1, 20, 25],
+    );
+    assert.equal(cal.months[11]?.entries[1]?.isToday, true);
+    assert.equal(cal.months[11]?.entries[1]?.daysUntil, 0);
+    // 直近順: Bob(0日) -> Alice(5日) -> Carol(16日) -> Dave(来年12/1)
+    assert.deepEqual(
+      cal.upcoming.map((e) => e.userId),
+      ["u2", "u1", "u3", "u4"],
+    );
+    assert.equal(cal.upcoming[2]?.daysUntil, 16);
   });
 
   it("DASHBOARD_HTML 内のインライン <script> に JavaScript 構文エラーがない", () => {

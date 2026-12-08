@@ -1557,6 +1557,130 @@ export function buildSuggestionStats(
   };
 }
 
+export interface DashboardBirthdayItem {
+  guildId: string;
+  guildName: string;
+  userId: string;
+  userName: string;
+  month: number;
+  day: number;
+  repeat: "yearly" | "once";
+  note: string | null;
+}
+
+export interface DashboardBirthdayCalendarEntry extends DashboardBirthdayItem {
+  isToday: boolean;
+  daysUntil: number;
+}
+
+export interface DashboardBirthdayCalendarMonth {
+  month: number;
+  isCurrentMonth: boolean;
+  isNextMonth: boolean;
+  count: number;
+  entries: DashboardBirthdayCalendarEntry[];
+}
+
+export interface DashboardBirthdayCalendar {
+  currentMonth: number;
+  currentDay: number;
+  nextMonth: number;
+  totalCount: number;
+  thisMonthCount: number;
+  nextMonthCount: number;
+  months: DashboardBirthdayCalendarMonth[];
+  upcoming: DashboardBirthdayCalendarEntry[];
+}
+
+function getJstYmd(now: Date): { year: number; month: number; day: number } {
+  const jst = new Date(now.getTime() + 9 * 60 * 60 * 1000);
+  return {
+    year: jst.getUTCFullYear(),
+    month: jst.getUTCMonth() + 1,
+    day: jst.getUTCDate(),
+  };
+}
+
+function calcDaysUntilBirthday(
+  todayYear: number,
+  todayMonth: number,
+  todayDay: number,
+  month: number,
+  day: number,
+): number {
+  const todayUtc = Date.UTC(todayYear, todayMonth - 1, todayDay);
+  let targetUtc = Date.UTC(todayYear, month - 1, day);
+  if (targetUtc < todayUtc) {
+    targetUtc = Date.UTC(todayYear + 1, month - 1, day);
+  }
+  return Math.round((targetUtc - todayUtc) / 86_400_000);
+}
+
+export function buildBirthdayCalendar(
+  birthdays: DashboardBirthdayItem[],
+  now: Date = new Date(),
+): DashboardBirthdayCalendar {
+  const { year, month: currentMonth, day: currentDay } = getJstYmd(now);
+  const nextMonth = (currentMonth % 12) + 1;
+
+  const byMonth = new Map<number, DashboardBirthdayCalendarEntry[]>();
+  for (let m = 1; m <= 12; m += 1) {
+    byMonth.set(m, []);
+  }
+
+  const allEntries: DashboardBirthdayCalendarEntry[] = [];
+  for (const b of birthdays) {
+    if (b.month < 1 || b.month > 12) continue;
+    const daysUntil = calcDaysUntilBirthday(
+      year,
+      currentMonth,
+      currentDay,
+      b.month,
+      b.day,
+    );
+    const entry: DashboardBirthdayCalendarEntry = {
+      ...b,
+      isToday: b.month === currentMonth && b.day === currentDay,
+      daysUntil,
+    };
+    byMonth.get(b.month)?.push(entry);
+    allEntries.push(entry);
+  }
+
+  const months: DashboardBirthdayCalendarMonth[] = [];
+  for (let m = 1; m <= 12; m += 1) {
+    const entries = (byMonth.get(m) ?? []).sort((a, b) => {
+      if (a.day !== b.day) return a.day - b.day;
+      return a.userName.localeCompare(b.userName, "ja");
+    });
+    months.push({
+      month: m,
+      isCurrentMonth: m === currentMonth,
+      isNextMonth: m === nextMonth,
+      count: entries.length,
+      entries,
+    });
+  }
+
+  const upcoming = [...allEntries]
+    .sort((a, b) => {
+      if (a.daysUntil !== b.daysUntil) return a.daysUntil - b.daysUntil;
+      return a.userName.localeCompare(b.userName, "ja");
+    })
+    .slice(0, 6);
+
+  return {
+    currentMonth,
+    currentDay,
+    nextMonth,
+    totalCount: allEntries.length,
+    thisMonthCount: months[currentMonth - 1]?.count ?? 0,
+    nextMonthCount: months[nextMonth - 1]?.count ?? 0,
+    months,
+    upcoming,
+  };
+}
+
 function buildGuildAdminResponse(guildNames: Record<string, string>) {
   const chat = getDashboardChatSettingsSnapshot();
   const mod = getDashboardModerationSnapshot();
@@ -1650,7 +1774,7 @@ function buildGuildAdminResponse(guildNames: Record<string, string>) {
       };
     });
 
-  const birthdays = Object.entries(posts.birthdays).flatMap(([gid, list]) =>
+  const birthdays: DashboardBirthdayItem[] = Object.entries(posts.birthdays).flatMap(([gid, list]) =>
     list.map((b) => ({
       guildId: gid,
       guildName: guildNames[gid] ?? gid,
@@ -1662,6 +1786,8 @@ function buildGuildAdminResponse(guildNames: Record<string, string>) {
       note: b.note ?? null,
     })),
   );
+
+  const birthdayCalendar = buildBirthdayCalendar(birthdays);
 
   const birthdayConfigs = getAllGuildBirthdayConfigs().map((c) => ({
     guildId: c.guildId,
@@ -1738,6 +1864,7 @@ function buildGuildAdminResponse(guildNames: Record<string, string>) {
     quotes,
     events,
     birthdays,
+    birthdayCalendar,
     birthdayConfigs,
     recapConfigs,
     trainAlerts,

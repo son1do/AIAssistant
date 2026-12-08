@@ -255,6 +255,7 @@ const verifyPanelDraft = {
 let gifCacheBust = Date.now();
 let sugStatusFilter = "all";
 let sugSortOrder = "newest";
+let bdCalendarGuildFilter = "all";
 let playgroundRunning = false;
 let playgroundMode = "single";
 let playgroundResult = null;
@@ -3511,6 +3512,91 @@ function renderGuildAdmin() {
           '</td></tr>';
         return mainRow + detailRow;
       }).join("");
+  const bdCalRaw = g.birthdayCalendar || {
+    currentMonth: new Date().getMonth() + 1,
+    currentDay: new Date().getDate(),
+    nextMonth: ((new Date().getMonth() + 1) % 12) + 1,
+    totalCount: g.birthdays.length,
+    thisMonthCount: 0,
+    nextMonthCount: 0,
+    months: Array.from({ length: 12 }, (_, i) => ({
+      month: i + 1,
+      isCurrentMonth: i + 1 === new Date().getMonth() + 1,
+      isNextMonth: i + 1 === ((new Date().getMonth() + 1) % 12) + 1,
+      count: 0,
+      entries: [],
+    })),
+    upcoming: [],
+  };
+  const bdCalMonths = (bdCalRaw.months || []).map((m) => {
+    const entries = (m.entries || []).filter(
+      (e) => bdCalendarGuildFilter === "all" || e.guildId === bdCalendarGuildFilter,
+    );
+    return { ...m, entries, count: entries.length };
+  });
+  const bdCalThisMonth = bdCalMonths.find((m) => m.isCurrentMonth)?.count || 0;
+  const bdCalNextMonth = bdCalMonths.find((m) => m.isNextMonth)?.count || 0;
+  const bdCalTotal = bdCalMonths.reduce((sum, m) => sum + m.count, 0);
+  const bdCalUpcoming = (bdCalRaw.upcoming || [])
+    .filter((e) => bdCalendarGuildFilter === "all" || e.guildId === bdCalendarGuildFilter)
+    .slice(0, 5);
+  const bdCalGuildOpts = '<option value="all"' + (bdCalendarGuildFilter === "all" ? " selected" : "") + '>全サーバー</option>' +
+    g.guilds.map((x) => '<option value="' + esc(x.guildId) + '"' + (bdCalendarGuildFilter === x.guildId ? " selected" : "") + '>' + esc(x.guildName) + '</option>').join("");
+  const bdCalUpcomingHtml = bdCalUpcoming.length === 0
+    ? '<span class="muted">予定なし</span>'
+    : bdCalUpcoming.map((e) =>
+        '<span class="badge ' + (e.isToday ? "open" : "ok") + '" title="' + esc(e.guildName) + (e.note ? " / " + esc(e.note) : "") + '">' +
+          (e.isToday ? "🎂 今日! " : e.month + "/" + e.day + " (あと" + e.daysUntil + "日) ") +
+          esc(e.userName) +
+        '</span>'
+      ).join(" ");
+  const bdCalCardsHtml = bdCalMonths.map((m) => {
+    const borderColor = m.isCurrentMonth
+      ? "var(--accent)"
+      : m.isNextMonth
+        ? "#f59e0b"
+        : "var(--border)";
+    const headerBadge = m.isCurrentMonth
+      ? '<span class="badge ok" style="font-size:0.7rem">今月</span>'
+      : m.isNextMonth
+        ? '<span class="badge warn" style="font-size:0.7rem">来月</span>'
+        : "";
+    const bodyHtml = m.entries.length === 0
+      ? '<div class="muted" style="font-size:0.78rem;padding:6px 0">予定なし</div>'
+      : '<div style="display:flex;flex-direction:column;gap:4px;margin-top:6px">' +
+          m.entries.map((e) =>
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:0.82rem;padding:3px 6px;border-radius:6px;background:' + (e.isToday ? "rgba(88,101,242,0.18)" : "var(--card)") + '" title="' + esc(e.guildName) + (e.note ? " / 📝 " + esc(e.note) : "") + '">' +
+              '<span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
+                '<strong>' + e.day + '日</strong> ' + esc(e.userName) +
+                (e.repeat === "once" ? ' <span title="1回きり">1️⃣</span>' : '') +
+              '</span>' +
+              (e.isToday
+                ? '<span class="badge open" style="font-size:0.68rem;flex-shrink:0">🎂 今日</span>'
+                : '<span class="muted" style="font-size:0.72rem;flex-shrink:0">' + esc(e.guildName.slice(0, 8)) + '</span>') +
+            '</div>'
+          ).join("") +
+        '</div>';
+    return '<div style="background:var(--bg);border:' + (m.isCurrentMonth || m.isNextMonth ? "2px" : "1px") + ' solid ' + borderColor + ';border-radius:10px;padding:10px">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px">' +
+        '<div style="display:flex;align-items:center;gap:6px"><strong>' + m.month + '月</strong>' + headerBadge + '</div>' +
+        '<span class="muted" style="font-size:0.78rem">' + m.count + '件</span>' +
+      '</div>' +
+      bodyHtml +
+    '</div>';
+  }).join("");
+  const bdCalendarSectionHtml =
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:10px">' +
+        '<h2 style="margin:0">🗓️ 誕生日 12ヶ月カレンダー (' + bdCalTotal + '件)</h2>' +
+        '<select onchange="bdCalendarGuildFilter=this.value;render()">' + bdCalGuildOpts + '</select>' +
+      '</div>' +
+      '<div class="grid" style="margin-bottom:10px">' +
+        '<div class="card" style="margin:0;padding:10px"><div class="kpi-label">🎉 今月 (' + bdCalRaw.currentMonth + '月)</div><div class="kpi" style="color:var(--accent)">' + bdCalThisMonth + '件</div></div>' +
+        '<div class="card" style="margin:0;padding:10px"><div class="kpi-label">📅 来月 (' + bdCalRaw.nextMonth + '月)</div><div class="kpi" style="color:#f59e0b">' + bdCalNextMonth + '件</div></div>' +
+        '<div class="card" style="margin:0;padding:10px;grid-column:span 2"><div class="kpi-label">🔜 直近のお祝い予定</div><div class="row" style="margin-top:6px;gap:6px;flex-wrap:wrap">' + bdCalUpcomingHtml + '</div></div>' +
+      '</div>' +
+      '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px">' + bdCalCardsHtml + '</div>' +
+    '</div>';
   const bdRows = g.birthdays.length === 0
     ? '<tr><td colspan="6" class="muted">登録なし</td></tr>'
     : g.birthdays.map((b) => '<tr>' +
@@ -3782,6 +3868,7 @@ function renderGuildAdmin() {
       '</div>' +
       pollCardsHtml +
     '</div>' +
+    bdCalendarSectionHtml +
     '<div class="grid-2">' +
       '<div class="card"><h2>🎂 誕生日登録＆管理 (' + g.birthdays.length + '件)</h2>' +
         '<div style="background:var(--card2);border:1px solid var(--border);border-radius:8px;padding:10px;margin-bottom:10px">' +

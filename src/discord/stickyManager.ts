@@ -34,6 +34,15 @@ export function cancelPendingStickyTimer(channelId: string): void {
   }
 }
 
+export function clearAllPendingStickyTimers(): number {
+  const count = pendingTimers.size;
+  for (const timer of pendingTimers.values()) {
+    clearTimeout(timer);
+  }
+  pendingTimers.clear();
+  return count;
+}
+
 export async function refreshStickyMessage(
   channel: TextBasedChannel,
 ): Promise<void> {

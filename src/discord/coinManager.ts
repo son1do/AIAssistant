@@ -38,6 +38,30 @@ const coinWorkCooldowns = new Map<string, number>();
 export function clearCoinWorkCooldownsForTest(): void {
   coinWorkCooldowns.clear();
   messageCoinCooldowns.clear();
+  commandCoinCooldowns.clear();
+}
+
+export function pruneCoinCooldowns(now = Date.now()): number {
+  let removed = 0;
+  for (const [key, lastAt] of commandCoinCooldowns) {
+    if (now - lastAt >= COMMAND_COIN_COOLDOWN_MS) {
+      commandCoinCooldowns.delete(key);
+      removed++;
+    }
+  }
+  for (const [key, lastAt] of messageCoinCooldowns) {
+    if (now - lastAt >= MESSAGE_COIN_COOLDOWN_MS) {
+      messageCoinCooldowns.delete(key);
+      removed++;
+    }
+  }
+  for (const [key, lastAt] of coinWorkCooldowns) {
+    if (now - lastAt >= COIN_WORK_COOLDOWN_MS) {
+      coinWorkCooldowns.delete(key);
+      removed++;
+    }
+  }
+  return removed;
 }
 
 export type GachaRarity = "R" | "SR" | "SSR" | "UR";

@@ -39,6 +39,7 @@ import { installGlobalErrorHandlers } from "./discord/errorHandler.js";
 import { handleInsiderButton } from "./discord/insiderGame.js";
 import { handleIntroButton } from "./discord/introGame.js";
 import { handleItoButton, handleItoModal } from "./discord/itoGame.js";
+import { startMemoryCleanupScheduler } from "./discord/memoryCleanup.js";
 import { handleMessageLinkExpansion } from "./discord/messageLinkExpander.js";
 import {
   handleJustOneButton,
@@ -75,12 +76,16 @@ import { startRssNotifierScheduler } from "./discord/rssNotifier.js";
 import { handleRpgButton } from "./discord/rpgGame.js";
 import { handleScheduleButton } from "./discord/schedulePoll.js";
 import { stopAllSchedulers } from "./discord/schedulerRegistry.js";
+import { createGracefulShutdown } from "./discord/shutdown.js";
 import {
   handleStatsButton,
   recordMessageForStats,
 } from "./discord/statsManager.js";
 import { startSteamWatchScheduler } from "./discord/steamWatcher.js";
-import { handleStickyOnMessage } from "./discord/stickyManager.js";
+import {
+  clearAllPendingStickyTimers,
+  handleStickyOnMessage,
+} from "./discord/stickyManager.js";
 import { handleSuggestButton } from "./discord/suggestManager.js";
 import {
   handleUsageButton,
@@ -184,6 +189,7 @@ client.once(Events.ClientReady, async (readyClient) => {
   startCountdownScheduler(readyClient);
   startRecapScheduler(readyClient);
   startPresenceScheduler(readyClient);
+  startMemoryCleanupScheduler();
   void cleanupEmptyTempVcsOnStartup(readyClient);
   logGuildPermissionSelfCheck(readyClient);
   try {
@@ -422,38 +428,15 @@ client.on(Events.GuildMemberRemove, async (member) => {
   await handleGuildMemberRemove(member);
 });
 
-let shuttingDown = false;
-
-async function gracefulShutdown(signal: string): Promise<void> {
-  if (shuttingDown) return;
-  shuttingDown = true;
-  console.log(
-    `[Shutdown] ${signal} を受信しました。Discord 接続を終了しています...`,
-  );
-  const stoppedSchedulers = stopAllSchedulers();
-  console.log(`[Shutdown] 定期スケジューラ ${stoppedSchedulers} 件を停止しました。`);
-  if (flushPersistStateSync()) {
-    console.log("[Shutdown] 未保存ステートを同期フラッシュしました。");
-  }
-
-  const forceTimer = setTimeout(() => {
-    flushPersistStateSync();
-    releaseSingleInstanceLock();
-    process.exit(1);
-  }, 3_000);
-  forceTimer.unref();
-
-  try {
+const gracefulShutdown = createGracefulShutdown({
+  stopAllSchedulers,
+  clearPendingTimers: clearAllPendingStickyTimers,
+  flushPersistStateSync,
+  destroyClient: async () => {
     await client.destroy();
-  } catch (error) {
-    console.error("[Shutdown] client.destroy() エラー:", error);
-  } finally {
-    clearTimeout(forceTimer);
-    flushPersistStateSync();
-    releaseSingleInstanceLock();
-    process.exit(0);
-  }
-}
+  },
+  releaseSingleInstanceLock,
+});
 
 process.on("SIGINT", () => {
   void gracefulShutdown("SIGINT");

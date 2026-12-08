@@ -394,6 +394,31 @@ const userCareCooldowns = new Map<string, number>();
 
 export function clearPetCooldownsForTest(): void {
   userCareCooldowns.clear();
+  talkXpCooldowns.clear();
+  petGameCooldowns.clear();
+}
+
+export function prunePetCooldowns(now = Date.now()): number {
+  let removed = 0;
+  for (const [key, lastAt] of userCareCooldowns) {
+    if (now - lastAt >= CARE_COOLDOWN_MS) {
+      userCareCooldowns.delete(key);
+      removed++;
+    }
+  }
+  for (const [key, lastAt] of talkXpCooldowns) {
+    if (now - lastAt >= TALK_XP_COOLDOWN_MS) {
+      talkXpCooldowns.delete(key);
+      removed++;
+    }
+  }
+  for (const [key, lastAt] of petGameCooldowns) {
+    if (now - lastAt >= PET_GAME_COOLDOWN_MS) {
+      petGameCooldowns.delete(key);
+      removed++;
+    }
+  }
+  return removed;
 }
 
 export function clampStat(v: number): number {

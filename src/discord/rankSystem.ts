@@ -22,6 +22,23 @@ const COMMAND_XP_COOLDOWN_MS = 30_000; // コマンド/ゲーム参加XPは30秒
 const messageXpCooldown = new Map<string, number>();
 const commandXpCooldown = new Map<string, number>();
 
+export function pruneRankCooldowns(now = Date.now()): number {
+  let removed = 0;
+  for (const [key, lastAt] of messageXpCooldown) {
+    if (now - lastAt >= MESSAGE_XP_COOLDOWN_MS) {
+      messageXpCooldown.delete(key);
+      removed++;
+    }
+  }
+  for (const [key, lastAt] of commandXpCooldown) {
+    if (now - lastAt >= COMMAND_XP_COOLDOWN_MS) {
+      commandXpCooldown.delete(key);
+      removed++;
+    }
+  }
+  return removed;
+}
+
 export const RANK_TITLES: Array<{ minLevel: number; title: string }> = [
   { minLevel: 50, title: "🌌 神話級マスター" },
   { minLevel: 30, title: "🌟 レジェンド" },

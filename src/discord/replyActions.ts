@@ -51,12 +51,15 @@ export function getReplyActionContext(
   return ctx;
 }
 
-export function pruneExpiredReplyContexts(now = Date.now()): void {
+export function pruneExpiredReplyContexts(now = Date.now()): number {
+  let removed = 0;
   for (const [id, ctx] of replyContextStore) {
     if (now - ctx.createdAt > CONTEXT_TTL_MS) {
       replyContextStore.delete(id);
+      removed++;
     }
   }
+  return removed;
 }
 
 export function clearReplyActionContextsForTest(): void {

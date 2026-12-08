@@ -61,6 +61,29 @@ export function resetSpamTrackerForTest(guildId: string, userId: string): void {
   userSpamCooldown.delete(key);
 }
 
+export function pruneAutoModTrackers(
+  nowMs = Date.now(),
+  maxWindowMs = 5 * 60_000,
+): number {
+  let removed = 0;
+  for (const [key, lastAlert] of userSpamCooldown) {
+    if (nowMs - lastAlert >= SPAM_ALERT_COOLDOWN_MS) {
+      userSpamCooldown.delete(key);
+      removed++;
+    }
+  }
+  for (const [key, timestamps] of userMessageTimestamps) {
+    const recent = timestamps.filter((ts) => nowMs - ts <= maxWindowMs);
+    if (recent.length === 0) {
+      userMessageTimestamps.delete(key);
+      removed++;
+    } else if (recent.length !== timestamps.length) {
+      userMessageTimestamps.set(key, recent);
+    }
+  }
+  return removed;
+}
+
 async function sendAutoModAuditLog(
   message: Message,
   reasonLabel: string,

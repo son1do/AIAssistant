@@ -518,6 +518,10 @@ registerStateSlice({
               month: b.month,
               day: b.day,
               note: typeof b.note === "string" ? b.note : undefined,
+              repeat:
+                b.repeat === "once" || b.repeat === "yearly"
+                  ? b.repeat
+                  : undefined,
               lastCelebratedYear:
                 typeof b.lastCelebratedYear === "number"
                   ? b.lastCelebratedYear

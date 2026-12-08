@@ -4,6 +4,7 @@ import { generateBirthdayMessage } from "../gemini.js";
 import {
   getAllGuildBirthdayConfigs,
   getGuildBirthdays,
+  removeGuildBirthday,
   setGuildBirthday,
   type GuildBirthdayEntry,
 } from "../state.js";
@@ -73,6 +74,33 @@ export function buildBirthdayCelebrateEmbed(
     .setTimestamp();
 }
 
+export function shouldCelebrateBirthday(
+  entry: Pick<GuildBirthdayEntry, "month" | "day" | "repeat" | "lastCelebratedYear">,
+  now: Date,
+): boolean {
+  if (entry.repeat === "once" && entry.lastCelebratedYear !== undefined) {
+    return false;
+  }
+  return entry.lastCelebratedYear !== now.getFullYear() && isBirthdayToday(entry, now);
+}
+
+export function finalizeBirthdayCelebration(
+  guildId: string,
+  entry: GuildBirthdayEntry,
+  currentYear: number,
+): "removed" | "updated" {
+  if (entry.repeat === "once") {
+    removeGuildBirthday(guildId, entry.userId);
+    return "removed";
+  }
+  setGuildBirthday(guildId, {
+    ...entry,
+    lastCelebratedYear: currentYear,
+    updatedAt: Date.now(),
+  });
+  return "updated";
+}
+
 let isCheckingBirthdays = false;
 
 async function checkAndCelebrateBirthdays(client: Client): Promise<void> {
@@ -90,10 +118,7 @@ async function checkAndCelebrateBirthdays(client: Client): Promise<void> {
       if (currentHour < cfg.hour) continue;
 
       const entries = getGuildBirthdays(cfg.guildId);
-      const due = entries.filter(
-        (e) =>
-          e.lastCelebratedYear !== currentYear && isBirthdayToday(e, now),
-      );
+      const due = entries.filter((e) => shouldCelebrateBirthday(e, now));
       if (due.length === 0) continue;
 
       try {
@@ -120,11 +145,7 @@ async function checkAndCelebrateBirthdays(client: Client): Promise<void> {
             embeds: [buildBirthdayCelebrateEmbed(entry, aiMessage)],
           });
 
-          setGuildBirthday(cfg.guildId, {
-            ...entry,
-            lastCelebratedYear: currentYear,
-            updatedAt: Date.now(),
-          });
+          finalizeBirthdayCelebration(cfg.guildId, entry, currentYear);
         }
       } catch (error) {
         console.error(

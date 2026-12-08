@@ -17,6 +17,7 @@ import {
   removeGuildBirthdayConfig,
   setGuildBirthday,
   setGuildBirthdayConfig,
+  type BirthdayRepeatMode,
 } from "../state.js";
 import type { SlashCommand } from "./index.js";
 
@@ -64,6 +65,16 @@ export const birthdayCommand: SlashCommand = {
             .setName("note")
             .setDescription("好きなもの・ひとこと（AI お祝いメッセージに反映・任意）")
             .setMaxLength(100),
+        )
+        .addStringOption((opt) =>
+          opt
+            .setName("repeat")
+            .setDescription("お祝いの繰り返し設定（省略時は毎年）")
+            .addChoices(
+              { name: "毎年お祝いする（デフォルト）", value: "yearly" },
+              { name: "1回きり（お祝い後に自動削除）", value: "once" },
+            )
+            .setRequired(false),
         ),
     )
     .addSubcommand((sub) =>
@@ -138,6 +149,9 @@ export const birthdayCommand: SlashCommand = {
       const targetUser = interaction.options.getUser("user");
       const customName = interaction.options.getString("name")?.trim() || undefined;
       const note = interaction.options.getString("note")?.trim() || undefined;
+      const repeatRaw = interaction.options.getString("repeat");
+      const repeat: BirthdayRepeatMode =
+        repeatRaw === "once" ? "once" : "yearly";
 
       if (!isValidBirthdayDate(month, day)) {
         await interaction.reply({
@@ -180,6 +194,7 @@ export const birthdayCommand: SlashCommand = {
         month,
         day,
         note,
+        repeat,
         updatedAt: Date.now(),
       });
 
@@ -187,9 +202,13 @@ export const birthdayCommand: SlashCommand = {
       const cfgHint = cfg
         ? `当日の ${cfg.hour} 時頃に <#${cfg.channelId}> で AI がお祝いします！`
         : "※ まだ自動お祝いチャンネルが未設定です（管理者が `/birthday config` を実行すると当日自動でお祝いされます）。";
+      const repeatLabel =
+        repeat === "once"
+          ? "1回きり（お祝い後に自動削除）"
+          : "毎年";
 
       await interaction.reply({
-        content: `🎂 ${targetLabel} の誕生日を **${month}月${day}日** で登録しました！${note ? `\n• メモ: ${note}` : ""}\n${cfgHint}`,
+        content: `🎂 ${targetLabel} の誕生日を **${month}月${day}日** で登録しました！\n• お祝い頻度: **${repeatLabel}**${note ? `\n• メモ: ${note}` : ""}\n${cfgHint}`,
         flags: MessageFlags.Ephemeral,
       });
       return;
@@ -240,7 +259,8 @@ export const birthdayCommand: SlashCommand = {
         const who = /^\d{15,22}$/.test(entry.userId)
           ? `<@${entry.userId}>（${entry.userName}）`
           : `**${entry.userName}**`;
-        return `• **${entry.month}月${entry.day}日** — ${who}｜ ${badge}`;
+        const repeatTag = entry.repeat === "once" ? " `1回きり`" : "";
+        return `• **${entry.month}月${entry.day}日** — ${who}${repeatTag}｜ ${badge}`;
       });
 
       const footerText = cfg

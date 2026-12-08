@@ -4,8 +4,10 @@ import { birthdayCommand } from "../src/commands/birthday.js";
 import {
   buildBirthdayCelebrateEmbed,
   daysUntilBirthday,
+  finalizeBirthdayCelebration,
   isBirthdayToday,
   isValidBirthdayDate,
+  shouldCelebrateBirthday,
 } from "../src/discord/birthdayManager.js";
 import {
   getGuildBirthdayConfig,
@@ -194,6 +196,122 @@ describe("birthdayManager", () => {
     } finally {
       removeGuildBirthday(guildId, otherUserId);
       removeGuildBirthday(guildId, "custom:初音ミク");
+    }
+  });
+
+  it("1回きり(once)と毎年(yearly)のお祝い判定・自動削除および /birthday set repeat オプションが正しく動く", async () => {
+    const json = birthdayCommand.data.toJSON() as {
+      options?: Array<{
+        name: string;
+        options?: Array<{ name: string; choices?: Array<{ value: string }> }>;
+      }>;
+    };
+    const setSub = json.options?.find((o) => o.name === "set");
+    const repeatOpt = setSub?.options?.find((o) => o.name === "repeat");
+    assert.ok(repeatOpt);
+    assert.deepEqual(
+      repeatOpt.choices?.map((c) => c.value),
+      ["yearly", "once"],
+    );
+
+    const today = new Date(2026, 11, 9); // 2026-12-09
+    const nextYear = new Date(2027, 11, 9); // 2027-12-09
+
+    // 毎年設定：今年は未祝いなら true、2026年お祝い後は 2026 は false・2027 は true
+    assert.equal(
+      shouldCelebrateBirthday({ month: 12, day: 9, repeat: "yearly" }, today),
+      true,
+    );
+    assert.equal(
+      shouldCelebrateBirthday(
+        { month: 12, day: 9, repeat: "yearly", lastCelebratedYear: 2026 },
+        today,
+      ),
+      false,
+    );
+    assert.equal(
+      shouldCelebrateBirthday(
+        { month: 12, day: 9, repeat: "yearly", lastCelebratedYear: 2026 },
+        nextYear,
+      ),
+      true,
+    );
+
+    // 1回きり設定：未祝いなら true、一度祝ったら翌年以降も false
+    assert.equal(
+      shouldCelebrateBirthday({ month: 12, day: 9, repeat: "once" }, today),
+      true,
+    );
+    assert.equal(
+      shouldCelebrateBirthday(
+        { month: 12, day: 9, repeat: "once", lastCelebratedYear: 2026 },
+        nextYear,
+      ),
+      false,
+    );
+
+    // finalizeBirthdayCelebration: once は自動削除、yearly は lastCelebratedYear を更新して残る
+    const guildId = `__test_bday_repeat_${Date.now()}__`;
+    const onceEntry = {
+      userId: "custom:ゲスト",
+      userName: "ゲスト",
+      month: 12,
+      day: 9,
+      repeat: "once" as const,
+      updatedAt: Date.now(),
+    };
+    const yearlyEntry = {
+      userId: "999999999999999999",
+      userName: "花子",
+      month: 12,
+      day: 9,
+      repeat: "yearly" as const,
+      updatedAt: Date.now(),
+    };
+
+    try {
+      setGuildBirthday(guildId, onceEntry);
+      setGuildBirthday(guildId, yearlyEntry);
+
+      assert.equal(finalizeBirthdayCelebration(guildId, onceEntry, 2026), "removed");
+      assert.equal(finalizeBirthdayCelebration(guildId, yearlyEntry, 2026), "updated");
+
+      const remaining = getGuildBirthdays(guildId);
+      assert.equal(remaining.length, 1);
+      assert.equal(remaining[0]?.userId, yearlyEntry.userId);
+      assert.equal(remaining[0]?.lastCelebratedYear, 2026);
+
+      // /birthday set で repeat: "once" を登録できること
+      const replies: string[] = [];
+      const interaction = {
+        guildId,
+        guild: { members: { cache: new Map(), fetch: async () => null } },
+        user: { id: "u-self", username: "self", displayName: "自分" },
+        member: { displayName: "自分" },
+        options: {
+          getSubcommand: () => "set",
+          getInteger: (k: string) => (k === "month" ? 1 : 15),
+          getUser: () => null,
+          getString: (k: string) => {
+            if (k === "name") return "期間限定キャラ";
+            if (k === "repeat") return "once";
+            return null;
+          },
+        },
+        reply: async (payload: { content?: string }) => {
+          if (payload.content) replies.push(payload.content);
+        },
+      };
+      await birthdayCommand.execute(interaction as never);
+      const saved = getGuildBirthdays(guildId).find(
+        (e) => e.userId === "custom:期間限定キャラ",
+      );
+      assert.equal(saved?.repeat, "once");
+      assert.match(replies[0] ?? "", /1回きり/);
+    } finally {
+      removeGuildBirthday(guildId, onceEntry.userId);
+      removeGuildBirthday(guildId, yearlyEntry.userId);
+      removeGuildBirthday(guildId, "custom:期間限定キャラ");
     }
   });
 });

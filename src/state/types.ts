@@ -350,12 +350,15 @@ export interface RssSubscriptionEntry {
   createdAt: number;
 }
 
+export type BirthdayRepeatMode = "yearly" | "once";
+
 export interface GuildBirthdayEntry {
   userId: string;
   userName: string;
   month: number;
   day: number;
   note?: string;
+  repeat?: BirthdayRepeatMode;
   lastCelebratedYear?: number;
   updatedAt: number;
 }

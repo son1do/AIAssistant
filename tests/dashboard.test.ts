@@ -1408,6 +1408,11 @@ describe("local web dashboard", () => {
       const gamesData = (await gamesRes.json()) as {
         leaderboard: unknown[];
         gachaCollections: unknown[];
+        coinEconomy: {
+          totalCirculatingCoins: number;
+          totalHolders: number;
+          byGuild: Array<{ guildId: string; circulatingCoins: number }>;
+        };
         todayFortunes: unknown[];
         ogiriHallOfFame: Array<{
           scopeId: string;
@@ -1418,6 +1423,11 @@ describe("local web dashboard", () => {
           createdAt: number;
         }>;
       };
+      assert.ok(gamesData.coinEconomy.totalCirculatingCoins >= 500);
+      assert.ok(gamesData.coinEconomy.totalHolders >= 1);
+      assert.ok(
+        gamesData.coinEconomy.byGuild.some((g) => g.guildId === guildId),
+      );
       const hofHit = gamesData.ogiriHallOfFame.find(
         (h) => h.scopeId === guildId && h.userId === "u-ogiri-1",
       );

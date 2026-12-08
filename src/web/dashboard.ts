@@ -1267,9 +1267,90 @@ function buildGamesResponse(guildNames: Record<string, string>) {
     )
     .sort((a, b) => b.score - a.score || b.createdAt - a.createdAt);
 
+  // コイン経済サマリー＆サーバー別流通量
+  const itemRarityMap = new Map<string, string>(
+    GACHA_ITEMS.map((i) => [i.id, i.rarity]),
+  );
+  const rarityCounts: Record<string, number> = {};
+  let totalCirculatingCoins = 0;
+  let totalEarnedCoins = 0;
+  let totalHolders = 0;
+  let totalGachaPulls = 0;
+
+  const economyByGuild = getAllProgressionGuildIds()
+    .map((gid) => {
+      const users = getGuildCoinUsers(gid);
+      if (users.length === 0) return null;
+      let circulating = 0;
+      let earned = 0;
+      let pulls = 0;
+      let gachaPctSum = 0;
+      let topUser = users[0];
+      for (const u of users) {
+        circulating += u.balance;
+        earned += u.totalEarned;
+        if (u.balance > topUser.balance) topUser = u;
+        const colEntries = Object.entries(u.collection ?? {});
+        const ownedUnique = colEntries.filter(([, cnt]) => cnt > 0).length;
+        if (totalGachaItems > 0) {
+          gachaPctSum += (ownedUnique / totalGachaItems) * 100;
+        }
+        for (const [itemId, cnt] of colEntries) {
+          if (cnt <= 0) continue;
+          pulls += cnt;
+          const rarity = itemRarityMap.get(itemId) ?? "OTHER";
+          rarityCounts[rarity] = (rarityCounts[rarity] ?? 0) + cnt;
+        }
+      }
+      totalCirculatingCoins += circulating;
+      totalEarnedCoins += earned;
+      totalHolders += users.length;
+      totalGachaPulls += pulls;
+      return {
+        guildId: gid,
+        guildName: guildNames[gid] ?? gid,
+        holders: users.length,
+        circulatingCoins: circulating,
+        earnedCoins: earned,
+        avgCoins: Math.round(circulating / users.length),
+        topHolderName: topUser.userName,
+        topHolderCoins: topUser.balance,
+        avgGachaPercent: Math.round(gachaPctSum / users.length),
+        gachaPulls: pulls,
+      };
+    })
+    .filter((x): x is NonNullable<typeof x> => x !== null)
+    .sort((a, b) => b.circulatingCoins - a.circulatingCoins);
+
+  const rarityOrder = ["UR", "SSR", "SR", "R", "N"];
+  const rarityBreakdown = Object.entries(rarityCounts)
+    .map(([rarity, count]) => ({
+      rarity,
+      count,
+      sharePercent:
+        totalGachaPulls > 0 ? Math.round((count / totalGachaPulls) * 100) : 0,
+    }))
+    .sort((a, b) => {
+      const ia = rarityOrder.indexOf(a.rarity);
+      const ib = rarityOrder.indexOf(b.rarity);
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+    });
+
+  const coinEconomy = {
+    totalCirculatingCoins,
+    totalEarnedCoins,
+    totalHolders,
+    avgCoinsPerHolder:
+      totalHolders > 0 ? Math.round(totalCirculatingCoins / totalHolders) : 0,
+    totalGachaPulls,
+    rarityBreakdown,
+    byGuild: economyByGuild,
+  };
+
   return {
     leaderboard,
     gachaCollections,
+    coinEconomy,
     todayFortunes,
     todayKey,
     ogiriHallOfFame,

@@ -2825,8 +2825,41 @@ function renderGames() {
     ? '<tr><td colspan="4" class="muted">ゲーム戦績はまだありません</td></tr>'
     : g.leaderboard.map((p, i) => '<tr><td>#' + (i + 1) + ' ' + esc(p.name) + '</td><td>' + p.ogiriPlays + '回 (平均 ' + p.ogiriAvg + ')</td><td>' + p.rankingPlays + '回 (最高 ' + p.rankingBest + ')</td><td>' + p.synchroPlays + '回 (一致 ' + p.synchroMatches + ')</td></tr>').join("");
   const gachaRows = g.gachaCollections.length === 0
-    ? '<tr><td colspan="5" class="muted">ガチャ記録はまだありません</td></tr>'
-    : g.gachaCollections.map((c) => '<tr><td>' + esc(c.userName) + '<div class="muted">' + esc(c.guildName) + '</div></td><td>' + c.uniqueCount + ' / ' + c.totalItems + ' (' + c.completionPercent + '%)</td><td>UR ' + c.urCount + '種</td><td>' + esc(c.equippedTitle || "-") + '</td><td class="muted">' + c.titles.length + '個</td></tr>').join("");
+    ? '<tr><td colspan="6" class="muted">ガチャ記録はまだありません</td></tr>'
+    : g.gachaCollections.map((c, i) => '<tr>' +
+        '<td>#' + (i + 1) + '</td>' +
+        '<td><strong>' + esc(c.userName) + '</strong><div class="muted">' + esc(c.guildName) + '</div></td>' +
+        '<td style="min-width:150px"><div>' + c.uniqueCount + ' / ' + c.totalItems + ' <strong>(' + c.completionPercent + '%)</strong></div><div class="bar-bg"><div class="bar-fill ' + (c.completionPercent >= 80 ? 'ok' : '') + '" style="width:' + Math.min(100, c.completionPercent) + '%"></div></div></td>' +
+        '<td>UR ' + c.urCount + '種</td>' +
+        '<td>' + esc(c.equippedTitle || "-") + '</td>' +
+        '<td class="muted">' + c.titles.length + '個</td>' +
+      '</tr>').join("");
+  const eco = g.coinEconomy || {
+    totalCirculatingCoins: 0,
+    totalEarnedCoins: 0,
+    totalHolders: 0,
+    avgCoinsPerHolder: 0,
+    totalGachaPulls: 0,
+    rarityBreakdown: [],
+    byGuild: [],
+  };
+  const maxEcoCoins = Math.max(1, ...(eco.byGuild || []).map((x) => x.circulatingCoins));
+  const ecoGuildRows = (eco.byGuild || []).length === 0
+    ? '<tr><td colspan="6" class="muted">コイン流通データはまだありません</td></tr>'
+    : eco.byGuild.map((x) => {
+        const wPct = Math.max(4, Math.round((x.circulatingCoins / maxEcoCoins) * 100));
+        return '<tr>' +
+          '<td><strong>' + esc(x.guildName) + '</strong></td>' +
+          '<td style="min-width:150px"><div>' + x.circulatingCoins.toLocaleString() + ' C</div><div class="bar-bg"><div class="bar-fill ok" style="width:' + wPct + '%"></div></div></td>' +
+          '<td class="muted">' + x.holders + '人 (平均 ' + x.avgCoins.toLocaleString() + ' C)</td>' +
+          '<td>' + esc(x.topHolderName) + ' <span class="muted">(' + x.topHolderCoins.toLocaleString() + ' C)</span></td>' +
+          '<td>' + x.avgGachaPercent + '%</td>' +
+          '<td class="muted">' + x.gachaPulls.toLocaleString() + '回</td>' +
+        '</tr>';
+      }).join("");
+  const rarityChips = (eco.rarityBreakdown || []).length === 0
+    ? '<span class="muted">ガチャ排出データなし</span>'
+    : eco.rarityBreakdown.map((r) => '<span class="badge ' + (r.rarity === 'UR' ? 'open' : r.rarity === 'SSR' ? 'warn' : 'ok') + '">' + esc(r.rarity) + ': ' + r.count.toLocaleString() + ' (' + r.sharePercent + '%)</span>').join(" ");
   const fortRows = g.todayFortunes.length === 0
     ? '<tr><td colspan="4" class="muted">今日 (' + esc(g.todayKey) + ') のおみくじ結果はありません</td></tr>'
     : g.todayFortunes.map((f) => '<tr><td><code>' + esc(f.userId) + '</code></td><td><span class="badge ok">' + esc(f.rank) + '</span></td><td>' + esc(f.summary) + '</td><td class="muted">' + esc(f.luckyItem) + ' / ' + esc(f.luckyColor) + '</td></tr>').join("");
@@ -2868,7 +2901,17 @@ function renderGames() {
       hofCards +
     '</div>' +
     '<div class="card"><h2>🏆 パーティゲーム通算戦績 Top 15</h2><table><thead><tr><th>プレイヤー</th><th>大喜利</th><th>ランキング</th><th>シンクロ</th></tr></thead><tbody>' + lbRows + '</tbody></table></div>' +
-    '<div class="card"><h2>🎰 ガチャ図鑑＆称号コレクション</h2><table><thead><tr><th>ユーザー</th><th>コンプ率</th><th>UR</th><th>装備中称号</th><th>所持数</th></tr></thead><tbody>' + gachaRows + '</tbody></table></div>' +
+    '<div class="card"><h2>🪙 コイン経済＆サーバー別流通量</h2>' +
+      '<div class="grid">' +
+        '<div class="card"><div class="muted">総流通コイン（残高計）</div><div class="kpi">' + eco.totalCirculatingCoins.toLocaleString() + ' C</div></div>' +
+        '<div class="card"><div class="muted">累計発行コイン</div><div class="kpi">' + eco.totalEarnedCoins.toLocaleString() + ' C</div></div>' +
+        '<div class="card"><div class="muted">保有者数 / 平均残高</div><div class="kpi">' + eco.totalHolders + '人</div><div class="muted">平均 ' + eco.avgCoinsPerHolder.toLocaleString() + ' C</div></div>' +
+        '<div class="card"><div class="muted">ガチャ総排出数</div><div class="kpi">' + eco.totalGachaPulls.toLocaleString() + ' 回</div></div>' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:10px"><span class="muted">レア別排出:</span>' + rarityChips + '</div>' +
+      '<table><thead><tr><th>サーバー</th><th>流通コイン</th><th>保有者 / 平均</th><th>トップ保有者</th><th>平均図鑑率</th><th>排出数</th></tr></thead><tbody>' + ecoGuildRows + '</tbody></table>' +
+    '</div>' +
+    '<div class="card"><h2>🎰 ガチャ図鑑コンプリート率ランキング</h2><table><thead><tr><th>順位</th><th>ユーザー</th><th>コンプ率</th><th>UR</th><th>装備中称号</th><th>所持数</th></tr></thead><tbody>' + gachaRows + '</tbody></table></div>' +
     '<div class="card"><h2>⛩️ 本日の AI おみくじ (' + esc(g.todayKey) + ')</h2><table><thead><tr><th>ユーザーID</th><th>運勢</th><th>総評</th><th>ラッキー</th></tr></thead><tbody>' + fortRows + '</tbody></table></div>'
   );
 }

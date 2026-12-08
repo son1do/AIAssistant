@@ -117,6 +117,7 @@ import {
   flushPersistStateSync,
   isChannelMuted,
   isGuildAdminGuardEnabled,
+  recordCommandExecution,
 } from "./state.js";
 import { runWithUsageUser } from "./usageContext.js";
 import {
@@ -476,6 +477,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
         return;
       }
       if (interaction.isChatInputCommand()) {
+        recordCommandExecution(interaction.commandName);
         const subcommandGroup = interaction.options.getSubcommandGroup(false);
         const isMuteBypassCommand =
           interaction.commandName === "mute" ||

@@ -746,6 +746,7 @@ export interface PersistedState {
   synchroStats?: Record<string, SynchroServerStats>;
   usageDaily?: Record<string, UsageBucket>;
   usageMonthly?: Record<string, UsageBucket>;
+  commandUsageDaily?: Record<string, Record<string, number>>;
   usageNotifies?: Record<string, UsageNotifyConfig>;
   usageBudget?: UsageBudgetConfig;
   mutedChannels?: string[];

@@ -13,7 +13,6 @@ import type {
 // --- Gemini API 使用量・定期通知 ---
 const usageDailyStore = new Map<string, UsageBucket>();
 const usageMonthlyStore = new Map<string, UsageBucket>();
-const commandUsageDailyStore = new Map<string, Record<string, number>>();
 const usageNotifyStore = new Map<string, UsageNotifyConfig>();
 let usageBudgetConfig: UsageBudgetConfig | undefined;
 const MAX_DAILY_USAGE_DAYS = 90;
@@ -302,36 +301,6 @@ export function getAllDailyUsage(): Array<[string, UsageBucket]> {
   return [...usageDailyStore.entries()].sort(([a], [b]) => a.localeCompare(b));
 }
 
-export function recordCommandExecution(
-  commandName: string,
-  now = new Date(),
-): void {
-  const trimmed = commandName.trim();
-  if (!trimmed) return;
-  const key = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
-  const dateKey = formatDateKeyLocal(now);
-  const bucket = commandUsageDailyStore.get(dateKey) ?? {};
-  bucket[key] = (bucket[key] ?? 0) + 1;
-  commandUsageDailyStore.set(dateKey, bucket);
-  if (commandUsageDailyStore.size > MAX_DAILY_USAGE_DAYS) {
-    const oldestKeys = [...commandUsageDailyStore.keys()]
-      .sort()
-      .slice(0, commandUsageDailyStore.size - MAX_DAILY_USAGE_DAYS);
-    for (const k of oldestKeys) {
-      commandUsageDailyStore.delete(k);
-    }
-  }
-  persistState();
-}
-
-export function getAllCommandUsageDaily(): Array<
-  [string, Record<string, number>]
-> {
-  return [...commandUsageDailyStore.entries()].sort(([a], [b]) =>
-    a.localeCompare(b),
-  );
-}
-
 export function getAllMonthlyUsage(): Array<[string, UsageBucket]> {
   return [...usageMonthlyStore.entries()].sort(([a], [b]) =>
     a.localeCompare(b),
@@ -394,6 +363,36 @@ export function markUsageBudgetAlerted(monthKey: string, level: 80 | 100): void 
     usageBudgetConfig.alertedMonth80 = monthKey;
   }
   persistState();
+}
+
+const MAX_COMMAND_USAGE_DAILY_KEYS = 90;
+const commandUsageDailyStore = new Map<string, Record<string, number>>();
+
+export function recordCommandExecution(
+  commandName: string,
+  now = new Date(),
+): void {
+  const raw = commandName.trim();
+  if (!raw) return;
+  const key = raw.startsWith("/") ? raw : `/${raw}`;
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  const dateKey = `${y}-${m}-${d}`;
+  const dayMap = { ...(commandUsageDailyStore.get(dateKey) ?? {}) };
+  dayMap[key] = (dayMap[key] ?? 0) + 1;
+  commandUsageDailyStore.set(dateKey, dayMap);
+  if (commandUsageDailyStore.size > MAX_COMMAND_USAGE_DAILY_KEYS) {
+    const oldest = [...commandUsageDailyStore.keys()].sort()[0];
+    if (oldest) commandUsageDailyStore.delete(oldest);
+  }
+  persistState();
+}
+
+export function getAllCommandUsageDaily(): Array<[string, Record<string, number>]> {
+  return [...commandUsageDailyStore.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([dateKey, counts]) => [dateKey, { ...counts }]);
 }
 
 registerStateSlice({
@@ -587,24 +586,6 @@ registerStateSlice({
       }
     }
 
-    if (
-      parsed.commandUsageDaily &&
-      typeof parsed.commandUsageDaily === "object"
-    ) {
-      for (const [dateKey, rawMap] of Object.entries(parsed.commandUsageDaily)) {
-        if (!rawMap || typeof rawMap !== "object") continue;
-        const clean: Record<string, number> = {};
-        for (const [cmd, cnt] of Object.entries(rawMap)) {
-          if (typeof cnt === "number" && Number.isFinite(cnt) && cnt > 0) {
-            clean[cmd] = Math.floor(cnt);
-          }
-        }
-        if (Object.keys(clean).length > 0) {
-          commandUsageDailyStore.set(dateKey, clean);
-        }
-      }
-    }
-
     if (parsed.usageNotifies && typeof parsed.usageNotifies === "object") {
       for (const [id, n] of Object.entries(parsed.usageNotifies)) {
         if (
@@ -627,6 +608,27 @@ registerStateSlice({
             skipIfEmpty:
               typeof n.skipIfEmpty === "boolean" ? n.skipIfEmpty : undefined,
           });
+        }
+      }
+    }
+
+    if (
+      parsed.commandUsageDaily &&
+      typeof parsed.commandUsageDaily === "object"
+    ) {
+      commandUsageDailyStore.clear();
+      for (const [dateKey, rawMap] of Object.entries(parsed.commandUsageDaily)) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey) || !rawMap || typeof rawMap !== "object") {
+          continue;
+        }
+        const cleaned: Record<string, number> = {};
+        for (const [cmd, cnt] of Object.entries(rawMap)) {
+          if (typeof cnt === "number" && cnt > 0) {
+            cleaned[cmd] = Math.floor(cnt);
+          }
+        }
+        if (Object.keys(cleaned).length > 0) {
+          commandUsageDailyStore.set(dateKey, cleaned);
         }
       }
     }

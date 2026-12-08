@@ -58,6 +58,7 @@ import {
   clearUsageBudgetConfig,
   flushPersistStateSync,
   getAllActivityGuildIds,
+  getAllCommandUsageDaily,
   getAllCountdowns,
   getAllDailyUsage,
   getAllDigests,
@@ -1717,6 +1718,88 @@ function describeDashboardAuditAction(
   return { category: method === "DELETE" ? "削除" : "設定変更", label: `${method} ${pathname}` };
 }
 
+function buildCommandAnalyticsResponse() {
+  const windowDays = 30;
+  const today = new Date();
+  const validDateKeys = new Set<string>();
+  for (let i = 0; i < windowDays; i++) {
+    const d = new Date(today);
+    d.setDate(today.getDate() - i);
+    validDateKeys.add(formatLocalDateKey(d));
+  }
+
+  // 日別コマンド実行記録と Gemini 使用量 byFeature をマージ（同日同コマンドは max で二重計上防止）
+  const perDayMerged = new Map<string, Map<string, number>>();
+  for (const [dateKey, counts] of getAllCommandUsageDaily()) {
+    if (!validDateKeys.has(dateKey)) continue;
+    const dayMap = perDayMerged.get(dateKey) ?? new Map<string, number>();
+    for (const [feat, cnt] of Object.entries(counts)) {
+      dayMap.set(feat, Math.max(dayMap.get(feat) ?? 0, cnt));
+    }
+    perDayMerged.set(dateKey, dayMap);
+  }
+  for (const [dateKey, bucket] of getAllDailyUsage()) {
+    if (!validDateKeys.has(dateKey)) continue;
+    const dayMap = perDayMerged.get(dateKey) ?? new Map<string, number>();
+    for (const [feat, counter] of Object.entries(bucket.byFeature ?? {})) {
+      dayMap.set(feat, Math.max(dayMap.get(feat) ?? 0, counter.requests));
+    }
+    perDayMerged.set(dateKey, dayMap);
+  }
+
+  const agg = new Map<string, { count: number; lastUsedDate: string }>();
+  let totalExecutions30d = 0;
+  for (const [dateKey, dayMap] of perDayMerged.entries()) {
+    for (const [feat, cnt] of dayMap.entries()) {
+      if (cnt <= 0) continue;
+      totalExecutions30d += cnt;
+      const existing = agg.get(feat);
+      if (existing) {
+        existing.count += cnt;
+        if (dateKey > existing.lastUsedDate) existing.lastUsedDate = dateKey;
+      } else {
+        agg.set(feat, { count: cnt, lastUsedDate: dateKey });
+      }
+    }
+  }
+
+  const ranking = [...agg.entries()]
+    .map(([feature, v]) => ({
+      feature,
+      count: v.count,
+      sharePercent:
+        totalExecutions30d > 0
+          ? Math.round((v.count / totalExecutions30d) * 100)
+          : 0,
+      lastUsedDate: v.lastUsedDate,
+    }))
+    .sort((a, b) => b.count - a.count || b.lastUsedDate.localeCompare(a.lastUsedDate))
+    .slice(0, 30);
+
+  const registered = buildCommandsResponse();
+  const usedSlashSet = new Set(
+    [...agg.keys()]
+      .filter((k) => k.startsWith("/"))
+      .map((k) => k.slice(1).toLowerCase()),
+  );
+  const unused30d = registered
+    .filter((c) => !usedSlashSet.has(c.name.toLowerCase()))
+    .map((c) => ({
+      name: c.name,
+      description: c.description,
+      subcommandCount: c.subcommands.length,
+    }));
+
+  return {
+    windowDays,
+    totalExecutions30d,
+    totalRegisteredCommands: registered.length,
+    activeCommandCount: registered.length - unused30d.length,
+    ranking,
+    unused30d,
+  };
+}
+
 function buildCommandsResponse() {
   return getRegisteredSlashCommands()
     .map((cmd) => {
@@ -2061,6 +2144,11 @@ export function createDashboardServer(
           schedulers: getRegisteredSchedulers(),
           circuitBreakers: externalApiBreaker.getAllStatuses(),
         });
+        return;
+      }
+
+      if (method === "GET" && url.pathname === "/api/commands/analytics") {
+        sendJson(res, 200, buildCommandAnalyticsResponse());
         return;
       }
 

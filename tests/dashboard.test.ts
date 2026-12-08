@@ -22,6 +22,7 @@ import {
   clearGuildUserXpForTest,
   clearUsageBudgetConfig,
   muteChannel,
+  recordCommandExecution,
   removeGuildPet,
   removeGuildSuggestion,
   removeWatchSubscription,
@@ -259,7 +260,10 @@ describe("local web dashboard", () => {
       assert.equal(ov.recentActivities[0]?.summary, "/pet show");
       assert.ok(ov.metricsHistory.length >= 1);
 
-      // 3b) 全スラッシュコマンド一覧 API
+      // 3b) 全スラッシュコマンド一覧 API & 30日間利用ランキング・未使用コマンド分析
+      recordCommandExecution("pet");
+      recordCommandExecution("pet");
+      recordCommandExecution("monitor");
       const cmdRes = await fetch(`${running.url}/api/commands`, {
         headers: authHeaders,
       });
@@ -269,6 +273,21 @@ describe("local web dashboard", () => {
         subcommands: Array<{ path: string }>;
       }>;
       assert.ok(cmds.length >= 60);
+
+      const cmdAnRes = await fetch(`${running.url}/api/commands/analytics`, {
+        headers: authHeaders,
+      });
+      assert.equal(cmdAnRes.status, 200);
+      const cmdAn = (await cmdAnRes.json()) as {
+        windowDays: number;
+        totalExecutions30d: number;
+        ranking: Array<{ feature: string; count: number }>;
+        unused30d: Array<{ name: string }>;
+      };
+      assert.equal(cmdAn.windowDays, 30);
+      assert.ok(cmdAn.totalExecutions30d >= 3);
+      assert.ok(cmdAn.ranking.some((r) => r.feature === "/pet" && r.count >= 2));
+      assert.ok(!cmdAn.unused30d.some((u) => u.name === "pet"));
       assert.ok(
         cmds.some(
           (c) =>

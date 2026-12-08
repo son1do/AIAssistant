@@ -60,7 +60,8 @@ describe("local web dashboard", () => {
     });
 
     const pollCalls: string[] = [];
-    const announced: Array<{ channelId: string; message: string }> = [];
+    const announced: Array<{ channelId: string; content?: string; embedTitle?: string }> = [];
+    let resyncCount = 0;
     saveHistory("ch-hist-dash", [], "hi", [], "hello");
 
     clearActivityFeedForTest();
@@ -97,8 +98,16 @@ describe("local web dashboard", () => {
         pollCalls.push(kind);
         return { checked: 3, notified: 1, errors: 0 };
       },
-      onSendAnnouncement: async (channelId, message) => {
-        announced.push({ channelId, message });
+      onSendAnnouncement: async ({ channelId, content, embed }) => {
+        announced.push({
+          channelId,
+          content,
+          embedTitle: embed?.title,
+        });
+      },
+      onResyncCommands: async () => {
+        resyncCount += 1;
+        return { guildCount: 2, commandCount: 67 };
       },
     });
 
@@ -397,10 +406,158 @@ describe("local web dashboard", () => {
       const annRes = await fetch(`${running.url}/api/ops/announce`, {
         method: "POST",
         headers: { ...authHeaders, "Content-Type": "application/json" },
-        body: JSON.stringify({ channelId: "ch-ann", message: "テスト告知" }),
+        body: JSON.stringify({
+          channelId: "ch-ann",
+          message: "テスト告知",
+          embed: { title: "お知らせ", description: "詳細", color: "#3fb950" },
+        }),
       });
       assert.equal(annRes.status, 200);
-      assert.deepEqual(announced, [{ channelId: "ch-ann", message: "テスト告知" }]);
+      assert.deepEqual(announced, [
+        { channelId: "ch-ann", content: "テスト告知", embedTitle: "お知らせ" },
+      ]);
+
+      // 14a) 予約投稿登録＆取消・コマンド再登録・ミュート/翻訳ブリッジ/スティッキー/AutoMod/ウェルカム直接編集
+      const schedRes = await fetch(`${running.url}/api/ops/announce`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          channelId: "ch-ann",
+          embed: { title: "予約お知らせ", description: "未来送信" },
+          sendAt: Date.now() + 60 * 60_000,
+        }),
+      });
+      assert.equal(schedRes.status, 200);
+      const schedData = (await schedRes.json()) as { scheduled: boolean; id: string };
+      assert.equal(schedData.scheduled, true);
+      const delSchedRes = await fetch(
+        `${running.url}/api/tasks/scheduled/${encodeURIComponent(schedData.id)}`,
+        { method: "DELETE", headers: authHeaders },
+      );
+      assert.equal(delSchedRes.status, 200);
+
+      const resyncRes = await fetch(`${running.url}/api/ops/resync-commands`, {
+        method: "POST",
+        headers: authHeaders,
+      });
+      assert.equal(resyncRes.status, 200);
+      assert.equal(resyncCount, 1);
+
+      assert.equal(
+        (
+          await fetch(`${running.url}/api/ai-settings/mute`, {
+            method: "POST",
+            headers: { ...authHeaders, "Content-Type": "application/json" },
+            body: JSON.stringify({ channelId: "ch-direct", muted: true }),
+          })
+        ).status,
+        200,
+      );
+      assert.equal(
+        (
+          await fetch(`${running.url}/api/ai-settings/mute`, {
+            method: "POST",
+            headers: { ...authHeaders, "Content-Type": "application/json" },
+            body: JSON.stringify({ channelId: "ch-direct", muted: false }),
+          })
+        ).status,
+        200,
+      );
+      assert.equal(
+        (
+          await fetch(`${running.url}/api/ai-settings/translate-bridge`, {
+            method: "POST",
+            headers: { ...authHeaders, "Content-Type": "application/json" },
+            body: JSON.stringify({ channelId: "ch-direct", pair: "ja-en" }),
+          })
+        ).status,
+        200,
+      );
+      assert.equal(
+        (
+          await fetch(`${running.url}/api/ai-settings/translate-bridge`, {
+            method: "POST",
+            headers: { ...authHeaders, "Content-Type": "application/json" },
+            body: JSON.stringify({ channelId: "ch-direct", pair: "off" }),
+          })
+        ).status,
+        200,
+      );
+      assert.equal(
+        (
+          await fetch(`${running.url}/api/ai-settings/sticky`, {
+            method: "POST",
+            headers: { ...authHeaders, "Content-Type": "application/json" },
+            body: JSON.stringify({
+              channelId: "ch-direct",
+              enabled: true,
+              title: "案内",
+              content: "ルールを守ろう",
+            }),
+          })
+        ).status,
+        200,
+      );
+      assert.equal(
+        (
+          await fetch(`${running.url}/api/ai-settings/sticky`, {
+            method: "POST",
+            headers: { ...authHeaders, "Content-Type": "application/json" },
+            body: JSON.stringify({ channelId: "ch-direct", enabled: false }),
+          })
+        ).status,
+        200,
+      );
+      assert.equal(
+        (
+          await fetch(`${running.url}/api/guild-admin/automod`, {
+            method: "POST",
+            headers: { ...authHeaders, "Content-Type": "application/json" },
+            body: JSON.stringify({
+              guildId,
+              enabled: true,
+              spamMaxMessages: 6,
+              spamWindowSec: 10,
+            }),
+          })
+        ).status,
+        200,
+      );
+      assert.equal(
+        (
+          await fetch(`${running.url}/api/guild-admin/automod`, {
+            method: "POST",
+            headers: { ...authHeaders, "Content-Type": "application/json" },
+            body: JSON.stringify({ guildId, enabled: false }),
+          })
+        ).status,
+        200,
+      );
+      assert.equal(
+        (
+          await fetch(`${running.url}/api/guild-admin/welcome`, {
+            method: "POST",
+            headers: { ...authHeaders, "Content-Type": "application/json" },
+            body: JSON.stringify({
+              guildId,
+              enabled: true,
+              channelId: "ch-general",
+              welcomeMessage: "ようこそ {user}!",
+            }),
+          })
+        ).status,
+        200,
+      );
+      assert.equal(
+        (
+          await fetch(`${running.url}/api/guild-admin/welcome`, {
+            method: "POST",
+            headers: { ...authHeaders, "Content-Type": "application/json" },
+            body: JSON.stringify({ guildId, enabled: false }),
+          })
+        ).status,
+        200,
+      );
 
       // 14b) インメモリ掃除 & ブラウザからの監視新規登録 (GitHub / 天気)
       const cleanupRes = await fetch(`${running.url}/api/ops/cleanup`, {

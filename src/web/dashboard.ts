@@ -57,6 +57,7 @@ import {
   getAllQuakeAlerts,
   getAllReminders,
   getAllRssSubscriptions,
+  getAllScheduledAnnouncements,
   getAllSteamWatches,
   getAllTrainAlerts,
   getAllWatchSubscriptions,
@@ -74,26 +75,37 @@ import {
   getMonthlyUsage,
   getMutedChannels,
   getUsageBudgetConfig,
+  muteChannel,
   removeChannelDigest,
   removeChannelMemory,
   removeChannelQuakeAlert,
+  removeChannelSticky,
+  removeChannelTranslateBridge,
   removeChannelWeatherAlert,
   removeGitHubWatch,
+  removeGuildAutoModConfig,
   removeGuildQuote,
+  removeGuildWelcomeConfig,
   removePriceAlert,
   removeReminder,
   removeRssSubscription,
+  removeScheduledAnnouncement,
   removeSteamWatch,
   removeTrainAlert,
   removeWatchSubscription,
   saveGitHubWatch,
   saveRssSubscription,
+  saveScheduledAnnouncement,
   saveTrainAlert,
   setBotPresenceConfig,
   setChannelModel,
+  setChannelSticky,
   setChannelThinkingLevel,
+  setChannelTranslateBridge,
   setChannelWeatherAlert,
   setGuildAdminGuard,
+  setGuildAutoModConfig,
+  setGuildWelcomeConfig,
   setUsageBudgetConfig,
   unmuteChannel,
   upsertGuildSuggestion,
@@ -109,7 +121,9 @@ import type {
   GuildSuggestStatus,
   PersistedState,
   PresenceActivityKind,
+  ScheduledAnnouncementEmbed,
   ThinkingLevelKey,
+  TranslateBridgePair,
 } from "../state/types.js";
 import { listStateBackups } from "../statePersistence.js";
 import { DASHBOARD_HTML } from "./dashboardHtml.js";
@@ -142,7 +156,15 @@ export interface DashboardOptions {
   onTriggerMonitorPoll?: (
     kind: "watch" | "github" | "rss" | "steam",
   ) => Promise<{ checked: number; notified: number; errors: number }>;
-  onSendAnnouncement?: (channelId: string, message: string) => Promise<void>;
+  onSendAnnouncement?: (input: {
+    channelId: string;
+    content?: string;
+    embed?: ScheduledAnnouncementEmbed;
+  }) => Promise<void>;
+  onResyncCommands?: () => Promise<{
+    guildCount: number;
+    commandCount: number;
+  }>;
 }
 
 export interface RunningDashboardServer {
@@ -589,6 +611,13 @@ function buildTasksResponse() {
       topic: d.topic,
       location: d.lastSentDate ? `最終送信: ${d.lastSentDate}` : null,
     })),
+    scheduledAnnouncements: getAllScheduledAnnouncements().map((s) => ({
+      id: s.id,
+      channelId: s.channelId,
+      sendAt: s.sendAt,
+      title: s.embed?.title || null,
+      content: s.content || s.embed?.description || "",
+    })),
     mutedChannels: getMutedChannels(),
   };
 }
@@ -974,6 +1003,8 @@ function deleteTaskEntry(kind: string, id: string): boolean {
       return removeChannelDigest(id);
     case "mute":
       return unmuteChannel(id);
+    case "scheduled":
+      return Boolean(removeScheduledAnnouncement(id));
     default:
       return false;
   }
@@ -1633,23 +1664,217 @@ export function createDashboardServer(
         return;
       }
 
+      if (method === "POST" && url.pathname === "/api/ai-settings/mute") {
+        const body = (await readJsonBody(req)) as {
+          channelId?: string;
+          muted?: boolean;
+        };
+        const channelId = body.channelId?.trim();
+        if (!channelId || typeof body.muted !== "boolean") {
+          sendJson(res, 400, { error: "channelId and boolean muted are required" });
+          return;
+        }
+        if (body.muted) {
+          muteChannel(channelId);
+        } else {
+          unmuteChannel(channelId);
+        }
+        sendJson(res, 200, { ok: true, channelId, muted: body.muted });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/ai-settings/translate-bridge") {
+        const body = (await readJsonBody(req)) as {
+          channelId?: string;
+          pair?: string | null;
+        };
+        const channelId = body.channelId?.trim();
+        if (!channelId) {
+          sendJson(res, 400, { error: "channelId is required" });
+          return;
+        }
+        const validPairs: TranslateBridgePair[] = ["ja-en", "ja-ko", "ja-zh", "en-ko"];
+        if (!body.pair || body.pair === "off") {
+          removeChannelTranslateBridge(channelId);
+          sendJson(res, 200, { ok: true, channelId, pair: null });
+          return;
+        }
+        if (!validPairs.includes(body.pair as TranslateBridgePair)) {
+          sendJson(res, 400, { error: "Invalid translate pair" });
+          return;
+        }
+        setChannelTranslateBridge(channelId, body.pair as TranslateBridgePair);
+        sendJson(res, 200, { ok: true, channelId, pair: body.pair });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/ai-settings/sticky") {
+        const body = (await readJsonBody(req)) as {
+          channelId?: string;
+          enabled?: boolean;
+          title?: string;
+          content?: string;
+          cooldownSec?: number;
+        };
+        const channelId = body.channelId?.trim();
+        if (!channelId) {
+          sendJson(res, 400, { error: "channelId is required" });
+          return;
+        }
+        if (body.enabled === false) {
+          removeChannelSticky(channelId);
+          sendJson(res, 200, { ok: true, channelId, enabled: false });
+          return;
+        }
+        const content = body.content?.trim();
+        if (!content) {
+          sendJson(res, 400, { error: "content is required" });
+          return;
+        }
+        setChannelSticky({
+          channelId,
+          title: body.title?.trim() || undefined,
+          content: content.slice(0, 2000),
+          cooldownSec: Math.min(300, Math.max(3, Number(body.cooldownSec) || 10)),
+          updatedAt: Date.now(),
+        });
+        sendJson(res, 200, { ok: true, channelId, enabled: true });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/guild-admin/automod") {
+        const body = (await readJsonBody(req)) as {
+          guildId?: string;
+          enabled?: boolean;
+          blockInvites?: boolean;
+          blockSpam?: boolean;
+          deleteOffending?: boolean;
+          spamMaxMessages?: number;
+          spamWindowSec?: number;
+        };
+        const guildId = body.guildId?.trim();
+        if (!guildId) {
+          sendJson(res, 400, { error: "guildId is required" });
+          return;
+        }
+        if (body.enabled === false) {
+          removeGuildAutoModConfig(guildId);
+          sendJson(res, 200, { ok: true, guildId, enabled: false });
+          return;
+        }
+        setGuildAutoModConfig({
+          guildId,
+          blockInvites: body.blockInvites !== false,
+          blockSpam: body.blockSpam !== false,
+          deleteOffending: body.deleteOffending !== false,
+          spamMaxMessages: Math.min(20, Math.max(3, Number(body.spamMaxMessages) || 5)),
+          spamWindowSec: Math.min(60, Math.max(3, Number(body.spamWindowSec) || 8)),
+          updatedAt: Date.now(),
+        });
+        sendJson(res, 200, { ok: true, guildId, enabled: true });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/guild-admin/welcome") {
+        const body = (await readJsonBody(req)) as {
+          guildId?: string;
+          enabled?: boolean;
+          channelId?: string;
+          welcomeMessage?: string;
+          leaveMessage?: string;
+          sendLeave?: boolean;
+        };
+        const guildId = body.guildId?.trim();
+        if (!guildId) {
+          sendJson(res, 400, { error: "guildId is required" });
+          return;
+        }
+        if (body.enabled === false) {
+          removeGuildWelcomeConfig(guildId);
+          sendJson(res, 200, { ok: true, guildId, enabled: false });
+          return;
+        }
+        const channelId = body.channelId?.trim();
+        if (!channelId) {
+          sendJson(res, 400, { error: "channelId is required" });
+          return;
+        }
+        setGuildWelcomeConfig({
+          guildId,
+          channelId,
+          welcomeMessage: body.welcomeMessage?.trim() || undefined,
+          leaveMessage: body.leaveMessage?.trim() || undefined,
+          sendLeave: Boolean(body.sendLeave),
+          updatedAt: Date.now(),
+        });
+        sendJson(res, 200, { ok: true, guildId, enabled: true });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/ops/resync-commands") {
+        if (!options.onResyncCommands) {
+          sendJson(res, 501, { error: "Command resync not configured" });
+          return;
+        }
+        const result = await options.onResyncCommands();
+        sendJson(res, 200, { ok: true, ...result });
+        return;
+      }
+
       if (method === "POST" && url.pathname === "/api/ops/announce") {
         const body = (await readJsonBody(req)) as {
           channelId?: string;
           message?: string;
+          embed?: ScheduledAnnouncementEmbed;
+          sendAt?: string | number | null;
         };
         const channelId = body.channelId?.trim();
-        const message = body.message?.trim();
-        if (!channelId || !message) {
-          sendJson(res, 400, { error: "channelId and message are required" });
+        const content = body.message?.trim() || undefined;
+        const embed = body.embed;
+        const hasEmbed = Boolean(
+          embed &&
+            (embed.title?.trim() ||
+              embed.description?.trim() ||
+              embed.footer?.trim() ||
+              embed.imageUrl?.trim()),
+        );
+        if (!channelId || (!content && !hasEmbed)) {
+          sendJson(res, 400, { error: "channelId and message or embed are required" });
           return;
         }
+
+        if (body.sendAt) {
+          const ts =
+            typeof body.sendAt === "number"
+              ? body.sendAt
+              : Date.parse(String(body.sendAt));
+          if (!Number.isFinite(ts) || ts <= Date.now()) {
+            sendJson(res, 400, { error: "sendAt must be a valid future date/time" });
+            return;
+          }
+          const id = crypto.randomBytes(4).toString("hex");
+          saveScheduledAnnouncement({
+            id,
+            channelId,
+            sendAt: ts,
+            content: content?.slice(0, 1900),
+            embed: hasEmbed ? embed : undefined,
+            createdAt: Date.now(),
+          });
+          sendJson(res, 200, { ok: true, scheduled: true, id, sendAt: ts });
+          return;
+        }
+
         if (!options.onSendAnnouncement) {
           sendJson(res, 501, { error: "Announcement sender not configured" });
           return;
         }
-        await options.onSendAnnouncement(channelId, message.slice(0, 1900));
-        sendJson(res, 200, { ok: true, channelId });
+        await options.onSendAnnouncement({
+          channelId,
+          content: content?.slice(0, 1900),
+          embed: hasEmbed ? embed : undefined,
+        });
+        sendJson(res, 200, { ok: true, scheduled: false, channelId });
         return;
       }
 
@@ -1704,6 +1929,7 @@ export async function startDashboardServer(
     onPresenceUpdated: options.onPresenceUpdated,
     onTriggerMonitorPoll: options.onTriggerMonitorPoll,
     onSendAnnouncement: options.onSendAnnouncement,
+    onResyncCommands: options.onResyncCommands,
   });
 
   await new Promise<void>((resolve, reject) => {

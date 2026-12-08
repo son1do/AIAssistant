@@ -10,6 +10,7 @@ import {
   dispatchAutocomplete,
   dispatchMessageContextMenu,
   dispatchSlashCommand,
+  getRegisteredSlashCommands,
   registerSlashCommands,
   registerSlashCommandsForGuild,
 } from "./commands/index.js";
@@ -63,6 +64,10 @@ import {
   runRssPollCycle,
   startRssNotifierScheduler,
 } from "./discord/rssNotifier.js";
+import {
+  buildAnnouncementPayload,
+  startScheduledAnnouncementScheduler,
+} from "./discord/scheduledAnnouncements.js";
 import { stopAllSchedulers } from "./discord/schedulerRegistry.js";
 import { createGracefulShutdown } from "./discord/shutdown.js";
 import { recordMessageForStats } from "./discord/statsManager.js";
@@ -167,6 +172,7 @@ client.once(Events.ClientReady, async (readyClient) => {
   startRecapScheduler(readyClient);
   startPresenceScheduler(readyClient);
   startMemoryCleanupScheduler();
+  startScheduledAnnouncementScheduler(readyClient);
   if (config.dashboardPort) {
     startDashboardServer({
       port: config.dashboardPort,
@@ -212,12 +218,21 @@ client.once(Events.ClientReady, async (readyClient) => {
         if (kind === "rss") return runRssPollCycle(readyClient);
         return runSteamPollCycle(readyClient);
       },
-      onSendAnnouncement: async (channelId, message) => {
+      onSendAnnouncement: async ({ channelId, content, embed }) => {
         const ch = await readyClient.channels.fetch(channelId);
         if (!ch || !ch.isTextBased() || !("send" in ch)) {
           throw new Error("送信可能なテキストチャンネルが見つかりません");
         }
-        await ch.send({ content: message });
+        const payload = buildAnnouncementPayload({ content, embed });
+        await ch.send(payload);
+      },
+      onResyncCommands: async () => {
+        const guildIds = [...readyClient.guilds.cache.keys()];
+        await registerSlashCommands(readyClient.user.id, guildIds);
+        return {
+          guildCount: guildIds.length,
+          commandCount: getRegisteredSlashCommands().length,
+        };
       },
     })
       .then((running) => {

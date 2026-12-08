@@ -713,6 +713,23 @@ export interface UsageNotifyConfig {
   skipIfEmpty?: boolean;
 }
 
+export interface ScheduledAnnouncementEmbed {
+  title?: string;
+  description?: string;
+  color?: string; // "#58a6ff" 形式
+  footer?: string;
+  imageUrl?: string;
+}
+
+export interface ScheduledAnnouncementEntry {
+  id: string;
+  channelId: string;
+  sendAt: number;
+  content?: string;
+  embed?: ScheduledAnnouncementEmbed;
+  createdAt: number;
+}
+
 export interface PersistedState {
   personas?: Record<string, PersonaConfig>;
   thinkingLevels?: Record<string, ThinkingLevelKey>;
@@ -765,4 +782,5 @@ export interface PersistedState {
   guildCoins?: Record<string, Record<string, GuildCoinUserEntry>>;
   guildSuggestConfigs?: Record<string, GuildSuggestConfig>;
   guildSuggestions?: Record<string, GuildSuggestionEntry>;
+  scheduledAnnouncements?: ScheduledAnnouncementEntry[];
 }

@@ -7,6 +7,7 @@ import type {
   QuakeAlertConfig,
   ReminderEntry,
   RssSubscriptionEntry,
+  ScheduledAnnouncementEntry,
   SteamWatchEntry,
   TrainAlertEntry,
   WatchSubscription,
@@ -327,6 +328,35 @@ export function removeTrainAlert(id: string): TrainAlertEntry | undefined {
   return existing;
 }
 
+// --- スケジュール予約投稿（ダッシュボード） ---
+const scheduledAnnouncementStore = new Map<string, ScheduledAnnouncementEntry>();
+
+export function getAllScheduledAnnouncements(): ScheduledAnnouncementEntry[] {
+  return [...scheduledAnnouncementStore.values()].sort(
+    (a, b) => a.sendAt - b.sendAt,
+  );
+}
+
+export function saveScheduledAnnouncement(
+  entry: ScheduledAnnouncementEntry,
+): void {
+  scheduledAnnouncementStore.set(entry.id, {
+    ...entry,
+    embed: entry.embed ? { ...entry.embed } : undefined,
+  });
+  persistState();
+}
+
+export function removeScheduledAnnouncement(
+  id: string,
+): ScheduledAnnouncementEntry | undefined {
+  const existing = scheduledAnnouncementStore.get(id);
+  if (!existing) return undefined;
+  scheduledAnnouncementStore.delete(id);
+  persistState();
+  return existing;
+}
+
 
 export function getAlertStateCounts() {
   return {
@@ -348,8 +378,24 @@ registerStateSlice({
     countdowns: [...countdownStore.values()],
     steamWatches: [...steamWatchStore.values()],
     trainAlerts: [...trainAlertStore.values()],
+    scheduledAnnouncements: [...scheduledAnnouncementStore.values()],
   }),
   hydrate: (parsed) => {
+    if (Array.isArray(parsed.scheduledAnnouncements)) {
+      for (const s of parsed.scheduledAnnouncements) {
+        if (
+          s &&
+          typeof s.id === "string" &&
+          typeof s.channelId === "string" &&
+          typeof s.sendAt === "number"
+        ) {
+          scheduledAnnouncementStore.set(s.id, {
+            ...s,
+            embed: s.embed ? { ...s.embed } : undefined,
+          });
+        }
+      }
+    }
     if (Array.isArray(parsed.watchSubscriptions)) {
       for (const w of parsed.watchSubscriptions) {
         if (

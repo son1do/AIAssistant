@@ -65,6 +65,11 @@ export const DASHBOARD_HTML = `<!doctype html>
   .mini-bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; justify-content: flex-end; }
   .mini-bar { width: 100%; background: var(--accent); border-radius: 3px 3px 0 0; min-height: 2px; }
   .mini-bar-lbl { font-size: 0.68rem; color: var(--muted); }
+  .embed-preview { border-left: 4px solid var(--accent); background: var(--card2); border-radius: 6px; padding: 10px 12px; margin-top: 8px; }
+  .embed-preview-title { font-weight: 700; margin-bottom: 4px; }
+  .embed-preview-desc { white-space: pre-wrap; font-size: 0.85rem; }
+  .embed-preview-footer { margin-top: 6px; font-size: 0.75rem; color: var(--muted); }
+  textarea { background: var(--input-bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font-size: 0.84rem; font-family: inherit; }
 </style>
 </head>
 <body>
@@ -163,7 +168,12 @@ function updateSidebarBadges() {
         .reduce((s, [, a]) => s + (Array.isArray(a) ? a.length : 0), 0)
     : 0;
   setNavBadge("badge-monitors", monTotal > 0 ? String(monTotal) : "");
-  const taskTotal = state.tasks ? state.tasks.reminders.length + state.tasks.digests.length + state.tasks.mutedChannels.length : 0;
+  const taskTotal = state.tasks
+    ? state.tasks.reminders.length +
+      state.tasks.digests.length +
+      (state.tasks.scheduledAnnouncements || []).length +
+      state.tasks.mutedChannels.length
+    : 0;
   setNavBadge("badge-tasks", taskTotal > 0 ? String(taskTotal) : "");
   setNavBadge("badge-commands", state.commands?.length ? String(state.commands.length) : "");
 }
@@ -396,14 +406,137 @@ async function triggerPoll(kind) {
 async function sendAnnouncement() {
   const channelId = document.getElementById("ann-ch")?.value?.trim() || "";
   const message = document.getElementById("ann-msg")?.value?.trim() || "";
-  if (!channelId || !message) { alert("チャンネルIDとメッセージを入力してください"); return; }
-  await api("/api/ops/announce", {
+  const title = document.getElementById("ann-emb-title")?.value?.trim() || "";
+  const description = document.getElementById("ann-emb-desc")?.value?.trim() || "";
+  const color = document.getElementById("ann-emb-color")?.value || "#58a6ff";
+  const footer = document.getElementById("ann-emb-footer")?.value?.trim() || "";
+  const imageUrl = document.getElementById("ann-emb-img")?.value?.trim() || "";
+  const sendAtRaw = document.getElementById("ann-send-at")?.value?.trim() || "";
+  const hasEmbed = Boolean(title || description || footer || imageUrl);
+  if (!channelId || (!message && !hasEmbed)) {
+    alert("送信先チャンネルと本文または Embed 内容を入力してください");
+    return;
+  }
+  const body = {
+    channelId,
+    message: message || undefined,
+    embed: hasEmbed ? { title, description, color, footer, imageUrl } : undefined,
+    sendAt: sendAtRaw ? new Date(sendAtRaw).toISOString() : undefined,
+  };
+  const res = await api("/api/ops/announce", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ channelId, message }),
+    body: JSON.stringify(body),
   });
-  document.getElementById("ann-msg").value = "";
-  alert("アナウンスを送信しました！");
+  ["ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.value = "";
+  });
+  alert(res.scheduled ? "予約投稿を登録しました！ (" + new Date(res.sendAt).toLocaleString() + ")" : "アナウンスを送信しました！");
+  await refreshAll();
+}
+
+function updateEmbedPreview() {
+  const box = document.getElementById("ann-preview-box");
+  if (!box) return;
+  const title = document.getElementById("ann-emb-title")?.value?.trim() || "";
+  const desc = document.getElementById("ann-emb-desc")?.value?.trim() || "";
+  const color = document.getElementById("ann-emb-color")?.value || "#58a6ff";
+  const footer = document.getElementById("ann-emb-footer")?.value?.trim() || "";
+  const img = document.getElementById("ann-emb-img")?.value?.trim() || "";
+  box.style.borderLeftColor = color;
+  if (!title && !desc && !footer && !img) {
+    box.innerHTML = '<div class="muted">Embed タイトルや説明を入力するとここに Discord 風プレビューが表示されます</div>';
+    return;
+  }
+  box.innerHTML =
+    (title ? '<div class="embed-preview-title">' + esc(title) + '</div>' : '') +
+    (desc ? '<div class="embed-preview-desc">' + esc(desc) + '</div>' : '') +
+    (img && /^https?:\\/\\//i.test(img) ? '<img src="' + esc(img) + '" style="max-width:100%;max-height:180px;border-radius:6px;margin-top:8px" />' : '') +
+    (footer ? '<div class="embed-preview-footer">' + esc(footer) + '</div>' : '');
+}
+
+async function resyncCommands() {
+  if (!confirm("参加中の全サーバーへスラッシュコマンドを再登録しますか？")) return;
+  const res = await api("/api/ops/resync-commands", { method: "POST" });
+  alert("スラッシュコマンドを再登録しました (" + res.commandCount + "コマンド / " + res.guildCount + "サーバー)");
+}
+
+async function setChannelMuteDirect(muted) {
+  const channelId = document.getElementById("ctrl-ch")?.value?.trim() || "";
+  if (!channelId) { alert("対象チャンネルを選択してください"); return; }
+  await api("/api/ai-settings/mute", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ channelId, muted }),
+  });
+  await refreshAll();
+}
+
+async function setTranslateBridgeDirect() {
+  const channelId = document.getElementById("ctrl-ch")?.value?.trim() || "";
+  const pair = document.getElementById("ctrl-bridge")?.value || "off";
+  if (!channelId) { alert("対象チャンネルを選択してください"); return; }
+  await api("/api/ai-settings/translate-bridge", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ channelId, pair }),
+  });
+  await refreshAll();
+}
+
+async function saveStickyDirect(enabled) {
+  const channelId = document.getElementById("sticky-ch")?.value?.trim() || "";
+  if (!channelId) { alert("対象チャンネルを選択してください"); return; }
+  const title = document.getElementById("sticky-title")?.value?.trim() || "";
+  const content = document.getElementById("sticky-content")?.value?.trim() || "";
+  const cooldownSec = Number(document.getElementById("sticky-cd")?.value || "10");
+  if (enabled && !content) { alert("固定メッセージ本文を入力してください"); return; }
+  await api("/api/ai-settings/sticky", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ channelId, enabled, title, content, cooldownSec }),
+  });
+  await refreshAll();
+}
+
+async function saveAutoModDirect(enabled) {
+  const guildId = document.getElementById("am-guild")?.value?.trim() || "";
+  if (!guildId) { alert("対象サーバーを選択してください"); return; }
+  await api("/api/guild-admin/automod", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      guildId,
+      enabled,
+      blockInvites: Boolean(document.getElementById("am-inv")?.checked),
+      blockSpam: Boolean(document.getElementById("am-spam")?.checked),
+      deleteOffending: Boolean(document.getElementById("am-del")?.checked),
+      spamMaxMessages: Number(document.getElementById("am-max")?.value || "5"),
+      spamWindowSec: Number(document.getElementById("am-win")?.value || "8"),
+    }),
+  });
+  await refreshAll();
+}
+
+async function saveWelcomeDirect(enabled) {
+  const guildId = document.getElementById("wel-guild")?.value?.trim() || "";
+  const channelId = document.getElementById("wel-ch")?.value?.trim() || "";
+  if (!guildId) { alert("対象サーバーを選択してください"); return; }
+  if (enabled && !channelId) { alert("通知先チャンネルを選択してください"); return; }
+  await api("/api/guild-admin/welcome", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      guildId,
+      enabled,
+      channelId,
+      welcomeMessage: document.getElementById("wel-join")?.value?.trim() || "",
+      leaveMessage: document.getElementById("wel-leave")?.value?.trim() || "",
+      sendLeave: Boolean(document.getElementById("wel-send-leave")?.checked),
+    }),
+  });
+  await refreshAll();
 }
 
 async function runMemoryCleanup() {
@@ -759,7 +892,13 @@ function renderTasks() {
     ? '<tr><td colspan="2" class="muted">ミュート中のチャンネルはありません</td></tr>'
     : t.mutedChannels.map((ch) => '<tr><td><code>' + esc(ch) + '</code></td><td><button class="danger" onclick="removeTask(\\'mute\\',\\'' + esc(ch) + '\\')">ミュート解除</button></td></tr>').join("");
 
+  const schedList = t.scheduledAnnouncements || [];
+  const schedRows = schedList.length === 0
+    ? '<tr><td colspan="4" class="muted">予約投稿はありません</td></tr>'
+    : schedList.map((s) => '<tr><td>' + esc(s.title ? "[" + s.title + "] " : "") + esc(s.content.slice(0, 80)) + '</td><td class="muted">' + new Date(s.sendAt).toLocaleString() + '</td><td class="muted">' + esc(getChannelLabel(s.channelId)) + '</td><td><button class="danger" onclick="removeTask(\\'scheduled\\',\\'' + esc(s.id) + '\\')">取消</button></td></tr>').join("");
+
   return (
+    '<div class="card"><h2>📢 予約投稿 (' + schedList.length + '件)</h2><table><thead><tr><th>内容</th><th>送信予定</th><th>チャンネル</th><th>操作</th></tr></thead><tbody>' + schedRows + '</tbody></table></div>' +
     '<div class="card"><h2>⏰ リマインダー (' + t.reminders.length + '件)</h2><table><thead><tr><th>内容</th><th>通知予定</th><th>チャンネル</th><th>操作</th></tr></thead><tbody>' + remRows + '</tbody></table></div>' +
     '<div class="card"><h2>🗞️ デイリーダイジェスト (' + t.digests.length + '件)</h2><table><thead><tr><th>時刻・テーマ</th><th>地域</th><th>チャンネル</th><th>操作</th></tr></thead><tbody>' + digRows + '</tbody></table></div>' +
     '<div class="card"><h2>🔕 ミュート中チャンネル (' + t.mutedChannels.length + '件)</h2><table><thead><tr><th>チャンネルID</th><th>操作</th></tr></thead><tbody>' + muteRows + '</tbody></table></div>'
@@ -870,6 +1009,17 @@ function renderAiSettings() {
       '</div>' +
       '<table><thead><tr><th>チャンネル</th><th>モデル</th><th>キャラ</th><th>思考レベル</th><th>翻訳ブリッジ</th><th>固定案内</th></tr></thead><tbody>' + chRows + '</tbody></table>' +
     '</div>' +
+    '<div class="card"><h2>🔕 チャンネル別ミュート＆自動翻訳ブリッジ</h2><div class="row">' +
+      buildChannelPicker("ctrl-ch", "チャンネルID") +
+      '<button onclick="setChannelMuteDirect(true)">🔕 ミュートON</button>' +
+      '<button onclick="setChannelMuteDirect(false)">🔔 ミュートOFF</button>' +
+      '<select id="ctrl-bridge"><option value="off">翻訳ブリッジ: OFF</option><option value="ja-en">日 ⇔ 英</option><option value="ja-ko">日 ⇔ 韓</option><option value="ja-zh">日 ⇔ 中</option><option value="en-ko">英 ⇔ 韓</option></select>' +
+      '<button onclick="setTranslateBridgeDirect()">🌐 翻訳切替</button>' +
+    '</div></div>' +
+    '<div class="card"><h2>📌 固定メッセージ (/sticky) 直接編集</h2>' +
+      '<div class="row" style="margin-bottom:8px">' + buildChannelPicker("sticky-ch", "チャンネルID") + '<input id="sticky-title" placeholder="タイトル (任意)" /><input id="sticky-cd" type="number" min="3" max="300" value="10" style="width:90px" title="再掲待ち秒数" /></div>' +
+      '<div class="row"><textarea id="sticky-content" rows="2" style="flex:1;min-width:260px" placeholder="チャンネル最下部に固定表示する案内文"></textarea><button onclick="saveStickyDirect(true)">💾 固定保存</button><button class="danger" onclick="saveStickyDirect(false)">解除</button></div>' +
+    '</div>' +
     '<div class="card"><h2>🧠 記憶メモ管理 (' + a.memories.length + '件)</h2>' +
       '<div class="row" style="margin-bottom:10px">' + buildChannelPicker("mem-ch", "チャンネルID") + '<input id="mem-text" style="flex:1;min-width:220px" placeholder="追加する前提知識・メモ" /><button onclick="addMemory()">＋ 追加</button></div>' +
       '<table><thead><tr><th>チャンネルID</th><th>内容</th><th>登録者</th><th>操作</th></tr></thead><tbody>' + memRows + '</tbody></table>' +
@@ -905,8 +1055,20 @@ function renderGuildAdmin() {
     ? '<tr><td colspan="3" class="muted">登録なし</td></tr>'
     : g.countdowns.map((c) => '<tr><td>' + esc(c.title) + '</td><td>' + esc(c.targetDate) + '</td><td class="muted">' + esc(c.notifyMode) + '</td></tr>').join("");
 
+  const guildOpts = g.guilds.map((x) => '<option value="' + esc(x.guildId) + '">' + esc(x.guildName) + '</option>').join("");
   return (
     '<div class="card"><h2>🛡️ サーバー管理機能の有効状況</h2><table><thead><tr><th>サーバー</th><th>Guard</th><th>Audit</th><th>AutoMod</th><th>TempVC</th><th>Ticket</th><th>Welcome</th></tr></thead><tbody>' + gRows + '</tbody></table></div>' +
+    '<div class="grid-2">' +
+      '<div class="card"><h2>🤖 AutoMod 直接編集</h2>' +
+        '<div class="row" style="margin-bottom:8px"><select id="am-guild">' + guildOpts + '</select><label><input id="am-inv" type="checkbox" checked /> 招待URL拒否</label><label><input id="am-spam" type="checkbox" checked /> 連投検知</label><label><input id="am-del" type="checkbox" checked /> 自動削除</label></div>' +
+        '<div class="row"><span class="muted">連投:</span><input id="am-max" type="number" min="3" max="20" value="5" style="width:64px" /><span class="muted">回 /</span><input id="am-win" type="number" min="3" max="60" value="8" style="width:64px" /><span class="muted">秒</span><button onclick="saveAutoModDirect(true)">💾 有効化/保存</button><button class="danger" onclick="saveAutoModDirect(false)">OFF</button></div>' +
+      '</div>' +
+      '<div class="card"><h2>👋 ウェルカム設定 直接編集</h2>' +
+        '<div class="row" style="margin-bottom:8px"><select id="wel-guild">' + guildOpts + '</select>' + buildChannelPicker("wel-ch", "通知チャンネル") + '</div>' +
+        '<div class="row" style="margin-bottom:6px"><input id="wel-join" style="flex:1" placeholder="参加メッセージ ({user} {server} {memberCount})" /></div>' +
+        '<div class="row"><input id="wel-leave" style="flex:1" placeholder="退出メッセージ (任意)" /><label><input id="wel-send-leave" type="checkbox" /> 退出通知</label><button onclick="saveWelcomeDirect(true)">💾 保存</button><button class="danger" onclick="saveWelcomeDirect(false)">OFF</button></div>' +
+      '</div>' +
+    '</div>' +
     '<div class="card"><h2>📮 意見箱 (/suggest)</h2><table><thead><tr><th>No.</th><th>内容</th><th>状態</th><th>ステータス変更</th></tr></thead><tbody>' + sugRows + '</tbody></table></div>' +
     '<div class="card"><h2>⭐ 名言集 (/quote)</h2><table><thead><tr><th>発言者</th><th>本文</th><th>星</th><th>操作</th></tr></thead><tbody>' + qRows + '</tbody></table></div>' +
     '<div class="grid-2">' +
@@ -933,17 +1095,28 @@ function renderOps() {
         '<button onclick="savePresence(\\'auto\\')">🔄 自動に戻す</button>' +
       '</div>' +
     '</div>' +
-    '<div class="card"><h2>📡 外部監視 今すぐ手動チェック実行</h2><div class="row">' +
+    '<div class="card"><h2>📡 外部監視 手動チェック＆コマンド再登録</h2><div class="row">' +
       '<button onclick="triggerPoll(\\'watch\\')">📺 YouTube/Twitch</button>' +
       '<button onclick="triggerPoll(\\'github\\')">🐙 GitHub</button>' +
       '<button onclick="triggerPoll(\\'rss\\')">📰 RSS</button>' +
       '<button onclick="triggerPoll(\\'steam\\')">🎮 Steam</button>' +
+      '<button onclick="resyncCommands()">🔄 スラッシュコマンド再登録</button>' +
     '</div></div>' +
-    '<div class="card"><h2>📢 Bot からアナウンス送信</h2><div class="row">' +
-      buildChannelPicker("ann-ch", "送信先チャンネルID") +
-      '<input id="ann-msg" style="flex:1;min-width:240px" placeholder="送信するお知らせメッセージ" />' +
-      '<button onclick="sendAnnouncement()">📤 送信</button>' +
-    '</div></div>' +
+    '<div class="card"><h2>📢 リッチ Embed アナウンス＆予約投稿ビルダー</h2>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        buildChannelPicker("ann-ch", "送信先チャンネルID") +
+        '<input id="ann-msg" style="flex:1;min-width:200px" placeholder="通常メッセージ本文 (任意)" />' +
+        '<input id="ann-send-at" type="datetime-local" title="予約送信日時（空なら即時送信）" />' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        '<input id="ann-emb-title" style="flex:1;min-width:180px" placeholder="Embed タイトル" oninput="updateEmbedPreview()" />' +
+        '<input id="ann-emb-color" type="color" value="#58a6ff" title="Embed カラー" oninput="updateEmbedPreview()" />' +
+        '<input id="ann-emb-footer" placeholder="フッター (任意)" oninput="updateEmbedPreview()" />' +
+        '<input id="ann-emb-img" placeholder="画像URL (https://...)" oninput="updateEmbedPreview()" />' +
+      '</div>' +
+      '<div class="row"><textarea id="ann-emb-desc" rows="3" style="flex:1;min-width:260px" placeholder="Embed 説明文（改行・Markdown対応）" oninput="updateEmbedPreview()"></textarea><button onclick="sendAnnouncement()">📤 送信 / 予約登録</button></div>' +
+      '<div id="ann-preview-box" class="embed-preview"><div class="muted">Embed タイトルや説明を入力するとここに Discord 風プレビューが表示されます</div></div>' +
+    '</div>' +
     '<div class="card"><div class="row" style="justify-content:space-between"><h2>💾 ステート＆バックアップ管理 (state.json: ' + o.stateSizeKb + ' KB)</h2><div class="row"><a href="' + withToken("/api/ops/backup/download?file=state.json") + '"><button type="button">📥 state.json DL</button></a><button onclick="runManualBackup()">💾 今すぐ手動バックアップ</button></div></div>' +
       '<table><thead><tr><th>ファイル名</th><th>サイズ</th><th>更新日時</th><th>操作</th></tr></thead><tbody>' + bkRows + '</tbody></table>' +
     '</div>'
@@ -984,7 +1157,7 @@ refreshAll();
 let sseConnected = false;
 let pendingRefreshAfterEdit = false;
 
-const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "presence-text", "ann-ch", "ann-msg", "log-search", "cmd-search", "mon-ch", "mon-val", "mon-title", "ai-ch", "ai-model"]);
+const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "mon-ch", "mon-val", "mon-title", "ai-ch", "ai-model", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
 
 function scheduleAutoRefresh() {
   const activeEl = document.activeElement;

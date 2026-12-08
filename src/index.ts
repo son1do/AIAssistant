@@ -38,6 +38,7 @@ import {
 import { startMemoryCleanupScheduler } from "./discord/memoryCleanup.js";
 import { handleMessageLinkExpansion } from "./discord/messageLinkExpander.js";
 import {
+  checkAllGuildPermissions,
   logGuildPermissionSelfCheck,
   logSingleGuildPermissionCheck,
 } from "./discord/permissionCheck.js";
@@ -165,6 +166,11 @@ client.once(Events.ClientReady, async (readyClient) => {
         guildNames: Object.fromEntries(
           [...readyClient.guilds.cache.values()].map((g) => [g.id, g.name]),
         ),
+        permissionChecks: checkAllGuildPermissions(readyClient).map((r) => ({
+          guildId: r.guildId,
+          guildName: r.guildName,
+          missing: r.missing.map((m) => m.label),
+        })),
       }),
       onPresenceUpdated: () => {
         applyBotPresence(readyClient);

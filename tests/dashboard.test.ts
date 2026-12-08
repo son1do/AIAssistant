@@ -68,6 +68,9 @@ describe("local web dashboard", () => {
         pingMs: 42,
         botTag: "TestBot#0001",
         guildNames: { [guildId]: "テストサーバー" },
+        permissionChecks: [
+          { guildId, guildName: "テストサーバー", missing: [] },
+        ],
       }),
       onTriggerMonitorPoll: async (kind) => {
         pollCalls.push(kind);
@@ -99,9 +102,31 @@ describe("local web dashboard", () => {
       assert.equal(ovRes.status, 200);
       const ov = (await ovRes.json()) as {
         client: { guilds: number; pingMs: number };
+        environment: { geminiModel: string; splitByGuild: boolean };
+        permissionChecks: Array<{ guildId: string; missing: string[] }>;
         circuitBreakers: Array<{ key: string; state: string }>;
       };
       assert.equal(ov.client.guilds, 2);
+      assert.ok(ov.environment.geminiModel.length > 0);
+      assert.equal(ov.permissionChecks[0]?.guildId, guildId);
+
+      // 3b) 全スラッシュコマンド一覧 API
+      const cmdRes = await fetch(`${running.url}/api/commands`, {
+        headers: authHeaders,
+      });
+      assert.equal(cmdRes.status, 200);
+      const cmds = (await cmdRes.json()) as Array<{
+        name: string;
+        subcommands: Array<{ path: string }>;
+      }>;
+      assert.ok(cmds.length >= 60);
+      assert.ok(
+        cmds.some(
+          (c) =>
+            c.name === "monitor" &&
+            c.subcommands.some((s) => s.path === "/monitor weather now"),
+        ),
+      );
       assert.ok(
         ov.circuitBreakers.some(
           (c) => c.key === "watch:youtube" && c.state === "open",

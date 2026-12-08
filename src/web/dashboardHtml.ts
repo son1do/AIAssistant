@@ -5,19 +5,22 @@ export const DASHBOARD_HTML = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Discord Gemini Bot — 管理ダッシュボード</title>
 <style>
-  :root { color-scheme: dark; --bg: #0f1117; --card: #181c26; --card2: #121620; --border: #2a3040; --text: #e6edf3; --muted: #8b949e; --accent: #58a6ff; --ok: #3fb950; --warn: #d29922; --err: #f85149; }
+  :root { color-scheme: dark; --bg: #0f1117; --card: #181c26; --card2: #121620; --sidebar: #131722; --btn-bg: #212635; --input-bg: #10141e; --hover-bg: #1d2333; --border: #2a3040; --text: #e6edf3; --muted: #8b949e; --accent: #58a6ff; --ok: #3fb950; --warn: #d29922; --err: #f85149; --log-bg: #0b0e14; }
+  html[data-theme="light"] { color-scheme: light; --bg: #f4f6f9; --card: #ffffff; --card2: #f8fafc; --sidebar: #eef1f6; --btn-bg: #ffffff; --input-bg: #ffffff; --hover-bg: #e2e8f0; --border: #d0d7de; --text: #1f2328; --muted: #59636e; --accent: #0969da; --ok: #1a7f37; --warn: #9a6700; --err: #cf222e; --log-bg: #f6f8fa; }
   * { box-sizing: border-box; }
   body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); }
   header { position: sticky; top: 0; z-index: 10; display: flex; justify-content: space-between; align-items: center; padding: 12px 20px; border-bottom: 1px solid var(--border); background: var(--card); gap: 10px; flex-wrap: wrap; }
   header h1 { margin: 0; font-size: 1.05rem; }
   .layout { display: flex; min-height: calc(100vh - 53px); }
-  nav.sidebar { width: 236px; flex-shrink: 0; display: flex; flex-direction: column; gap: 4px; padding: 14px 10px; border-right: 1px solid var(--border); background: #131722; }
+  nav.sidebar { width: 244px; flex-shrink: 0; display: flex; flex-direction: column; gap: 4px; padding: 14px 10px; border-right: 1px solid var(--border); background: var(--sidebar); }
   .nav-group { font-size: 0.72rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; padding: 10px 10px 4px; }
   .nav-group:first-child { padding-top: 2px; }
-  nav.sidebar button { width: 100%; text-align: left; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid transparent; background: transparent; color: var(--text); border-radius: 7px; font-size: 0.86rem; transition: background .12s, border-color .12s; }
-  nav.sidebar button:hover { background: #1d2333; border-color: var(--border); }
+  nav.sidebar button { width: 100%; text-align: left; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 8px 12px; border: 1px solid transparent; background: transparent; color: var(--text); border-radius: 7px; font-size: 0.85rem; transition: background .12s, border-color .12s; }
+  nav.sidebar button:hover { background: var(--hover-bg); border-color: var(--border); }
   nav.sidebar button.active { background: rgba(88, 166, 255, .16); color: var(--accent); border-color: rgba(88, 166, 255, .45); border-left: 3px solid var(--accent); font-weight: 600; }
-  button { background: #212635; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 12px; cursor: pointer; font-size: 0.84rem; }
+  .nav-badge { font-size: 0.7rem; padding: 1px 6px; border-radius: 999px; background: var(--hover-bg); color: var(--muted); font-weight: 600; }
+  .nav-badge.alert { background: rgba(248, 81, 73, .22); color: var(--err); }
+  button { background: var(--btn-bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 12px; cursor: pointer; font-size: 0.84rem; }
   button:hover { border-color: var(--accent); }
   button.active { background: var(--accent); color: #0b0e14; border-color: var(--accent); font-weight: 600; }
   button.danger { border-color: var(--err); color: var(--err); }
@@ -50,12 +53,12 @@ export const DASHBOARD_HTML = `<!doctype html>
   .split-bar { display: flex; height: 12px; border-radius: 999px; overflow: hidden; background: #262c3a; margin: 6px 0; }
   .split-in { background: var(--accent); }
   .split-out { background: var(--ok); }
-  input, select { background: #10141e; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font-size: 0.84rem; }
+  input, select { background: var(--input-bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font-size: 0.84rem; }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .pet-card { display: grid; grid-template-columns: 240px 1fr; gap: 14px; background: var(--card2); border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
   @media (max-width: 680px) { .pet-card { grid-template-columns: 1fr; } }
   .pet-gif { width: 100%; max-width: 240px; border-radius: 8px; border: 1px solid var(--border); image-rendering: pixelated; background: #0b0e14; }
-  .log-box { background: #0b0e14; border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.78rem; max-height: 520px; overflow: auto; white-space: pre-wrap; word-break: break-all; line-height: 1.45; }
+  .log-box { background: var(--log-bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.78rem; max-height: 520px; overflow: auto; white-space: pre-wrap; word-break: break-all; line-height: 1.45; }
   .log-err { color: #ff7b72; }
   .log-warn { color: #e3b341; }
   .mini-bars { display: flex; align-items: flex-end; gap: 4px; height: 96px; padding-top: 8px; }
@@ -70,25 +73,27 @@ export const DASHBOARD_HTML = `<!doctype html>
   <div class="row">
     <span id="live-badge" class="badge ok">🟢 自動更新 接続中...</span>
     <span id="status-line" class="muted">読み込み中...</span>
+    <button id="theme-btn" onclick="toggleTheme()">☀️ ライト</button>
     <button onclick="refreshAll()">🔄 更新</button>
   </div>
 </header>
 <div class="layout">
 <nav class="sidebar">
   <div class="nav-group">監視・分析</div>
-  <button id="tab-overview" class="active" onclick="showTab('overview')">🩺 概要・障害監視</button>
-  <button id="tab-usage" onclick="showTab('usage')">📊 API使用量・健全性</button>
-  <button id="tab-logs" onclick="showTab('logs')">🪵 ログビューア</button>
+  <button id="tab-overview" class="active" onclick="showTab('overview')"><span>🩺 概要・障害監視</span><span id="badge-overview" class="nav-badge" style="display:none"></span></button>
+  <button id="tab-usage" onclick="showTab('usage')"><span>📊 API使用量・健全性</span><span id="badge-usage" class="nav-badge" style="display:none"></span></button>
+  <button id="tab-logs" onclick="showTab('logs')"><span>🪵 ログビューア</span><span id="badge-logs" class="nav-badge" style="display:none"></span></button>
   <div class="nav-group">コミュニティ・遊び</div>
-  <button id="tab-pets" onclick="showTab('pets')">🐾 ペット＆殿堂入り</button>
-  <button id="tab-community" onclick="showTab('community')">🏆 ランキング＆統計</button>
-  <button id="tab-games" onclick="showTab('games')">🎮 ゲーム・ガチャ・おみくじ</button>
+  <button id="tab-pets" onclick="showTab('pets')"><span>🐾 ペット＆殿堂入り</span><span id="badge-pets" class="nav-badge" style="display:none"></span></button>
+  <button id="tab-community" onclick="showTab('community')"><span>🏆 ランキング＆統計</span></button>
+  <button id="tab-games" onclick="showTab('games')"><span>🎮 ゲーム・ガチャ・おみくじ</span></button>
   <div class="nav-group">設定・管理</div>
-  <button id="tab-monitors" onclick="showTab('monitors')">📡 /monitor 一覧</button>
-  <button id="tab-tasks" onclick="showTab('tasks')">⏰ タスク・ミュート</button>
-  <button id="tab-ai" onclick="showTab('ai')">⚙️ AI設定・記憶メモ</button>
-  <button id="tab-guildadmin" onclick="showTab('guildadmin')">🛡️ サーバー管理・投稿</button>
-  <button id="tab-ops" onclick="showTab('ops')">🧰 バックアップ・操作</button>
+  <button id="tab-monitors" onclick="showTab('monitors')"><span>📡 /monitor 一覧</span><span id="badge-monitors" class="nav-badge" style="display:none"></span></button>
+  <button id="tab-tasks" onclick="showTab('tasks')"><span>⏰ タスク・ミュート</span><span id="badge-tasks" class="nav-badge" style="display:none"></span></button>
+  <button id="tab-ai" onclick="showTab('ai')"><span>⚙️ AI設定・記憶メモ</span></button>
+  <button id="tab-guildadmin" onclick="showTab('guildadmin')"><span>🛡️ サーバー管理・投稿</span></button>
+  <button id="tab-commands" onclick="showTab('commands')"><span>📚 コマンド一覧</span><span id="badge-commands" class="nav-badge" style="display:none"></span></button>
+  <button id="tab-ops" onclick="showTab('ops')"><span>🧰 バックアップ・操作</span></button>
 </nav>
 <main id="app"></main>
 </div>
@@ -100,6 +105,8 @@ let selectedGuildId = "";
 let logLevel = "WARN";
 let logDate = "";
 let logLines = 50;
+let logQuery = "";
+let cmdQuery = "";
 let gifCacheBust = Date.now();
 const state = {
   overview: null,
@@ -111,9 +118,50 @@ const state = {
   tasks: null,
   ai: null,
   guildadmin: null,
+  commands: null,
   ops: null,
   logs: null,
 };
+
+function applyTheme(theme) {
+  document.documentElement.setAttribute("data-theme", theme);
+  const btn = document.getElementById("theme-btn");
+  if (btn) btn.textContent = theme === "light" ? "🌙 ダーク" : "☀️ ライト";
+}
+
+function toggleTheme() {
+  const cur = document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
+  const next = cur === "light" ? "dark" : "light";
+  try { localStorage.setItem("dashboard-theme", next); } catch {}
+  applyTheme(next);
+}
+
+try {
+  const savedTheme = localStorage.getItem("dashboard-theme");
+  if (savedTheme === "light" || savedTheme === "dark") applyTheme(savedTheme);
+} catch {}
+
+function setNavBadge(id, text, isAlert = false) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  if (!text) { el.style.display = "none"; return; }
+  el.style.display = "inline-block";
+  el.textContent = text;
+  el.className = "nav-badge" + (isAlert ? " alert" : "");
+}
+
+function updateSidebarBadges() {
+  const openBreakers = (state.overview?.circuitBreakers || []).filter((c) => c.state === "open").length;
+  const permWarns = (state.overview?.permissionChecks || []).filter((p) => p.missing.length > 0).length;
+  setNavBadge("badge-overview", openBreakers + permWarns > 0 ? String(openBreakers + permWarns) : "", true);
+  setNavBadge("badge-logs", state.logs?.errorCount > 0 ? "ERR " + state.logs.errorCount : "", true);
+  setNavBadge("badge-pets", state.pets?.active?.length ? String(state.pets.active.length) : "");
+  const monTotal = state.monitors ? Object.values(state.monitors).reduce((s, a) => s + a.length, 0) : 0;
+  setNavBadge("badge-monitors", monTotal > 0 ? String(monTotal) : "");
+  const taskTotal = state.tasks ? state.tasks.reminders.length + state.tasks.digests.length + state.tasks.mutedChannels.length : 0;
+  setNavBadge("badge-tasks", taskTotal > 0 ? String(taskTotal) : "");
+  setNavBadge("badge-commands", state.commands?.length ? String(state.commands.length) : "");
+}
 
 function withToken(path) {
   if (!token) return path;
@@ -152,7 +200,7 @@ async function refreshAll() {
     const logParams = new URLSearchParams({ level: logLevel, lines: String(logLines) });
     if (logDate) logParams.set("date", logDate);
 
-    const [overview, usage, pets, community, games, monitors, tasks, ai, guildadmin, ops, logs] = await Promise.all([
+    const [overview, usage, pets, community, games, monitors, tasks, ai, guildadmin, commands, ops, logs] = await Promise.all([
       api("/api/overview"),
       api("/api/usage" + qMonth),
       api("/api/pets"),
@@ -162,6 +210,7 @@ async function refreshAll() {
       api("/api/tasks"),
       api("/api/ai-settings"),
       api("/api/guild-admin"),
+      api("/api/commands"),
       api("/api/ops"),
       api("/api/logs?" + logParams.toString()),
     ]);
@@ -174,8 +223,10 @@ async function refreshAll() {
     state.tasks = tasks;
     state.ai = ai;
     state.guildadmin = guildadmin;
+    state.commands = commands;
     state.ops = ops;
     state.logs = logs;
+    updateSidebarBadges();
     if (!selectedGuildId && community.selectedGuildId) {
       selectedGuildId = community.selectedGuildId;
     }
@@ -311,6 +362,10 @@ function renderOverview() {
         '<td class="muted">' + esc(c.lastErrorMessage || "-") + '</td>' +
         '<td><button onclick="resetBreaker(\\'' + esc(c.key) + '\\')">リセット</button></td>' +
       '</tr>').join("");
+  const permRows = (o.permissionChecks || []).length === 0
+    ? '<tr><td colspan="2" class="muted">参加サーバーなし / 未取得</td></tr>'
+    : o.permissionChecks.map((p) => '<tr><td>' + esc(p.guildName) + '</td><td>' + (p.missing.length === 0 ? '<span class="badge ok">✅ すべて OK</span>' : '<span class="badge open">⚠️ 不足: ' + esc(p.missing.join("・")) + '</span>') + '</td></tr>').join("");
+  const env = o.environment || {};
   return (
     '<div class="grid">' +
       '<div class="card"><div class="muted">稼働時間</div><div class="kpi">' + Math.floor(o.uptimeSec / 60) + ' 分</div></div>' +
@@ -320,6 +375,14 @@ function renderOverview() {
     '</div>' +
     '<div class="card"><div class="row" style="justify-content:space-between"><h2>🔌 外部 API サーキットブレーカー</h2><button onclick="resetBreaker()">全リセット</button></div>' +
     '<table><thead><tr><th>キー</th><th>状態</th><th>失敗 / スキップ</th><th>直近エラー</th><th>操作</th></tr></thead><tbody>' + cbRows + '</tbody></table></div>' +
+    '<div class="grid-2">' +
+      '<div class="card"><h2>🔍 サーバー権限セルフチェック</h2><table><thead><tr><th>サーバー</th><th>権限状態</th></tr></thead><tbody>' + permRows + '</tbody></table></div>' +
+      '<div class="card"><h2>⚙️ モデル・永続化環境</h2>' +
+        '<div><strong>メインモデル:</strong> <code>' + esc(env.geminiModel || "-") + '</code></div>' +
+        '<div style="margin-top:6px"><strong>フォールバック:</strong> <code>' + esc((env.fallbackModels || []).join(", ") || "なし") + '</code></div>' +
+        '<div style="margin-top:6px"><strong>永続化モード:</strong> ' + (env.splitByGuild ? '<span class="badge ok">ギルド別分離 (data/guilds/*.json)</span>' : '<span class="badge">単一ファイル (data/state.json)</span>') + '</div>' +
+      '</div>' +
+    '</div>' +
     '<div class="card"><h2>⏱️ 稼働中スケジューラ</h2><div class="muted">' + o.schedulers.map((s) => esc(s.name) + ' (' + Math.round(s.intervalMs / 1000) + 's)').join(" / ") + '</div></div>'
   );
 }
@@ -482,6 +545,33 @@ function renderTasks() {
   );
 }
 
+function renderCommands() {
+  const list = state.commands || [];
+  const q = cmdQuery.trim().toLowerCase();
+  const filtered = !q
+    ? list
+    : list.filter((c) =>
+        c.name.toLowerCase().includes(q) ||
+        c.description.toLowerCase().includes(q) ||
+        c.subcommands.some((s) => s.path.toLowerCase().includes(q) || s.description.toLowerCase().includes(q))
+      );
+  const rows = filtered.length === 0
+    ? '<tr><td colspan="3" class="muted">該当するコマンドがありません</td></tr>'
+    : filtered.map((c) => {
+        const subs = c.subcommands.length === 0
+          ? '<span class="muted">-</span>'
+          : c.subcommands.map((s) => '<div><code>' + esc(s.path) + '</code> <span class="muted">' + esc(s.description) + '</span></div>').join("");
+        return '<tr><td><code>/' + esc(c.name) + '</code></td><td>' + esc(c.description) + '</td><td>' + subs + '</td></tr>';
+      }).join("");
+  return (
+    '<div class="card row" style="justify-content:space-between">' +
+      '<div class="row"><strong>コマンド検索:</strong><input id="cmd-search" style="min-width:260px" value="' + esc(cmdQuery) + '" placeholder="例: monitor / pet / weather / 監査" oninput="cmdQuery=this.value;render()" /></div>' +
+      '<div class="muted">表示中: ' + filtered.length + ' / 全 ' + list.length + ' コマンド（Discord 上限 100）</div>' +
+    '</div>' +
+    '<div class="card"><table><thead><tr><th>コマンド</th><th>説明</th><th>サブコマンド</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+  );
+}
+
 function renderLogs() {
   const l = state.logs;
   const dateOpts = ['<option value="">最新ログ</option>']
@@ -489,9 +579,11 @@ function renderLogs() {
       const key = f.replace(/\\.log$/, "");
       return '<option value="' + esc(key) + '"' + (key === logDate ? ' selected' : '') + '>' + esc(f) + '</option>';
     })).join("");
-  const formatted = l.lines.length === 0
+  const q = logQuery.trim().toLowerCase();
+  const visibleLines = !q ? l.lines : l.lines.filter((line) => line.toLowerCase().includes(q));
+  const formatted = visibleLines.length === 0
     ? '<span class="muted">該当するログ行はありません。</span>'
-    : l.lines.map((line) => {
+    : visibleLines.map((line) => {
         const cls = line.includes("[ERROR]") ? "log-err" : line.includes("[WARN]") ? "log-warn" : "";
         return '<div class="' + cls + '">' + esc(line) + '</div>';
       }).join("");
@@ -509,8 +601,9 @@ function renderLogs() {
           '<option value="50"' + (logLines === 50 ? " selected" : "") + '>50行</option>' +
           '<option value="100"' + (logLines === 100 ? " selected" : "") + '>100行</option>' +
         '</select>' +
+        '<input id="log-search" value="' + esc(logQuery) + '" placeholder="キーワード絞り込み..." oninput="logQuery=this.value;render()" />' +
       '</div>' +
-      '<div class="muted">' + esc(l.fileName || "ログなし") + ' (ERROR ' + l.errorCount + ' / WARN ' + l.warnCount + ')</div>' +
+      '<div class="muted">' + esc(l.fileName || "ログなし") + ' (表示 ' + visibleLines.length + '行 / ERROR ' + l.errorCount + ' / WARN ' + l.warnCount + ')</div>' +
     '</div>' +
     '<div class="log-box">' + formatted + '</div>'
   );
@@ -631,6 +724,8 @@ function renderOps() {
 function render() {
   const el = document.getElementById("app");
   if (!state.overview) { el.innerHTML = '<div class="card">読み込み中...</div>'; return; }
+  const prevFocusId = document.activeElement?.id || "";
+  const prevCaret = typeof document.activeElement?.selectionStart === "number" ? document.activeElement.selectionStart : null;
   if (activeTab === "overview") el.innerHTML = renderOverview();
   else if (activeTab === "usage") el.innerHTML = renderUsage();
   else if (activeTab === "pets") el.innerHTML = renderPets();
@@ -640,8 +735,18 @@ function render() {
   else if (activeTab === "tasks") el.innerHTML = renderTasks();
   else if (activeTab === "ai") el.innerHTML = renderAiSettings();
   else if (activeTab === "guildadmin") el.innerHTML = renderGuildAdmin();
+  else if (activeTab === "commands") el.innerHTML = renderCommands();
   else if (activeTab === "ops") el.innerHTML = renderOps();
   else el.innerHTML = renderLogs();
+  if (prevFocusId && (prevFocusId === "log-search" || prevFocusId === "cmd-search")) {
+    const restored = document.getElementById(prevFocusId);
+    if (restored) {
+      restored.focus();
+      if (prevCaret !== null && typeof restored.setSelectionRange === "function") {
+        restored.setSelectionRange(prevCaret, prevCaret);
+      }
+    }
+  }
 }
 
 refreshAll();
@@ -650,7 +755,7 @@ refreshAll();
 let sseConnected = false;
 let pendingRefreshAfterEdit = false;
 
-const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "presence-text", "ann-ch", "ann-msg"]);
+const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "presence-text", "ann-ch", "ann-msg", "log-search", "cmd-search"]);
 
 function scheduleAutoRefresh() {
   const activeEl = document.activeElement;

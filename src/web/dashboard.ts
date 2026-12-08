@@ -2,6 +2,9 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import path from "node:path";
+import { ApplicationCommandOptionType } from "discord.js";
+import { getRegisteredSlashCommands } from "../commands/index.js";
+import { config } from "../config.js";
 import { externalApiBreaker } from "../discord/circuitBreaker.js";
 import { GACHA_ITEMS } from "../discord/coinManager.js";
 import {
@@ -83,6 +86,7 @@ import {
   upsertGuildSuggestion,
 } from "../state.js";
 import {
+  isGuildSplitPersistenceEnabled,
   STATE_BACKUP_DIR,
   STATE_FILE_PATH,
   subscribeStateChange,
@@ -106,6 +110,11 @@ export interface DashboardOptions {
     pingMs: number;
     botTag?: string;
     guildNames?: Record<string, string>;
+    permissionChecks?: Array<{
+      guildId: string;
+      guildName: string;
+      missing: string[];
+    }>;
   };
   onPresenceUpdated?: () => void;
   onTriggerMonitorPoll?: (
@@ -815,6 +824,46 @@ function buildGuildAdminResponse(guildNames: Record<string, string>) {
   return { guilds, suggestions, quotes, events, birthdays, countdowns };
 }
 
+function buildCommandsResponse() {
+  return getRegisteredSlashCommands()
+    .map((cmd) => {
+      const json = cmd.data.toJSON() as {
+        name: string;
+        description: string;
+        options?: Array<{
+          name: string;
+          description?: string;
+          type: number;
+          options?: Array<{ name: string; description?: string; type: number }>;
+        }>;
+      };
+      const subcommands: Array<{ path: string; description: string }> = [];
+      for (const opt of json.options ?? []) {
+        if (opt.type === ApplicationCommandOptionType.SubcommandGroup) {
+          for (const sub of opt.options ?? []) {
+            if (sub.type === ApplicationCommandOptionType.Subcommand) {
+              subcommands.push({
+                path: `/${json.name} ${opt.name} ${sub.name}`,
+                description: sub.description ?? "",
+              });
+            }
+          }
+        } else if (opt.type === ApplicationCommandOptionType.Subcommand) {
+          subcommands.push({
+            path: `/${json.name} ${opt.name}`,
+            description: opt.description ?? "",
+          });
+        }
+      }
+      return {
+        name: json.name,
+        description: json.description,
+        subcommands,
+      };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
 function buildOpsResponse() {
   const backupPaths = listStateBackups(STATE_BACKUP_DIR);
   const backups = backupPaths.map((fp) => {
@@ -990,9 +1039,20 @@ export function createDashboardServer(
             pingMs: clientStats.pingMs,
             botTag: clientStats.botTag,
           },
+          environment: {
+            geminiModel: config.geminiModel,
+            fallbackModels: [...config.geminiFallbackModels],
+            splitByGuild: isGuildSplitPersistenceEnabled(),
+          },
+          permissionChecks: clientStats.permissionChecks ?? [],
           schedulers: getRegisteredSchedulers(),
           circuitBreakers: externalApiBreaker.getAllStatuses(),
         });
+        return;
+      }
+
+      if (method === "GET" && url.pathname === "/api/commands") {
+        sendJson(res, 200, buildCommandsResponse());
         return;
       }
 

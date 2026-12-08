@@ -36,6 +36,14 @@ export const DASHBOARD_HTML = `<!doctype html>
   .pin-editor-box { width: min(460px, 92vw); max-height: 80vh; overflow-y: auto; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
   .pin-opt-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 6px; margin: 10px 0 14px; }
   .pin-opt { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--card2); font-size: 0.82rem; cursor: pointer; }
+  .bell-btn { position: relative; display: inline-flex; align-items: center; gap: 5px; }
+  .bell-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; background: var(--err); color: #fff; }
+  .bell-badge.warn { background: var(--warn); color: #0b0e14; }
+  .bell-badge.zero { display: none; }
+  .alert-item { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--card2); margin-bottom: 8px; }
+  .alert-item.critical { border-left: 4px solid var(--err); }
+  .alert-item.warn { border-left: 4px solid var(--warn); }
+  .alert-item.info { border-left: 4px solid var(--accent); }
   @media (max-width: 900px) {
     header { padding: 10px 12px; }
     header h1 { font-size: 0.94rem; }
@@ -125,6 +133,7 @@ export const DASHBOARD_HTML = `<!doctype html>
     <h1>🤖 Discord Gemini Bot 管理ダッシュボード</h1>
   </div>
   <div class="row">
+    <button id="alert-bell-btn" class="bell-btn" type="button" onclick="toggleAlertCenter()" title="アラートセンター（要対応事項）">🔔<span id="alert-bell-badge" class="bell-badge zero">0</span></button>
     <button id="cmd-palette-btn" onclick="openCommandPalette()" title="クイックジャンプ検索 (Ctrl+K)">🔍 検索 (Ctrl+K)</button>
     <button id="gemini-billing-btn" onclick="toggleGeminiBillingQuick()" title="Gemini API 課金機能の ON/OFF を即切替">🟢 Gemini API: ON</button>
     <span id="live-badge" class="badge ok">🟢 自動更新 接続中...</span>
@@ -169,6 +178,18 @@ export const DASHBOARD_HTML = `<!doctype html>
       <span>↑↓ 選択 / Enter 移動 / Esc 閉じる</span>
       <span id="cmd-palette-count"></span>
     </div>
+  </div>
+</div>
+<div id="alert-center-backdrop" class="pin-editor" onclick="if(event.target===this)closeAlertCenter()">
+  <div class="pin-editor-box" style="width:min(560px,94vw)" role="dialog" aria-modal="true" aria-label="アラートセンター">
+    <div class="row" style="justify-content:space-between;margin-bottom:10px">
+      <strong>🔔 アラートセンター（要対応事項）</strong>
+      <div class="row">
+        <button type="button" onclick="acknowledgeAllAlerts()">✅ すべて確認済み</button>
+        <button type="button" onclick="closeAlertCenter()">閉じる</button>
+      </div>
+    </div>
+    <div id="alert-center-list"></div>
   </div>
 </div>
 <div id="pin-editor-backdrop" class="pin-editor" onclick="if(event.target===this)closePinEditor()">
@@ -486,6 +507,7 @@ async function refreshAll() {
     state.audit = audit;
     updateSidebarBadges();
     updateHeaderBillingButton();
+    updateAlertBell();
     if (!selectedGuildId && community.selectedGuildId) {
       selectedGuildId = community.selectedGuildId;
     }
@@ -3855,6 +3877,7 @@ function connectEvents() {
       else if (data.level === "WARN") state.logs.warnCount = (state.logs.warnCount || 0) + 1;
       updateSidebarBadges();
     updateHeaderBillingButton();
+    updateAlertBell();
       const matchLevel =
         logLevel === "ALL" ||
         (logLevel === "ERROR" && data.level === "ERROR") ||
@@ -3916,6 +3939,7 @@ function buildCommandPaletteItems() {
     { cat: "機能ジャンプ", title: "🎭 大喜利 (/ogiri) 殿堂入りギャラリー", keywords: "ogiri hof 大喜利 殿堂入り 名回答", run: () => showTab("games") },
     { cat: "機能ジャンプ", title: "⭐ 名言しきい値・📰 月間新聞・🚃 電車遅延設定", keywords: "quote recap train 名言 新聞 電車 遅延", run: () => showTab("guildadmin") },
     { cat: "機能ジャンプ", title: "📦 state.json ストレージ容量内訳", keywords: "storage size state.json 容量 肥大化 バックアップ", run: () => showTab("ops") },
+    { cat: "クイック操作", title: "🔔 アラートセンターを開く", keywords: "alert bell notification アラート 通知 警告", run: () => toggleAlertCenter() },
   ];
 
   const guilds = state.guildadmin?.guilds || [];
@@ -4129,6 +4153,190 @@ function resetPinnedActions() {
 }
 
 renderPinnedBar();
+
+// --- ヘッダー通知ベル (🔔 アラートセンター) ---
+let acknowledgedAlertKeys = new Set();
+
+function collectDashboardAlerts() {
+  const alerts = [];
+  const o = state.overview;
+  const u = state.usage;
+  const l = state.logs;
+  const ops = state.ops;
+  const ga = state.guildadmin;
+
+  if (u && u.budgetJpy && typeof u.budgetPercent === "number") {
+    if (u.budgetPercent >= 100) {
+      alerts.push({
+        key: "budget-100-" + u.monthKey,
+        level: "critical",
+        title: "🚨 月間予算 100% 超過 (" + u.budgetPercent + "%)",
+        detail: "今月 ¥" + Number(u.costJpy || 0).toLocaleString() + " / 予算 ¥" + Number(u.budgetJpy).toLocaleString(),
+        actionLabel: "使用量を確認",
+        run: () => { closeAlertCenter(); showTab("usage"); },
+      });
+    } else if (u.budgetPercent >= 80) {
+      alerts.push({
+        key: "budget-80-" + u.monthKey,
+        level: "warn",
+        title: "⚠️ 月間予算 80% 超過 (" + u.budgetPercent + "%)",
+        detail: "今月 ¥" + Number(u.costJpy || 0).toLocaleString() + " / 予算 ¥" + Number(u.budgetJpy).toLocaleString(),
+        actionLabel: "使用量を確認",
+        run: () => { closeAlertCenter(); showTab("usage"); },
+      });
+    }
+  }
+
+  const billing = o?.geminiBilling || u?.geminiBilling;
+  if (billing && billing.enabled === false) {
+    alerts.push({
+      key: "gemini-billing-off",
+      level: "warn",
+      title: "⏸️ Gemini API 課金機能が停止中",
+      detail: billing.reason ? "理由: " + billing.reason : "課金防止モードで全 AI 機能が停止されています",
+      actionLabel: "使用量・制御へ",
+      run: () => { closeAlertCenter(); showTab("usage"); },
+    });
+  }
+
+  for (const cb of o?.circuitBreakers || []) {
+    if (cb.state === "open") {
+      alerts.push({
+        key: "cb-open-" + cb.key + "-" + cb.consecutiveFailures,
+        level: "critical",
+        title: "🔴 サーキットブレーカー OPEN: " + cb.key,
+        detail: "連続失敗 " + cb.consecutiveFailures + "回 / スキップ " + cb.totalSkipped + "回" + (cb.lastErrorMessage ? " — " + cb.lastErrorMessage.slice(0, 80) : ""),
+        actionLabel: "🔁 解除",
+        run: () => { closeAlertCenter(); resetBreaker(cb.key); },
+      });
+    }
+  }
+
+  if (l && (l.errorCount > 0 || (l.errorSummary?.totalErrors || 0) > 0)) {
+    const cnt = l.errorCount || l.errorSummary?.totalErrors || 0;
+    alerts.push({
+      key: "log-errors-" + cnt,
+      level: cnt >= 5 ? "critical" : "warn",
+      title: "🔥 ERROR ログを " + cnt + " 件検知",
+      detail: "ログビューアでエラー詳細と頻出サマリーを確認してください",
+      actionLabel: "ログを見る",
+      run: () => { closeAlertCenter(); showTab("logs"); },
+    });
+  }
+
+  for (const p of o?.permissionChecks || []) {
+    if (p.missing && p.missing.length > 0) {
+      alerts.push({
+        key: "perm-" + p.guildId + "-" + p.missing.join(","),
+        level: "warn",
+        title: "🔐 権限不足: " + p.guildName,
+        detail: "不足権限: " + p.missing.join("・"),
+        actionLabel: "概要を確認",
+        run: () => { closeAlertCenter(); showTab("overview"); },
+      });
+    }
+  }
+
+  if (ops?.storage && (ops.storage.warningLevel === "high" || ops.storage.warningLevel === "warn")) {
+    alerts.push({
+      key: "storage-" + ops.storage.warningLevel,
+      level: ops.storage.warningLevel === "high" ? "critical" : "warn",
+      title: "📦 state.json 容量警告 (" + ops.storage.totalKb + " KB)",
+      detail: "ストレージ内訳から肥大化している機能データを確認してください",
+      actionLabel: "内訳を見る",
+      run: () => { closeAlertCenter(); showTab("ops"); },
+    });
+  }
+
+  const openSugs = (ga?.suggestions || []).filter((s) => s.status === "open").length;
+  if (openSugs > 0) {
+    alerts.push({
+      key: "open-suggestions-" + openSugs,
+      level: "info",
+      title: "📮 未対応の意見箱が " + openSugs + " 件あります",
+      detail: "サーバー管理タブからステータス更新・管理者コメント返信ができます",
+      actionLabel: "意見箱を見る",
+      run: () => { closeAlertCenter(); showTab("guildadmin"); },
+    });
+  }
+
+  const order = { critical: 0, warn: 1, info: 2 };
+  alerts.sort((a, b) => (order[a.level] ?? 9) - (order[b.level] ?? 9));
+  return alerts;
+}
+
+let lastAlertList = [];
+
+function updateAlertBell() {
+  const badge = document.getElementById("alert-bell-badge");
+  if (!badge) return;
+  lastAlertList = collectDashboardAlerts();
+  const unread = lastAlertList.filter((a) => !acknowledgedAlertKeys.has(a.key));
+  const important = unread.filter((a) => a.level !== "info");
+  const count = important.length > 0 ? important.length : unread.length;
+  if (count === 0) {
+    badge.textContent = "0";
+    badge.className = "bell-badge zero";
+  } else {
+    badge.textContent = String(count);
+    const hasCritical = unread.some((a) => a.level === "critical");
+    badge.className = hasCritical ? "bell-badge" : "bell-badge warn";
+  }
+  const modal = document.getElementById("alert-center-backdrop");
+  if (modal && modal.classList.contains("open")) {
+    renderAlertCenterList();
+  }
+}
+
+function renderAlertCenterList() {
+  const box = document.getElementById("alert-center-list");
+  if (!box) return;
+  lastAlertList = collectDashboardAlerts();
+  if (lastAlertList.length === 0) {
+    box.innerHTML = '<div class="muted" style="padding:18px;text-align:center">🎉 現在、要対応のアラートはありません（すべて正常稼働中）</div>';
+    return;
+  }
+  box.innerHTML = lastAlertList.map((a, idx) => {
+    const ack = acknowledgedAlertKeys.has(a.key);
+    return '<div class="alert-item ' + esc(a.level) + '" style="' + (ack ? 'opacity:0.6' : '') + '">' +
+      '<div>' +
+        '<div><strong>' + esc(a.title) + '</strong>' + (ack ? ' <span class="badge">確認済</span>' : '') + '</div>' +
+        '<div class="muted" style="margin-top:3px">' + esc(a.detail) + '</div>' +
+      '</div>' +
+      '<button type="button" style="white-space:nowrap" onclick="runAlertCenterAction(' + idx + ')">' + esc(a.actionLabel) + '</button>' +
+    '</div>';
+  }).join("");
+}
+
+function runAlertCenterAction(index) {
+  const item = lastAlertList[index];
+  if (item) {
+    acknowledgedAlertKeys.add(item.key);
+    updateAlertBell();
+    if (typeof item.run === "function") item.run();
+  }
+}
+
+function acknowledgeAllAlerts() {
+  for (const a of lastAlertList) acknowledgedAlertKeys.add(a.key);
+  updateAlertBell();
+  renderAlertCenterList();
+}
+
+function toggleAlertCenter() {
+  const bd = document.getElementById("alert-center-backdrop");
+  if (!bd) return;
+  if (bd.classList.contains("open")) {
+    closeAlertCenter();
+  } else {
+    renderAlertCenterList();
+    bd.classList.add("open");
+  }
+}
+
+function closeAlertCenter() {
+  document.getElementById("alert-center-backdrop")?.classList.remove("open");
+}
 </script>
 </body>
 </html>`;

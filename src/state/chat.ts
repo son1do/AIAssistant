@@ -268,6 +268,20 @@ export function addChannelMemory(channelId: string, entry: MemoryEntry): void {
   persistState();
 }
 
+export function updateChannelMemory(
+  channelId: string,
+  id: string,
+  text: string,
+): MemoryEntry | null {
+  const list = memoryStore.get(channelId);
+  if (!list) return null;
+  const target = list.find((m) => m.id === id);
+  if (!target) return null;
+  target.text = text;
+  persistState();
+  return { ...target };
+}
+
 export function removeChannelMemory(
   channelId: string,
   id: string,

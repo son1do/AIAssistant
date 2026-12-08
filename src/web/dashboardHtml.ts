@@ -141,6 +141,10 @@ let monitorCreateKind = "watch";
 let watchCreatePlatform = "youtube";
 let editingWatchId = "";
 let editingSchedId = "";
+let memQuery = "";
+let memChannelFilter = "";
+let editingMemKey = "";
+let copyingMemKey = "";
 let matrixOnlyIncomplete = false;
 let matrixPendingEnable = null;
 let gifCacheBust = Date.now();
@@ -480,6 +484,56 @@ async function removeMemory(channelId, id) {
   if (!confirm("この記憶メモを削除しますか？")) return;
   await api("/api/memories/" + encodeURIComponent(channelId) + "/" + encodeURIComponent(id), { method: "DELETE" });
   await refreshAll();
+}
+
+async function saveMemoryInlineEdit(channelId, id) {
+  const text = document.getElementById("mem-edit-text")?.value?.trim() || "";
+  if (!text) { alert("メモ内容を入力してください"); return; }
+  await api("/api/memories/update", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ channelId, id, text }),
+  });
+  editingMemKey = "";
+  await refreshAll();
+}
+
+async function copyMemoryToChannel(fromChannelId, id) {
+  const toChannelId = document.getElementById("mem-copy-ch")?.value?.trim() || "";
+  if (!toChannelId) { alert("コピー先チャンネルを選択してください"); return; }
+  await api("/api/memories/copy", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ fromChannelId, id, toChannelId }),
+  });
+  copyingMemKey = "";
+  alert("記憶メモをコピーしました！");
+  await refreshAll();
+}
+
+async function importMemoriesFile(inputEl) {
+  const file = inputEl?.files?.[0];
+  if (!file) return;
+  try {
+    const rawText = await file.text();
+    const parsed = JSON.parse(rawText);
+    const items = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.items) ? parsed.items : [];
+    if (items.length === 0) {
+      alert("有効な記憶メモ配列 (items) が見つかりませんでした");
+      return;
+    }
+    const res = await api("/api/memories/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ items }),
+    });
+    alert("インポート完了: 追加 " + res.imported + "件 / スキップ(重複等) " + res.skipped + "件");
+    await refreshAll();
+  } catch (err) {
+    alert("JSON インポートエラー: " + (err instanceof Error ? err.message : String(err)));
+  } finally {
+    inputEl.value = "";
+  }
 }
 
 async function submitSuggestionReview(id) {
@@ -1843,9 +1897,49 @@ function renderAiSettings() {
   const chRows = a.channels.length === 0
     ? '<tr><td colspan="6" class="muted">カスタム設定のあるチャンネルはありません</td></tr>'
     : a.channels.map((c) => '<tr><td><code>' + esc(c.channelId) + '</code></td><td>' + esc(c.model || "既定") + '</td><td>' + esc(c.persona || "既定") + '</td><td>' + esc(c.thinkingLevel || "既定") + '</td><td>' + esc(c.translateBridge || "-") + '</td><td>' + esc(c.stickyTitle || "-") + '</td></tr>').join("");
-  const memRows = a.memories.length === 0
-    ? '<tr><td colspan="4" class="muted">登録済みの記憶メモはありません</td></tr>'
-    : a.memories.map((m) => '<tr><td><code>' + esc(m.channelId) + '</code></td><td>' + esc(m.text) + '</td><td class="muted">' + esc(m.addedBy) + '</td><td><button class="danger" onclick="removeMemory(\\'' + esc(m.channelId) + '\\',\\'' + esc(m.id) + '\\')">削除</button></td></tr>').join("");
+  const memChannels = [...new Set(a.memories.map((m) => m.channelId))];
+  const mq = memQuery.trim().toLowerCase();
+  const filteredMems = a.memories.filter((m) =>
+    (!memChannelFilter || m.channelId === memChannelFilter) &&
+    (!mq || m.text.toLowerCase().includes(mq) || getChannelLabel(m.channelId).toLowerCase().includes(mq) || String(m.addedBy || "").toLowerCase().includes(mq))
+  );
+  const memChFilterOpts = ['<option value="">全チャンネル</option>']
+    .concat(memChannels.map((ch) => '<option value="' + esc(ch) + '"' + (memChannelFilter === ch ? " selected" : "") + '>' + esc(getChannelLabel(ch)) + '</option>'))
+    .join("");
+  const memRows = filteredMems.length === 0
+    ? '<tr><td colspan="4" class="muted">' + (a.memories.length === 0 ? "登録済みの記憶メモはありません" : "該当する記憶メモはありません") + '</td></tr>'
+    : filteredMems.map((m) => {
+        const key = m.channelId + ":" + m.id;
+        const mainRow =
+          '<tr>' +
+            '<td>' + esc(getChannelLabel(m.channelId)) + '</td>' +
+            '<td>' + esc(m.text) + '</td>' +
+            '<td class="muted">' + esc(m.addedBy) + '</td>' +
+            '<td><div class="row">' +
+              '<button class="' + (editingMemKey === key ? "active" : "") + '" onclick="editingMemKey=editingMemKey===\\'' + esc(key) + '\\'?\\'\\':\\'' + esc(key) + '\\';copyingMemKey=\\'\\';render()">✏️ 編集</button>' +
+              '<button class="' + (copyingMemKey === key ? "active" : "") + '" onclick="copyingMemKey=copyingMemKey===\\'' + esc(key) + '\\'?\\'\\':\\'' + esc(key) + '\\';editingMemKey=\\'\\';render()">📋 コピー</button>' +
+              '<button class="danger" onclick="removeMemory(\\'' + esc(m.channelId) + '\\',\\'' + esc(m.id) + '\\')">削除</button>' +
+            '</div></td>' +
+          '</tr>';
+        if (editingMemKey === key) {
+          return mainRow +
+            '<tr style="background:var(--card2)"><td colspan="4"><div class="row">' +
+              '<textarea id="mem-edit-text" rows="2" style="flex:1;min-width:240px">' + esc(m.text) + '</textarea>' +
+              '<button onclick="saveMemoryInlineEdit(\\'' + esc(m.channelId) + '\\',\\'' + esc(m.id) + '\\')">💾 保存</button>' +
+              '<button onclick="editingMemKey=\\'\\';render()">閉じる</button>' +
+            '</div></td></tr>';
+        }
+        if (copyingMemKey === key) {
+          return mainRow +
+            '<tr style="background:var(--card2)"><td colspan="4"><div class="row">' +
+              '<span class="muted">コピー先チャンネル:</span>' +
+              buildChannelPicker("mem-copy-ch", "コピー先チャンネルID") +
+              '<button onclick="copyMemoryToChannel(\\'' + esc(m.channelId) + '\\',\\'' + esc(m.id) + '\\')">📋 コピー実行</button>' +
+              '<button onclick="copyingMemKey=\\'\\';render()">閉じる</button>' +
+            '</div></td></tr>';
+        }
+        return mainRow;
+      }).join("");
   const histRows = (a.conversations || []).length === 0
     ? '<tr><td colspan="3" class="muted">保持中の会話履歴はありません</td></tr>'
     : a.conversations.map((h) => '<tr><td><code>' + esc(h.channelId) + '</code></td><td>' + h.messageCount + ' 件</td><td><button class="danger" onclick="clearChannelHistory(\\'' + esc(h.channelId) + '\\')">履歴リセット</button></td></tr>').join("");
@@ -1888,9 +1982,21 @@ function renderAiSettings() {
       '<div class="row" style="margin-bottom:8px">' + buildChannelPicker("sticky-ch", "チャンネルID") + '<input id="sticky-title" placeholder="タイトル (任意)" /><input id="sticky-cd" type="number" min="3" max="300" value="10" style="width:90px" title="再掲待ち秒数" /></div>' +
       '<div class="row"><textarea id="sticky-content" rows="2" style="flex:1;min-width:260px" placeholder="チャンネル最下部に固定表示する案内文"></textarea><button onclick="saveStickyDirect(true)">💾 固定保存</button><button class="danger" onclick="saveStickyDirect(false)">解除</button></div>' +
     '</div>' +
-    '<div class="card"><h2>🧠 記憶メモ管理 (' + a.memories.length + '件)</h2>' +
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
+        '<h2>🧠 記憶メモ管理 (' + filteredMems.length + ' / ' + a.memories.length + '件)</h2>' +
+        '<div class="row">' +
+          '<a href="' + withToken("/api/memories/export" + (memChannelFilter ? "?channelId=" + encodeURIComponent(memChannelFilter) : "")) + '"><button type="button">📥 JSON エクスポート</button></a>' +
+          '<button type="button" onclick="document.getElementById(\\'mem-import-file\\').click()">📤 JSON インポート</button>' +
+          '<input id="mem-import-file" type="file" accept=".json,application/json" style="display:none" onchange="importMemoriesFile(this)" />' +
+        '</div>' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        '<input id="mem-search" value="' + esc(memQuery) + '" placeholder="🔍 チャンネル横断で記憶メモを検索..." style="flex:1;min-width:220px" oninput="memQuery=this.value;render()" />' +
+        '<select onchange="memChannelFilter=this.value;render()">' + memChFilterOpts + '</select>' +
+      '</div>' +
       '<div class="row" style="margin-bottom:10px">' + buildChannelPicker("mem-ch", "チャンネルID") + '<input id="mem-text" style="flex:1;min-width:220px" placeholder="追加する前提知識・メモ" /><button onclick="addMemory()">＋ 追加</button></div>' +
-      '<table><thead><tr><th>チャンネルID</th><th>内容</th><th>登録者</th><th>操作</th></tr></thead><tbody>' + memRows + '</tbody></table>' +
+      '<table><thead><tr><th>チャンネル</th><th>内容</th><th>登録者</th><th>操作</th></tr></thead><tbody>' + memRows + '</tbody></table>' +
     '</div>' +
     '<div class="card"><h2>💬 チャンネル会話履歴 (' + (a.conversations || []).length + '件)</h2><table><thead><tr><th>チャンネルID</th><th>保持メッセージ数</th><th>操作</th></tr></thead><tbody>' + histRows + '</tbody></table></div>'
   );
@@ -2176,7 +2282,7 @@ function render() {
   else if (activeTab === "commands") el.innerHTML = renderCommands();
   else if (activeTab === "ops") el.innerHTML = renderOps();
   else el.innerHTML = renderLogs();
-  if (prevFocusId && (prevFocusId === "log-search" || prevFocusId === "cmd-search")) {
+  if (prevFocusId && (prevFocusId === "log-search" || prevFocusId === "cmd-search" || prevFocusId === "mem-search")) {
     const restored = document.getElementById(prevFocusId);
     if (restored) {
       restored.focus();
@@ -2197,7 +2303,7 @@ refreshAll();
 let sseConnected = false;
 let pendingRefreshAfterEdit = false;
 
-const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "bd-uid", "bd-name", "bd-m", "bd-d", "cd-title", "cd-date", "cd-hour", "rem-msg", "rem-at", "dig-time", "dig-topic", "sched-edit-at", "sched-edit-content", "sched-edit-title", "sched-edit-desc", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
+const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "mem-search", "mem-edit-text", "mem-copy-ch", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "bd-uid", "bd-name", "bd-m", "bd-d", "cd-title", "cd-date", "cd-hour", "rem-msg", "rem-at", "dig-time", "dig-topic", "sched-edit-at", "sched-edit-content", "sched-edit-title", "sched-edit-desc", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
 
 function isEditingInput(el) {
   if (!el || !el.id) return false;

@@ -147,6 +147,7 @@ import {
   setGuildWelcomeConfig,
   setUsageBudgetConfig,
   unmuteChannel,
+  updateChannelMemory,
   upsertGuildSuggestion,
 } from "../state.js";
 import {
@@ -2302,6 +2303,143 @@ export function createDashboardServer(
           appliedThinkingLevel,
           appliedPersonaLabel,
         });
+        return;
+      }
+
+      if (method === "GET" && url.pathname === "/api/memories/export") {
+        const filterCh = url.searchParams.get("channelId")?.trim();
+        const chat = getDashboardChatSettingsSnapshot();
+        const items = Object.entries(chat.memories)
+          .filter(([ch]) => !filterCh || ch === filterCh)
+          .flatMap(([channelId, list]) =>
+            list.map((m) => ({
+              channelId,
+              id: m.id,
+              text: m.text,
+              addedBy: m.addedBy,
+              createdAt: m.createdAt,
+            })),
+          );
+        const dateTag = formatLocalDateKey(new Date());
+        res.writeHead(200, {
+          "Content-Type": "application/json; charset=utf-8",
+          "Content-Disposition": `attachment; filename="memories-${dateTag}.json"`,
+          "Cache-Control": "no-store",
+        });
+        res.end(
+          JSON.stringify(
+            { exportedAt: new Date().toISOString(), count: items.length, items },
+            null,
+            2,
+          ),
+        );
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/memories/update") {
+        const body = (await readJsonBody(req)) as {
+          channelId?: string;
+          id?: string;
+          text?: string;
+        };
+        const channelId = body.channelId?.trim();
+        const id = body.id?.trim();
+        const text = body.text?.trim();
+        if (!channelId || !id || !text) {
+          sendJson(res, 400, { error: "channelId, id, and text are required" });
+          return;
+        }
+        const updated = updateChannelMemory(channelId, id, text.slice(0, 500));
+        if (!updated) {
+          sendJson(res, 404, { error: "Memory entry not found" });
+          return;
+        }
+        sendJson(res, 200, { ok: true, entry: updated });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/memories/copy") {
+        const body = (await readJsonBody(req)) as {
+          fromChannelId?: string;
+          id?: string;
+          toChannelId?: string;
+        };
+        const fromChannelId = body.fromChannelId?.trim();
+        const id = body.id?.trim();
+        const toChannelId = body.toChannelId?.trim();
+        if (!fromChannelId || !id || !toChannelId) {
+          sendJson(res, 400, {
+            error: "fromChannelId, id, and toChannelId are required",
+          });
+          return;
+        }
+        const chat = getDashboardChatSettingsSnapshot();
+        const source = (chat.memories[fromChannelId] ?? []).find(
+          (m) => m.id === id,
+        );
+        if (!source) {
+          sendJson(res, 404, { error: "Source memory not found" });
+          return;
+        }
+        const copied = {
+          id: crypto.randomBytes(4).toString("hex"),
+          text: source.text,
+          addedBy: source.addedBy || "Dashboard",
+          createdAt: Date.now(),
+        };
+        addChannelMemory(toChannelId, copied);
+        sendJson(res, 200, { ok: true, toChannelId, entry: copied });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/memories/import") {
+        const body = (await readJsonBody(req)) as {
+          items?: Array<{
+            channelId?: string;
+            text?: string;
+            addedBy?: string;
+          }>;
+          targetChannelId?: string;
+        };
+        const rawItems = Array.isArray(body.items) ? body.items : [];
+        if (rawItems.length === 0) {
+          sendJson(res, 400, { error: "items array is required" });
+          return;
+        }
+        const overrideCh = body.targetChannelId?.trim();
+        const chat = getDashboardChatSettingsSnapshot();
+        const existingByCh = new Map<string, Set<string>>();
+        for (const [ch, list] of Object.entries(chat.memories)) {
+          existingByCh.set(ch, new Set(list.map((m) => m.text.trim())));
+        }
+        let imported = 0;
+        let skipped = 0;
+        for (const raw of rawItems.slice(0, 500)) {
+          const ch = overrideCh || raw?.channelId?.trim() || "";
+          const text = raw?.text?.trim().slice(0, 500) || "";
+          if (!ch || !text) {
+            skipped += 1;
+            continue;
+          }
+          let seen = existingByCh.get(ch);
+          if (!seen) {
+            seen = new Set<string>();
+            existingByCh.set(ch, seen);
+          }
+          if (seen.has(text)) {
+            skipped += 1;
+            continue;
+          }
+          seen.add(text);
+          addChannelMemory(ch, {
+            id: crypto.randomBytes(4).toString("hex"),
+            text,
+            addedBy: raw.addedBy?.trim().slice(0, 60) || "Dashboard(Import)",
+            createdAt: Date.now(),
+          });
+          imported += 1;
+        }
+        sendJson(res, 200, { ok: true, imported, skipped });
         return;
       }
 

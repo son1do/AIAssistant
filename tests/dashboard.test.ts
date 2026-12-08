@@ -602,6 +602,74 @@ describe("local web dashboard", () => {
       };
       assert.ok(aiData.memories.some((m) => m.id === addedMem.entry.id));
       assert.ok(aiData.personaPresets.length > 0);
+
+      // 記憶メモ インライン編集・別チャンネルコピー・エクスポート・インポート
+      const updMemRes = await fetch(`${running.url}/api/memories/update`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          channelId: "ch-mem-test",
+          id: addedMem.entry.id,
+          text: "ルール: 挨拶と感謝を大切に",
+        }),
+      });
+      assert.equal(updMemRes.status, 200);
+      const updMemData = (await updMemRes.json()) as { entry: { text: string } };
+      assert.equal(updMemData.entry.text, "ルール: 挨拶と感謝を大切に");
+
+      const copyMemRes = await fetch(`${running.url}/api/memories/copy`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fromChannelId: "ch-mem-test",
+          id: addedMem.entry.id,
+          toChannelId: "ch-mem-copy",
+        }),
+      });
+      assert.equal(copyMemRes.status, 200);
+      const copiedMem = (await copyMemRes.json()) as { entry: { id: string } };
+
+      const expMemRes = await fetch(
+        `${running.url}/api/memories/export?channelId=ch-mem-test`,
+        { headers: authHeaders },
+      );
+      assert.equal(expMemRes.status, 200);
+      const expData = (await expMemRes.json()) as {
+        count: number;
+        items: Array<{ channelId: string; text: string }>;
+      };
+      assert.equal(expData.count, 1);
+
+      const impMemRes = await fetch(`${running.url}/api/memories/import`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          items: [
+            { channelId: "ch-mem-test", text: "ルール: 挨拶と感謝を大切に" }, // 重複スキップ
+            { channelId: "ch-mem-imp", text: "新規インポートメモ" },
+          ],
+        }),
+      });
+      assert.equal(impMemRes.status, 200);
+      const impData = (await impMemRes.json()) as { imported: number; skipped: number };
+      assert.equal(impData.imported, 1);
+      assert.equal(impData.skipped, 1);
+
+      await fetch(
+        `${running.url}/api/memories/ch-mem-copy/${copiedMem.entry.id}`,
+        { method: "DELETE", headers: authHeaders },
+      );
+      const impAfterAi = (await (
+        await fetch(`${running.url}/api/ai-settings`, { headers: authHeaders })
+      ).json()) as { memories: Array<{ channelId: string; id: string }> };
+      const impEntry = impAfterAi.memories.find((m) => m.channelId === "ch-mem-imp");
+      if (impEntry) {
+        await fetch(`${running.url}/api/memories/ch-mem-imp/${impEntry.id}`, {
+          method: "DELETE",
+          headers: authHeaders,
+        });
+      }
+
       const delMemRes = await fetch(
         `${running.url}/api/memories/ch-mem-test/${addedMem.entry.id}`,
         { method: "DELETE", headers: authHeaders },

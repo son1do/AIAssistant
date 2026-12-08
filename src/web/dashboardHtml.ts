@@ -165,7 +165,6 @@ const state = {
   ai: null,
   guildadmin: null,
   commands: null,
-  commandAnalytics: null,
   ops: null,
   logs: null,
 };
@@ -298,7 +297,7 @@ async function refreshAll() {
     const logParams = new URLSearchParams({ level: logLevel, lines: String(logLines) });
     if (logDate) logParams.set("date", logDate);
 
-    const [overview, usage, pets, community, games, monitors, tasks, ai, guildadmin, commands, commandAnalytics, ops, logs] = await Promise.all([
+    const [overview, usage, pets, community, games, monitors, tasks, ai, guildadmin, commands, ops, logs] = await Promise.all([
       api("/api/overview"),
       api("/api/usage" + qMonth),
       api("/api/pets"),
@@ -309,7 +308,6 @@ async function refreshAll() {
       api("/api/ai-settings"),
       api("/api/guild-admin"),
       api("/api/commands"),
-      api("/api/commands/analytics"),
       api("/api/ops"),
       api("/api/logs?" + logParams.toString()),
     ]);
@@ -323,7 +321,6 @@ async function refreshAll() {
     state.ai = ai;
     state.guildadmin = guildadmin;
     state.commands = commands;
-    state.commandAnalytics = commandAnalytics;
     state.ops = ops;
     state.logs = logs;
     updateSidebarBadges();
@@ -497,6 +494,65 @@ async function bulkToggleMatrixFeature(feature, enabled) {
     ),
   );
   await refreshAll();
+}
+
+function onSelectAdjustUser() {
+  const sel = document.getElementById("adj-user-select");
+  const uid = sel?.value || "";
+  if (!uid) return;
+  const u = (state.community?.knownUsers || []).find((x) => x.userId === uid);
+  const idEl = document.getElementById("adj-user-id");
+  const nameEl = document.getElementById("adj-user-name");
+  if (idEl) idEl.value = uid;
+  if (nameEl && u) nameEl.value = u.userName || "";
+}
+
+function quickFillAdjust(fieldId, delta) {
+  const el = document.getElementById(fieldId);
+  if (!el) return;
+  const cur = Number(el.value || "0");
+  el.value = String((Number.isFinite(cur) ? cur : 0) + delta);
+}
+
+async function submitCommunityAdjust() {
+  const guildId = state.community?.selectedGuildId || "";
+  const userId = document.getElementById("adj-user-id")?.value?.trim() || "";
+  const userName = document.getElementById("adj-user-name")?.value?.trim() || "";
+  const coinDelta = Number(document.getElementById("adj-coin")?.value || "0");
+  const xpDelta = Number(document.getElementById("adj-xp")?.value || "0");
+  const setLevelRaw = document.getElementById("adj-level")?.value?.trim() || "";
+  const setLevel = setLevelRaw ? Number(setLevelRaw) : null;
+  const memo = document.getElementById("adj-memo")?.value?.trim() || "";
+
+  if (!guildId || !userId) {
+    alert("対象サーバーとユーザーを選択（またはユーザーIDを入力）してください");
+    return;
+  }
+  if (coinDelta === 0 && xpDelta === 0 && setLevel === null) {
+    alert("コイン増減・XP増減・レベル指定のいずれかを入力してください");
+    return;
+  }
+  try {
+    const res = await api("/api/community/adjust", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId, userId, userName, coinDelta, xpDelta, setLevel, memo }),
+    });
+    const e = res.entry;
+    alert(
+      "調整を適用しました！\\n" +
+      e.userName + ": Coin " + e.beforeBalance + " → " + e.afterBalance +
+      " / Lv." + e.beforeLevel + " → Lv." + e.afterLevel + " (" + e.afterXp + " XP)\\n" +
+      "メモ: " + e.memo
+    );
+    ["adj-coin", "adj-xp", "adj-level", "adj-memo"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.value = "";
+    });
+    await refreshAll();
+  } catch (err) {
+    alert("調整エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
 }
 
 async function savePresence(mode) {
@@ -1150,13 +1206,53 @@ function renderCommunity() {
     return '<div class="mini-bar-col" title="' + esc(d.date) + ': ' + d.count + '件"><div class="mini-bar" style="height:' + Math.max(3, hPct) + '%"></div><div class="mini-bar-lbl">' + esc(d.date.slice(5)) + '</div></div>';
   }).join("");
 
+  const userOpts = ['<option value="">既知ユーザーから選択...</option>']
+    .concat((c.knownUsers || []).map((u) => '<option value="' + esc(u.userId) + '">' + esc(u.userName) + ' (Coin: ' + u.balance.toLocaleString() + ' / Lv.' + u.level + ')</option>'))
+    .join("");
+  const adjLogs = c.adjustmentLogs || [];
+  const adjRows = adjLogs.length === 0
+    ? '<tr><td colspan="5" class="muted">まだ手動調整の履歴はありません</td></tr>'
+    : adjLogs.map((l) => {
+        const changes = [];
+        if (l.coinDelta !== 0) changes.push("Coin " + (l.coinDelta > 0 ? "+" : "") + l.coinDelta + " (" + l.beforeBalance + "→" + l.afterBalance + ")");
+        if (l.xpDelta !== 0 || l.setLevel !== null) changes.push("XP " + (l.xpDelta >= 0 ? "+" : "") + l.xpDelta + " (Lv." + l.beforeLevel + "→Lv." + l.afterLevel + ")");
+        return '<tr>' +
+          '<td class="muted" style="white-space:nowrap">' + esc(formatAxisTime(l.ts)) + '</td>' +
+          '<td>' + esc(l.guildName) + '</td>' +
+          '<td>' + esc(l.userName) + ' <span class="muted">(' + esc(l.userId) + ')</span></td>' +
+          '<td><code>' + esc(changes.join(" / ")) + '</code></td>' +
+          '<td>' + esc(l.memo) + '</td>' +
+        '</tr>';
+      }).join("");
+
   return (
     '<div class="card row"><strong>対象サーバー:</strong><select onchange="selectedGuildId=this.value;refreshAll()">' + opts + '</select><span class="muted">直近14日間 合計発言: ' + c.totalMessages14d.toLocaleString() + '件</span></div>' +
+    '<div class="card"><h2>🎁 コイン・XP・レベル手動付与／調整（イベント景品配布）</h2>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        '<select id="adj-user-select" style="min-width:240px" onchange="onSelectAdjustUser()">' + userOpts + '</select>' +
+        '<input id="adj-user-id" placeholder="ユーザーID (手入力可)" style="min-width:170px" />' +
+        '<input id="adj-user-name" placeholder="表示名 (任意)" style="min-width:140px" />' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        '<input id="adj-coin" type="number" placeholder="コイン増減 (例: 500 / -100)" style="width:190px" />' +
+        '<input id="adj-xp" type="number" placeholder="XP増減 (例: 300 / -50)" style="width:175px" />' +
+        '<input id="adj-level" type="number" min="1" max="200" placeholder="レベル直接指定 (任意)" style="width:165px" />' +
+        '<button type="button" onclick="quickFillAdjust(\\'adj-coin\\',100)">+100 C</button>' +
+        '<button type="button" onclick="quickFillAdjust(\\'adj-coin\\',500)">+500 C</button>' +
+        '<button type="button" onclick="quickFillAdjust(\\'adj-xp\\',100)">+100 XP</button>' +
+        '<button type="button" onclick="quickFillAdjust(\\'adj-xp\\',500)">+500 XP</button>' +
+      '</div>' +
+      '<div class="row">' +
+        '<input id="adj-memo" style="flex:1;min-width:240px" placeholder="監査メモ（例: 週末イベント優勝賞品 / 誤付与の補填）" />' +
+        '<button onclick="submitCommunityAdjust()">🎁 付与／調整を実行</button>' +
+      '</div>' +
+    '</div>' +
     '<div class="card"><h2>📈 直近 14 日間の日別発言アクティビティ</h2><div class="mini-bars">' + bars + '</div></div>' +
     '<div class="grid-2">' +
       '<div class="card"><h2>🪙 コイン富豪 Top 10</h2><table><thead><tr><th>ユーザー</th><th>所持コイン</th><th>累計獲得</th></tr></thead><tbody>' + coinRows + '</tbody></table></div>' +
       '<div class="card"><h2>⭐ XP レベル Top 10</h2><table><thead><tr><th>ユーザー</th><th>レベル</th><th>総XP</th></tr></thead><tbody>' + xpRows + '</tbody></table></div>' +
-    '</div>'
+    '</div>' +
+    '<div class="card"><h2>📜 手動調整の監査履歴 (' + adjLogs.length + '件)</h2><table><thead><tr><th>時刻</th><th>サーバー</th><th>対象ユーザー</th><th>変更内容</th><th>監査メモ</th></tr></thead><tbody>' + adjRows + '</tbody></table></div>'
   );
 }
 
@@ -1309,32 +1405,6 @@ function renderTasks() {
 
 function renderCommands() {
   const list = state.commands || [];
-  const ca = state.commandAnalytics || {
-    windowDays: 30,
-    totalCommands: list.length,
-    activeCommands30d: 0,
-    unusedCount30d: list.length,
-    totalExecutions30d: 0,
-    featureRanking: [],
-    unusedCommands: [],
-  };
-  const maxExec = Math.max(1, ...(ca.featureRanking || []).map((r) => r.count));
-  const rankRows = (ca.featureRanking || []).length === 0
-    ? '<tr><td colspan="5" class="muted">過去30日間のコマンド実行データはまだありません</td></tr>'
-    : ca.featureRanking.map((r, i) => {
-        const pct = Math.max(4, Math.round((r.count / maxExec) * 100));
-        return '<tr>' +
-          '<td>#' + (i + 1) + '</td>' +
-          '<td><code>' + esc(r.feature) + '</code></td>' +
-          '<td><strong>' + r.count.toLocaleString() + '回</strong><div class="bar-bg" style="height:6px;margin-top:3px"><div class="bar-fill" style="width:' + pct + '%"></div></div></td>' +
-          '<td class="muted">' + (r.tokens > 0 ? r.tokens.toLocaleString() + ' tok' : '-') + '</td>' +
-          '<td class="muted">' + esc(r.lastUsedDate) + '</td>' +
-        '</tr>';
-      }).join("");
-  const unusedRows = (ca.unusedCommands || []).length === 0
-    ? '<tr><td colspan="3" class="muted">30日間未使用のコマンドはありません 🎉</td></tr>'
-    : ca.unusedCommands.map((u) => '<tr><td><code>/' + esc(u.name) + '</code></td><td class="muted">' + esc(u.description) + '</td><td class="muted">' + (u.subcommandCount > 0 ? u.subcommandCount + '個' : '-') + '</td></tr>').join("");
-
   const q = cmdQuery.trim().toLowerCase();
   const filtered = !q
     ? list
@@ -1352,16 +1422,6 @@ function renderCommands() {
         return '<tr><td><code>/' + esc(c.name) + '</code></td><td>' + esc(c.description) + '</td><td>' + subs + '</td></tr>';
       }).join("");
   return (
-    '<div class="grid">' +
-      '<div class="card"><div class="muted">登録コマンド総数</div><div class="kpi">' + ca.totalCommands + ' <span class="muted">/ 100</span></div></div>' +
-      '<div class="card"><div class="muted">30日以内の稼働コマンド</div><div class="kpi">' + ca.activeCommands30d + ' 件</div></div>' +
-      '<div class="card"><div class="muted">30日間 未使用コマンド</div><div class="kpi">' + ca.unusedCount30d + ' 件</div></div>' +
-      '<div class="card"><div class="muted">30日間 総実行回数</div><div class="kpi">' + ca.totalExecutions30d.toLocaleString() + ' 回</div></div>' +
-    '</div>' +
-    '<div class="grid-2">' +
-      '<div class="card"><h2>🏆 機能・コマンド利用ランキング（過去30日間）</h2><table><thead><tr><th>順位</th><th>機能 / コマンド</th><th>実行回数</th><th>AIトークン</th><th>最終利用</th></tr></thead><tbody>' + rankRows + '</tbody></table></div>' +
-      '<div class="card"><h2>💤 30日間一度も使われていないコマンド (' + ca.unusedCount30d + '件)</h2><div style="max-height:420px;overflow:auto"><table><thead><tr><th>コマンド</th><th>説明</th><th>サブ</th></tr></thead><tbody>' + unusedRows + '</tbody></table></div></div>' +
-    '</div>' +
     '<div class="card row" style="justify-content:space-between">' +
       '<div class="row"><strong>コマンド検索:</strong><input id="cmd-search" style="min-width:260px" value="' + esc(cmdQuery) + '" placeholder="例: monitor / pet / weather / 監査" oninput="cmdQuery=this.value;render()" /></div>' +
       '<div class="muted">表示中: ' + filtered.length + ' / 全 ' + list.length + ' コマンド（Discord 上限 100）</div>' +
@@ -1741,7 +1801,7 @@ refreshAll();
 let sseConnected = false;
 let pendingRefreshAfterEdit = false;
 
-const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
+const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
 
 function scheduleAutoRefresh() {
   const activeEl = document.activeElement;

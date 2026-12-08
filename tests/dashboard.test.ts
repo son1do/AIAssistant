@@ -17,7 +17,6 @@ import {
   clearGuildUserXpForTest,
   clearUsageBudgetConfig,
   muteChannel,
-  recordCommandExecution,
   removeGuildPet,
   removeGuildSuggestion,
   removeWatchSubscription,
@@ -273,6 +272,65 @@ describe("local web dashboard", () => {
       assert.equal(comm.topXp[0]?.userId, "u-rich");
       assert.ok((comm.topXp[0]?.level ?? 0) >= 3);
       assert.equal(comm.activity14d.length, 14);
+
+      // 6b) コイン・XP・レベルの手動付与／調整（監査メモ付き）
+      const adjRes = await fetch(`${running.url}/api/community/adjust`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          guildId,
+          userId: "u-rich",
+          coinDelta: 250,
+          xpDelta: 150,
+          memo: "週末イベント優勝賞品",
+        }),
+      });
+      assert.equal(adjRes.status, 200);
+      const adjData = (await adjRes.json()) as {
+        ok: boolean;
+        entry: {
+          beforeBalance: number;
+          afterBalance: number;
+          xpDelta: number;
+          memo: string;
+        };
+      };
+      assert.equal(adjData.ok, true);
+      assert.equal(adjData.entry.beforeBalance, 500);
+      assert.equal(adjData.entry.afterBalance, 750);
+      assert.equal(adjData.entry.xpDelta, 150);
+      assert.equal(adjData.entry.memo, "週末イベント優勝賞品");
+
+      // レベル直接指定＆減算
+      const adjLvRes = await fetch(`${running.url}/api/community/adjust`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          guildId,
+          userId: "u-rich",
+          coinDelta: -100,
+          setLevel: 5,
+          memo: "レベル補正",
+        }),
+      });
+      assert.equal(adjLvRes.status, 200);
+      const adjLvData = (await adjLvRes.json()) as {
+        entry: { afterBalance: number; afterLevel: number };
+      };
+      assert.equal(adjLvData.entry.afterBalance, 650);
+      assert.equal(adjLvData.entry.afterLevel, 5);
+
+      const commAfterAdj = (await (
+        await fetch(
+          `${running.url}/api/community?guildId=${encodeURIComponent(guildId)}`,
+          { headers: authHeaders },
+        )
+      ).json()) as {
+        knownUsers: Array<{ userId: string }>;
+        adjustmentLogs: Array<{ memo: string }>;
+      };
+      assert.ok(commAfterAdj.knownUsers.some((u) => u.userId === "u-rich"));
+      assert.equal(commAfterAdj.adjustmentLogs[0]?.memo, "レベル補正");
 
       // 7) /monitor 一覧取得 & 削除
       const monRes = await fetch(`${running.url}/api/monitors`, {
@@ -659,38 +717,6 @@ describe("local web dashboard", () => {
       assert.ok(Array.isArray(gamesData.leaderboard));
       assert.ok(Array.isArray(gamesData.gachaCollections));
       assert.ok(Array.isArray(gamesData.todayFortunes));
-
-      // 14b) コマンド利用ランキング & 30日間未使用コマンド分析
-      recordCommandExecution("pet");
-      recordCommandExecution("pet");
-      recordCommandExecution("ping");
-      const cmdAnRes = await fetch(`${running.url}/api/commands/analytics`, {
-        headers: authHeaders,
-      });
-      assert.equal(cmdAnRes.status, 200);
-      const cmdAn = (await cmdAnRes.json()) as {
-        windowDays: number;
-        totalCommands: number;
-        activeCommands30d: number;
-        unusedCount30d: number;
-        totalExecutions30d: number;
-        featureRanking: Array<{ feature: string; count: number }>;
-        unusedCommands: Array<{ name: string }>;
-      };
-      assert.equal(cmdAn.windowDays, 30);
-      assert.ok(cmdAn.totalCommands > 0);
-      assert.ok(cmdAn.totalExecutions30d >= 3);
-      assert.ok(
-        cmdAn.featureRanking.some((r) => r.feature === "/pet" && r.count >= 2),
-      );
-      assert.equal(
-        cmdAn.unusedCommands.some((u) => u.name === "pet"),
-        false,
-      );
-      assert.equal(
-        cmdAn.activeCommands30d + cmdAn.unusedCount30d,
-        cmdAn.totalCommands,
-      );
 
       const clearHistRes = await fetch(`${running.url}/api/history/ch-hist-dash`, {
         method: "DELETE",

@@ -7,6 +7,7 @@ import { getRegisteredSlashCommands } from "../commands/index.js";
 import { config } from "../config.js";
 import {
   getRecentActivityEvents,
+  recordActivityEvent,
   subscribeActivityFeed,
 } from "../discord/activityFeed.js";
 import { externalApiBreaker } from "../discord/circuitBreaker.js";
@@ -22,7 +23,10 @@ import {
   PET_WEATHER_INFO,
 } from "../discord/petManager.js";
 import { renderPetCardGif } from "../discord/petRenderer.js";
-import { calculateLevelFromXp } from "../discord/rankSystem.js";
+import {
+  calculateLevelFromXp,
+  xpRequiredForLevel,
+} from "../discord/rankSystem.js";
 import { getRegisteredSchedulers } from "../discord/schedulerRegistry.js";
 import {
   buildUsageCsv,
@@ -43,11 +47,11 @@ import {
 } from "../logger.js";
 import {
   addChannelMemory,
+  addGuildCoins,
   clearHistory,
   clearUsageBudgetConfig,
   flushPersistStateSync,
   getAllActivityGuildIds,
-  getAllCommandUsageDaily,
   getAllCountdowns,
   getAllDailyUsage,
   getAllDigests,
@@ -75,11 +79,13 @@ import {
   getDashboardGamesSnapshot,
   getDashboardModerationSnapshot,
   getGuildActivityDaily,
+  getGuildCoinUser,
   getGuildCoinUsers,
   getGuildPet,
   getGuildPetHallOfFame,
   getGuildSuggestion,
   getGuildTicketConfig,
+  getGuildUserXp,
   getMonthlyUsage,
   getMutedChannels,
   getUsageBudgetConfig,
@@ -126,6 +132,7 @@ import {
   setGuildAutoModConfig,
   setGuildTempVcConfig,
   setGuildTicketConfig,
+  setGuildUserXp,
   setGuildWelcomeConfig,
   setUsageBudgetConfig,
   unmuteChannel,
@@ -562,12 +569,16 @@ function buildCommunityResponse(
       selectedGuildId: null,
       topCoins: [],
       topXp: [],
+      knownUsers: [],
       activity14d: [],
       totalMessages14d: 0,
     };
   }
 
-  const topCoins = getGuildCoinUsers(selectedGuildId)
+  const allCoinUsers = getGuildCoinUsers(selectedGuildId);
+  const allXpUsers = getAllGuildUserXp(selectedGuildId);
+
+  const topCoins = [...allCoinUsers]
     .sort((a, b) => b.balance - a.balance)
     .slice(0, 10)
     .map((u) => ({
@@ -577,7 +588,7 @@ function buildCommunityResponse(
       totalEarned: u.totalEarned,
     }));
 
-  const topXp = getAllGuildUserXp(selectedGuildId)
+  const topXp = [...allXpUsers]
     .sort((a, b) => b.xp - a.xp)
     .slice(0, 10)
     .map((u) => ({
@@ -586,6 +597,42 @@ function buildCommunityResponse(
       xp: u.xp,
       level: calculateLevelFromXp(u.xp).level,
     }));
+
+  const knownUserMap = new Map<
+    string,
+    { userId: string; userName: string; balance: number; xp: number; level: number }
+  >();
+  for (const u of allCoinUsers) {
+    knownUserMap.set(u.userId, {
+      userId: u.userId,
+      userName: u.userName || u.userId,
+      balance: u.balance,
+      xp: 0,
+      level: 1,
+    });
+  }
+  for (const u of allXpUsers) {
+    const existing = knownUserMap.get(u.userId);
+    const level = calculateLevelFromXp(u.xp).level;
+    if (existing) {
+      existing.xp = u.xp;
+      existing.level = level;
+      if (u.userName && existing.userName === u.userId) {
+        existing.userName = u.userName;
+      }
+    } else {
+      knownUserMap.set(u.userId, {
+        userId: u.userId,
+        userName: u.userName || u.userId,
+        balance: 0,
+        xp: u.xp,
+        level,
+      });
+    }
+  }
+  const knownUsers = [...knownUserMap.values()].sort((a, b) =>
+    a.userName.localeCompare(b.userName),
+  );
 
   const dailyMap = getGuildActivityDaily(selectedGuildId);
   const activity14d: Array<{ date: string; count: number }> = [];
@@ -605,6 +652,7 @@ function buildCommunityResponse(
     selectedGuildId,
     topCoins,
     topXp,
+    knownUsers,
     activity14d,
     totalMessages14d,
   };
@@ -1026,108 +1074,6 @@ function buildCommandsResponse() {
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-function buildCommandAnalyticsResponse(now = new Date()) {
-  const windowDays = 30;
-  const last30Keys = new Set<string>();
-  for (let i = 0; i < windowDays; i++) {
-    const d = new Date(now.getTime() - i * 86_400_000);
-    last30Keys.add(formatLocalDateKey(d));
-  }
-
-  // 日別に commandUsageDaily と usageDaily.byFeature をマージ（同一日の二重計上を防止）
-  const perDayMap = new Map<
-    string,
-    Map<string, { count: number; tokens: number }>
-  >();
-  const ensureDayFeat = (dateKey: string, feature: string) => {
-    let dayMap = perDayMap.get(dateKey);
-    if (!dayMap) {
-      dayMap = new Map();
-      perDayMap.set(dateKey, dayMap);
-    }
-    let rec = dayMap.get(feature);
-    if (!rec) {
-      rec = { count: 0, tokens: 0 };
-      dayMap.set(feature, rec);
-    }
-    return rec;
-  };
-
-  for (const [dateKey, cmdMap] of getAllCommandUsageDaily()) {
-    if (!last30Keys.has(dateKey)) continue;
-    for (const [cmd, count] of Object.entries(cmdMap)) {
-      const rec = ensureDayFeat(dateKey, cmd);
-      rec.count = Math.max(rec.count, count);
-    }
-  }
-
-  for (const [dateKey, bucket] of getAllDailyUsage()) {
-    if (!last30Keys.has(dateKey)) continue;
-    for (const [feature, counter] of Object.entries(bucket.byFeature ?? {})) {
-      const rec = ensureDayFeat(dateKey, feature);
-      rec.count = Math.max(rec.count, counter.requests);
-      rec.tokens += counter.totalTokens;
-    }
-  }
-
-  const featureTotals = new Map<
-    string,
-    { count: number; tokens: number; lastUsedDate: string }
-  >();
-  for (const [dateKey, dayMap] of perDayMap.entries()) {
-    for (const [feature, v] of dayMap.entries()) {
-      if (v.count <= 0) continue;
-      const cur = featureTotals.get(feature);
-      if (cur) {
-        cur.count += v.count;
-        cur.tokens += v.tokens;
-        if (dateKey > cur.lastUsedDate) cur.lastUsedDate = dateKey;
-      } else {
-        featureTotals.set(feature, {
-          count: v.count,
-          tokens: v.tokens,
-          lastUsedDate: dateKey,
-        });
-      }
-    }
-  }
-
-  const featureRanking = [...featureTotals.entries()]
-    .map(([feature, v]) => ({
-      feature,
-      count: v.count,
-      tokens: v.tokens,
-      lastUsedDate: v.lastUsedDate,
-    }))
-    .sort((a, b) => b.count - a.count || a.feature.localeCompare(b.feature))
-    .slice(0, 30);
-
-  const registered = buildCommandsResponse();
-  const unusedCommands = registered
-    .filter((c) => !featureTotals.has(`/${c.name}`))
-    .map((c) => ({
-      name: c.name,
-      description: c.description,
-      subcommandCount: c.subcommands.length,
-    }));
-
-  const totalExecutions30d = [...featureTotals.values()].reduce(
-    (sum, v) => sum + v.count,
-    0,
-  );
-  const activeCommands30d = registered.length - unusedCommands.length;
-
-  return {
-    windowDays,
-    totalCommands: registered.length,
-    activeCommands30d,
-    unusedCount30d: unusedCommands.length,
-    totalExecutions30d,
-    featureRanking,
-    unusedCommands,
-  };
-}
-
 function buildOpsResponse() {
   const backupPaths = listStateBackups(STATE_BACKUP_DIR);
   const backups = backupPaths.map((fp) => {
@@ -1280,6 +1226,23 @@ export function createDashboardServer(
     heapMb: number;
     pingMs: number;
   }> = [];
+  const adjustmentLogs: Array<{
+    ts: number;
+    guildId: string;
+    guildName: string;
+    userId: string;
+    userName: string;
+    coinDelta: number;
+    xpDelta: number;
+    setLevel: number | null;
+    beforeBalance: number;
+    afterBalance: number;
+    beforeXp: number;
+    afterXp: number;
+    beforeLevel: number;
+    afterLevel: number;
+    memo: string;
+  }> = [];
   const sampleMetrics = () => {
     const mem = process.memoryUsage();
     const cs = options.getClientStats?.();
@@ -1425,11 +1388,148 @@ export function createDashboardServer(
       }
 
       if (method === "GET" && url.pathname === "/api/community") {
-        sendJson(
-          res,
-          200,
-          buildCommunityResponse(url.searchParams.get("guildId"), guildNames),
+        const comm = buildCommunityResponse(
+          url.searchParams.get("guildId"),
+          guildNames,
         );
+        sendJson(res, 200, {
+          ...comm,
+          adjustmentLogs,
+        });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/community/adjust") {
+        const body = (await readJsonBody(req)) as {
+          guildId?: string;
+          userId?: string;
+          userName?: string;
+          coinDelta?: number;
+          xpDelta?: number;
+          setLevel?: number | null;
+          memo?: string;
+        };
+        const guildId = body.guildId?.trim();
+        const userId = body.userId?.trim();
+        if (!guildId || !userId) {
+          sendJson(res, 400, { error: "guildId and userId are required" });
+          return;
+        }
+        const coinDelta =
+          body.coinDelta !== undefined && Number.isFinite(Number(body.coinDelta))
+            ? Math.trunc(Number(body.coinDelta))
+            : 0;
+        const xpDelta =
+          body.xpDelta !== undefined && Number.isFinite(Number(body.xpDelta))
+            ? Math.trunc(Number(body.xpDelta))
+            : 0;
+        const rawSetLevel =
+          body.setLevel !== undefined &&
+          body.setLevel !== null &&
+          String(body.setLevel).trim() !== ""
+            ? Math.trunc(Number(body.setLevel))
+            : null;
+        if (
+          rawSetLevel !== null &&
+          (!Number.isFinite(rawSetLevel) || rawSetLevel < 1 || rawSetLevel > 200)
+        ) {
+          sendJson(res, 400, { error: "setLevel must be an integer between 1 and 200" });
+          return;
+        }
+        if (coinDelta === 0 && xpDelta === 0 && rawSetLevel === null) {
+          sendJson(res, 400, {
+            error: "coinDelta, xpDelta, or setLevel is required",
+          });
+          return;
+        }
+        const memo = (body.memo?.trim() || "手動調整").slice(0, 200);
+        const now = Date.now();
+        const existingCoin = getGuildCoinUser(guildId, userId);
+        const existingXp = getGuildUserXp(guildId, userId);
+        const resolvedName =
+          body.userName?.trim() ||
+          existingCoin?.userName ||
+          existingXp?.userName ||
+          userId;
+
+        const beforeBalance = existingCoin?.balance ?? 0;
+        let afterBalance = beforeBalance;
+        if (coinDelta !== 0) {
+          const updatedCoin = addGuildCoins(
+            guildId,
+            userId,
+            resolvedName,
+            coinDelta,
+            now,
+          );
+          afterBalance = updatedCoin.balance;
+        }
+
+        const beforeXp = existingXp?.xp ?? 0;
+        const beforeLevel = calculateLevelFromXp(beforeXp).level;
+        let afterXp = beforeXp;
+        let afterLevel = beforeLevel;
+        if (rawSetLevel !== null || xpDelta !== 0) {
+          afterXp =
+            rawSetLevel !== null
+              ? xpRequiredForLevel(rawSetLevel)
+              : Math.max(0, beforeXp + xpDelta);
+          afterLevel = calculateLevelFromXp(afterXp).level;
+          setGuildUserXp(guildId, {
+            userId,
+            userName: resolvedName,
+            xp: afterXp,
+            level: afterLevel,
+            messages: existingXp?.messages ?? 0,
+            commands: existingXp?.commands ?? 0,
+            updatedAt: now,
+          });
+        }
+
+        const guildName = guildNames[guildId] ?? guildId;
+        const logEntry = {
+          ts: now,
+          guildId,
+          guildName,
+          userId,
+          userName: resolvedName,
+          coinDelta,
+          xpDelta: afterXp - beforeXp,
+          setLevel: rawSetLevel,
+          beforeBalance,
+          afterBalance,
+          beforeXp,
+          afterXp,
+          beforeLevel,
+          afterLevel,
+          memo,
+        };
+        adjustmentLogs.unshift(logEntry);
+        if (adjustmentLogs.length > 30) {
+          adjustmentLogs.splice(30);
+        }
+
+        const summaryParts: string[] = [];
+        if (coinDelta !== 0) {
+          summaryParts.push(
+            `Coin ${coinDelta > 0 ? "+" : ""}${coinDelta} (${beforeBalance}→${afterBalance})`,
+          );
+        }
+        if (afterXp !== beforeXp || rawSetLevel !== null) {
+          summaryParts.push(
+            `XP ${afterXp - beforeXp >= 0 ? "+" : ""}${afterXp - beforeXp} (Lv.${beforeLevel}→Lv.${afterLevel})`,
+          );
+        }
+        const summary = `[手動調整] ${summaryParts.join(" / ")} — ${memo}`;
+        recordActivityEvent({
+          kind: "system",
+          guildName,
+          userName: resolvedName,
+          summary,
+        });
+        console.log(`[Dashboard:Adjust] (${guildName}) ${resolvedName}: ${summary}`);
+
+        sendJson(res, 200, { ok: true, entry: logEntry });
         return;
       }
 
@@ -2130,11 +2230,6 @@ export function createDashboardServer(
         }
         const removed = Boolean(removeGuildQuote(scopeId, id));
         sendJson(res, removed ? 200 : 404, { ok: removed });
-        return;
-      }
-
-      if (method === "GET" && url.pathname === "/api/commands/analytics") {
-        sendJson(res, 200, buildCommandAnalyticsResponse());
         return;
       }
 

@@ -89,6 +89,7 @@ import {
   getAllTrackedTempVcs,
   getAllTrainAlerts,
   getAllUsageNotifies,
+  getAllUsageTokenAlerts,
   getAllWatchSubscriptions,
   getAllWeatherAlerts,
   getBotPresenceConfig,
@@ -96,6 +97,7 @@ import {
   getChannelModel,
   getChannelPersona,
   getChannelThinkingLevelKey,
+  getDailyUsage,
   getDashboardChatSettingsSnapshot,
   getDashboardCommunityPostsSnapshot,
   getDashboardGamesSnapshot,
@@ -150,6 +152,7 @@ import {
   removeTrackedTempVc,
   removeTrainAlert,
   removeUsageNotify,
+  removeUsageTokenAlert,
   removeWatchSubscription,
   saveCountdown,
   saveGitHubWatch,
@@ -187,6 +190,7 @@ import {
   setGuildGeminiBillingDisabled,
   setUsageBudgetConfig,
   setUsageNotify,
+  setUsageTokenAlert,
   unmuteChannel,
   updateChannelMemory,
   upsertGuildSuggestion,
@@ -213,6 +217,10 @@ import type {
   UsageNotifyConfig,
   UsageNotifyFrequency,
   UsageNotifyTargetType,
+  UsageBucket,
+  UsageTokenAlertPeriod,
+  UsageTokenAlertRule,
+  UsageTokenAlertScope,
 } from "../state/types.js";
 import { listStateBackups } from "../statePersistence.js";
 import { DASHBOARD_HTML } from "./dashboardHtml.js";
@@ -385,8 +393,69 @@ function calcP95(samples: number[] | undefined): number {
   return Math.round(sorted[idx]);
 }
 
-function buildUsageResponse(monthParam?: string | null) {
-  const currentMonth = formatMonthKey(new Date());
+export interface EvaluatedUsageTokenAlert extends UsageTokenAlertRule {
+  targetName: string;
+  currentTokens: number;
+  currentRequests: number;
+  usagePercent: number;
+  status: "ok" | "warning" | "exceeded";
+}
+
+export function evaluateUsageTokenAlerts(
+  rules: UsageTokenAlertRule[],
+  dailyBucket: UsageBucket,
+  monthlyBucket: UsageBucket,
+  guildNames: Record<string, string> = {},
+): {
+  rules: EvaluatedUsageTokenAlert[];
+  triggered: EvaluatedUsageTokenAlert[];
+} {
+  const evaluated: EvaluatedUsageTokenAlert[] = rules.map((rule) => {
+    const bucket = rule.period === "daily" ? dailyBucket : monthlyBucket;
+    const counter =
+      rule.scope === "guild"
+        ? bucket.byGuild?.[rule.targetId]
+        : bucket.byUser?.[rule.targetId];
+    const currentTokens = counter?.totalTokens ?? 0;
+    const currentRequests = counter?.requests ?? 0;
+    const usagePercent =
+      rule.maxTokens > 0
+        ? Math.round((currentTokens / rule.maxTokens) * 1000) / 10
+        : 0;
+    const status: EvaluatedUsageTokenAlert["status"] =
+      usagePercent >= 100
+        ? "exceeded"
+        : usagePercent >= 80
+          ? "warning"
+          : "ok";
+    const targetName =
+      rule.targetLabel ||
+      counter?.name ||
+      (rule.scope === "guild" ? guildNames[rule.targetId] : undefined) ||
+      rule.targetId;
+    return {
+      ...rule,
+      targetName,
+      currentTokens,
+      currentRequests,
+      usagePercent,
+      status,
+    };
+  });
+
+  const triggered = evaluated
+    .filter((r) => r.status !== "ok")
+    .sort((a, b) => b.usagePercent - a.usagePercent);
+
+  return { rules: evaluated, triggered };
+}
+
+function buildUsageResponse(
+  monthParam?: string | null,
+  guildNames: Record<string, string> = {},
+) {
+  const now = new Date();
+  const currentMonth = formatMonthKey(now);
   const monthKey =
     monthParam && /^\d{4}-\d{2}$/.test(monthParam) ? monthParam : currentMonth;
   const bucket = getMonthlyUsage(monthKey);
@@ -607,6 +676,12 @@ function buildUsageResponse(monthParam?: string | null) {
       skipIfEmpty: Boolean(n.skipIfEmpty),
       lastSentDate: n.lastSentDate ?? null,
     })),
+    tokenAlerts: evaluateUsageTokenAlerts(
+      getAllUsageTokenAlerts(),
+      getDailyUsage(formatLocalDateKey(now)),
+      getMonthlyUsage(formatMonthKey(now)),
+      guildNames,
+    ),
   };
 }
 
@@ -2217,6 +2292,9 @@ function describeDashboardAuditAction(
   if (pathname.startsWith("/api/usage/notifies")) {
     return { category: "コスト", label: "使用量定期通知 (/usage notify) 操作" };
   }
+  if (pathname.startsWith("/api/usage/token-alerts")) {
+    return { category: "コスト", label: "サーバー／ユーザー別トークン上限アラート操作" };
+  }
   if (pathname.startsWith("/api/gemini/billing")) {
     return { category: "コスト", label: "Gemini API 課金機能切替・自動停止設定" };
   }
@@ -3189,7 +3267,63 @@ export function createDashboardServer(
       }
 
       if (method === "GET" && url.pathname === "/api/usage") {
-        sendJson(res, 200, buildUsageResponse(url.searchParams.get("month")));
+        sendJson(
+          res,
+          200,
+          buildUsageResponse(url.searchParams.get("month"), guildNames),
+        );
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/usage/token-alerts") {
+        const body = (await readJsonBody(req)) as {
+          scope?: UsageTokenAlertScope;
+          targetId?: string;
+          targetLabel?: string;
+          period?: UsageTokenAlertPeriod;
+          maxTokens?: number;
+        };
+        const scope: UsageTokenAlertScope =
+          body.scope === "user" ? "user" : "guild";
+        const period: UsageTokenAlertPeriod =
+          body.period === "daily" ? "daily" : "monthly";
+        const targetId = body.targetId?.trim() ?? "";
+        const maxTokens = Number(body.maxTokens);
+        if (!targetId) {
+          sendJson(res, 400, { error: "targetId is required" });
+          return;
+        }
+        if (!Number.isFinite(maxTokens) || maxTokens < 1000) {
+          sendJson(res, 400, {
+            error: "maxTokens must be at least 1000",
+          });
+          return;
+        }
+        const id = `${scope}:${period}:${targetId}`;
+        const rule = setUsageTokenAlert({
+          id,
+          scope,
+          targetId,
+          ...(body.targetLabel?.trim()
+            ? { targetLabel: body.targetLabel.trim().slice(0, 60) }
+            : {}),
+          period,
+          maxTokens: Math.round(maxTokens),
+          createdAt: Date.now(),
+        });
+        sendJson(res, 200, { ok: true, rule });
+        return;
+      }
+
+      if (
+        method === "DELETE" &&
+        url.pathname.startsWith("/api/usage/token-alerts/")
+      ) {
+        const id = decodeURIComponent(
+          url.pathname.slice("/api/usage/token-alerts/".length),
+        );
+        const removed = removeUsageTokenAlert(id);
+        sendJson(res, removed ? 200 : 404, { ok: removed });
         return;
       }
 

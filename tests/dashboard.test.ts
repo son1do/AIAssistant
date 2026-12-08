@@ -49,6 +49,7 @@ import {
   buildRankCurveSummary,
   buildSuggestionStats,
   computeStateBackupDiff,
+  evaluateUsageTokenAlerts,
   startDashboardServer,
 } from "../src/web/dashboard.js";
 import { DASHBOARD_HTML } from "../src/web/dashboardHtml.js";
@@ -613,6 +614,58 @@ describe("local web dashboard", () => {
         { method: "DELETE", headers: authHeaders },
       );
       assert.equal(delUnRes.status, 200);
+
+      // 4c) サーバー別・ユーザー別トークン消費上限アラートの追加・一覧・削除
+      const badTaRes = await fetch(`${running.url}/api/usage/token-alerts`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          scope: "guild",
+          targetId: guildId,
+          period: "daily",
+          maxTokens: 500,
+        }),
+      });
+      assert.equal(badTaRes.status, 400);
+
+      const addTaRes = await fetch(`${running.url}/api/usage/token-alerts`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          scope: "guild",
+          targetId: guildId,
+          period: "monthly",
+          maxTokens: 50000,
+        }),
+      });
+      assert.equal(addTaRes.status, 200);
+      const addTaData = (await addTaRes.json()) as {
+        ok: boolean;
+        rule: { id: string; maxTokens: number };
+      };
+      assert.equal(addTaData.ok, true);
+      assert.equal(addTaData.rule.id, `guild:monthly:${guildId}`);
+      assert.equal(addTaData.rule.maxTokens, 50000);
+
+      const usageWithTa = (await (
+        await fetch(`${running.url}/api/usage`, { headers: authHeaders })
+      ).json()) as {
+        tokenAlerts: {
+          rules: Array<{ id: string; targetName: string; maxTokens: number }>;
+          triggered: unknown[];
+        };
+      };
+      assert.ok(
+        usageWithTa.tokenAlerts.rules.some(
+          (r) => r.id === `guild:monthly:${guildId}` && r.targetName === "テストサーバー",
+        ),
+      );
+
+      const delTaRes = await fetch(
+        `${running.url}/api/usage/token-alerts/${encodeURIComponent(`guild:monthly:${guildId}`)}`,
+        { method: "DELETE", headers: authHeaders },
+      );
+      assert.equal(delTaRes.status, 200);
 
       // 5) ペット一覧 & 動くドット絵 GIF 配信
       const petsRes = await fetch(`${running.url}/api/pets`, {
@@ -2692,6 +2745,51 @@ describe("local web dashboard", () => {
     assert.equal(rss?.delta, 3);
     const rem = diff.sections.find((s) => s.key === "reminders");
     assert.equal(rem?.delta, -1);
+  });
+
+  it("evaluateUsageTokenAlerts がサーバー別・ユーザー別の日次/月次上限超過を判定できる", () => {
+    const emptyBucket = {
+      requests: 0,
+      promptTokens: 0,
+      candidatesTokens: 0,
+      thoughtsTokens: 0,
+      totalTokens: 0,
+      byModel: {},
+    };
+    const daily = {
+      ...emptyBucket,
+      byGuild: {
+        g1: { name: "MainServer", requests: 10, promptTokens: 0, candidatesTokens: 0, thoughtsTokens: 0, totalTokens: 12000 },
+      },
+      byUser: {
+        u1: { name: "Alice", requests: 5, promptTokens: 0, candidatesTokens: 0, thoughtsTokens: 0, totalTokens: 8500 },
+      },
+    };
+    const monthly = {
+      ...emptyBucket,
+      byGuild: {
+        g1: { name: "MainServer", requests: 40, promptTokens: 0, candidatesTokens: 0, thoughtsTokens: 0, totalTokens: 30000 },
+      },
+    };
+    const res = evaluateUsageTokenAlerts(
+      [
+        { id: "guild:daily:g1", scope: "guild", targetId: "g1", period: "daily", maxTokens: 10000, createdAt: 1 },
+        { id: "user:daily:u1", scope: "user", targetId: "u1", period: "daily", maxTokens: 10000, createdAt: 2 },
+        { id: "guild:monthly:g1", scope: "guild", targetId: "g1", period: "monthly", maxTokens: 100000, createdAt: 3 },
+      ],
+      daily,
+      monthly,
+      { g1: "MainServer" },
+    );
+    assert.equal(res.rules.length, 3);
+    assert.equal(res.triggered.length, 2);
+    assert.equal(res.triggered[0]?.id, "guild:daily:g1");
+    assert.equal(res.triggered[0]?.status, "exceeded");
+    assert.equal(res.triggered[0]?.usagePercent, 120);
+    assert.equal(res.triggered[1]?.id, "user:daily:u1");
+    assert.equal(res.triggered[1]?.status, "warning");
+    assert.equal(res.triggered[1]?.usagePercent, 85);
+    assert.equal(res.rules[2]?.status, "ok");
   });
 
   it("DASHBOARD_HTML 内のインライン <script> に JavaScript 構文エラーがない", () => {

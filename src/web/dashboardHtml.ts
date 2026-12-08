@@ -249,6 +249,7 @@ let rankSimXp = 0;
 let rankSimTargetLv = 10;
 let rankSimDailyMsgs = 15;
 let backupDiffPreview = null;
+let tokenAlertScope = "guild";
 let globalGuildFilter = (() => {
   try { return localStorage.getItem("dashboard-global-guild") || ""; } catch { return ""; }
 })();
@@ -682,6 +683,50 @@ async function testUsageNotifyDirect(id) {
 async function removeUsageNotifyDirect(id) {
   if (!confirm("この使用量定期通知を削除しますか？")) return;
   await api("/api/usage/notifies/" + encodeURIComponent(id), {
+    method: "DELETE",
+  });
+  await refreshAll();
+}
+
+async function saveUsageTokenAlertDirect() {
+  const scope = document.getElementById("ta-scope")?.value || "guild";
+  const targetId = scope === "guild"
+    ? (document.getElementById("ta-guild-id")?.value.trim() || "")
+    : (document.getElementById("ta-user-id")?.value.trim() || "");
+  const targetLabel = scope === "user"
+    ? (document.getElementById("ta-user-label")?.value.trim() || "")
+    : "";
+  const period = document.getElementById("ta-period")?.value || "daily";
+  const maxTokens = Number(document.getElementById("ta-max-tokens")?.value);
+  if (!targetId) {
+    alert(scope === "guild" ? "対象サーバーを選択してください" : "対象ユーザーIDを入力してください");
+    return;
+  }
+  if (!Number.isFinite(maxTokens) || maxTokens < 1000) {
+    alert("上限トークン数は 1,000 以上で指定してください");
+    return;
+  }
+  try {
+    await api("/api/usage/token-alerts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        scope,
+        targetId,
+        ...(targetLabel ? { targetLabel } : {}),
+        period,
+        maxTokens: Math.round(maxTokens),
+      }),
+    });
+    await refreshAll();
+  } catch (err) {
+    alert("トークン上限アラートの保存に失敗しました: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function removeUsageTokenAlertDirect(id) {
+  if (!confirm("このトークン上限アラートを削除しますか？")) return;
+  await api("/api/usage/token-alerts/" + encodeURIComponent(id), {
     method: "DELETE",
   });
   await refreshAll();
@@ -2681,6 +2726,49 @@ function renderUsage() {
       '</div>' +
       '<table><thead><tr><th>送信先</th><th>頻度</th><th>時刻</th><th>0件スキップ</th><th>最終送信日</th><th>操作</th></tr></thead><tbody>' + unRows + '</tbody></table>' +
     '</div>';
+  const taRaw = u.tokenAlerts || { rules: [], triggered: [] };
+  const taRules = (taRaw.rules || []).filter((r) => r.scope !== "guild" || isInGlobalGuild(r.targetId));
+  const taGuildOpts = getAllKnownGuilds()
+    .map((g) => '<option value="' + esc(g.guildId) + '"' + (g.guildId === globalGuildFilter ? " selected" : "") + '>🏠 ' + esc(g.guildName) + '</option>')
+    .join("");
+  const taRows = taRules.length === 0
+    ? '<tr><td colspan="5" class="muted">設定されているトークン消費上限アラートはありません（超過するとヘッダーの🔔アラートセンターへ通知されます）</td></tr>'
+    : taRules.map((r) => {
+        const pct = Math.min(100, Math.round(r.usagePercent || 0));
+        const cls = r.status === "exceeded" ? "err" : r.status === "warning" ? "warn" : "ok";
+        const badge = r.status === "exceeded"
+          ? '<span class="badge open">🔴 超過 (' + r.usagePercent + '%)</span>'
+          : r.status === "warning"
+            ? '<span class="badge warn">🟡 80%超 (' + r.usagePercent + '%)</span>'
+            : '<span class="badge ok">🟢 正常 (' + r.usagePercent + '%)</span>';
+        return '<tr>' +
+          '<td>' + (r.scope === "guild" ? "🏠 " : "👤 ") + '<strong>' + esc(r.targetName) + '</strong> <span class="muted">(' + esc(r.targetId) + ')</span></td>' +
+          '<td>' + (r.period === "daily" ? "📅 1日あたり" : "📆 月間") + '</td>' +
+          '<td style="min-width:170px"><div>' + Number(r.currentTokens || 0).toLocaleString() + ' / ' + Number(r.maxTokens || 0).toLocaleString() + ' tok</div><div class="bar-bg"><div class="bar-fill ' + cls + '" style="width:' + pct + '%"></div></div></td>' +
+          '<td>' + badge + '</td>' +
+          '<td><button type="button" class="danger" onclick="removeUsageTokenAlertDirect(\\'' + esc(r.id) + '\\')">削除</button></td>' +
+        '</tr>';
+      }).join("");
+  const tokenAlertCardHtml =
+    '<div class="card">' +
+      '<h2>🚨 サーバー別・ユーザー別 トークン消費上限アラート (' + taRules.length + '件)</h2>' +
+      '<div class="row" style="margin-bottom:8px;flex-wrap:wrap">' +
+        '<select id="ta-scope" onchange="tokenAlertScope=this.value;render()">' +
+          '<option value="guild"' + (tokenAlertScope === "guild" ? " selected" : "") + '>🏠 サーバー</option>' +
+          '<option value="user"' + (tokenAlertScope === "user" ? " selected" : "") + '>👤 ユーザー</option>' +
+        '</select>' +
+        (tokenAlertScope === "guild"
+          ? (taGuildOpts ? '<select id="ta-guild-id" style="min-width:190px">' + taGuildOpts + '</select>' : '<input id="ta-guild-id" placeholder="サーバーID" style="min-width:160px" />')
+          : '<input id="ta-user-id" placeholder="ユーザーID" style="min-width:150px" /><input id="ta-user-label" placeholder="表示名メモ (任意)" style="width:130px" />') +
+        '<select id="ta-period">' +
+          '<option value="daily">📅 1日あたり</option>' +
+          '<option value="monthly">📆 月間</option>' +
+        '</select>' +
+        '<input id="ta-max-tokens" type="number" min="1000" step="10000" value="100000" placeholder="上限トークン数" style="width:140px" />' +
+        '<button type="button" onclick="saveUsageTokenAlertDirect()">＋ ルール追加</button>' +
+      '</div>' +
+      '<table><thead><tr><th>対象</th><th>期間</th><th>消費状況 / 上限</th><th>状態</th><th>操作</th></tr></thead><tbody>' + taRows + '</tbody></table>' +
+    '</div>';
 
   return (
     '<div class="card row" style="justify-content:space-between">' +
@@ -2700,6 +2788,7 @@ function renderUsage() {
     (u.budgetJpy ? '<div class="card"><div class="muted">月間予算進捗: ¥' + u.costJpy.toLocaleString() + ' / ¥' + u.budgetJpy.toLocaleString() + ' (' + u.budgetPercent + '%)</div><div class="bar-bg"><div class="bar-fill ' + budgetClass + '" style="width:' + pct + '%"></div></div></div>' : '') +
     renderGeminiBillingCard("us") +
     usageNotifyCardHtml +
+    tokenAlertCardHtml +
     '<div class="card"><div class="row" style="justify-content:space-between"><h2>🗓️ 日別コストカレンダー（' + esc(u.monthKey) + ' ヒートマップ）</h2>' + hmLegend + '</div><div class="cal-grid">' + hmHeads + hmEmptyCells + hmCells + '</div></div>' +
     '<div class="card"><h3>⚖️ 入力 / 出力トークン比率</h3><div class="muted">入力 ' + inPct + '% (' + u.total.promptTokens.toLocaleString() + ') / 出力 ' + outPct + '% (' + u.total.candidatesTokens.toLocaleString() + ')</div><div class="split-bar"><div class="split-in" style="width:' + inPct + '%"></div><div class="split-out" style="width:' + outPct + '%"></div></div></div>' +
     '<div class="card"><h2>🩺 API 健全性レポート</h2>' + healthHtml + '</div>' +
@@ -5143,6 +5232,22 @@ function collectDashboardAlerts() {
         title: "⚠️ 月間予算 80% 超過 (" + u.budgetPercent + "%)",
         detail: "今月 ¥" + Number(u.costJpy || 0).toLocaleString() + " / 予算 ¥" + Number(u.budgetJpy).toLocaleString(),
         actionLabel: "使用量を確認",
+        run: () => { closeAlertCenter(); showTab("usage"); },
+      });
+    }
+  }
+
+  if (u && u.tokenAlerts && Array.isArray(u.tokenAlerts.triggered)) {
+    for (const ta of u.tokenAlerts.triggered) {
+      const periodTxt = ta.period === "daily" ? "1日" : "月間";
+      const scopeIcon = ta.scope === "guild" ? "🏠" : "👤";
+      const isOver = ta.status === "exceeded";
+      alerts.push({
+        key: "token-alert-" + ta.id + "-" + ta.status,
+        level: isOver ? "critical" : "warn",
+        title: (isOver ? "🚨 " : "⚠️ ") + scopeIcon + " " + ta.targetName + " の" + periodTxt + "トークン上限 " + (isOver ? "超過" : "80%超") + " (" + ta.usagePercent + "%)",
+        detail: Number(ta.currentTokens || 0).toLocaleString() + " / " + Number(ta.maxTokens || 0).toLocaleString() + " tokens",
+        actionLabel: "使用量・上限を確認",
         run: () => { closeAlertCenter(); showTab("usage"); },
       });
     }

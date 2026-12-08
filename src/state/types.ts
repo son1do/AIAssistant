@@ -153,6 +153,19 @@ export interface UsageBudgetConfig {
   alertedMonth100?: string;
 }
 
+export type UsageTokenAlertScope = "guild" | "user";
+export type UsageTokenAlertPeriod = "daily" | "monthly";
+
+export interface UsageTokenAlertRule {
+  id: string;
+  scope: UsageTokenAlertScope;
+  targetId: string;
+  targetLabel?: string;
+  period: UsageTokenAlertPeriod;
+  maxTokens: number;
+  createdAt: number;
+}
+
 export interface GeminiBillingGuildOverride {
   reason?: string;
   updatedAt?: number;
@@ -777,6 +790,7 @@ export interface PersistedState {
   commandUsageTotal?: Record<string, number>;
   usageNotifies?: Record<string, UsageNotifyConfig>;
   usageBudget?: UsageBudgetConfig;
+  usageTokenAlerts?: Record<string, UsageTokenAlertRule>;
   geminiBilling?: GeminiBillingConfig;
   backupMaxGenerations?: number;
   mutedChannels?: string[];

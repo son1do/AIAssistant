@@ -9,6 +9,7 @@ import type {
   UsageErrorKind,
   UsageHealthStats,
   UsageNotifyConfig,
+  UsageTokenAlertRule,
   UsageUserCounter,
 } from "./types.js";
 
@@ -16,6 +17,7 @@ import type {
 const usageDailyStore = new Map<string, UsageBucket>();
 const usageMonthlyStore = new Map<string, UsageBucket>();
 const usageNotifyStore = new Map<string, UsageNotifyConfig>();
+const usageTokenAlertStore = new Map<string, UsageTokenAlertRule>();
 let usageBudgetConfig: UsageBudgetConfig | undefined;
 let geminiBillingConfig: GeminiBillingConfig = { enabled: true };
 const MAX_DAILY_USAGE_DAYS = 90;
@@ -482,6 +484,24 @@ export function setGuildGeminiBillingDisabled(
   });
 }
 
+export function getAllUsageTokenAlerts(): UsageTokenAlertRule[] {
+  return [...usageTokenAlertStore.values()].sort(
+    (a, b) => a.createdAt - b.createdAt,
+  );
+}
+
+export function setUsageTokenAlert(rule: UsageTokenAlertRule): UsageTokenAlertRule {
+  usageTokenAlertStore.set(rule.id, rule);
+  persistState();
+  return rule;
+}
+
+export function removeUsageTokenAlert(id: string): boolean {
+  const deleted = usageTokenAlertStore.delete(id);
+  if (deleted) persistState();
+  return deleted;
+}
+
 registerStateSlice({
   serialize: () => ({
     usageDaily: Object.fromEntries(usageDailyStore),
@@ -489,6 +509,9 @@ registerStateSlice({
     commandUsageDaily: Object.fromEntries(commandUsageDailyStore),
     commandUsageTotal: Object.fromEntries(commandUsageTotalStore),
     usageNotifies: Object.fromEntries(usageNotifyStore),
+    ...(usageTokenAlertStore.size > 0
+      ? { usageTokenAlerts: Object.fromEntries(usageTokenAlertStore) }
+      : {}),
     ...(usageBudgetConfig ? { usageBudget: usageBudgetConfig } : {}),
     geminiBilling: geminiBillingConfig,
   }),
@@ -809,6 +832,38 @@ registerStateSlice({
           : {}),
         ...(Object.keys(disabledGuilds).length > 0 ? { disabledGuilds } : {}),
       };
+    }
+
+    if (
+      parsed.usageTokenAlerts &&
+      typeof parsed.usageTokenAlerts === "object"
+    ) {
+      usageTokenAlertStore.clear();
+      for (const [id, raw] of Object.entries(parsed.usageTokenAlerts)) {
+        if (
+          raw &&
+          typeof raw === "object" &&
+          (raw.scope === "guild" || raw.scope === "user") &&
+          (raw.period === "daily" || raw.period === "monthly") &&
+          typeof raw.targetId === "string" &&
+          raw.targetId.trim() &&
+          typeof raw.maxTokens === "number" &&
+          raw.maxTokens > 0
+        ) {
+          usageTokenAlertStore.set(id, {
+            id,
+            scope: raw.scope,
+            targetId: raw.targetId.trim(),
+            ...(typeof raw.targetLabel === "string" && raw.targetLabel.trim()
+              ? { targetLabel: raw.targetLabel.trim() }
+              : {}),
+            period: raw.period,
+            maxTokens: Math.round(raw.maxTokens),
+            createdAt:
+              typeof raw.createdAt === "number" ? raw.createdAt : Date.now(),
+          });
+        }
+      }
     }
   },
 });

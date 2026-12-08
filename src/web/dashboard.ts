@@ -32,6 +32,7 @@ import {
   getPreviousMonthKeyFromStr,
   type UsageExportType,
 } from "../discord/usage.js";
+import { resolveWatchTarget } from "../discord/watchNotifier.js";
 import { findWeatherArea, WEATHER_AREAS } from "../discord/weatherAlert.js";
 import {
   listLogFiles,
@@ -163,6 +164,12 @@ export interface DashboardOptions {
       guildId: string;
       guildName: string;
     }>;
+    roles?: Array<{
+      id: string;
+      name: string;
+      guildId: string;
+      guildName: string;
+    }>;
   };
   onPresenceUpdated?: () => void;
   onTriggerMonitorPoll?: (
@@ -183,6 +190,7 @@ export interface DashboardOptions {
     systemInstruction?: string;
     thinkingLevel?: ThinkingLevelKey;
   }) => Promise<{ text: string; usedModel: string; latencyMs: number }>;
+  resolveWatchTargetFn?: typeof resolveWatchTarget;
 }
 
 export interface RunningDashboardServer {
@@ -600,15 +608,20 @@ function buildMonitorsResponse() {
       id: s.id,
       channelId: s.channelId,
       platform: s.platform,
+      targetId: s.targetId,
+      displayName: s.displayName,
+      url: s.url,
+      lastItemId: s.lastItemId ?? null,
+      isLive: Boolean(s.isLive),
       includeShorts: s.includeShorts !== false,
       includeLive: s.includeLive !== false,
+      mentionRoleId: s.mentionRoleId ?? null,
+      createdAt: s.createdAt,
       label: `[${s.platform}] ${s.displayName} (${s.targetId})`,
       detail:
         s.platform === "youtube"
-          ? `Shorts: ${s.includeShorts === false ? "除外" : "含む"} / 配信: ${s.includeLive === false ? "除外" : "含む"}`
-          : s.isLive
-            ? "🔴 配信中"
-            : "⚪ オフライン",
+          ? `Shorts: ${s.includeShorts === false ? "除外" : "含む"} / 配信: ${s.includeLive === false ? "除外" : "含む"}${s.mentionRoleId ? " / ロール通知あり" : ""}`
+          : `${s.isLive ? "🔴 配信中" : "⚪ オフライン"}${s.mentionRoleId ? " / ロール通知あり" : ""}`,
     })),
     github: getAllGitHubWatches().map((g) => ({
       id: g.id,
@@ -1236,6 +1249,7 @@ export function createDashboardServer(
           },
           permissionChecks: clientStats.permissionChecks ?? [],
           textChannels: clientStats.textChannels ?? [],
+          roles: clientStats.roles ?? [],
           recentActivities: getRecentActivityEvents(50),
           metricsHistory,
           schedulers: getRegisteredSchedulers(),
@@ -1326,9 +1340,11 @@ export function createDashboardServer(
           commuteOnly?: boolean;
           areaKey?: string;
           platform?: "youtube" | "twitch";
+          target?: string;
           targetId?: string;
           displayName?: string;
           url?: string;
+          mentionRoleId?: string;
           includeShorts?: boolean;
           includeLive?: boolean;
           appId?: string;
@@ -1409,30 +1425,51 @@ export function createDashboardServer(
         }
         if (body.kind === "watch") {
           const platform = body.platform === "twitch" ? "twitch" : "youtube";
-          const targetId = body.targetId?.trim();
-          if (!targetId) {
-            sendJson(res, 400, { error: "targetId is required" });
+          const rawTarget = (body.target ?? body.targetId ?? "").trim();
+          if (!rawTarget) {
+            sendJson(res, 400, { error: "target (URL / @handle / ID) is required" });
             return;
           }
-          const resolvedUrl =
-            body.url?.trim() ||
-            (platform === "youtube"
-              ? `https://www.youtube.com/channel/${targetId}`
-              : `https://www.twitch.tv/${targetId.toLowerCase()}`);
-          saveWatchSubscription({
+          const resolver = options.resolveWatchTargetFn ?? resolveWatchTarget;
+          let resolved: Awaited<ReturnType<typeof resolveWatchTarget>>;
+          try {
+            resolved = await resolver(platform, rawTarget);
+          } catch (err) {
+            sendJson(res, 400, {
+              error: err instanceof Error ? err.message : String(err),
+            });
+            return;
+          }
+          const dup = getAllWatchSubscriptions().find(
+            (w) =>
+              w.channelId === channelId &&
+              w.platform === platform &&
+              w.targetId === resolved.targetId,
+          );
+          if (dup) {
+            sendJson(res, 409, {
+              error: `すでにこのチャンネルで監視中です (${dup.displayName} / ID: ${dup.id})`,
+            });
+            return;
+          }
+          const entry = {
             id,
             channelId,
             platform,
-            targetId,
-            displayName: body.displayName?.trim() || targetId,
-            url: resolvedUrl,
+            targetId: resolved.targetId,
+            displayName: body.displayName?.trim() || resolved.displayName,
+            url: body.url?.trim() || resolved.url,
+            lastItemId: resolved.lastItemId,
+            isLive: resolved.isLive,
             includeShorts:
               platform === "youtube" ? body.includeShorts === true : undefined,
             includeLive:
               platform === "youtube" ? body.includeLive !== false : undefined,
+            mentionRoleId: body.mentionRoleId?.trim() || undefined,
             createdAt: Date.now(),
-          });
-          sendJson(res, 200, { ok: true, kind: "watch", id });
+          } as const;
+          saveWatchSubscription({ ...entry });
+          sendJson(res, 200, { ok: true, kind: "watch", id, entry });
           return;
         }
         if (body.kind === "steam") {
@@ -1499,6 +1536,9 @@ export function createDashboardServer(
       if (method === "POST" && url.pathname === "/api/monitors/watch/options") {
         const body = (await readJsonBody(req)) as {
           id?: string;
+          channelId?: string;
+          displayName?: string;
+          mentionRoleId?: string | null;
           includeShorts?: boolean;
           includeLive?: boolean;
         };
@@ -1512,13 +1552,29 @@ export function createDashboardServer(
           sendJson(res, 404, { error: "Watch subscription not found" });
           return;
         }
+        const nextChannelId = body.channelId?.trim() || existing.channelId;
+        const nextDisplayName =
+          body.displayName !== undefined && body.displayName.trim().length > 0
+            ? body.displayName.trim().slice(0, 100)
+            : existing.displayName;
+        const nextMentionRoleId =
+          body.mentionRoleId === null || body.mentionRoleId === ""
+            ? undefined
+            : typeof body.mentionRoleId === "string"
+              ? body.mentionRoleId.trim()
+              : existing.mentionRoleId;
         const updated = {
           ...existing,
+          channelId: nextChannelId,
+          displayName: nextDisplayName,
+          mentionRoleId: nextMentionRoleId,
           includeShorts:
+            existing.platform === "youtube" &&
             typeof body.includeShorts === "boolean"
               ? body.includeShorts
               : existing.includeShorts,
           includeLive:
+            existing.platform === "youtube" &&
             typeof body.includeLive === "boolean"
               ? body.includeLive
               : existing.includeLive,
@@ -1527,6 +1583,9 @@ export function createDashboardServer(
         sendJson(res, 200, {
           ok: true,
           id: updated.id,
+          channelId: updated.channelId,
+          displayName: updated.displayName,
+          mentionRoleId: updated.mentionRoleId ?? null,
           includeShorts: updated.includeShorts !== false,
           includeLive: updated.includeLive !== false,
         });
@@ -2268,6 +2327,7 @@ export async function startDashboardServer(
     onSendAnnouncement: options.onSendAnnouncement,
     onResyncCommands: options.onResyncCommands,
     onRunPlayground: options.onRunPlayground,
+    resolveWatchTargetFn: options.resolveWatchTargetFn,
   });
 
   await new Promise<void>((resolve, reject) => {

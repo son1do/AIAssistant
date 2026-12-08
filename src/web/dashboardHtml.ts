@@ -134,7 +134,9 @@ let logNotify = false;
 let actKindFilter = "";
 let actGuildFilter = "";
 let cmdQuery = "";
-let monitorCreateKind = "github";
+let monitorCreateKind = "watch";
+let watchCreatePlatform = "youtube";
+let editingWatchId = "";
 let gifCacheBust = Date.now();
 let playgroundRunning = false;
 let playgroundResult = null;
@@ -219,7 +221,14 @@ function withToken(path) {
 
 async function api(path, opts = {}) {
   const res = await fetch(withToken(path), opts);
-  if (!res.ok) throw new Error("HTTP " + res.status);
+  if (!res.ok) {
+    let detail = "HTTP " + res.status;
+    try {
+      const errJson = await res.json();
+      if (errJson && errJson.error) detail = errJson.error;
+    } catch {}
+    throw new Error(detail);
+  }
   return res.json();
 }
 
@@ -233,15 +242,33 @@ function getChannelLabel(channelId) {
   return found ? found.guildName + " / #" + found.name : channelId;
 }
 
-function buildChannelPicker(id, placeholder) {
+function buildChannelPicker(id, placeholder, selectedId = "") {
   const list = state.overview?.textChannels || [];
   if (list.length === 0) {
-    return '<input id="' + id + '" placeholder="' + esc(placeholder || "チャンネルID") + '" />';
+    return '<input id="' + id + '" value="' + esc(selectedId) + '" placeholder="' + esc(placeholder || "チャンネルID") + '" />';
   }
   const opts = ['<option value="">チャンネルを選択...</option>']
-    .concat(list.map((c) => '<option value="' + esc(c.id) + '">' + esc(c.guildName) + ' / #' + esc(c.name) + '</option>'))
+    .concat(list.map((c) => '<option value="' + esc(c.id) + '"' + (c.id === selectedId ? " selected" : "") + '>' + esc(c.guildName) + ' / #' + esc(c.name) + '</option>'))
     .join("");
   return '<select id="' + id + '" style="min-width:220px">' + opts + '</select>';
+}
+
+function getRoleLabel(roleId) {
+  if (!roleId) return "なし";
+  const list = state.overview?.roles || [];
+  const found = list.find((r) => r.id === roleId);
+  return found ? "@" + found.name + " (" + found.guildName + ")" : "<@&" + roleId + ">";
+}
+
+function buildRolePicker(id, selectedId = "") {
+  const list = state.overview?.roles || [];
+  if (list.length === 0) {
+    return '<input id="' + id + '" value="' + esc(selectedId) + '" placeholder="通知ロールID (任意)" style="width:165px" />';
+  }
+  const opts = ['<option value="">通知ロール: なし</option>']
+    .concat(list.map((r) => '<option value="' + esc(r.id) + '"' + (r.id === selectedId ? " selected" : "") + '>' + esc(r.guildName) + ' / @' + esc(r.name) + '</option>'))
+    .join("");
+  return '<select id="' + id + '" style="min-width:190px">' + opts + '</select>';
 }
 
 function showTab(tab) {
@@ -663,9 +690,10 @@ async function createMonitorEntry() {
   } else if (kind === "weather") {
     body.areaKey = document.getElementById("mon-area")?.value || "";
   } else if (kind === "watch") {
-    body.platform = document.getElementById("mon-sub")?.value || "youtube";
-    body.targetId = document.getElementById("mon-val")?.value?.trim() || "";
+    body.platform = watchCreatePlatform;
+    body.target = document.getElementById("mon-val")?.value?.trim() || "";
     body.displayName = document.getElementById("mon-title")?.value?.trim() || "";
+    body.mentionRoleId = document.getElementById("mon-role")?.value?.trim() || "";
     if (body.platform === "youtube") {
       body.includeShorts = Boolean(document.getElementById("mon-inc-shorts")?.checked);
       body.includeLive = Boolean(document.getElementById("mon-inc-live")?.checked);
@@ -682,16 +710,20 @@ async function createMonitorEntry() {
     body.minScale = Number(document.getElementById("mon-sub")?.value || "30");
     body.prefectureFilter = document.getElementById("mon-val")?.value?.trim() || "";
   }
-  await api("/api/monitors", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  ["mon-val", "mon-title", "mon-price"].forEach((id) => {
-    const el = document.getElementById(id);
-    if (el) el.value = "";
-  });
-  await refreshAll();
+  try {
+    await api("/api/monitors", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    ["mon-val", "mon-title", "mon-price"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.value = "";
+    });
+    await refreshAll();
+  } catch (e) {
+    alert("登録エラー: " + (e instanceof Error ? e.message : String(e)));
+  }
 }
 
 async function toggleWatchOption(id, patch) {
@@ -700,6 +732,29 @@ async function toggleWatchOption(id, patch) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ id, ...patch }),
   });
+  await refreshAll();
+}
+
+async function saveWatchDetail(id, platform) {
+  const channelId = document.getElementById("wd-ch")?.value?.trim() || "";
+  const displayName = document.getElementById("wd-name")?.value?.trim() || "";
+  const mentionRoleId = document.getElementById("wd-role")?.value?.trim() || "";
+  const payload = {
+    id,
+    channelId: channelId || undefined,
+    displayName: displayName || undefined,
+    mentionRoleId: mentionRoleId || null,
+  };
+  if (platform === "youtube") {
+    payload.includeShorts = Boolean(document.getElementById("wd-shorts")?.checked);
+    payload.includeLive = Boolean(document.getElementById("wd-live")?.checked);
+  }
+  await api("/api/monitors/watch/options", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  editingWatchId = "";
   await refreshAll();
 }
 
@@ -1061,12 +1116,19 @@ function renderMonitors() {
     extraInputs =
       '<select id="mon-area">' + areas.map((a) => '<option value="' + esc(a.key) + '">' + esc(a.name) + '</option>').join("") + '</select>';
   } else if (monitorCreateKind === "watch") {
+    const isYt = watchCreatePlatform === "youtube";
     extraInputs =
-      '<select id="mon-sub"><option value="youtube">YouTube</option><option value="twitch">Twitch</option></select>' +
-      '<input id="mon-val" placeholder="チャンネルID (UC...) / Twitch ID" style="min-width:210px" />' +
-      '<input id="mon-title" placeholder="表示名 (任意)" />' +
-      '<label title="YouTube Shorts も通知に含める"><input id="mon-inc-shorts" type="checkbox" /> Shorts含む</label>' +
-      '<label title="YouTube ライブ配信・配信アーカイブも通知に含める"><input id="mon-inc-live" type="checkbox" checked /> 配信含む</label>';
+      '<select id="mon-sub" onchange="watchCreatePlatform=this.value;render()">' +
+        '<option value="youtube"' + (isYt ? " selected" : "") + '>📺 YouTube</option>' +
+        '<option value="twitch"' + (!isYt ? " selected" : "") + '>🟣 Twitch</option>' +
+      '</select>' +
+      '<input id="mon-val" placeholder="' + (isYt ? "YouTube URL / @ハンドル / UC...ID" : "Twitch URL / ユーザー名") + '" style="min-width:240px" />' +
+      '<input id="mon-title" placeholder="表示名 (空=自動取得)" style="width:160px" />' +
+      buildRolePicker("mon-role") +
+      (isYt
+        ? '<label title="YouTube Shorts も通知に含める"><input id="mon-inc-shorts" type="checkbox" /> Shorts含む</label>' +
+          '<label title="YouTube ライブ配信・配信アーカイブも通知に含める"><input id="mon-inc-live" type="checkbox" checked /> 配信含む</label>'
+        : "");
   } else if (monitorCreateKind === "steam") {
     extraInputs =
       '<input id="mon-val" placeholder="Steam AppID (例: 1245620)" style="min-width:170px" />' +
@@ -1117,13 +1179,40 @@ function renderMonitors() {
         ? '<tr><td colspan="4" class="muted">登録なし</td></tr>'
         : items.map((it) => {
             const watchControls =
-              kind === "watch" && it.platform === "youtube"
-                ? '<button onclick="toggleWatchOption(\\'' + esc(it.id) + '\\',{includeShorts:' + (!it.includeShorts) + '})">' + (it.includeShorts ? "📱 Shorts含む" : "🚫 Shorts除外") + '</button> ' +
-                  '<button onclick="toggleWatchOption(\\'' + esc(it.id) + '\\',{includeLive:' + (!it.includeLive) + '})">' + (it.includeLive ? "🔴 配信含む" : "🚫 配信除外") + '</button> '
+              kind === "watch"
+                ? (it.platform === "youtube"
+                    ? '<button onclick="toggleWatchOption(\\'' + esc(it.id) + '\\',{includeShorts:' + (!it.includeShorts) + '})">' + (it.includeShorts ? "📱 Shorts含む" : "🚫 Shorts除外") + '</button>' +
+                      '<button onclick="toggleWatchOption(\\'' + esc(it.id) + '\\',{includeLive:' + (!it.includeLive) + '})">' + (it.includeLive ? "🔴 配信含む" : "🚫 配信除外") + '</button>'
+                    : "") +
+                  '<button class="' + (editingWatchId === it.id ? "active" : "") + '" onclick="editingWatchId=editingWatchId===\\'' + esc(it.id) + '\\'?\\'\\':\\'' + esc(it.id) + '\\';render()">⚙️ 詳細</button>'
                 : "";
-            return '<tr><td>' + esc(it.label) + '</td><td class="muted">' + esc(it.detail) + '</td><td class="muted">' + esc(getChannelLabel(it.channelId)) + '</td><td><div class="row">' + watchControls + '<button class="danger" onclick="removeMonitor(\\'' + esc(kind) + '\\',\\'' + esc(it.id) + '\\')">削除</button></div></td></tr>';
+            const mainRow = '<tr><td>' + esc(it.label) + '</td><td class="muted">' + esc(it.detail) + '</td><td class="muted">' + esc(getChannelLabel(it.channelId)) + '</td><td><div class="row">' + watchControls + '<button class="danger" onclick="removeMonitor(\\'' + esc(kind) + '\\',\\'' + esc(it.id) + '\\')">削除</button></div></td></tr>';
+            if (kind === "watch" && editingWatchId === it.id) {
+              const detailRow =
+                '<tr style="background:var(--card2)"><td colspan="4">' +
+                  '<div class="row" style="margin-bottom:8px;justify-content:space-between">' +
+                    '<div class="muted">ID: <code>' + esc(it.id) + '</code> / 対象: <a href="' + esc(it.url) + '" target="_blank" rel="noopener">' + esc(it.url) + '</a>' + (it.lastItemId ? ' / 最終検知: <code>' + esc(it.lastItemId) + '</code>' : '') + '</div>' +
+                  '</div>' +
+                  '<div class="row" style="margin-bottom:8px">' +
+                    '<span class="muted">通知先:</span>' + buildChannelPicker("wd-ch", "チャンネルID", it.channelId) +
+                    '<span class="muted">表示名:</span><input id="wd-name" value="' + esc(it.displayName || "") + '" style="min-width:170px" />' +
+                    '<span class="muted">ロール:</span>' + buildRolePicker("wd-role", it.mentionRoleId || "") +
+                  '</div>' +
+                  '<div class="row">' +
+                    (it.platform === "youtube"
+                      ? '<label><input id="wd-shorts" type="checkbox"' + (it.includeShorts ? " checked" : "") + ' /> Shorts 通知を含む</label>' +
+                        '<label><input id="wd-live" type="checkbox"' + (it.includeLive ? " checked" : "") + ' /> ライブ配信・アーカイブ通知を含む</label>'
+                      : '<span class="muted">Twitch 配信開始通知（現在: ' + (it.isLive ? "🔴 配信中" : "⚪ オフライン") + '）</span>') +
+                    '<button onclick="saveWatchDetail(\\'' + esc(it.id) + '\\',\\'' + esc(it.platform) + '\\')">💾 詳細を保存</button>' +
+                    '<button onclick="editingWatchId=\\'\\';render()">閉じる</button>' +
+                  '</div>' +
+                '</td></tr>';
+              return mainRow + detailRow;
+            }
+            return mainRow;
           }).join("");
-      return '<div class="card"><h3>📡 ' + esc(kind) + ' (' + items.length + '件)</h3><table><thead><tr><th>対象</th><th>詳細</th><th>チャンネル</th><th>操作</th></tr></thead><tbody>' + body + '</tbody></table></div>';
+      const pollBtn = kind === "watch" ? '<button onclick="triggerPoll(\\'watch\\')">🔄 今すぐチェック</button>' : "";
+      return '<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:6px"><h3>📡 ' + esc(kind) + ' (' + items.length + '件)</h3>' + pollBtn + '</div><table><thead><tr><th>対象</th><th>詳細</th><th>チャンネル</th><th>操作</th></tr></thead><tbody>' + body + '</tbody></table></div>';
     }).join("");
 
   return formHtml + listsHtml;
@@ -1492,7 +1581,7 @@ refreshAll();
 let sseConnected = false;
 let pendingRefreshAfterEdit = false;
 
-const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
+const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
 
 function scheduleAutoRefresh() {
   const activeEl = document.activeElement;

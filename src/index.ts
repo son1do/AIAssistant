@@ -210,6 +210,20 @@ client.once(Events.ClientReady, async (readyClient) => {
           .sort((a, b) =>
             `${a.guildName}/${a.name}`.localeCompare(`${b.guildName}/${b.name}`),
           ),
+        roles: [...readyClient.guilds.cache.values()]
+          .flatMap((g) =>
+            [...g.roles.cache.values()]
+              .filter((r) => r.id !== g.id && !r.managed)
+              .map((r) => ({
+                id: r.id,
+                name: r.name,
+                guildId: g.id,
+                guildName: g.name,
+              })),
+          )
+          .sort((a, b) =>
+            `${a.guildName}/${a.name}`.localeCompare(`${b.guildName}/${b.name}`),
+          ),
       }),
       onPresenceUpdated: () => {
         applyBotPresence(readyClient);

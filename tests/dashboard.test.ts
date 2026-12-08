@@ -103,6 +103,14 @@ describe("local web dashboard", () => {
             guildName: "テストサーバー",
           },
         ],
+        roles: [
+          {
+            id: "role-notify",
+            name: "配信通知",
+            guildId,
+            guildName: "テストサーバー",
+          },
+        ],
       }),
       onTriggerMonitorPoll: async (kind) => {
         pollCalls.push(kind);
@@ -127,6 +135,19 @@ describe("local web dashboard", () => {
           latencyMs: 123,
         };
       },
+      resolveWatchTargetFn: async (platform, rawInput) => ({
+        targetId:
+          platform === "youtube"
+            ? "UC1234567890123456789012"
+            : rawInput.replace(/^@/, "").toLowerCase(),
+        displayName: platform === "youtube" ? "テストYouTube" : "テストTwitch",
+        url:
+          platform === "youtube"
+            ? "https://www.youtube.com/channel/UC1234567890123456789012"
+            : `https://www.twitch.tv/${rawInput.replace(/^@/, "").toLowerCase()}`,
+        lastItemId: platform === "youtube" ? "INIT_VID_01" : undefined,
+        isLive: platform === "twitch" ? false : undefined,
+      }),
     });
 
     const authHeaders = { Authorization: "Bearer secret-123" };
@@ -272,8 +293,8 @@ describe("local web dashboard", () => {
             kind: "watch",
             channelId: "ch-mon-full",
             platform: "youtube",
-            targetId: "UC1234567890123456789012",
-            displayName: "テストYouTube",
+            target: "@TestYouTubeChannel",
+            mentionRoleId: "role-notify",
             includeShorts: false,
             includeLive: false,
           },
@@ -317,11 +338,23 @@ describe("local web dashboard", () => {
         const created = (await createRes.json()) as { ok: boolean; id: string };
         assert.equal(created.ok, true);
         if (item.kind === "watch") {
+          // 重複登録は 409 を返す
+          const dupRes = await fetch(`${running.url}/api/monitors`, {
+            method: "POST",
+            headers: { ...authHeaders, "Content-Type": "application/json" },
+            body: JSON.stringify(item.payload),
+          });
+          assert.equal(dupRes.status, 409);
+
+          // 詳細設定（表示名・通知先チャンネル・ロール解除・Shorts/配信トグル）の更新
           const optRes = await fetch(`${running.url}/api/monitors/watch/options`, {
             method: "POST",
             headers: { ...authHeaders, "Content-Type": "application/json" },
             body: JSON.stringify({
               id: created.id,
+              channelId: "ch-general",
+              displayName: "更新後チャンネル名",
+              mentionRoleId: null,
               includeShorts: true,
               includeLive: false,
             }),
@@ -329,10 +362,16 @@ describe("local web dashboard", () => {
           assert.equal(optRes.status, 200);
           const optData = (await optRes.json()) as {
             ok: boolean;
+            channelId: string;
+            displayName: string;
+            mentionRoleId: string | null;
             includeShorts: boolean;
             includeLive: boolean;
           };
           assert.equal(optData.ok, true);
+          assert.equal(optData.channelId, "ch-general");
+          assert.equal(optData.displayName, "更新後チャンネル名");
+          assert.equal(optData.mentionRoleId, null);
           assert.equal(optData.includeShorts, true);
           assert.equal(optData.includeLive, false);
         }

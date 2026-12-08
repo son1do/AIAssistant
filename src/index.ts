@@ -147,6 +147,9 @@ client.once(Events.ClientReady, async (readyClient) => {
         guilds: readyClient.guilds.cache.size,
         pingMs: Math.round(readyClient.ws.ping),
         botTag: readyClient.user.tag,
+        guildNames: Object.fromEntries(
+          [...readyClient.guilds.cache.values()].map((g) => [g.id, g.name]),
+        ),
       }),
     })
       .then((running) => {

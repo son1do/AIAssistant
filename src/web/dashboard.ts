@@ -9,37 +9,59 @@ import {
   PET_SPECIES_LABELS,
   PET_WEATHER_INFO,
 } from "../discord/petManager.js";
+import { renderPetCardGif } from "../discord/petRenderer.js";
+import { calculateLevelFromXp } from "../discord/rankSystem.js";
 import { getRegisteredSchedulers } from "../discord/schedulerRegistry.js";
 import {
+  estimateCounterCostUsd,
   estimateUsageCostUsd,
   formatMonthKey,
   getPreviousMonthKeyFromStr,
 } from "../discord/usage.js";
 import {
+  listLogFiles,
+  readRecentLogLines,
+  type LogFilterLevel,
+} from "../logger.js";
+import {
   clearUsageBudgetConfig,
+  getAllActivityGuildIds,
+  getAllDigests,
   getAllGitHubWatches,
   getAllGuildPets,
+  getAllGuildUserXp,
   getAllMonthlyUsage,
   getAllPriceAlerts,
+  getAllProgressionGuildIds,
   getAllQuakeAlerts,
+  getAllReminders,
   getAllRssSubscriptions,
   getAllSteamWatches,
   getAllTrainAlerts,
   getAllWatchSubscriptions,
   getAllWeatherAlerts,
+  getGuildActivityDaily,
+  getGuildCoinUsers,
+  getGuildPet,
+  getGuildPetHallOfFame,
   getMonthlyUsage,
+  getMutedChannels,
   getUsageBudgetConfig,
+  removeChannelDigest,
   removeChannelQuakeAlert,
   removeChannelWeatherAlert,
   removeGitHubWatch,
   removePriceAlert,
+  removeReminder,
   removeRssSubscription,
   removeSteamWatch,
   removeTrainAlert,
   removeWatchSubscription,
   setUsageBudgetConfig,
+  unmuteChannel,
 } from "../state.js";
 import { subscribeStateChange } from "../state/persistence.js";
+import { DASHBOARD_HTML } from "./dashboardHtml.js";
 
 const USD_TO_JPY = 150;
 const MAX_BODY_BYTES = 64 * 1024;
@@ -52,6 +74,7 @@ export interface DashboardOptions {
     guilds: number;
     pingMs: number;
     botTag?: string;
+    guildNames?: Record<string, string>;
   };
 }
 
@@ -60,6 +83,11 @@ export interface RunningDashboardServer {
   url: string;
   port: number;
   close(): Promise<void>;
+}
+
+export interface DashboardServerHandle {
+  server: http.Server;
+  dispose(): void;
 }
 
 function sendJson(
@@ -103,6 +131,13 @@ function checkAuth(
   return false;
 }
 
+function calcP95(samples: number[] | undefined): number {
+  if (!samples || samples.length === 0) return 0;
+  const sorted = [...samples].sort((a, b) => a - b);
+  const idx = Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1);
+  return Math.round(sorted[idx]);
+}
+
 function buildUsageResponse(monthParam?: string | null) {
   const currentMonth = formatMonthKey(new Date());
   const monthKey =
@@ -112,7 +147,6 @@ function buildUsageResponse(monthParam?: string | null) {
   const costJpy = Math.round(costUsd * USD_TO_JPY);
   const budget = getUsageBudgetConfig();
 
-  // 直近6ヶ月トレンド
   const recentMonths: string[] = [];
   let cursor = monthKey;
   for (let i = 0; i < 6; i++) {
@@ -135,6 +169,68 @@ function buildUsageResponse(monthParam?: string | null) {
     ...new Set([currentMonth, ...getAllMonthlyUsage().map(([m]) => m)]),
   ].sort((a, b) => b.localeCompare(a));
 
+  const models = Object.entries(bucket.byModel)
+    .map(([model, c]) => {
+      const usd = estimateCounterCostUsd(model, c);
+      return {
+        model,
+        requests: c.requests,
+        totalTokens: c.totalTokens,
+        costUsd: Number(usd.toFixed(4)),
+        costJpy: Math.round(usd * USD_TO_JPY),
+      };
+    })
+    .sort((a, b) => b.costUsd - a.costUsd);
+
+  const heavyFeatures = Object.entries(bucket.byFeature ?? {})
+    .filter(([, c]) => c.requests > 0)
+    .map(([feature, c]) => ({
+      feature,
+      requests: c.requests,
+      totalTokens: c.totalTokens,
+      avgTokens: Math.round(c.totalTokens / c.requests),
+    }))
+    .sort((a, b) => b.avgTokens - a.avgTokens)
+    .slice(0, 5);
+
+  const ioTotal = bucket.promptTokens + bucket.candidatesTokens;
+  const inputPercent =
+    ioTotal > 0 ? Math.round((bucket.promptTokens / ioTotal) * 100) : 0;
+  const outputPercent = ioTotal > 0 ? 100 - inputPercent : 0;
+
+  const h = bucket.health;
+  const healthSummary = h
+    ? (() => {
+        const attempts = h.successCount + h.errorCount;
+        const successRate =
+          attempts > 0 ? Math.round((h.successCount / attempts) * 100) : 100;
+        const avgLatencyMs =
+          h.successCount > 0
+            ? Math.round(h.totalLatencyMs / h.successCount)
+            : 0;
+        const topFb = Object.entries(h.fallbackTransitions ?? {}).sort(
+          (a, b) => b[1] - a[1],
+        )[0];
+        return {
+          successCount: h.successCount,
+          errorCount: h.errorCount,
+          successRate,
+          avgLatencyMs,
+          p95LatencyMs: calcP95(h.latencySamples),
+          maxLatencyMs: Math.round(h.maxLatencyMs ?? 0),
+          maxLatencyFeature: h.maxLatencyFeature ?? null,
+          fallbackCount: h.fallbackCount,
+          topFallbackRoute: topFb ? `${topFb[0]} (${topFb[1]}回)` : null,
+          errorsByType: {
+            rate_limit: h.errorsByType?.rate_limit ?? 0,
+            overloaded: h.errorsByType?.overloaded ?? 0,
+            timeout: h.errorsByType?.timeout ?? 0,
+            other: h.errorsByType?.other ?? 0,
+          },
+        };
+      })()
+    : null;
+
   return {
     monthKey,
     availableMonths,
@@ -144,6 +240,7 @@ function buildUsageResponse(monthParam?: string | null) {
       candidatesTokens: bucket.candidatesTokens,
       totalTokens: bucket.totalTokens,
     },
+    ioRatio: { inputPercent, outputPercent },
     costUsd: Number(costUsd.toFixed(4)),
     costJpy,
     budgetJpy: budget?.monthlyBudgetJpy ?? null,
@@ -151,16 +248,16 @@ function buildUsageResponse(monthParam?: string | null) {
       budget && budget.monthlyBudgetJpy > 0
         ? Math.round((costJpy / budget.monthlyBudgetJpy) * 100)
         : null,
-    byModel: bucket.byModel,
-    byFeature: bucket.byFeature ?? {},
-    health: bucket.health ?? null,
+    models,
+    heavyFeatures,
+    healthSummary,
     trend,
   };
 }
 
-function buildPetsResponse() {
+function buildPetsResponse(guildNames: Record<string, string>) {
   const now = Date.now();
-  return getAllGuildPets().map((raw) => {
+  const active = getAllGuildPets().map((raw) => {
     const pet = applyPetDecay(raw, now);
     const level = getPetLevelFromXp(pet.xp);
     const stage = getPetStageInfo(pet.species, level, pet.evolutionRoute);
@@ -171,6 +268,7 @@ function buildPetsResponse() {
       : null;
     return {
       guildId: pet.guildId,
+      guildName: guildNames[pet.guildId] ?? null,
       name: pet.name,
       species: pet.species,
       speciesLabel: PET_SPECIES_LABELS[pet.species],
@@ -188,6 +286,107 @@ function buildPetsResponse() {
       adventureEndsAt: pet.activeAdventure?.endsAt ?? null,
     };
   });
+
+  const guildIds = getAllProgressionGuildIds();
+  const hallOfFame = guildIds
+    .flatMap((gid) =>
+      getGuildPetHallOfFame(gid).map((h) => ({
+        guildId: gid,
+        guildName: guildNames[gid] ?? null,
+        generation: h.generation,
+        name: h.name,
+        species: h.species,
+        speciesLabel: PET_SPECIES_LABELS[h.species],
+        isShiny: Boolean(h.isShiny),
+        finalLevel: h.level,
+        graduatedAt: h.graduatedAt,
+      })),
+    )
+    .sort((a, b) => b.graduatedAt - a.graduatedAt);
+
+  return { active, hallOfFame };
+}
+
+function formatLocalDateKey(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function buildCommunityResponse(
+  guildIdParam: string | null,
+  guildNames: Record<string, string>,
+) {
+  const allGuildIds = [
+    ...new Set([
+      ...Object.keys(guildNames),
+      ...getAllProgressionGuildIds(),
+      ...getAllActivityGuildIds(),
+    ]),
+  ];
+  const guilds = allGuildIds.map((gid) => ({
+    guildId: gid,
+    guildName: guildNames[gid] ?? gid,
+  }));
+
+  const selectedGuildId =
+    guildIdParam && allGuildIds.includes(guildIdParam)
+      ? guildIdParam
+      : (allGuildIds[0] ?? null);
+
+  if (!selectedGuildId) {
+    return {
+      guilds: [],
+      selectedGuildId: null,
+      topCoins: [],
+      topXp: [],
+      activity14d: [],
+      totalMessages14d: 0,
+    };
+  }
+
+  const topCoins = getGuildCoinUsers(selectedGuildId)
+    .sort((a, b) => b.balance - a.balance)
+    .slice(0, 10)
+    .map((u) => ({
+      userId: u.userId,
+      userName: u.userName,
+      balance: u.balance,
+      totalEarned: u.totalEarned,
+    }));
+
+  const topXp = getAllGuildUserXp(selectedGuildId)
+    .sort((a, b) => b.xp - a.xp)
+    .slice(0, 10)
+    .map((u) => ({
+      userId: u.userId,
+      userName: u.userName,
+      xp: u.xp,
+      level: calculateLevelFromXp(u.xp).level,
+    }));
+
+  const dailyMap = getGuildActivityDaily(selectedGuildId);
+  const activity14d: Array<{ date: string; count: number }> = [];
+  const today = new Date();
+  let totalMessages14d = 0;
+  for (let i = 13; i >= 0; i--) {
+    const d = new Date(today);
+    d.setDate(today.getDate() - i);
+    const key = formatLocalDateKey(d);
+    const count = dailyMap[key]?.messages ?? 0;
+    totalMessages14d += count;
+    activity14d.push({ date: key, count });
+  }
+
+  return {
+    guilds,
+    selectedGuildId,
+    topCoins,
+    topXp,
+    activity14d,
+    totalMessages14d,
+  };
 }
 
 function buildMonitorsResponse() {
@@ -246,6 +445,27 @@ function buildMonitorsResponse() {
   };
 }
 
+function buildTasksResponse() {
+  return {
+    reminders: getAllReminders()
+      .sort((a, b) => a.remindAt - b.remindAt)
+      .map((r) => ({
+        id: r.id,
+        channelId: r.channelId,
+        message: r.message,
+        fireAt: r.remindAt,
+        repeatLabel: r.repeat ?? null,
+      })),
+    digests: getAllDigests().map((d) => ({
+      channelId: d.channelId,
+      time: d.time,
+      topic: d.topic,
+      location: d.lastSentDate ? `最終送信: ${d.lastSentDate}` : null,
+    })),
+    mutedChannels: getMutedChannels(),
+  };
+}
+
 function deleteMonitorEntry(kind: string, id: string): boolean {
   switch (kind) {
     case "watch":
@@ -269,258 +489,17 @@ function deleteMonitorEntry(kind: string, id: string): boolean {
   }
 }
 
-const DASHBOARD_HTML = `<!doctype html>
-<html lang="ja">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Discord Gemini Bot — 管理ダッシュボード</title>
-<style>
-  :root { color-scheme: dark; --bg: #0f1117; --card: #181c26; --border: #2a3040; --text: #e6edf3; --muted: #8b949e; --accent: #58a6ff; --ok: #3fb950; --warn: #d29922; --err: #f85149; }
-  * { box-sizing: border-box; }
-  body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); }
-  header { display: flex; justify-content: space-between; align-items: center; padding: 14px 20px; border-bottom: 1px solid var(--border); background: var(--card); }
-  header h1 { margin: 0; font-size: 1.05rem; }
-  nav { display: flex; gap: 8px; padding: 12px 20px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
-  button { background: #212635; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 12px; cursor: pointer; font-size: 0.85rem; }
-  button:hover { border-color: var(--accent); }
-  button.active { background: var(--accent); color: #0b0e14; border-color: var(--accent); font-weight: 600; }
-  button.danger { border-color: var(--err); color: var(--err); }
-  main { padding: 20px; max-width: 1100px; margin: 0 auto; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 16px; }
-  .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin-bottom: 14px; }
-  .card h2, .card h3 { margin: 0 0 10px; font-size: 0.95rem; }
-  .kpi { font-size: 1.4rem; font-weight: 700; }
-  .muted { color: var(--muted); font-size: 0.82rem; }
-  table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
-  th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border); }
-  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.75rem; font-weight: 600; }
-  .badge.ok { background: rgba(63,185,80,.18); color: var(--ok); }
-  .badge.open { background: rgba(248,81,73,.18); color: var(--err); }
-  .bar-bg { width: 100%; height: 10px; background: #262c3a; border-radius: 999px; overflow: hidden; margin: 6px 0; }
-  .bar-fill { height: 100%; background: var(--accent); }
-  input, select { background: #10141e; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; }
-  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-</style>
-</head>
-<body>
-<header>
-  <h1>🤖 Discord Gemini Bot 管理ダッシュボード</h1>
-  <div class="row">
-    <span id="live-badge" class="badge ok">🟢 自動更新 接続中...</span>
-    <span id="status-line" class="muted">読み込み中...</span>
-    <button onclick="refreshAll()">🔄 更新</button>
-  </div>
-</header>
-<nav>
-  <button id="tab-overview" class="active" onclick="showTab('overview')">🩺 概要・障害監視</button>
-  <button id="tab-usage" onclick="showTab('usage')">📊 API使用量・予算</button>
-  <button id="tab-pets" onclick="showTab('pets')">🐾 ペット一覧</button>
-  <button id="tab-monitors" onclick="showTab('monitors')">📡 /monitor 登録一覧</button>
-</nav>
-<main id="app"></main>
-<script>
-const token = new URLSearchParams(location.search).get("token") || "";
-let activeTab = "overview";
-let selectedMonth = "";
-const state = { overview: null, usage: null, pets: null, monitors: null };
-
-async function api(path, opts = {}) {
-  const sep = path.includes("?") ? "&" : "?";
-  const url = token ? path + sep + "token=" + encodeURIComponent(token) : path;
-  const res = await fetch(url, opts);
-  if (!res.ok) throw new Error("HTTP " + res.status);
-  return res.json();
-}
-
-function esc(s) {
-  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
-}
-
-function showTab(tab) {
-  activeTab = tab;
-  document.querySelectorAll("nav button").forEach((b) => b.classList.remove("active"));
-  document.getElementById("tab-" + tab)?.classList.add("active");
-  render();
-}
-
-async function refreshAll() {
-  try {
-    const q = selectedMonth ? "?month=" + encodeURIComponent(selectedMonth) : "";
-    const [overview, usage, pets, monitors] = await Promise.all([
-      api("/api/overview"),
-      api("/api/usage" + q),
-      api("/api/pets"),
-      api("/api/monitors"),
-    ]);
-    state.overview = overview;
-    state.usage = usage;
-    state.pets = pets;
-    state.monitors = monitors;
-    document.getElementById("status-line").textContent =
-      "最終更新: " + new Date().toLocaleTimeString() + " / PID " + overview.pid;
-    render();
-  } catch (e) {
-    document.getElementById("status-line").textContent = "取得エラー: " + e.message;
+function deleteTaskEntry(kind: string, id: string): boolean {
+  switch (kind) {
+    case "reminder":
+      return removeReminder(id);
+    case "digest":
+      return removeChannelDigest(id);
+    case "mute":
+      return unmuteChannel(id);
+    default:
+      return false;
   }
-}
-
-async function resetBreaker(key) {
-  await api("/api/circuit-breaker/reset", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(key ? { key } : {}),
-  });
-  await refreshAll();
-}
-
-async function saveBudget() {
-  const val = Number(document.getElementById("budget-input").value);
-  await api("/api/usage/budget", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ monthlyBudgetJpy: val > 0 ? val : null }),
-  });
-  await refreshAll();
-}
-
-async function removeMonitor(kind, id) {
-  if (!confirm("この監視登録 (" + kind + " / " + id + ") を削除しますか？")) return;
-  await api("/api/monitors/" + encodeURIComponent(kind) + "/" + encodeURIComponent(id), { method: "DELETE" });
-  await refreshAll();
-}
-
-function render() {
-  const el = document.getElementById("app");
-  if (!state.overview) { el.innerHTML = '<div class="card">読み込み中...</div>'; return; }
-
-  if (activeTab === "overview") {
-    const o = state.overview;
-    const cbRows = o.circuitBreakers.length === 0
-      ? '<tr><td colspan="5" class="muted">まだ外部 API ポーリング履歴はありません</td></tr>'
-      : o.circuitBreakers.map((c) => '<tr>' +
-          '<td><code>' + esc(c.key) + '</code></td>' +
-          '<td><span class="badge ' + (c.state === "open" ? "open" : "ok") + '">' + esc(c.state.toUpperCase()) + '</span></td>' +
-          '<td>' + c.consecutiveFailures + '回 / スキップ ' + c.totalSkipped + '回</td>' +
-          '<td class="muted">' + esc(c.lastErrorMessage || "-") + '</td>' +
-          '<td><button onclick="resetBreaker(\\'' + esc(c.key) + '\\')">リセット</button></td>' +
-        '</tr>').join("");
-    el.innerHTML =
-      '<div class="grid">' +
-        '<div class="card"><div class="muted">稼働時間</div><div class="kpi">' + Math.floor(o.uptimeSec / 60) + ' 分</div></div>' +
-        '<div class="card"><div class="muted">メモリ (RSS / Heap)</div><div class="kpi">' + o.memoryMb.rss + ' / ' + o.memoryMb.heapUsed + ' MB</div></div>' +
-        '<div class="card"><div class="muted">参加サーバー / Ping</div><div class="kpi">' + o.client.guilds + ' / ' + o.client.pingMs + ' ms</div></div>' +
-        '<div class="card"><div class="muted">稼働スケジューラ</div><div class="kpi">' + o.schedulers.length + ' 件</div></div>' +
-      '</div>' +
-      '<div class="card"><div class="row" style="justify-content:space-between"><h2>🔌 外部 API サーキットブレーカー</h2><button onclick="resetBreaker()">全リセット</button></div>' +
-      '<table><thead><tr><th>キー</th><th>状態</th><th>失敗 / スキップ</th><th>直近エラー</th><th>操作</th></tr></thead><tbody>' + cbRows + '</tbody></table></div>' +
-      '<div class="card"><h2>⏱️ 稼働中スケジューラ</h2><div class="muted">' + o.schedulers.map((s) => esc(s.name) + ' (' + Math.round(s.intervalMs / 1000) + 's)').join(" / ") + '</div></div>';
-    return;
-  }
-
-  if (activeTab === "usage") {
-    const u = state.usage;
-    const opts = u.availableMonths.map((m) => '<option value="' + esc(m) + '"' + (m === u.monthKey ? " selected" : "") + '>' + esc(m) + '</option>').join("");
-    const pct = u.budgetPercent != null ? Math.min(100, u.budgetPercent) : 0;
-    const trendRows = u.trend.map((t) => '<tr><td>' + esc(t.month) + '</td><td>' + t.requests + '回</td><td>' + t.totalTokens.toLocaleString() + '</td><td>$' + t.costUsd.toFixed(4) + ' (¥' + t.costJpy.toLocaleString() + ')</td></tr>').join("");
-    el.innerHTML =
-      '<div class="card row" style="justify-content:space-between">' +
-        '<div class="row"><strong>対象月:</strong><select onchange="selectedMonth=this.value;refreshAll()">' + opts + '</select></div>' +
-        '<div class="row"><strong>月間予算 (JPY):</strong><input id="budget-input" type="number" min="0" value="' + (u.budgetJpy ?? "") + '" placeholder="未設定" /><button onclick="saveBudget()">保存</button></div>' +
-      '</div>' +
-      '<div class="grid">' +
-        '<div class="card"><div class="muted">リクエスト数</div><div class="kpi">' + u.total.requests.toLocaleString() + '</div></div>' +
-        '<div class="card"><div class="muted">総トークン</div><div class="kpi">' + u.total.totalTokens.toLocaleString() + '</div></div>' +
-        '<div class="card"><div class="muted">概算コスト</div><div class="kpi">¥' + u.costJpy.toLocaleString() + ' <span class="muted">($' + u.costUsd.toFixed(4) + ')</span></div></div>' +
-      '</div>' +
-      (u.budgetJpy ? '<div class="card"><div class="muted">月間予算進捗: ¥' + u.costJpy.toLocaleString() + ' / ¥' + u.budgetJpy.toLocaleString() + ' (' + u.budgetPercent + '%)</div><div class="bar-bg"><div class="bar-fill" style="width:' + pct + '%"></div></div></div>' : '') +
-      '<div class="card"><h2>📈 直近 6 ヶ月トレンド</h2><table><thead><tr><th>月</th><th>回数</th><th>総トークン</th><th>概算コスト</th></tr></thead><tbody>' + trendRows + '</tbody></table></div>';
-    return;
-  }
-
-  if (activeTab === "pets") {
-    const rows = state.pets.length === 0
-      ? '<tr><td colspan="6" class="muted">育成中のペットはいません</td></tr>'
-      : state.pets.map((p) => '<tr>' +
-          '<td>' + esc(p.name) + (p.shiny ? ' ✨' : '') + '<div class="muted">' + esc(p.guildId) + '</div></td>' +
-          '<td>' + esc(p.speciesLabel) + ' / ' + esc(p.stageTitle) + '</td>' +
-          '<td>Lv.' + p.level + ' (' + p.xp + ' XP)</td>' +
-          '<td>🍖' + p.hunger + ' / 💖' + p.happiness + ' / ✨' + p.cleanliness + (p.isSick ? ' 🤒' : '') + '</td>' +
-          '<td>' + esc(p.personality) + ' / ' + esc(p.weather) + '</td>' +
-          '<td>' + (p.inAdventure ? '🎒 冒険中' : '🏠 在宅') + '</td>' +
-        '</tr>').join("");
-    el.innerHTML = '<div class="card"><h2>🐾 サーバー共有ペット一覧 (' + state.pets.length + '匹)</h2><table><thead><tr><th>名前 / Guild</th><th>種族・段階</th><th>レベル</th><th>状態</th><th>性格・天気</th><th>行動</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
-    return;
-  }
-
-  const m = state.monitors;
-  const sections = Object.entries(m).map(([kind, items]) => {
-    const body = items.length === 0
-      ? '<tr><td colspan="4" class="muted">登録なし</td></tr>'
-      : items.map((it) => '<tr><td>' + esc(it.label) + '</td><td class="muted">' + esc(it.detail) + '</td><td class="muted">' + esc(it.channelId) + '</td><td><button class="danger" onclick="removeMonitor(\\'' + esc(kind) + '\\',\\'' + esc(it.id) + '\\')">削除</button></td></tr>').join("");
-    return '<div class="card"><h3>📡 ' + esc(kind) + ' (' + items.length + '件)</h3><table><thead><tr><th>対象</th><th>詳細</th><th>チャンネル</th><th>操作</th></tr></thead><tbody>' + body + '</tbody></table></div>';
-  }).join("");
-  el.innerHTML = sections;
-}
-
-refreshAll();
-
-// Server-Sent Events (SSE) で変更を検知したら自動更新
-let sseConnected = false;
-let pendingRefreshAfterEdit = false;
-
-function scheduleAutoRefresh() {
-  const activeEl = document.activeElement;
-  if (activeEl && activeEl.id === "budget-input") {
-    pendingRefreshAfterEdit = true;
-    return;
-  }
-  refreshAll();
-}
-
-document.addEventListener("focusout", (ev) => {
-  if (pendingRefreshAfterEdit && ev.target && ev.target.id === "budget-input") {
-    pendingRefreshAfterEdit = false;
-    refreshAll();
-  }
-});
-
-function connectEvents() {
-  const badge = document.getElementById("live-badge");
-  const url = token ? "/api/events?token=" + encodeURIComponent(token) : "/api/events";
-  const es = new EventSource(url);
-  es.onopen = () => {
-    sseConnected = true;
-    if (badge) {
-      badge.className = "badge ok";
-      badge.textContent = "🟢 自動更新 ON";
-    }
-  };
-  es.addEventListener("update", () => {
-    scheduleAutoRefresh();
-  });
-  es.onerror = () => {
-    sseConnected = false;
-    if (badge) {
-      badge.className = "badge open";
-      badge.textContent = "🟠 再接続中...";
-    }
-  };
-}
-
-connectEvents();
-setInterval(() => {
-  if (!sseConnected && document.visibilityState === "visible") {
-    scheduleAutoRefresh();
-  }
-}, 15000);
-</script>
-</body>
-</html>`;
-
-export interface DashboardServerHandle {
-  server: http.Server;
-  dispose(): void;
 }
 
 export function createDashboardServer(
@@ -595,12 +574,15 @@ export function createDashboardServer(
         return;
       }
 
+      const clientStats = options.getClientStats?.() ?? {
+        guilds: 0,
+        pingMs: -1,
+        guildNames: {},
+      };
+      const guildNames = clientStats.guildNames ?? {};
+
       if (method === "GET" && url.pathname === "/api/overview") {
         const mem = process.memoryUsage();
-        const clientStats = options.getClientStats?.() ?? {
-          guilds: 0,
-          pingMs: -1,
-        };
         sendJson(res, 200, {
           pid: process.pid,
           nodeVersion: process.version,
@@ -609,7 +591,11 @@ export function createDashboardServer(
             rss: Number((mem.rss / 1024 / 1024).toFixed(1)),
             heapUsed: Number((mem.heapUsed / 1024 / 1024).toFixed(1)),
           },
-          client: clientStats,
+          client: {
+            guilds: clientStats.guilds,
+            pingMs: clientStats.pingMs,
+            botTag: clientStats.botTag,
+          },
           schedulers: getRegisteredSchedulers(),
           circuitBreakers: externalApiBreaker.getAllStatuses(),
         });
@@ -640,7 +626,39 @@ export function createDashboardServer(
       }
 
       if (method === "GET" && url.pathname === "/api/pets") {
-        sendJson(res, 200, buildPetsResponse());
+        sendJson(res, 200, buildPetsResponse(guildNames));
+        return;
+      }
+
+      if (
+        method === "GET" &&
+        url.pathname.startsWith("/api/pets/") &&
+        url.pathname.endsWith("/gif")
+      ) {
+        const rawGuildId = url.pathname
+          .slice("/api/pets/".length, -"/gif".length);
+        const guildId = decodeURIComponent(rawGuildId);
+        const pet = getGuildPet(guildId);
+        if (!pet) {
+          sendJson(res, 404, { error: "Pet not found" });
+          return;
+        }
+        const decayed = applyPetDecay(pet, Date.now());
+        const gif = renderPetCardGif(decayed);
+        res.writeHead(200, {
+          "Content-Type": "image/gif",
+          "Cache-Control": "no-store",
+        });
+        res.end(gif);
+        return;
+      }
+
+      if (method === "GET" && url.pathname === "/api/community") {
+        sendJson(
+          res,
+          200,
+          buildCommunityResponse(url.searchParams.get("guildId"), guildNames),
+        );
         return;
       }
 
@@ -661,6 +679,50 @@ export function createDashboardServer(
         }
         const removed = deleteMonitorEntry(kind, id);
         sendJson(res, removed ? 200 : 404, { ok: removed, kind, id });
+        return;
+      }
+
+      if (method === "GET" && url.pathname === "/api/tasks") {
+        sendJson(res, 200, buildTasksResponse());
+        return;
+      }
+
+      if (method === "DELETE" && url.pathname.startsWith("/api/tasks/")) {
+        const parts = url.pathname
+          .slice("/api/tasks/".length)
+          .split("/")
+          .map((p) => decodeURIComponent(p));
+        const [kind, id] = parts;
+        if (!kind || !id) {
+          sendJson(res, 400, { error: "Invalid task target" });
+          return;
+        }
+        const removed = deleteTaskEntry(kind, id);
+        sendJson(res, removed ? 200 : 404, { ok: removed, kind, id });
+        return;
+      }
+
+      if (method === "GET" && url.pathname === "/api/logs") {
+        const rawLevel = (url.searchParams.get("level") ?? "WARN").toUpperCase();
+        const level: LogFilterLevel =
+          rawLevel === "ERROR" || rawLevel === "WARN" || rawLevel === "ALL"
+            ? rawLevel
+            : "WARN";
+        const rawLines = Number(url.searchParams.get("lines") ?? "50");
+        const limit = Math.min(
+          100,
+          Math.max(5, Number.isFinite(rawLines) ? Math.floor(rawLines) : 50),
+        );
+        const rawDate = url.searchParams.get("date")?.trim();
+        const dateKey =
+          rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : undefined;
+
+        const files = listLogFiles();
+        const result = readRecentLogLines({ dateKey, level, limit });
+        sendJson(res, 200, {
+          files,
+          ...result,
+        });
         return;
       }
 

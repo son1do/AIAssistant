@@ -235,6 +235,17 @@ export function clearGuildCoins(guildId: string): void {
   }
 }
 
+export function getAllProgressionGuildIds(): string[] {
+  return [
+    ...new Set([
+      ...guildUserXpStore.keys(),
+      ...guildCoinStore.keys(),
+      ...guildPetStore.keys(),
+      ...guildPetHallOfFameStore.keys(),
+    ]),
+  ];
+}
+
 
 registerStateSlice({
   serialize: () => ({

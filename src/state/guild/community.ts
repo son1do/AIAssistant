@@ -308,6 +308,10 @@ export function clearGuildActivityDaily(guildId: string): void {
   }
 }
 
+export function getAllActivityGuildIds(): string[] {
+  return [...guildActivityDailyStore.keys()];
+}
+
 
 // --- 意見箱・匿名目安箱 (/suggest) ---
 const guildSuggestConfigStore = new Map<string, GuildSuggestConfig>();

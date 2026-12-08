@@ -208,6 +208,29 @@ export function getOgiriHallOfFame(scopeId: string): OgiriHallOfFameEntry[] {
   return ogiriHallOfFameStore.get(scopeId) ?? [];
 }
 
+export function removeOgiriHallOfFameEntry(
+  scopeId: string,
+  createdAt: number,
+  userId?: string,
+): boolean {
+  const list = ogiriHallOfFameStore.get(scopeId);
+  if (!list || list.length === 0) return false;
+  const idx = list.findIndex(
+    (e) =>
+      e.createdAt === createdAt &&
+      (!userId || e.userId === userId),
+  );
+  if (idx === -1) return false;
+  const next = list.filter((_, i) => i !== idx);
+  if (next.length === 0) {
+    ogiriHallOfFameStore.delete(scopeId);
+  } else {
+    ogiriHallOfFameStore.set(scopeId, next);
+  }
+  persistState();
+  return true;
+}
+
 // --- /synchro サーバー通算記録 ---
 const synchroStatsStore = new Map<string, SynchroServerStats>();
 

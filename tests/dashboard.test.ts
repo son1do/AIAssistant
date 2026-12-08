@@ -20,6 +20,7 @@ import {
   clearUsageBudgetConfig,
   muteChannel,
   recordCommandExecution,
+  recordOgiriRoundStats,
   removeGuildPet,
   removeGuildSuggestion,
   removeWatchSubscription,
@@ -1277,7 +1278,21 @@ describe("local web dashboard", () => {
       assert.equal(opsData.presence.text, "ダッシュボード");
       assert.ok(opsData.backups.length >= 1);
 
-      // 14) ゲーム・ガチャ・おみくじ API & 会話履歴リセット & 手動チェック & アナウンス
+      // 14) ゲーム・ガチャ・おみくじ API & 大喜利殿堂入りギャラリー & 会話履歴リセット & 手動チェック & アナウンス
+      recordOgiriRoundStats(
+        guildId,
+        [
+          {
+            userId: "u-ogiri-1",
+            author: "大喜利太郎",
+            answer: "冷蔵庫を開けたら上司がいた",
+            score: 96,
+            tsukkomi: "冷や汗が止まらないやつ！",
+            isMvp: true,
+          },
+        ],
+        { topic: "こんな朝は嫌だ", judgeLabel: "関西弁審査員" },
+      );
       const gamesRes = await fetch(`${running.url}/api/games`, {
         headers: authHeaders,
       });
@@ -1286,7 +1301,26 @@ describe("local web dashboard", () => {
         leaderboard: unknown[];
         gachaCollections: unknown[];
         todayFortunes: unknown[];
+        ogiriHallOfFame: Array<{
+          scopeId: string;
+          author: string;
+          userId: string;
+          answer: string;
+          score: number;
+          createdAt: number;
+        }>;
       };
+      const hofHit = gamesData.ogiriHallOfFame.find(
+        (h) => h.scopeId === guildId && h.userId === "u-ogiri-1",
+      );
+      assert.ok(hofHit);
+      assert.equal(hofHit.score, 96);
+      assert.equal(hofHit.answer, "冷蔵庫を開けたら上司がいた");
+      const delHofRes = await fetch(
+        `${running.url}/api/games/ogiri-hof/${encodeURIComponent(guildId)}/${hofHit.createdAt}/${encodeURIComponent(hofHit.userId)}`,
+        { method: "DELETE", headers: authHeaders },
+      );
+      assert.equal(delHofRes.status, 200);
       assert.ok(Array.isArray(gamesData.leaderboard));
       assert.ok(Array.isArray(gamesData.gachaCollections));
       assert.ok(Array.isArray(gamesData.todayFortunes));

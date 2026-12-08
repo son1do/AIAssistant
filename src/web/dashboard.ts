@@ -121,6 +121,7 @@ import {
   removeGuildTempVcConfig,
   removeGuildTicketConfig,
   removeGuildWelcomeConfig,
+  removeOgiriHallOfFameEntry,
   removePriceAlert,
   removeReminder,
   removeRssSubscription,
@@ -1230,7 +1231,31 @@ function buildGamesResponse(guildNames: Record<string, string>) {
       luckyColor: f.luckyColor,
     }));
 
-  return { leaderboard, gachaCollections, todayFortunes, todayKey };
+  const ogiriHallOfFame = Object.entries(games.ogiriHallOfFame)
+    .flatMap(([scopeId, list]) =>
+      list.map((e) => ({
+        scopeId,
+        guildName: guildNames[scopeId] ?? scopeId,
+        author: e.author,
+        userId: e.userId,
+        topic: e.topic,
+        answer: e.answer,
+        score: e.score,
+        tsukkomi: e.tsukkomi,
+        judgeLabel: e.judgeLabel,
+        photoUrl: e.photoUrl ?? null,
+        createdAt: e.createdAt,
+      })),
+    )
+    .sort((a, b) => b.score - a.score || b.createdAt - a.createdAt);
+
+  return {
+    leaderboard,
+    gachaCollections,
+    todayFortunes,
+    todayKey,
+    ogiriHallOfFame,
+  };
 }
 
 function buildGuildAdminResponse(guildNames: Record<string, string>) {
@@ -1545,6 +1570,9 @@ function describeDashboardAuditAction(
   }
   if (pathname === "/api/guild-admin/import") {
     return { category: "サーバー管理", label: "サーバー設定 JSON インポート／複製" };
+  }
+  if (pathname.startsWith("/api/games/ogiri-hof/")) {
+    return { category: "ゲーム", label: "大喜利 殿堂入り削除" };
   }
   if (pathname.startsWith("/api/ai/playground")) {
     return { category: "AI試運転", label: pathname.endsWith("/compare") ? "AI プレイグラウンド A/B 比較" : "AI プレイグラウンド実行" };
@@ -4330,6 +4358,29 @@ export function createDashboardServer(
 
       if (method === "GET" && url.pathname === "/api/games") {
         sendJson(res, 200, buildGamesResponse(guildNames));
+        return;
+      }
+
+      if (
+        method === "DELETE" &&
+        url.pathname.startsWith("/api/games/ogiri-hof/")
+      ) {
+        const parts = url.pathname
+          .slice("/api/games/ogiri-hof/".length)
+          .split("/")
+          .map((p) => decodeURIComponent(p));
+        const [scopeId, rawCreatedAt, userId] = parts;
+        const createdAt = Number(rawCreatedAt);
+        if (!scopeId || !Number.isFinite(createdAt)) {
+          sendJson(res, 400, { error: "Invalid Ogiri hall of fame target" });
+          return;
+        }
+        const removed = removeOgiriHallOfFameEntry(
+          scopeId,
+          createdAt,
+          userId || undefined,
+        );
+        sendJson(res, removed ? 200 : 404, { ok: removed, scopeId, createdAt });
         return;
       }
 

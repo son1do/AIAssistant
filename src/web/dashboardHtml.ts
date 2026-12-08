@@ -205,6 +205,7 @@ let cmdQuery = "";
 let cmdRankScope = "30d";
 let memberQuery = "";
 let selectedMemberId = "";
+let ogiriHofQuery = "";
 let monitorCreateKind = "watch";
 let watchCreatePlatform = "youtube";
 let editingWatchId = "";
@@ -2630,6 +2631,19 @@ function renderLogs() {
   );
 }
 
+async function removeOgiriHofDirect(scopeId, createdAt, userId) {
+  if (!confirm("この大喜利 殿堂入り回答を削除しますか？")) return;
+  await api(
+    "/api/games/ogiri-hof/" +
+      encodeURIComponent(scopeId) +
+      "/" +
+      encodeURIComponent(String(createdAt)) +
+      (userId ? "/" + encodeURIComponent(userId) : ""),
+    { method: "DELETE" },
+  );
+  await refreshAll();
+}
+
 function renderGames() {
   const g = state.games;
   const lbRows = g.leaderboard.length === 0
@@ -2641,8 +2655,43 @@ function renderGames() {
   const fortRows = g.todayFortunes.length === 0
     ? '<tr><td colspan="4" class="muted">今日 (' + esc(g.todayKey) + ') のおみくじ結果はありません</td></tr>'
     : g.todayFortunes.map((f) => '<tr><td><code>' + esc(f.userId) + '</code></td><td><span class="badge ok">' + esc(f.rank) + '</span></td><td>' + esc(f.summary) + '</td><td class="muted">' + esc(f.luckyItem) + ' / ' + esc(f.luckyColor) + '</td></tr>').join("");
+  const allHof = g.ogiriHallOfFame || [];
+  const hq = ogiriHofQuery.trim().toLowerCase();
+  const filteredHof = !hq
+    ? allHof
+    : allHof.filter((e) =>
+        (e.topic + " " + e.answer + " " + e.author + " " + e.tsukkomi + " " + e.guildName)
+          .toLowerCase()
+          .includes(hq),
+      );
+  const hofCards = filteredHof.length === 0
+    ? '<div class="muted">' + (allHof.length === 0 ? '大喜利の殿堂入り回答はまだありません（/ogiri で高スコアが出ると自動で記録されます）' : '該当する殿堂入り回答はありません') + '</div>'
+    : '<div class="grid-2">' + filteredHof.map((e) =>
+        '<div style="background:var(--card2);border:1px solid var(--border);border-radius:10px;padding:12px">' +
+          '<div class="row" style="justify-content:space-between;margin-bottom:6px">' +
+            '<div class="row">' +
+              '<span class="badge ok">💯 ' + e.score + '点</span>' +
+              '<strong>' + esc(e.author) + '</strong>' +
+              '<span class="muted">' + esc(e.guildName) + '</span>' +
+            '</div>' +
+            '<button type="button" class="danger" style="padding:2px 8px;font-size:0.74rem" onclick="removeOgiriHofDirect(\\'' + esc(e.scopeId) + '\\',' + Number(e.createdAt) + ',\\'' + esc(e.userId || "") + '\\')">削除</button>' +
+          '</div>' +
+          '<div class="muted" style="font-size:0.8rem;margin-bottom:6px">🎯 お題: ' + esc(e.topic) + '</div>' +
+          (e.photoUrl ? '<div style="margin-bottom:6px"><a href="' + esc(e.photoUrl) + '" target="_blank" rel="noopener">🖼️ 写真お題を開く</a></div>' : '') +
+          '<div style="font-size:0.96rem;font-weight:700;padding:8px 10px;border-left:3px solid var(--accent);background:var(--card);border-radius:6px;margin-bottom:6px">「' + esc(e.answer) + '」</div>' +
+          '<div style="font-size:0.84rem;margin-bottom:6px">💬 <strong>' + esc(e.judgeLabel || "審査員") + '</strong>: ' + esc(e.tsukkomi) + '</div>' +
+          '<div class="muted" style="font-size:0.74rem">' + new Date(e.createdAt).toLocaleString("ja-JP") + '</div>' +
+        '</div>'
+      ).join("") + '</div>';
 
   return (
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;margin-bottom:10px">' +
+        '<h2>🎭 大喜利 (/ogiri) 殿堂入りギャラリー (' + filteredHof.length + ' / ' + allHof.length + '件)</h2>' +
+        '<input id="ogiri-hof-search" value="' + esc(ogiriHofQuery) + '" placeholder="お題・回答・投稿者・ツッコミで検索..." style="min-width:240px" oninput="ogiriHofQuery=this.value;render()" />' +
+      '</div>' +
+      hofCards +
+    '</div>' +
     '<div class="card"><h2>🏆 パーティゲーム通算戦績 Top 15</h2><table><thead><tr><th>プレイヤー</th><th>大喜利</th><th>ランキング</th><th>シンクロ</th></tr></thead><tbody>' + lbRows + '</tbody></table></div>' +
     '<div class="card"><h2>🎰 ガチャ図鑑＆称号コレクション</h2><table><thead><tr><th>ユーザー</th><th>コンプ率</th><th>UR</th><th>装備中称号</th><th>所持数</th></tr></thead><tbody>' + gachaRows + '</tbody></table></div>' +
     '<div class="card"><h2>⛩️ 本日の AI おみくじ (' + esc(g.todayKey) + ')</h2><table><thead><tr><th>ユーザーID</th><th>運勢</th><th>総評</th><th>ラッキー</th></tr></thead><tbody>' + fortRows + '</tbody></table></div>'
@@ -3379,7 +3428,7 @@ refreshAll();
 let sseConnected = false;
 let pendingRefreshAfterEdit = false;
 
-const EDIT_INPUT_IDS = new Set(["budget-input", "cmd-palette-input", "member-search-input", "ov-gemini-reason", "us-gemini-reason", "mem-ch", "mem-text", "mem-search", "mem-edit-text", "mem-copy-ch", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "audit-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "bd-uid", "bd-name", "bd-m", "bd-d", "bd-note", "bdc-hour", "cd-title", "cd-date", "cd-hour", "rem-msg", "rem-at", "dig-time", "dig-topic", "sched-edit-at", "sched-edit-content", "sched-edit-title", "sched-edit-desc", "rp-title", "rp-desc", "rp-label", "vp-title", "vp-desc", "tvc-lobby", "tvc-tpl", "tvc-limit", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-model-a", "pg-model-b", "pg-tpl-name", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
+const EDIT_INPUT_IDS = new Set(["budget-input", "cmd-palette-input", "member-search-input", "ogiri-hof-search", "ov-gemini-reason", "us-gemini-reason", "mem-ch", "mem-text", "mem-search", "mem-edit-text", "mem-copy-ch", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "audit-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "bd-uid", "bd-name", "bd-m", "bd-d", "bd-note", "bdc-hour", "cd-title", "cd-date", "cd-hour", "rem-msg", "rem-at", "dig-time", "dig-topic", "sched-edit-at", "sched-edit-content", "sched-edit-title", "sched-edit-desc", "rp-title", "rp-desc", "rp-label", "vp-title", "vp-desc", "tvc-lobby", "tvc-tpl", "tvc-limit", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-model-a", "pg-model-b", "pg-tpl-name", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
 
 function isEditingInput(el) {
   if (!el || !el.id) return false;
@@ -3487,6 +3536,7 @@ function buildCommandPaletteItems() {
     { cat: "機能ジャンプ", title: "📌 固定メッセージ (/sticky) ビルダー", keywords: "sticky 固定 メッセージ", run: () => showTab("ai") },
     { cat: "機能ジャンプ", title: "🔎 メンバー横断プロフィール検索", keywords: "member profile user メンバー 検索 プロフィール", run: () => showTab("community") },
     { cat: "機能ジャンプ", title: "📦 サーバー設定エクスポート／インポート", keywords: "guild export import clone 複製 引っ越し JSON", run: () => showTab("guildadmin") },
+    { cat: "機能ジャンプ", title: "🎭 大喜利 (/ogiri) 殿堂入りギャラリー", keywords: "ogiri hof 大喜利 殿堂入り 名回答", run: () => showTab("games") },
   ];
 
   const guilds = state.guildadmin?.guilds || [];

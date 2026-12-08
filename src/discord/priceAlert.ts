@@ -3,8 +3,51 @@ import { EmbedBuilder, type Client } from "discord.js";
 import {
   getAllPriceAlerts,
   removePriceAlert,
+  savePriceAlert,
   type PriceAlertDirection,
 } from "../state.js";
+
+export function calculatePriceAlertProgress(
+  currentPrice: number,
+  targetPrice: number,
+  direction: PriceAlertDirection,
+): {
+  remainingPercent: number;
+  progressPercent: number;
+  reached: boolean;
+} {
+  if (!Number.isFinite(currentPrice) || currentPrice <= 0 || targetPrice <= 0) {
+    return { remainingPercent: 0, progressPercent: 0, reached: false };
+  }
+  if (direction === "above") {
+    if (currentPrice >= targetPrice) {
+      return { remainingPercent: 0, progressPercent: 100, reached: true };
+    }
+    const remaining = ((targetPrice - currentPrice) / currentPrice) * 100;
+    const progress = Math.max(
+      0,
+      Math.min(99, Math.round((currentPrice / targetPrice) * 100)),
+    );
+    return {
+      remainingPercent: Math.round(remaining * 100) / 100,
+      progressPercent: progress,
+      reached: false,
+    };
+  }
+  if (currentPrice <= targetPrice) {
+    return { remainingPercent: 0, progressPercent: 100, reached: true };
+  }
+  const remaining = ((currentPrice - targetPrice) / currentPrice) * 100;
+  const progress = Math.max(
+    0,
+    Math.min(99, Math.round((targetPrice / currentPrice) * 100)),
+  );
+  return {
+    remainingPercent: Math.round(remaining * 100) / 100,
+    progressPercent: progress,
+    reached: false,
+  };
+}
 import { fetchJsonWithTimeout } from "../utils/http.js";
 
 const CHECK_INTERVAL_MS = 5 * 60 * 1000; // 5分おき
@@ -194,6 +237,11 @@ async function processPriceAlerts(client: Client): Promise<void> {
     const quote = quotes.get(alert.symbol);
     if (!quote) continue;
     if (!isPriceAlertTriggered(quote.price, alert.direction, alert.targetPrice)) {
+      savePriceAlert({
+        ...alert,
+        lastPrice: quote.price,
+        lastCheckedAt: Date.now(),
+      });
       continue;
     }
 

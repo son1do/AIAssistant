@@ -1522,6 +1522,16 @@ async function triggerPoll(kind) {
   await refreshAll();
 }
 
+async function refreshPriceAlertsDirect() {
+  try {
+    const res = await api("/api/monitors/price/refresh", { method: "POST" });
+    alert("💹 価格アラートの現在価格を更新しました（更新 " + (res.updated || 0) + "件 / エラー " + (res.errors || 0) + "件）");
+    await refreshAll();
+  } catch (err) {
+    alert("価格更新エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
 async function triggerBatchPoll() {
   const checks = [...document.querySelectorAll(".mon-health-chk:checked")].map((el) => el.value);
   if (checks.length === 0) {
@@ -2647,7 +2657,25 @@ function renderMonitors() {
                     : "") +
                   '<button class="' + (editingWatchId === it.id ? "active" : "") + '" onclick="editingWatchId=editingWatchId===\\'' + esc(it.id) + '\\'?\\'\\':\\'' + esc(it.id) + '\\';render()">⚙️ 詳細</button>'
                 : "";
-            const mainRow = '<tr><td>' + esc(it.label) + '</td><td class="muted">' + esc(it.detail) + '</td><td class="muted">' + esc(getChannelLabel(it.channelId)) + '</td><td><div class="row">' + watchControls + '<button class="danger" onclick="removeMonitor(\\'' + esc(kind) + '\\',\\'' + esc(it.id) + '\\')">削除</button></div></td></tr>';
+            let detailCell = '<td class="muted">' + esc(it.detail) + '</td>';
+            if (kind === "price") {
+              if (it.progress && typeof it.lastPrice === "number") {
+                const p = it.progress;
+                const barCls = p.reached ? "ok" : p.progressPercent >= 90 ? "warn" : "";
+                const statusTxt = p.reached
+                  ? '<span class="badge ok">🎯 到達済み</span>'
+                  : 'あと <strong>' + p.remainingPercent + '%</strong>';
+                detailCell =
+                  '<td style="min-width:210px">' +
+                    '<div>現在 <strong>' + Number(it.lastPrice).toLocaleString() + ' ' + esc(it.currency || "") + '</strong> → 目標 ' + esc(it.detail) + '</div>' +
+                    '<div class="muted" style="font-size:0.76rem;margin-top:2px">' + statusTxt + ' (' + p.progressPercent + '%)</div>' +
+                    '<div class="bar-bg"><div class="bar-fill ' + barCls + '" style="width:' + Math.max(4, Math.min(100, p.progressPercent)) + '%"></div></div>' +
+                  '</td>';
+              } else {
+                detailCell = '<td class="muted">' + esc(it.detail) + ' <span style="font-size:0.75rem">(価格未取得 — 右上の更新で取得)</span></td>';
+              }
+            }
+            const mainRow = '<tr><td>' + esc(it.label) + '</td>' + detailCell + '<td class="muted">' + esc(getChannelLabel(it.channelId)) + '</td><td><div class="row">' + watchControls + '<button class="danger" onclick="removeMonitor(\\'' + esc(kind) + '\\',\\'' + esc(it.id) + '\\')">削除</button></div></td></tr>';
             if (kind === "watch" && editingWatchId === it.id) {
               const detailRow =
                 '<tr style="background:var(--card2)"><td colspan="4">' +
@@ -2672,7 +2700,11 @@ function renderMonitors() {
             }
             return mainRow;
           }).join("");
-      const pollBtn = kind === "watch" ? '<button onclick="triggerPoll(\\'watch\\')">🔄 今すぐチェック</button>' : "";
+      const pollBtn = kind === "watch"
+        ? '<button onclick="triggerPoll(\\'watch\\')">🔄 今すぐチェック</button>'
+        : kind === "price"
+          ? '<button type="button" onclick="refreshPriceAlertsDirect()">🔄 現在価格を更新</button>'
+          : "";
       return '<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:6px"><h3>📡 ' + esc(kind) + ' (' + items.length + '件)</h3>' + pollBtn + '</div><table><thead><tr><th>対象</th><th>詳細</th><th>チャンネル</th><th>操作</th></tr></thead><tbody>' + body + '</tbody></table></div>';
     }).join("");
 

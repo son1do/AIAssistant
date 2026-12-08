@@ -25,6 +25,10 @@ import {
 } from "../discord/petManager.js";
 import { renderPetCardGif } from "../discord/petRenderer.js";
 import {
+  calculatePriceAlertProgress,
+  fetchMarketQuote,
+} from "../discord/priceAlert.js";
+import {
   calculateLevelFromXp,
   xpRequiredForLevel,
 } from "../discord/rankSystem.js";
@@ -277,6 +281,7 @@ export interface DashboardOptions {
     mentionJoined: boolean;
     mentionMaybe: boolean;
   }) => Promise<{ messageId: string; mentionedCount: number }>;
+  fetchPriceQuoteFn?: (symbol: string) => Promise<{ price: number; currency: string }>;
 }
 
 export interface RunningDashboardServer {
@@ -822,12 +827,26 @@ function buildMonitorsResponse() {
       label: t.lineName,
       detail: t.commuteOnly ? "朝のみ(6-10時)" : "終日",
     }));
-  const price = getAllPriceAlerts().map((p) => ({
-      id: p.id,
-      channelId: p.channelId,
-      label: `${p.displayName} (${p.symbol})`,
-      detail: `${p.targetPrice} ${p.currency} ${p.direction === "above" ? "以上" : "以下"}`,
-    }));
+  const price = getAllPriceAlerts().map((p) => {
+      const progress =
+        typeof p.lastPrice === "number" && p.lastPrice > 0
+          ? calculatePriceAlertProgress(p.lastPrice, p.targetPrice, p.direction)
+          : null;
+      return {
+        id: p.id,
+        channelId: p.channelId,
+        symbol: p.symbol,
+        displayName: p.displayName,
+        targetPrice: p.targetPrice,
+        currency: p.currency,
+        direction: p.direction,
+        lastPrice: p.lastPrice ?? null,
+        lastCheckedAt: p.lastCheckedAt ?? null,
+        progress,
+        label: `${p.displayName} (${p.symbol})`,
+        detail: `${p.targetPrice} ${p.currency} ${p.direction === "above" ? "以上" : "以下"}`,
+      };
+    });
 
   const countsByKind: Record<string, number> = {
     watch: watch.length,
@@ -2796,6 +2815,35 @@ export function createDashboardServer(
             roleRewards: sortedRewards,
           },
         });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/monitors/price/refresh") {
+        const alerts = getAllPriceAlerts();
+        const uniqueSymbols = [...new Set(alerts.map((a) => a.symbol))];
+        const fetcher = options.fetchPriceQuoteFn ?? fetchMarketQuote;
+        const quotes = new Map<string, { price: number; currency: string }>();
+        let errors = 0;
+        for (const sym of uniqueSymbols) {
+          try {
+            quotes.set(sym, await fetcher(sym));
+          } catch {
+            errors += 1;
+          }
+        }
+        let updated = 0;
+        const nowTs = Date.now();
+        for (const alert of alerts) {
+          const q = quotes.get(alert.symbol);
+          if (!q) continue;
+          savePriceAlert({
+            ...alert,
+            lastPrice: q.price,
+            lastCheckedAt: nowTs,
+          });
+          updated += 1;
+        }
+        sendJson(res, 200, { ok: true, updated, errors });
         return;
       }
 
@@ -5372,6 +5420,7 @@ export async function startDashboardServer(
     onRefreshSticky: options.onRefreshSticky,
     onTestWelcome: options.onTestWelcome,
     onRemindEvent: options.onRemindEvent,
+    fetchPriceQuoteFn: options.fetchPriceQuoteFn,
   });
 
   await new Promise<void>((resolve, reject) => {

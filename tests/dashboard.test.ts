@@ -10,6 +10,7 @@ import {
 } from "../src/discord/activityFeed.js";
 import { externalApiBreaker } from "../src/discord/circuitBreaker.js";
 import { createInitialGuildPet } from "../src/discord/petManager.js";
+import { calculatePriceAlertProgress } from "../src/discord/priceAlert.js";
 import { buildSuggestionEmbed } from "../src/discord/suggestManager.js";
 import { appendLogLine, summarizeRecentErrors } from "../src/logger.js";
 import {
@@ -222,6 +223,10 @@ describe("local web dashboard", () => {
         });
         return { messageId: "msg-evrem-001", mentionedCount: 2 };
       },
+      fetchPriceQuoteFn: async (symbol) => ({
+        price: symbol === "USDJPY=X" ? 152 : 100,
+        currency: "JPY",
+      }),
     });
 
     const authHeaders = { Authorization: "Bearer secret-123" };
@@ -1492,6 +1497,52 @@ describe("local web dashboard", () => {
       assert.equal(monAfterBatch.health.length, 8);
       const rssHealth = monAfterBatch.health.find((h) => h.kind === "rss");
       assert.ok(rssHealth?.lastCheckAt && rssHealth.lastCheckSummary);
+
+      // 価格アラート目標到達ゲージ＆現在価格更新 API
+      const progAbove = calculatePriceAlertProgress(150, 160, "above");
+      assert.equal(progAbove.reached, false);
+      assert.equal(progAbove.progressPercent, 94);
+      assert.ok(progAbove.remainingPercent > 6 && progAbove.remainingPercent < 7);
+      const progBelow = calculatePriceAlertProgress(100, 100, "below");
+      assert.equal(progBelow.reached, true);
+      assert.equal(progBelow.progressPercent, 100);
+
+      const priceAddRes = await fetch(`${running.url}/api/monitors`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "price",
+          channelId: "ch-price",
+          symbol: "USDJPY=X",
+          displayName: "ドル円",
+          targetPrice: 160,
+          direction: "above",
+          currency: "JPY",
+        }),
+      });
+      assert.equal(priceAddRes.status, 200);
+      const priceAdded = (await priceAddRes.json()) as { id: string };
+      const priceRefRes = await fetch(`${running.url}/api/monitors/price/refresh`, {
+        method: "POST",
+        headers: authHeaders,
+      });
+      assert.equal(priceRefRes.status, 200);
+      const monWithPrice = (await (
+        await fetch(`${running.url}/api/monitors`, { headers: authHeaders })
+      ).json()) as {
+        price: Array<{
+          id: string;
+          lastPrice: number | null;
+          progress: { progressPercent: number; remainingPercent: number; reached: boolean } | null;
+        }>;
+      };
+      const foundPrice = monWithPrice.price.find((p) => p.id === priceAdded.id);
+      assert.equal(foundPrice?.lastPrice, 152);
+      assert.equal(foundPrice?.progress?.progressPercent, 95);
+      await fetch(
+        `${running.url}/api/monitors/price/${encodeURIComponent(priceAdded.id)}`,
+        { method: "DELETE", headers: authHeaders },
+      );
 
       const annRes = await fetch(`${running.url}/api/ops/announce`, {
         method: "POST",

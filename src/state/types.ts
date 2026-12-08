@@ -279,6 +279,8 @@ export interface PriceAlertEntry {
   direction: PriceAlertDirection;
   targetPrice: number;
   currency: string;
+  lastPrice?: number;
+  lastCheckedAt?: number;
   createdAt: number;
 }
 

@@ -123,6 +123,13 @@ describe("local web dashboard", () => {
     const usageNotifyTests: Array<{ id: string; targetType: string; targetId: string }> = [];
     const deletedTempVcs: string[] = [];
     let cleanupTempVcCalls = 0;
+    const recapPublishes: Array<{
+      guildId: string;
+      channelId: string;
+      monthKey: string;
+      useAi: boolean;
+      customEditorial?: string;
+    }> = [];
     saveHistory("ch-hist-dash", [], "hi", [], "hello");
 
     clearActivityFeedForTest();
@@ -290,6 +297,16 @@ describe("local web dashboard", () => {
       onCleanupEmptyTempVcs: async () => {
         cleanupTempVcCalls += 1;
         return { checked: 2, deleted: 1, removedStale: 0, skippedActive: 1 };
+      },
+      onPublishRecap: async (input) => {
+        recapPublishes.push({
+          guildId: input.guildId,
+          channelId: input.channelId,
+          monthKey: input.monthKey,
+          useAi: input.useAi,
+          customEditorial: input.customEditorial,
+        });
+        return { messageId: "msg-recap-001", monthLabel: "2026年12月号" };
       },
     });
 
@@ -1543,6 +1560,53 @@ describe("local web dashboard", () => {
         body: JSON.stringify({ guildId, enabled: true, channelId: "ch-recap", hour: 10 }),
       });
       assert.equal(rcRes.status, 200);
+
+      // 月間ハイライト新聞プレビュー＆手動即時発行
+      const rcPrevRes = await fetch(
+        `${running.url}/api/guild-admin/recap/preview?guildId=${encodeURIComponent(guildId)}&month=2026-12`,
+        { headers: authHeaders },
+      );
+      assert.equal(rcPrevRes.status, 200);
+      const rcPrevData = (await rcPrevRes.json()) as {
+        guildId: string;
+        monthKey: string;
+        monthLabel: string;
+        defaultEditorial: string;
+        data: { totalRequests: number; topFeatures: unknown[] };
+      };
+      assert.equal(rcPrevData.monthKey, "2026-12");
+      assert.equal(rcPrevData.monthLabel, "2026年12月号");
+      assert.ok(rcPrevData.defaultEditorial.includes("2026年12月号"));
+      assert.equal(typeof rcPrevData.data.totalRequests, "number");
+
+      const rcPubBad = await fetch(`${running.url}/api/guild-admin/recap/publish`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({ guildId, channelId: "ch-recap", monthKey: "bad" }),
+      });
+      assert.equal(rcPubBad.status, 400);
+
+      const rcPubRes = await fetch(`${running.url}/api/guild-admin/recap/publish`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          guildId,
+          channelId: "ch-recap",
+          monthKey: "2026-12",
+          useAi: false,
+          customEditorial: "今月の特別号です！",
+        }),
+      });
+      assert.equal(rcPubRes.status, 200);
+      const rcPubData = (await rcPubRes.json()) as {
+        ok: boolean;
+        messageId: string;
+        monthLabel: string;
+      };
+      assert.equal(rcPubData.ok, true);
+      assert.equal(rcPubData.messageId, "msg-recap-001");
+      assert.equal(recapPublishes.length, 1);
+      assert.equal(recapPublishes[0]?.customEditorial, "今月の特別号です！");
       const trAddRes = await fetch(`${running.url}/api/guild-admin/train-alerts`, {
         method: "POST",
         headers: { ...authHeaders, "Content-Type": "application/json" },

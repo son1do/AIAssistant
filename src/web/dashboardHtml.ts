@@ -238,6 +238,10 @@ let sugSortOrder = "newest";
 let bdCalendarGuildFilter = "all";
 let usageNotifyTargetType = "channel";
 let cmdUnusedMode = "all";
+let recapPreview = null;
+let recapPreviewMonth = new Date().toISOString().slice(0, 7);
+let recapCustomEditorial = "";
+let recapUseAi = true;
 let playgroundRunning = false;
 let playgroundMode = "single";
 let playgroundResult = null;
@@ -1412,6 +1416,52 @@ async function saveRecapConfigDirect(enabled) {
     body: JSON.stringify({ guildId, enabled: true, channelId, hour }),
   });
   await refreshAll();
+}
+
+async function loadRecapPreviewDirect() {
+  const guildId = document.getElementById("rc-guild")?.value?.trim() || state.guildadmin?.guilds?.[0]?.guildId || "";
+  const monthKey = document.getElementById("rc-month")?.value?.trim() || recapPreviewMonth;
+  if (!guildId) { alert("サーバーを選択してください"); return; }
+  recapPreviewMonth = monthKey;
+  try {
+    recapPreview = await api(
+      "/api/guild-admin/recap/preview?guildId=" +
+        encodeURIComponent(guildId) +
+        "&month=" +
+        encodeURIComponent(monthKey),
+    );
+    render();
+  } catch (err) {
+    alert("月間新聞プレビュー取得エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function publishRecapDirect() {
+  const guildId = document.getElementById("rc-guild")?.value?.trim() || recapPreview?.guildId || "";
+  const channelId = document.getElementById("rc-ch")?.value?.trim() || "";
+  const monthKey = document.getElementById("rc-month")?.value?.trim() || recapPreviewMonth;
+  const customEditorial = document.getElementById("rc-editorial")?.value?.trim() || recapCustomEditorial.trim();
+  if (!guildId || !channelId) {
+    alert("サーバーと配信チャンネルを選択してください");
+    return;
+  }
+  if (!confirm(monthKey + " の月間ハイライト新聞を指定チャンネルへ即時発行しますか？")) return;
+  try {
+    const res = await api("/api/guild-admin/recap/publish", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        guildId,
+        channelId,
+        monthKey,
+        useAi: recapUseAi,
+        customEditorial: customEditorial || undefined,
+      }),
+    });
+    alert("📰 " + (res.monthLabel || monthKey) + " の月間ハイライト新聞を発行しました！");
+  } catch (err) {
+    alert("月間新聞発行エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
 }
 
 async function addTrainAlertDirect() {
@@ -3898,6 +3948,39 @@ function renderGuildAdmin() {
   const recapSummary = recapList.length === 0
     ? '<span class="muted">設定済みサーバーなし</span>'
     : recapList.map((c) => '<span class="badge ok">' + esc(c.guildName) + ': ' + esc(getChannelLabel(c.channelId)) + ' / 毎月1日 ' + c.hour + ':00</span>').join(" ");
+  const recapPreviewHtml = !recapPreview
+    ? ""
+    : (() => {
+        const d = recapPreview.data || {
+          totalRequests: 0,
+          topFeatures: [],
+          topUsers: [],
+          monthlyQuoteCount: 0,
+          topQuotes: [],
+          quotesAreAllTimeFallback: false,
+        };
+        const medals = ["🥇", "🥈", "🥉", "4️⃣", "5️⃣"];
+        const featList = d.topFeatures.length === 0
+          ? '<div class="muted">利用記録なし</div>'
+          : d.topFeatures.map((f, i) => '<div>' + (medals[i] || "•") + ' <strong>' + esc(f.name) + '</strong> — ' + f.requests + '回</div>').join("");
+        const userList = d.topUsers.length === 0
+          ? '<div class="muted">記録なし</div>'
+          : d.topUsers.map((u, i) => '<div>' + (medals[i] || "•") + ' <strong>' + esc(u.name) + '</strong> — ' + u.requests + '回</div>').join("");
+        const quoteList = d.topQuotes.length === 0
+          ? '<div class="muted">名言クリップなし</div>'
+          : d.topQuotes.map((q) => '<div>⭐<strong>' + q.stars + '</strong> 「' + esc(String(q.content || "").slice(0, 70)) + '」 — <em>' + esc(q.authorName) + '</em></div>').join("");
+        const editorialPreview = recapCustomEditorial.trim() || recapPreview.defaultEditorial || "";
+        return '<div class="embed-preview" style="border-left-color:#f59e0b;margin-top:8px">' +
+          '<div class="embed-preview-title">📰 ' + esc(recapPreview.guildName) + ' 月間ハイライト新聞（' + esc(recapPreview.monthLabel) + '）</div>' +
+          '<div class="embed-preview-desc" style="white-space:pre-wrap;margin-bottom:8px">' + esc(editorialPreview) + '</div>' +
+          '<div class="grid-2" style="gap:8px;font-size:0.82rem;margin-bottom:8px">' +
+            '<div><strong>🎮 人気コマンド・ゲーム Top 5</strong>' + featList + '</div>' +
+            '<div><strong>🌟 アクティブメンバー Top 5</strong>' + userList + '</div>' +
+          '</div>' +
+          '<div style="font-size:0.82rem;margin-bottom:6px"><strong>' + (d.quotesAreAllTimeFallback ? "⭐ 殿堂入り名言（通算）" : "⭐ 今月のベスト名言") + '</strong>' + quoteList + '</div>' +
+          '<div class="embed-preview-footer">総利用回数: ' + d.totalRequests + '回 ｜ 今月の名言クリップ: ' + d.monthlyQuoteCount + '件</div>' +
+        '</div>';
+      })();
   const activeTempVcs = g.activeTempVcs || [];
   const tempVcEmptyCount = activeTempVcs.filter((v) => v.isEmpty || !v.exists).length;
   const tempVcHumanTotal = activeTempVcs.reduce((sum, v) => sum + (v.humanCount || 0), 0);
@@ -4115,12 +4198,23 @@ function renderGuildAdmin() {
       '</div>' +
       '<div class="card"><h2>📰 月間ハイライト新聞 (/recap)</h2>' +
         '<div class="row" style="margin-bottom:6px">' + recapSummary + '</div>' +
-        '<div class="row">' +
+        '<div class="row" style="margin-bottom:8px">' +
           '<select id="rc-guild" onchange="loadRecapConfigForGuild()">' + guildOpts + '</select>' +
           buildChannelPicker("rc-ch", "配信チャンネル") +
           '<input id="rc-hour" type="number" min="0" max="23" value="9" style="width:68px" title="毎月1日の配信時刻 (0〜23時)" />' +
           '<button type="button" onclick="saveRecapConfigDirect(true)">💾 保存</button>' +
           '<button type="button" class="danger" onclick="saveRecapConfigDirect(false)">OFF</button>' +
+        '</div>' +
+        '<div style="padding-top:8px;border-top:1px solid var(--border)">' +
+          '<div class="row" style="margin-bottom:6px;flex-wrap:wrap">' +
+            '<strong style="font-size:0.84rem">👁️ プレビュー＆手動発行:</strong>' +
+            '<input id="rc-month" type="month" value="' + esc(recapPreviewMonth) + '" onchange="recapPreviewMonth=this.value" />' +
+            '<button type="button" onclick="loadRecapPreviewDirect()">👁️ プレビュー読込</button>' +
+            '<label style="font-size:0.78rem"><input type="checkbox" ' + (recapUseAi ? "checked" : "") + ' onchange="recapUseAi=this.checked" /> 🤖 AIコラム生成</label>' +
+            '<button type="button" onclick="publishRecapDirect()">📰 今すぐ発行</button>' +
+          '</div>' +
+          '<input id="rc-editorial" value="' + esc(recapCustomEditorial) + '" placeholder="見出し・編集後記を手動指定（任意・空なら自動生成／定型文）" style="width:100%;font-size:0.82rem" oninput="recapCustomEditorial=this.value" />' +
+          recapPreviewHtml +
         '</div>' +
       '</div>' +
     '</div>' +

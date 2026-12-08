@@ -28,6 +28,11 @@ import {
   calculatePriceAlertProgress,
   fetchMarketQuote,
 } from "../discord/priceAlert.js";
+import {
+  collectMonthlyRecapData,
+  formatMonthKey as formatRecapMonthKey,
+  formatMonthLabel as formatRecapMonthLabel,
+} from "../discord/recapGenerator.js";
 import type { ActiveTempVcSnapshot } from "../discord/tempVc.js";
 import {
   calculateLevelFromXp,
@@ -305,6 +310,14 @@ export interface DashboardOptions {
     removedStale: number;
     skippedActive: number;
   }>;
+  onPublishRecap?: (input: {
+    guildId: string;
+    guildName: string;
+    channelId: string;
+    monthKey: string;
+    useAi: boolean;
+    customEditorial?: string;
+  }) => Promise<{ messageId: string; monthLabel: string }>;
 }
 
 export interface RunningDashboardServer {
@@ -2109,8 +2122,8 @@ function describeDashboardAuditAction(
   if (pathname === "/api/guild-admin/quote-config") {
     return { category: "サーバー管理", label: "名言クリップしきい値設定" };
   }
-  if (pathname === "/api/guild-admin/recap-config") {
-    return { category: "サーバー管理", label: "月間ハイライト新聞 (/recap) 設定" };
+  if (pathname.startsWith("/api/guild-admin/recap")) {
+    return { category: "サーバー管理", label: "月間ハイライト新聞 (/recap) 設定・発行" };
   }
   if (pathname.startsWith("/api/guild-admin/train-alerts")) {
     return { category: "サーバー管理", label: "電車遅延アラート (/train) 操作" };
@@ -5193,6 +5206,77 @@ export function createDashboardServer(
         return;
       }
 
+      if (
+        method === "GET" &&
+        url.pathname === "/api/guild-admin/recap/preview"
+      ) {
+        const guildId = url.searchParams.get("guildId")?.trim() ?? "";
+        if (!guildId) {
+          sendJson(res, 400, { error: "guildId is required" });
+          return;
+        }
+        const monthParam = url.searchParams.get("month")?.trim();
+        const monthKey = monthParam || formatRecapMonthKey(new Date());
+        if (!/^\d{4}-\d{2}$/.test(monthKey)) {
+          sendJson(res, 400, { error: "month must be YYYY-MM" });
+          return;
+        }
+        const guildName = guildNames[guildId] ?? guildId;
+        const data = collectMonthlyRecapData(guildId, monthKey);
+        const monthLabel = formatRecapMonthLabel(monthKey);
+        const defaultEditorial = `**【見出し】${monthLabel}の振り返りをお届け！**\n今月もたくさんの会話やゲームで盛り上がりました。来月もみんなで楽しい思い出を作っていきましょう！`;
+        sendJson(res, 200, {
+          guildId,
+          guildName,
+          monthKey,
+          monthLabel,
+          defaultEditorial,
+          data,
+        });
+        return;
+      }
+
+      if (
+        method === "POST" &&
+        url.pathname === "/api/guild-admin/recap/publish"
+      ) {
+        const body = (await readJsonBody(req)) as {
+          guildId?: string;
+          channelId?: string;
+          monthKey?: string;
+          useAi?: boolean;
+          customEditorial?: string;
+        };
+        const guildId = body.guildId?.trim() ?? "";
+        const channelId = body.channelId?.trim() ?? "";
+        if (!guildId || !channelId) {
+          sendJson(res, 400, { error: "guildId and channelId are required" });
+          return;
+        }
+        const monthKey = body.monthKey?.trim() || formatRecapMonthKey(new Date());
+        if (!/^\d{4}-\d{2}$/.test(monthKey)) {
+          sendJson(res, 400, { error: "monthKey must be YYYY-MM" });
+          return;
+        }
+        if (!options.onPublishRecap) {
+          sendJson(res, 501, {
+            error: "Manual recap publish is unavailable in this environment",
+          });
+          return;
+        }
+        const guildName = guildNames[guildId] ?? guildId;
+        const result = await options.onPublishRecap({
+          guildId,
+          guildName,
+          channelId,
+          monthKey,
+          useAi: body.useAi !== false,
+          customEditorial: body.customEditorial?.trim() || undefined,
+        });
+        sendJson(res, 200, { ok: true, monthKey, ...result });
+        return;
+      }
+
       if (method === "POST" && url.pathname === "/api/guild-admin/train-alerts") {
         const body = (await readJsonBody(req)) as {
           channelId?: string;
@@ -6031,6 +6115,7 @@ export async function startDashboardServer(
     getActiveTempVcs: options.getActiveTempVcs,
     onDeleteTempVc: options.onDeleteTempVc,
     onCleanupEmptyTempVcs: options.onCleanupEmptyTempVcs,
+    onPublishRecap: options.onPublishRecap,
   });
 
   await new Promise<void>((resolve, reject) => {

@@ -60,7 +60,13 @@ import {
 import { startPriceAlertScheduler } from "./discord/priceAlert.js";
 import { startQuakeAlertScheduler } from "./discord/quakeAlert.js";
 import { awardCommandXp, awardMessageXp } from "./discord/rankSystem.js";
-import { startRecapScheduler } from "./discord/recapGenerator.js";
+import {
+  buildMonthlyRecapEmbed,
+  collectMonthlyRecapData,
+  formatMonthLabel as formatRecapMonthLabel,
+  generateRecapEmbedForGuild,
+  startRecapScheduler,
+} from "./discord/recapGenerator.js";
 import { startReminderScheduler } from "./discord/reminders.js";
 import {
   buildRolePanelComponents,
@@ -579,6 +585,40 @@ client.once(Events.ClientReady, async (readyClient) => {
       onDeleteTempVc: (channelId) =>
         deleteTrackedTempVc(readyClient, channelId),
       onCleanupEmptyTempVcs: () => cleanupEmptyTempVcs(readyClient),
+      onPublishRecap: async ({
+        guildId,
+        guildName,
+        channelId,
+        monthKey,
+        useAi,
+        customEditorial,
+      }) => {
+        const ch = await readyClient.channels.fetch(channelId);
+        if (!ch || !ch.isTextBased() || !("send" in ch)) {
+          throw new Error("配信先チャンネルが見つかりません");
+        }
+        const monthLabel = formatRecapMonthLabel(monthKey);
+        const embed =
+          useAi && !customEditorial
+            ? await runWithUsageUser(
+                {
+                  userId: "dashboard",
+                  userName: "Dashboard",
+                  feature: "/recap",
+                  guildId,
+                  guildName,
+                },
+                () => generateRecapEmbedForGuild(guildId, guildName, monthKey),
+              )
+            : buildMonthlyRecapEmbed(
+                guildName,
+                collectMonthlyRecapData(guildId, monthKey),
+                customEditorial ||
+                  `**【見出し】${monthLabel}の振り返りをお届け！**\n今月もたくさんの会話やゲームで盛り上がりました。来月もみんなで楽しい思い出を作っていきましょう！`,
+              );
+        const sent = await ch.send({ embeds: [embed] });
+        return { messageId: sent.id, monthLabel };
+      },
     })
       .then((running) => {
         dashboardServer = running;

@@ -392,23 +392,76 @@ async function createMonitorEntry() {
   await refreshAll();
 }
 
+function formatAxisTime(ts) {
+  if (!ts) return "";
+  const d = new Date(ts);
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  const ss = String(d.getSeconds()).padStart(2, "0");
+  return hh + ":" + mm + ":" + ss;
+}
+
 function buildSparklineSvg(points, color, unit) {
   if (!points || points.length === 0) return '<div class="muted">データ収集中...</div>';
-  const w = 320, h = 84, pad = 8;
+  const w = 360, h = 136;
+  const padL = 48, padR = 12, padT = 10, padB = 24;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
   const vals = points.map((p) => p.v);
-  const min = Math.min(...vals);
-  const max = Math.max(...vals, min + 1);
-  const coords = vals.map((v, i) => {
-    const x = points.length === 1 ? w / 2 : pad + (i / (points.length - 1)) * (w - pad * 2);
-    const y = h - pad - ((v - min) / (max - min)) * (h - pad * 2);
-    return x.toFixed(1) + "," + y.toFixed(1);
+  const rawMin = Math.min(...vals);
+  const rawMax = Math.max(...vals);
+  const yMin = rawMin === rawMax ? Math.max(0, Math.floor(rawMin - 1)) : Math.floor(rawMin * 10) / 10;
+  const yMax = rawMin === rawMax ? Math.ceil(rawMax + 1) : Math.ceil(rawMax * 10) / 10;
+  const yMid = Number(((yMin + yMax) / 2).toFixed(1));
+  const yRange = Math.max(0.001, yMax - yMin);
+
+  const xy = points.map((p, i) => {
+    const x = points.length === 1 ? padL + plotW / 2 : padL + (i / (points.length - 1)) * plotW;
+    const y = padT + plotH - ((p.v - yMin) / yRange) * plotH;
+    return { x, y, v: p.v, ts: p.ts };
   });
+
+  const yTicks = [
+    { val: yMax, y: padT },
+    { val: yMid, y: padT + plotH / 2 },
+    { val: yMin, y: padT + plotH },
+  ];
+  const gridHtml = yTicks.map((t) =>
+    '<line x1="' + padL + '" y1="' + t.y.toFixed(1) + '" x2="' + (w - padR) + '" y2="' + t.y.toFixed(1) + '" stroke="var(--border)" stroke-width="1" stroke-dasharray="2,3" />' +
+    '<text x="' + (padL - 5) + '" y="' + (t.y + 3).toFixed(1) + '" text-anchor="end" fill="var(--muted)" font-size="9.5">' + t.val + unit.trim() + '</text>'
+  ).join("");
+
+  const xLabels = [];
+  if (points.length === 1) {
+    xLabels.push({ x: padL + plotW / 2, text: formatAxisTime(points[0].ts), anchor: "middle" });
+  } else {
+    const midIdx = Math.floor((points.length - 1) / 2);
+    xLabels.push({ x: padL, text: formatAxisTime(points[0].ts), anchor: "start" });
+    if (points.length >= 3) {
+      xLabels.push({ x: padL + plotW / 2, text: formatAxisTime(points[midIdx].ts), anchor: "middle" });
+    }
+    xLabels.push({ x: w - padR, text: formatAxisTime(points[points.length - 1].ts), anchor: "end" });
+  }
+  const xAxisHtml = xLabels.map((lx) =>
+    '<text x="' + lx.x.toFixed(1) + '" y="' + (h - 6) + '" text-anchor="' + lx.anchor + '" fill="var(--muted)" font-size="9.5">' + esc(lx.text) + '</text>'
+  ).join("");
+
+  const polylinePoints = xy.map((p) => p.x.toFixed(1) + "," + p.y.toFixed(1)).join(" ");
+  const dotsHtml = xy.map((p) =>
+    '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="2.6" fill="' + color + '"><title>' + esc(formatAxisTime(p.ts)) + ' — ' + p.v + unit + '</title></circle>'
+  ).join("");
+
   const latest = vals[vals.length - 1];
   return (
-    '<svg viewBox="0 0 ' + w + ' ' + h + '" style="width:100%;height:84px;display:block">' +
-      '<polyline fill="none" stroke="' + color + '" stroke-width="2" points="' + coords.join(" ") + '" />' +
+    '<svg viewBox="0 0 ' + w + ' ' + h + '" style="width:100%;height:136px;display:block">' +
+      gridHtml +
+      '<line x1="' + padL + '" y1="' + padT + '" x2="' + padL + '" y2="' + (padT + plotH) + '" stroke="var(--border)" stroke-width="1" />' +
+      '<line x1="' + padL + '" y1="' + (padT + plotH) + '" x2="' + (w - padR) + '" y2="' + (padT + plotH) + '" stroke="var(--border)" stroke-width="1" />' +
+      '<polyline fill="none" stroke="' + color + '" stroke-width="2" points="' + polylinePoints + '" />' +
+      dotsHtml +
+      xAxisHtml +
     '</svg>' +
-    '<div class="muted">最新: ' + latest + unit + ' / 最小: ' + min + unit + ' / 最大: ' + max + unit + ' (' + points.length + '点)</div>'
+    '<div class="muted">最新: ' + latest + unit + ' / 最小: ' + rawMin + unit + ' / 最大: ' + rawMax + unit + ' (' + points.length + '点)</div>'
   );
 }
 
@@ -428,9 +481,9 @@ function renderOverview() {
     : o.permissionChecks.map((p) => '<tr><td>' + esc(p.guildName) + '</td><td>' + (p.missing.length === 0 ? '<span class="badge ok">✅ すべて OK</span>' : '<span class="badge open">⚠️ 不足: ' + esc(p.missing.join("・")) + '</span>') + '</td></tr>').join("");
   const env = o.environment || {};
   const mh = o.metricsHistory || [];
-  const rssSvg = buildSparklineSvg(mh.map((p) => ({ v: p.rssMb })), "var(--accent)", " MB");
-  const heapSvg = buildSparklineSvg(mh.map((p) => ({ v: p.heapMb })), "var(--ok)", " MB");
-  const pingSvg = buildSparklineSvg(mh.map((p) => ({ v: p.pingMs })), "var(--warn)", " ms");
+  const rssSvg = buildSparklineSvg(mh.map((p) => ({ v: p.rssMb, ts: p.ts })), "var(--accent)", " MB");
+  const heapSvg = buildSparklineSvg(mh.map((p) => ({ v: p.heapMb, ts: p.ts })), "var(--ok)", " MB");
+  const pingSvg = buildSparklineSvg(mh.map((p) => ({ v: p.pingMs, ts: p.ts })), "var(--warn)", " ms");
   return (
     '<div class="grid">' +
       '<div class="card"><div class="muted">稼働時間</div><div class="kpi">' + Math.floor(o.uptimeSec / 60) + ' 分</div></div>' +

@@ -1127,6 +1127,57 @@ async function removeBirthdayDirect(guildId, userId) {
   await refreshAll();
 }
 
+function exportGuildConfigDirect() {
+  const guildId = document.getElementById("gexp-guild")?.value?.trim() || "";
+  if (!guildId) { alert("エクスポートするサーバーを選択してください"); return; }
+  location.href = withToken("/api/guild-admin/export?guildId=" + encodeURIComponent(guildId));
+}
+
+async function importGuildConfigFile(inputEl) {
+  const file = inputEl?.files?.[0];
+  if (!file) return;
+  const targetGuildId = document.getElementById("gimp-guild")?.value?.trim() || "";
+  if (!targetGuildId) {
+    alert("インポート先のサーバーを選択してください");
+    inputEl.value = "";
+    return;
+  }
+  const targetMemoryChannelId = document.getElementById("gimp-mem-ch")?.value?.trim() || "";
+  try {
+    const parsed = JSON.parse(await file.text());
+    if (!parsed || typeof parsed !== "object") {
+      throw new Error("不正な JSON 形式です");
+    }
+    const srcLabel = parsed.sourceGuildName || parsed.sourceGuildId || file.name;
+    if (!confirm("「" + srcLabel + "」の設定をサーバーへインポート（上書き・追加）しますか？")) {
+      inputEl.value = "";
+      return;
+    }
+    const res = await api("/api/guild-admin/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        targetGuildId,
+        targetMemoryChannelId: targetMemoryChannelId || null,
+        config: parsed,
+      }),
+    });
+    const a = res.applied || {};
+    alert(
+      "📦 インポート完了！\\n" +
+      "• Guard: " + (a.adminGuard ? "反映" : "-") +
+      " / AutoMod: " + (a.autoMod ? "反映" : "-") +
+      " / Welcome: " + (a.welcome ? "反映" : "-") + "\\n" +
+      "• 誕生日: " + (a.birthdays || 0) + "件 / ランク報酬: " + (a.rankConfig ? "反映" : "-") + " / 記憶メモ: " + (a.memories || 0) + "件"
+    );
+    await refreshAll();
+  } catch (err) {
+    alert("サーバー設定インポートエラー: " + (err instanceof Error ? err.message : String(err)));
+  } finally {
+    inputEl.value = "";
+  }
+}
+
 async function createCountdownDirect() {
   const channelId = document.getElementById("cd-ch")?.value?.trim() || "";
   const title = document.getElementById("cd-title")?.value?.trim() || "";
@@ -3039,6 +3090,19 @@ function renderGuildAdmin() {
       '<table><thead><tr><th>サーバー</th><th>充足</th><th>Guard</th><th>AutoMod</th><th>Audit</th><th>Welcome</th><th>Ticket</th><th>TempVC</th></tr></thead><tbody>' + gRows + '</tbody></table>' +
       pendingMatrixBar +
     '</div>' +
+    '<div class="card"><h2>📦 サーバー設定エクスポート／インポート（別サーバーへ複製）</h2>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        '<strong>書き出し:</strong><select id="gexp-guild">' + guildOpts + '</select>' +
+        '<button type="button" onclick="exportGuildConfigDirect()">📥 JSON エクスポート</button>' +
+      '</div>' +
+      '<div class="row">' +
+        '<strong>複製先:</strong><select id="gimp-guild">' + guildOpts + '</select>' +
+        '<span class="muted">記憶メモ移行先 (任意):</span>' + buildChannelPicker("gimp-mem-ch", "元チャンネルそのまま") +
+        '<button type="button" onclick="document.getElementById(\\'gimp-file\\').click()">📤 JSON を選択してインポート</button>' +
+        '<input id="gimp-file" type="file" accept=".json,application/json" style="display:none" onchange="importGuildConfigFile(this)" />' +
+      '</div>' +
+      '<div class="muted" style="margin-top:6px;font-size:0.78rem">対象: 管理者ガード・AutoMod・Welcome・誕生日＆お祝い設定・ランク報酬・チャンネル記憶メモ</div>' +
+    '</div>' +
     '<div class="grid-2">' +
       '<div class="card"><h2>🤖 AutoMod 直接編集</h2>' +
         '<div class="row" style="margin-bottom:8px"><select id="am-guild">' + guildOpts + '</select><label><input id="am-inv" type="checkbox" checked /> 招待URL拒否</label><label><input id="am-spam" type="checkbox" checked /> 連投検知</label><label><input id="am-del" type="checkbox" checked /> 自動削除</label></div>' +
@@ -3387,6 +3451,7 @@ function buildCommandPaletteItems() {
     { cat: "機能ジャンプ", title: "🎭 ロールパネルビルダー", keywords: "rolepanel ロール パネル", run: () => showTab("guildadmin") },
     { cat: "機能ジャンプ", title: "📌 固定メッセージ (/sticky) ビルダー", keywords: "sticky 固定 メッセージ", run: () => showTab("ai") },
     { cat: "機能ジャンプ", title: "🔎 メンバー横断プロフィール検索", keywords: "member profile user メンバー 検索 プロフィール", run: () => showTab("community") },
+    { cat: "機能ジャンプ", title: "📦 サーバー設定エクスポート／インポート", keywords: "guild export import clone 複製 引っ越し JSON", run: () => showTab("guildadmin") },
   ];
 
   const guilds = state.guildadmin?.guilds || [];

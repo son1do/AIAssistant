@@ -1136,6 +1136,53 @@ describe("local web dashboard", () => {
       );
       assert.equal(bdcOffRes.status, 200);
 
+      // サーバー設定 JSON エクスポート → 別サーバーへ複製インポート
+      const expRes = await fetch(
+        `${running.url}/api/guild-admin/export?guildId=${encodeURIComponent(guildId)}`,
+        { headers: authHeaders },
+      );
+      assert.equal(expRes.status, 200);
+      const exported = (await expRes.json()) as {
+        version: number;
+        sourceGuildId: string;
+        birthdays: Array<{ userId: string }>;
+      };
+      assert.equal(exported.version, 1);
+      assert.equal(exported.sourceGuildId, guildId);
+      assert.ok(exported.birthdays.some((b) => b.userId === "u-bday"));
+
+      const cloneGuildId = `g-clone-${Date.now()}`;
+      const impRes = await fetch(`${running.url}/api/guild-admin/import`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          targetGuildId: cloneGuildId,
+          targetMemoryChannelId: "ch-clone-mem",
+          config: {
+            ...exported,
+            adminGuard: true,
+            autoMod: { blockInvites: true, blockSpam: true, spamMaxMessages: 6, spamWindowSec: 10, deleteOffending: true },
+            memoriesByChannel: {
+              "ch-src": [{ text: "複製テスト用メモ", addedBy: "tester" }],
+            },
+          },
+        }),
+      });
+      assert.equal(impRes.status, 200);
+      const impJson = (await impRes.json()) as {
+        ok: boolean;
+        applied: { adminGuard: boolean; autoMod: boolean; birthdays: number; memories: number };
+      };
+      assert.equal(impJson.ok, true);
+      assert.equal(impJson.applied.adminGuard, true);
+      assert.equal(impJson.applied.autoMod, true);
+      assert.ok(impJson.applied.birthdays >= 1);
+      assert.equal(impJson.applied.memories, 1);
+      await fetch(
+        `${running.url}/api/guild-admin/birthdays/${encodeURIComponent(cloneGuildId)}/u-bday`,
+        { method: "DELETE", headers: authHeaders },
+      );
+
       const bdDelRes = await fetch(
         `${running.url}/api/guild-admin/birthdays/${encodeURIComponent(guildId)}/u-bday`,
         { method: "DELETE", headers: authHeaders },

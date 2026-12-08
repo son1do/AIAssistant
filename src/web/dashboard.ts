@@ -48,6 +48,7 @@ import {
 import {
   addChannelMemory,
   addGuildCoins,
+  addReminder,
   clearHistory,
   clearUsageBudgetConfig,
   flushPersistStateSync,
@@ -127,6 +128,7 @@ import {
   saveWatchSubscription,
   setBotPresenceConfig,
   setChannelCustomPersona,
+  setChannelDigest,
   setChannelModel,
   setChannelPersonaPreset,
   setChannelQuakeAlert,
@@ -1925,6 +1927,75 @@ export function createDashboardServer(
 
       if (method === "GET" && url.pathname === "/api/tasks") {
         sendJson(res, 200, buildTasksResponse());
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/tasks/reminders") {
+        const body = (await readJsonBody(req)) as {
+          channelId?: string;
+          message?: string;
+          remindAt?: string | number;
+          repeat?: string;
+        };
+        const channelId = body.channelId?.trim();
+        const message = body.message?.trim();
+        const ts =
+          typeof body.remindAt === "number"
+            ? body.remindAt
+            : Date.parse(String(body.remindAt ?? ""));
+        if (!channelId || !message || !Number.isFinite(ts) || ts <= Date.now()) {
+          sendJson(res, 400, {
+            error: "channelId, message, and future remindAt are required",
+          });
+          return;
+        }
+        const repeat =
+          body.repeat === "daily" ||
+          body.repeat === "weekly" ||
+          body.repeat === "monthly"
+            ? body.repeat
+            : undefined;
+        const id = crypto.randomBytes(4).toString("hex");
+        addReminder({
+          id,
+          channelId,
+          userId: "dashboard",
+          message: message.slice(0, 500),
+          remindAt: ts,
+          repeat,
+          repeatDayOfMonth:
+            repeat === "monthly" ? new Date(ts).getDate() : undefined,
+        });
+        sendJson(res, 200, { ok: true, id, remindAt: ts, repeat: repeat ?? null });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/tasks/digests") {
+        const body = (await readJsonBody(req)) as {
+          channelId?: string;
+          time?: string;
+          topic?: string;
+        };
+        const channelId = body.channelId?.trim();
+        const time = body.time?.trim();
+        const topic = body.topic?.trim();
+        if (
+          !channelId ||
+          !time ||
+          !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time) ||
+          !topic
+        ) {
+          sendJson(res, 400, {
+            error: "channelId, valid time (HH:MM), and topic are required",
+          });
+          return;
+        }
+        setChannelDigest({
+          channelId,
+          time,
+          topic: topic.slice(0, 200),
+        });
+        sendJson(res, 200, { ok: true, channelId, time, topic: topic.slice(0, 200) });
         return;
       }
 

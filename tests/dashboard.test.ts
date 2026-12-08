@@ -522,6 +522,42 @@ describe("local web dashboard", () => {
       );
       assert.equal(unmuteRes.status, 200);
 
+      // 8b) リマインダー＆デイリーダイジェスト新規作成＆削除
+      const remRes = await fetch(`${running.url}/api/tasks/reminders`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          channelId: "ch-general",
+          message: "定例ミーティング開始",
+          remindAt: new Date(Date.now() + 3_600_000).toISOString(),
+          repeat: "weekly",
+        }),
+      });
+      assert.equal(remRes.status, 200);
+      const remCreated = (await remRes.json()) as { id: string; repeat: string };
+      assert.equal(remCreated.repeat, "weekly");
+      const remDelRes = await fetch(
+        `${running.url}/api/tasks/reminder/${encodeURIComponent(remCreated.id)}`,
+        { method: "DELETE", headers: authHeaders },
+      );
+      assert.equal(remDelRes.status, 200);
+
+      const digRes = await fetch(`${running.url}/api/tasks/digests`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          channelId: "ch-general",
+          time: "07:30",
+          topic: "AI最新ニュース",
+        }),
+      });
+      assert.equal(digRes.status, 200);
+      const digDelRes = await fetch(
+        `${running.url}/api/tasks/digest/ch-general`,
+        { method: "DELETE", headers: authHeaders },
+      );
+      assert.equal(digDelRes.status, 200);
+
       // 9) ログビューア API
       const logsRes = await fetch(`${running.url}/api/logs?level=ALL&lines=20`, {
         headers: authHeaders,

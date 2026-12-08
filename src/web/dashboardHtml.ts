@@ -367,6 +367,58 @@ async function removeTask(kind, id) {
   await refreshAll();
 }
 
+async function createReminderDirect() {
+  const channelId = document.getElementById("rem-ch")?.value?.trim() || "";
+  const message = document.getElementById("rem-msg")?.value?.trim() || "";
+  const remindAtRaw = document.getElementById("rem-at")?.value?.trim() || "";
+  const repeat = document.getElementById("rem-repeat")?.value || "";
+  if (!channelId || !message || !remindAtRaw) {
+    alert("通知先チャンネル・内容・通知日時を入力してください");
+    return;
+  }
+  try {
+    await api("/api/tasks/reminders", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        channelId,
+        message,
+        remindAt: new Date(remindAtRaw).toISOString(),
+        repeat: repeat || undefined,
+      }),
+    });
+    ["rem-msg", "rem-at"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.value = "";
+    });
+    await refreshAll();
+  } catch (err) {
+    alert("リマインダー登録エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function saveDigestDirect() {
+  const channelId = document.getElementById("dig-ch")?.value?.trim() || "";
+  const time = document.getElementById("dig-time")?.value?.trim() || "";
+  const topic = document.getElementById("dig-topic")?.value?.trim() || "";
+  if (!channelId || !time || !topic) {
+    alert("通知先チャンネル・配信時刻・テーマを入力してください");
+    return;
+  }
+  try {
+    await api("/api/tasks/digests", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ channelId, time, topic }),
+    });
+    const topicEl = document.getElementById("dig-topic");
+    if (topicEl) topicEl.value = "";
+    await refreshAll();
+  } catch (err) {
+    alert("ダイジェスト登録エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
 async function addMemory() {
   const channelId = document.getElementById("mem-ch").value.trim();
   const text = document.getElementById("mem-text").value.trim();
@@ -1579,13 +1631,13 @@ function renderTasks() {
   const t = state.tasks;
   const remRows = t.reminders.length === 0
     ? '<tr><td colspan="4" class="muted">登録なし</td></tr>'
-    : t.reminders.map((r) => '<tr><td>' + esc(r.message) + '</td><td class="muted">' + new Date(r.fireAt).toLocaleString() + (r.repeatLabel ? ' (' + esc(r.repeatLabel) + ')' : '') + '</td><td class="muted">' + esc(r.channelId) + '</td><td><button class="danger" onclick="removeTask(\\'reminder\\',\\'' + esc(r.id) + '\\')">削除</button></td></tr>').join("");
+    : t.reminders.map((r) => '<tr><td>' + esc(r.message) + '</td><td class="muted">' + new Date(r.fireAt).toLocaleString() + (r.repeatLabel ? ' (' + esc(r.repeatLabel) + ')' : '') + '</td><td class="muted">' + esc(getChannelLabel(r.channelId)) + '</td><td><button class="danger" onclick="removeTask(\\'reminder\\',\\'' + esc(r.id) + '\\')">削除</button></td></tr>').join("");
   const digRows = t.digests.length === 0
     ? '<tr><td colspan="4" class="muted">登録なし</td></tr>'
-    : t.digests.map((d) => '<tr><td>' + esc(d.time) + ' / ' + esc(d.topic) + '</td><td class="muted">' + esc(d.location || "-") + '</td><td class="muted">' + esc(d.channelId) + '</td><td><button class="danger" onclick="removeTask(\\'digest\\',\\'' + esc(d.channelId) + '\\')">解除</button></td></tr>').join("");
+    : t.digests.map((d) => '<tr><td>' + esc(d.time) + ' / ' + esc(d.topic) + '</td><td class="muted">' + esc(d.location || "-") + '</td><td class="muted">' + esc(getChannelLabel(d.channelId)) + '</td><td><button class="danger" onclick="removeTask(\\'digest\\',\\'' + esc(d.channelId) + '\\')">解除</button></td></tr>').join("");
   const muteRows = t.mutedChannels.length === 0
     ? '<tr><td colspan="2" class="muted">ミュート中のチャンネルはありません</td></tr>'
-    : t.mutedChannels.map((ch) => '<tr><td><code>' + esc(ch) + '</code></td><td><button class="danger" onclick="removeTask(\\'mute\\',\\'' + esc(ch) + '\\')">ミュート解除</button></td></tr>').join("");
+    : t.mutedChannels.map((ch) => '<tr><td>' + esc(getChannelLabel(ch)) + ' <span class="muted">(' + esc(ch) + ')</span></td><td><button class="danger" onclick="removeTask(\\'mute\\',\\'' + esc(ch) + '\\')">ミュート解除</button></td></tr>').join("");
 
   const schedList = t.scheduledAnnouncements || [];
   const schedRows = schedList.length === 0
@@ -1594,9 +1646,26 @@ function renderTasks() {
 
   return (
     '<div class="card"><h2>📢 予約投稿 (' + schedList.length + '件)</h2><table><thead><tr><th>内容</th><th>送信予定</th><th>チャンネル</th><th>操作</th></tr></thead><tbody>' + schedRows + '</tbody></table></div>' +
-    '<div class="card"><h2>⏰ リマインダー (' + t.reminders.length + '件)</h2><table><thead><tr><th>内容</th><th>通知予定</th><th>チャンネル</th><th>操作</th></tr></thead><tbody>' + remRows + '</tbody></table></div>' +
-    '<div class="card"><h2>🗞️ デイリーダイジェスト (' + t.digests.length + '件)</h2><table><thead><tr><th>時刻・テーマ</th><th>地域</th><th>チャンネル</th><th>操作</th></tr></thead><tbody>' + digRows + '</tbody></table></div>' +
-    '<div class="card"><h2>🔕 ミュート中チャンネル (' + t.mutedChannels.length + '件)</h2><table><thead><tr><th>チャンネルID</th><th>操作</th></tr></thead><tbody>' + muteRows + '</tbody></table></div>'
+    '<div class="card"><h2>⏰ リマインダー (' + t.reminders.length + '件)</h2>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        buildChannelPicker("rem-ch", "通知先チャンネル") +
+        '<input id="rem-msg" placeholder="リマインド内容" style="flex:1;min-width:180px" />' +
+        '<input id="rem-at" type="datetime-local" title="通知日時" />' +
+        '<select id="rem-repeat"><option value="">1回のみ</option><option value="daily">毎日</option><option value="weekly">毎週</option><option value="monthly">毎月</option></select>' +
+        '<button onclick="createReminderDirect()">＋ 追加</button>' +
+      '</div>' +
+      '<table><thead><tr><th>内容</th><th>通知予定</th><th>チャンネル</th><th>操作</th></tr></thead><tbody>' + remRows + '</tbody></table>' +
+    '</div>' +
+    '<div class="card"><h2>🗞️ デイリーダイジェスト (' + t.digests.length + '件)</h2>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        buildChannelPicker("dig-ch", "配信先チャンネル") +
+        '<input id="dig-time" type="time" value="07:30" title="毎朝の配信時刻" />' +
+        '<input id="dig-topic" placeholder="配信テーマ（例: AI・テックニュース＆今日の天気）" style="flex:1;min-width:220px" />' +
+        '<button onclick="saveDigestDirect()">💾 登録／更新</button>' +
+      '</div>' +
+      '<table><thead><tr><th>時刻・テーマ</th><th>最終送信</th><th>チャンネル</th><th>操作</th></tr></thead><tbody>' + digRows + '</tbody></table>' +
+    '</div>' +
+    '<div class="card"><h2>🔕 ミュート中チャンネル (' + t.mutedChannels.length + '件)</h2><table><thead><tr><th>チャンネル</th><th>操作</th></tr></thead><tbody>' + muteRows + '</tbody></table></div>'
   );
 }
 
@@ -2052,7 +2121,7 @@ refreshAll();
 let sseConnected = false;
 let pendingRefreshAfterEdit = false;
 
-const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "bd-uid", "bd-name", "bd-m", "bd-d", "cd-title", "cd-date", "cd-hour", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
+const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "bd-uid", "bd-name", "bd-m", "bd-d", "cd-title", "cd-date", "cd-hour", "rem-msg", "rem-at", "dig-time", "dig-topic", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
 
 function isEditingInput(el) {
   if (!el || !el.id) return false;

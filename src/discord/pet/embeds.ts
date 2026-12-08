@@ -260,8 +260,12 @@ export async function replyOrUpdatePetPanel(
   pet: GuildPetState,
   notice?: string,
   effect?: PetEffectKind,
+  customComponents?: ActionRowBuilder<ButtonBuilder>[],
 ): Promise<{ updatedExisting: boolean; pet: GuildPetState }> {
-  const payload = buildPetMessagePayload(pet, notice, effect);
+  const basePayload = buildPetMessagePayload(pet, notice, effect);
+  const payload = customComponents
+    ? { ...basePayload, components: customComponents }
+    : basePayload;
 
   if (pet.panelChannelId && pet.panelMessageId) {
     try {

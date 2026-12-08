@@ -604,12 +604,13 @@ export const petCommand: SlashCommand = {
         mode === "treasure"
           ? `🎁 **${decayed.name}** が 3 つの宝箱を隠したよ！大当たりの宝箱を当ててみよう！（1分クールダウン）`
           : `🎲 **${decayed.name}** とじゃんけん勝負！出す手を下のボタンから選んでね！（1分クールダウン）`;
-      const payload = buildPetMessagePayload(decayed, promptMsg);
-      await interaction.reply({
-        embeds: payload.embeds,
-        files: payload.files,
-        components: buildPetGameComponents(mode, interaction.user.id),
-      });
+      await replyOrUpdatePetPanel(
+        interaction,
+        decayed,
+        promptMsg,
+        undefined,
+        buildPetGameComponents(mode, interaction.user.id),
+      );
       return;
     }
 

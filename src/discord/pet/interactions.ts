@@ -230,14 +230,19 @@ export async function handlePetButton(
       return true;
     }
     const decayed = applyPetDecay(current);
-    setGuildPet(decayed);
-    const payload = buildPetMessagePayload(
+    const tracked = rememberPetPanelMessage(
       decayed,
-      `🎲 **${decayed.name}** とじゃんけん勝負！出す手を下のボタンから選んでね！（宝探しは \`/pet game mode:treasure\`）`,
+      interaction.channelId,
+      interaction.message.id,
     );
-    await interaction.reply({
+    const payload = buildPetMessagePayload(
+      tracked,
+      `🎲 **${tracked.name}** とじゃんけん勝負！出す手を下のボタンから選んでね！（宝探しは \`/pet game mode:treasure\`）`,
+    );
+    await interaction.update({
       embeds: payload.embeds,
       files: payload.files,
+      attachments: [],
       components: buildPetGameComponents("rps", interaction.user.id),
     });
     return true;

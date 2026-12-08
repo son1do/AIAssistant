@@ -1454,4 +1454,37 @@ describe("petManager", () => {
       removeGuildPet(guildId);
     }
   });
+
+  it("pet:game ボタン押下時は新規投稿せず既存パネルを interaction.update() でインプレース更新する", async () => {
+    const guildId = `g-pet-game-inplace-${Date.now()}`;
+    const baseNow = Date.now();
+    const pet = createInitialGuildPet(guildId, "cat", "ミケ", baseNow);
+    setGuildPet(pet);
+    try {
+      let replied = 0;
+      let updatedPayload: Record<string, unknown> | null = null;
+      const handled = await handlePetButton({
+        customId: "pet:game",
+        guildId,
+        channelId: "ch-game",
+        message: { id: "msg-game-panel" },
+        user: { id: "u1", displayName: "Alice", username: "alice" },
+        member: { displayName: "Alice" },
+        reply: async () => {
+          replied += 1;
+        },
+        update: async (p: Record<string, unknown>) => {
+          updatedPayload = p;
+        },
+      } as unknown as Parameters<typeof handlePetButton>[0]);
+
+      assert.equal(handled, true);
+      assert.equal(replied, 0);
+      assert.ok(updatedPayload);
+      assert.ok(Array.isArray((updatedPayload as { components?: unknown[] }).components));
+      assert.equal(getGuildPet(guildId)?.panelMessageId, "msg-game-panel");
+    } finally {
+      removeGuildPet(guildId);
+    }
+  });
 });

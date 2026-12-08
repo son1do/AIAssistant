@@ -2,6 +2,7 @@ import { ThinkingLevel } from "@google/genai";
 import {
   ChannelType,
   Client,
+  EmbedBuilder,
   Events,
   GatewayIntentBits,
   MessageFlags,
@@ -520,6 +521,51 @@ client.once(Events.ClientReady, async (readyClient) => {
           embeds,
         });
         return { messageId: sent.id, embedCount: embeds.length };
+      },
+      onRemindEvent: async ({
+        event,
+        message,
+        mentionJoined,
+        mentionMaybe,
+      }) => {
+        const ch = await readyClient.channels.fetch(event.channelId);
+        if (!ch || !ch.isTextBased() || !("send" in ch)) {
+          throw new Error("イベントの投稿先チャンネルが見つかりません");
+        }
+        const mentions: string[] = [];
+        for (const [uid, rec] of Object.entries(event.rsvps)) {
+          if (mentionJoined && rec.status === "join") mentions.push(`<@${uid}>`);
+          if (mentionMaybe && rec.status === "maybe") mentions.push(`<@${uid}>`);
+        }
+        const unix = Math.floor(event.eventAt / 1000);
+        const joinedNames = Object.values(event.rsvps)
+          .filter((r) => r.status === "join")
+          .map((r) => r.name);
+        const embed = new EmbedBuilder()
+          .setColor(0x5865f2)
+          .setTitle(`📣 イベントお知らせ: ${event.title}`)
+          .setDescription(
+            message?.trim() ||
+              `開催日時が近づいています！ご参加お待ちしています。`,
+          )
+          .addFields(
+            { name: "🕒 開催日時", value: `<t:${unix}:F>（<t:${unix}:R>）`, inline: true },
+            {
+              name: "👥 参加予定",
+              value:
+                joinedNames.length > 0
+                  ? `${joinedNames.length}人（${joinedNames.slice(0, 15).join(" / ")}）`
+                  : "まだなし",
+              inline: true,
+            },
+          )
+          .setFooter({ text: "イベントリマインド (ダッシュボードより送信)" })
+          .setTimestamp();
+        const sent = await ch.send({
+          content: mentions.length > 0 ? mentions.join(" ") : undefined,
+          embeds: [embed],
+        });
+        return { messageId: sent.id, mentionedCount: mentions.length };
       },
     })
       .then((running) => {

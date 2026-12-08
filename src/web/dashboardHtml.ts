@@ -216,6 +216,7 @@ let editingMemKey = "";
 let copyingMemKey = "";
 let matrixOnlyIncomplete = false;
 let schedulePollOnlyOpen = false;
+let expandedEventId = "";
 let matrixPendingEnable = null;
 const rolePanelDraft = {
   channelId: "",
@@ -1054,6 +1055,24 @@ async function removeEventDirect(id) {
   if (!confirm("このイベントを削除しますか？")) return;
   await api("/api/guild-admin/events/" + encodeURIComponent(id), { method: "DELETE" });
   await refreshAll();
+}
+
+async function sendEventRemindDirect(id) {
+  const message = document.getElementById("ev-rem-msg")?.value?.trim() || "";
+  const mentionJoined = Boolean(document.getElementById("ev-rem-join")?.checked);
+  const mentionMaybe = Boolean(document.getElementById("ev-rem-maybe")?.checked);
+  try {
+    const res = await api("/api/guild-admin/events/" + encodeURIComponent(id) + "/remind", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message, mentionJoined, mentionMaybe }),
+    });
+    const inp = document.getElementById("ev-rem-msg");
+    if (inp) inp.value = "";
+    alert("📣 イベント告知を送信しました！（メンション対象: " + (res.mentionedCount || 0) + "人）");
+  } catch (err) {
+    alert("イベント告知送信エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
 }
 
 async function toggleSchedulePollCloseDirect(id) {
@@ -3187,16 +3206,38 @@ function renderGuildAdmin() {
     : g.quotes.slice(0, 30).map((q) => '<tr><td>' + esc(q.authorName) + '<div class="muted">' + esc(q.guildName) + '</div></td><td>' + esc(q.content) + '</td><td>⭐' + q.stars + '</td><td><button class="danger" onclick="removeQuote(\\'' + esc(q.scopeId) + '\\',\\'' + esc(q.id) + '\\')">削除</button></td></tr>').join("");
   const evRows = g.events.length === 0
     ? '<tr><td colspan="5" class="muted">登録イベントなし</td></tr>'
-    : g.events.map((e) => '<tr>' +
-        '<td><strong>' + esc(e.title) + '</strong>' + (e.description ? '<div class="muted">' + esc(e.description.slice(0, 80)) + '</div>' : '') + '</td>' +
-        '<td>' + esc(e.guildName) + '<div class="muted">' + esc(getChannelLabel(e.channelId)) + '</div></td>' +
-        '<td style="white-space:nowrap">' + new Date(e.startsAt).toLocaleString() + '</td>' +
-        '<td>参加 ' + e.goingCount + '人' + (e.capacity ? '/' + e.capacity : '') + ' ' + (e.closed ? '<span class="badge open">締切</span>' : '<span class="badge ok">募集中</span>') + '</td>' +
-        '<td><div class="row">' +
-          '<button onclick="toggleEventClosed(\\'' + esc(e.id) + '\\',' + (!e.closed) + ')">' + (e.closed ? "🔓 再開" : "🔒 締切") + '</button>' +
-          '<button class="danger" onclick="removeEventDirect(\\'' + esc(e.id) + '\\')">削除</button>' +
-        '</div></td>' +
-      '</tr>').join("");
+    : g.events.map((e) => {
+        const mainRow =
+          '<tr>' +
+            '<td><strong>' + esc(e.title) + '</strong>' + (e.description ? '<div class="muted">' + esc(e.description.slice(0, 80)) + '</div>' : '') + '</td>' +
+            '<td>' + esc(e.guildName) + '<div class="muted">' + esc(getChannelLabel(e.channelId)) + '</div></td>' +
+            '<td style="white-space:nowrap">' + new Date(e.startsAt).toLocaleString() + '</td>' +
+            '<td>🟢 ' + e.goingCount + (e.capacity ? '/' + e.capacity : '') + ' / 🟡 ' + (e.maybeCount || 0) + ' / 🔴 ' + (e.declinedCount || 0) + ' ' + (e.closed ? '<span class="badge open">締切</span>' : '<span class="badge ok">募集中</span>') + '</td>' +
+            '<td><div class="row">' +
+              '<button type="button" class="' + (expandedEventId === e.id ? 'active' : '') + '" onclick="expandedEventId=expandedEventId===\\'' + esc(e.id) + '\\'?\\'\\':\\'' + esc(e.id) + '\\';render()">👥 詳細・告知</button>' +
+              '<button onclick="toggleEventClosed(\\'' + esc(e.id) + '\\',' + (!e.closed) + ')">' + (e.closed ? "🔓 再開" : "🔒 締切") + '</button>' +
+              '<button class="danger" onclick="removeEventDirect(\\'' + esc(e.id) + '\\')">削除</button>' +
+            '</div></td>' +
+          '</tr>';
+        if (expandedEventId !== e.id) return mainRow;
+        const r = e.rsvps || { joined: [], maybe: [], declined: [] };
+        const fmtList = (arr) => arr.length === 0 ? '<span class="muted">なし</span>' : arr.map((u) => '<span class="badge">' + esc(u.name) + '</span>').join(" ");
+        const detailRow =
+          '<tr style="background:var(--card2)"><td colspan="5">' +
+            '<div class="grid" style="margin-bottom:8px">' +
+              '<div class="card" style="margin-bottom:0"><strong>🟢 参加 (' + r.joined.length + '人)</strong><div class="row" style="margin-top:6px">' + fmtList(r.joined) + '</div></div>' +
+              '<div class="card" style="margin-bottom:0"><strong>🟡 保留 (' + r.maybe.length + '人)</strong><div class="row" style="margin-top:6px">' + fmtList(r.maybe) + '</div></div>' +
+              '<div class="card" style="margin-bottom:0"><strong>🔴 不参加 (' + r.declined.length + '人)</strong><div class="row" style="margin-top:6px">' + fmtList(r.declined) + '</div></div>' +
+            '</div>' +
+            '<div class="row">' +
+              '<input id="ev-rem-msg" style="flex:1;min-width:220px" placeholder="告知・連絡メッセージ (空欄=標準リマインド文)" />' +
+              '<label><input id="ev-rem-join" type="checkbox" checked /> 参加者をメンション</label>' +
+              '<label><input id="ev-rem-maybe" type="checkbox" /> 保留者もメンション</label>' +
+              '<button type="button" onclick="sendEventRemindDirect(\\'' + esc(e.id) + '\\')">📣 告知を送信</button>' +
+            '</div>' +
+          '</td></tr>';
+        return mainRow + detailRow;
+      }).join("");
   const bdRows = g.birthdays.length === 0
     ? '<tr><td colspan="6" class="muted">登録なし</td></tr>'
     : g.birthdays.map((b) => '<tr>' +
@@ -3636,7 +3677,7 @@ refreshAll();
 let sseConnected = false;
 let pendingRefreshAfterEdit = false;
 
-const EDIT_INPUT_IDS = new Set(["budget-input", "cmd-palette-input", "member-search-input", "ogiri-hof-search", "ov-gemini-reason", "us-gemini-reason", "mem-ch", "mem-text", "mem-search", "mem-edit-text", "mem-copy-ch", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "audit-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "bd-uid", "bd-name", "bd-m", "bd-d", "bd-note", "bdc-hour", "qc-threshold", "rc-hour", "tr-line", "cd-title", "cd-date", "cd-hour", "rem-msg", "rem-at", "dig-time", "dig-topic", "sched-edit-at", "sched-edit-content", "sched-edit-title", "sched-edit-desc", "rp-title", "rp-desc", "rp-label", "vp-title", "vp-desc", "tvc-lobby", "tvc-tpl", "tvc-limit", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-model-a", "pg-model-b", "pg-tpl-name", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
+const EDIT_INPUT_IDS = new Set(["budget-input", "cmd-palette-input", "member-search-input", "ogiri-hof-search", "ov-gemini-reason", "us-gemini-reason", "mem-ch", "mem-text", "mem-search", "mem-edit-text", "mem-copy-ch", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "audit-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "ev-rem-msg", "bd-uid", "bd-name", "bd-m", "bd-d", "bd-note", "bdc-hour", "qc-threshold", "rc-hour", "tr-line", "cd-title", "cd-date", "cd-hour", "rem-msg", "rem-at", "dig-time", "dig-topic", "sched-edit-at", "sched-edit-content", "sched-edit-title", "sched-edit-desc", "rp-title", "rp-desc", "rp-label", "vp-title", "vp-desc", "tvc-lobby", "tvc-tpl", "tvc-limit", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-model-a", "pg-model-b", "pg-tpl-name", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
 
 function isEditingInput(el) {
   if (!el || !el.id) return false;

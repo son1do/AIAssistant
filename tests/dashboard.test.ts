@@ -101,6 +101,12 @@ describe("local web dashboard", () => {
       welcomeMessage?: string;
       sendLeave: boolean;
     }> = [];
+    const eventReminds: Array<{
+      eventId: string;
+      message?: string;
+      mentionJoined: boolean;
+      mentionMaybe: boolean;
+    }> = [];
     saveHistory("ch-hist-dash", [], "hi", [], "hello");
 
     clearActivityFeedForTest();
@@ -206,6 +212,15 @@ describe("local web dashboard", () => {
       onTestWelcome: async ({ channelId, welcomeMessage, sendLeave }) => {
         welcomeTests.push({ channelId, welcomeMessage, sendLeave });
         return { messageId: "msg-wel-001", embedCount: sendLeave ? 2 : 1 };
+      },
+      onRemindEvent: async ({ event, message, mentionJoined, mentionMaybe }) => {
+        eventReminds.push({
+          eventId: event.id,
+          message,
+          mentionJoined,
+          mentionMaybe,
+        });
+        return { messageId: "msg-evrem-001", mentionedCount: 2 };
       },
     });
 
@@ -1058,6 +1073,32 @@ describe("local web dashboard", () => {
       );
       assert.equal(evToggleRes.status, 200);
       assert.equal(((await evToggleRes.json()) as { closed: boolean }).closed, true);
+      const evRemRes = await fetch(
+        `${running.url}/api/guild-admin/events/${encodeURIComponent(evCreated.id)}/remind`,
+        {
+          method: "POST",
+          headers: { ...authHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            message: "まもなく開始します！",
+            mentionJoined: true,
+            mentionMaybe: true,
+          }),
+        },
+      );
+      assert.equal(evRemRes.status, 200);
+      assert.equal(eventReminds.length, 1);
+      assert.equal(eventReminds[0]?.eventId, evCreated.id);
+      assert.equal(eventReminds[0]?.mentionMaybe, true);
+      const gaWithEv = (await (
+        await fetch(`${running.url}/api/guild-admin`, { headers: authHeaders })
+      ).json()) as {
+        events: Array<{
+          id: string;
+          rsvps: { joined: unknown[]; maybe: unknown[]; declined: unknown[] };
+        }>;
+      };
+      const foundEv = gaWithEv.events.find((e) => e.id === evCreated.id);
+      assert.ok(foundEv && Array.isArray(foundEv.rsvps.joined));
       const evDelRes = await fetch(
         `${running.url}/api/guild-admin/events/${encodeURIComponent(evCreated.id)}`,
         { method: "DELETE", headers: authHeaders },

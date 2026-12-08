@@ -12,6 +12,7 @@ import {
 } from "../discord/activityFeed.js";
 import { externalApiBreaker } from "../discord/circuitBreaker.js";
 import { GACHA_ITEMS } from "../discord/coinManager.js";
+import { getEventRsvpGroups } from "../discord/eventManager.js";
 import { runInMemoryCleanup } from "../discord/memoryCleanup.js";
 import {
   applyPetDecay,
@@ -270,6 +271,12 @@ export interface DashboardOptions {
     leaveMessage?: string;
     sendLeave: boolean;
   }) => Promise<{ messageId: string; embedCount: number }>;
+  onRemindEvent?: (input: {
+    event: NonNullable<ReturnType<typeof getGuildEvent>>;
+    message?: string;
+    mentionJoined: boolean;
+    mentionMaybe: boolean;
+  }) => Promise<{ messageId: string; mentionedCount: number }>;
 }
 
 export interface RunningDashboardServer {
@@ -1340,18 +1347,24 @@ function buildGuildAdminResponse(guildNames: Record<string, string>) {
 
   const events = getAllGuildEvents()
     .sort((a, b) => a.eventAt - b.eventAt)
-    .map((e) => ({
-      id: e.id,
-      guildId: e.guildId ?? "",
-      guildName: (e.guildId && guildNames[e.guildId]) || e.guildId || "-",
-      channelId: e.channelId,
-      title: e.title,
-      description: e.description ?? null,
-      capacity: e.capacity ?? null,
-      startsAt: e.eventAt,
-      closed: Boolean(e.closed),
-      goingCount: Object.values(e.rsvps).filter((r) => r.status === "join").length,
-    }));
+    .map((e) => {
+      const groups = getEventRsvpGroups(e);
+      return {
+        id: e.id,
+        guildId: e.guildId ?? "",
+        guildName: (e.guildId && guildNames[e.guildId]) || e.guildId || "-",
+        channelId: e.channelId,
+        title: e.title,
+        description: e.description ?? null,
+        capacity: e.capacity ?? null,
+        startsAt: e.eventAt,
+        closed: Boolean(e.closed),
+        goingCount: groups.joined.length,
+        maybeCount: groups.maybe.length,
+        declinedCount: groups.declined.length,
+        rsvps: groups,
+      };
+    });
 
   const birthdays = Object.entries(posts.birthdays).flatMap(([gid, list]) =>
     list.map((b) => ({
@@ -1628,6 +1641,12 @@ function describeDashboardAuditAction(
   }
   if (pathname === "/api/guild-admin/welcome/test") {
     return { category: "サーバー管理", label: "ウェルカムメッセージ テスト送信" };
+  }
+  if (
+    pathname.startsWith("/api/guild-admin/events/") &&
+    pathname.endsWith("/remind")
+  ) {
+    return { category: "サーバー管理", label: "イベント告知・リマインド送信" };
   }
   if (pathname.startsWith("/api/ai/playground")) {
     return { category: "AI試運転", label: pathname.endsWith("/compare") ? "AI プレイグラウンド A/B 比較" : "AI プレイグラウンド実行" };
@@ -4057,6 +4076,46 @@ export function createDashboardServer(
       }
 
       if (
+        method === "POST" &&
+        url.pathname.startsWith("/api/guild-admin/events/") &&
+        url.pathname.endsWith("/remind")
+      ) {
+        if (!options.onRemindEvent) {
+          sendJson(res, 501, { error: "Event reminder sender is not configured" });
+          return;
+        }
+        const eventId = decodeURIComponent(
+          url.pathname.slice(
+            "/api/guild-admin/events/".length,
+            -"/remind".length,
+          ),
+        );
+        const event = getGuildEvent(eventId);
+        if (!event) {
+          sendJson(res, 404, { error: "Event not found" });
+          return;
+        }
+        const body = (await readJsonBody(req)) as {
+          message?: string;
+          mentionJoined?: boolean;
+          mentionMaybe?: boolean;
+        };
+        const result = await options.onRemindEvent({
+          event,
+          message: body.message?.trim().slice(0, 1500) || undefined,
+          mentionJoined: body.mentionJoined !== false,
+          mentionMaybe: Boolean(body.mentionMaybe),
+        });
+        sendJson(res, 200, {
+          ok: true,
+          id: eventId,
+          messageId: result.messageId,
+          mentionedCount: result.mentionedCount,
+        });
+        return;
+      }
+
+      if (
         method === "DELETE" &&
         url.pathname.startsWith("/api/guild-admin/events/")
       ) {
@@ -4984,6 +5043,7 @@ export async function startDashboardServer(
     onPostVerifyPanel: options.onPostVerifyPanel,
     onRefreshSticky: options.onRefreshSticky,
     onTestWelcome: options.onTestWelcome,
+    onRemindEvent: options.onRemindEvent,
   });
 
   await new Promise<void>((resolve, reject) => {

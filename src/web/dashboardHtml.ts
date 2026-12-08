@@ -1593,6 +1593,16 @@ function renderOverview() {
     ? '<tr><td colspan="2" class="muted">参加サーバーなし / 未取得</td></tr>'
     : o.permissionChecks.map((p) => '<tr><td>' + esc(p.guildName) + '</td><td>' + (p.missing.length === 0 ? '<span class="badge ok">✅ すべて OK</span>' : '<span class="badge open">⚠️ 不足: ' + esc(p.missing.join("・")) + '</span>') + '</td></tr>').join("");
   const env = o.environment || {};
+  const envChecklist = env.checklist || [];
+  const envConfiguredCount = envChecklist.filter((c) => c.configured).length;
+  const envRows = envChecklist.length === 0
+    ? '<tr><td colspan="4" class="muted">情報なし</td></tr>'
+    : envChecklist.map((c) => '<tr>' +
+        '<td><code>' + esc(c.key) + '</code>' + (c.secret ? ' <span class="badge warn">🔒 マスク</span>' : '') + (c.required ? ' <span class="badge open">必須</span>' : '') + '</td>' +
+        '<td>' + (c.configured ? '<span class="badge ok">✅ 設定済み</span>' : '<span class="badge">⚪ 未設定</span>') + '</td>' +
+        '<td><code>' + esc(c.displayValue) + '</code></td>' +
+        '<td class="muted">' + esc(c.hint) + '</td>' +
+      '</tr>').join("");
   const mh = o.metricsHistory || [];
   const rssSvg = buildSparklineSvg(mh.map((p) => ({ v: p.rssMb, ts: p.ts })), "var(--accent)", " MB");
   const heapSvg = buildSparklineSvg(mh.map((p) => ({ v: p.heapMb, ts: p.ts })), "var(--ok)", " MB");
@@ -1643,6 +1653,7 @@ function renderOverview() {
       '</div>' +
     '</div>' +
     '<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h2>⚡ リアルタイム・ライブアクティビティ (' + filteredActs.length + ' / ' + acts.length + '件)</h2><div class="row"><select onchange="actKindFilter=this.value;render()">' + actKindOpts + '</select><select onchange="actGuildFilter=this.value;render()">' + actGuildOpts + '</select></div></div><table><thead><tr><th>時刻</th><th>種別</th><th>場所・ユーザー</th><th>内容</th></tr></thead><tbody>' + actRows + '</tbody></table></div>' +
+    '<div class="card"><h2>🔐 環境変数・設定チェックリスト（設定済み ' + envConfiguredCount + ' / ' + envChecklist.length + '・秘密値マスク表示）</h2><table><thead><tr><th>環境変数</th><th>状態</th><th>現在値</th><th>用途・ヒント</th></tr></thead><tbody>' + envRows + '</tbody></table></div>' +
     '<div class="card"><h2>⏱️ 稼働中スケジューラ</h2><div class="muted">' + o.schedulers.map((s) => esc(s.name) + ' (' + Math.round(s.intervalMs / 1000) + 's)').join(" / ") + '</div></div>'
   );
 }

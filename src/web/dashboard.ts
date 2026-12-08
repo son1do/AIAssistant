@@ -1514,6 +1514,129 @@ function computeStateDiff(
   };
 }
 
+function buildEnvChecklist() {
+  const maskSecret = (present: boolean) => (present ? "••••••••" : "未設定");
+  return [
+    {
+      key: "DISCORD_TOKEN",
+      label: "Discord Bot トークン",
+      required: true,
+      secret: true,
+      configured: Boolean(config.discordToken),
+      displayValue: maskSecret(Boolean(config.discordToken)),
+      hint: "Discord Bot のログインに必須",
+    },
+    {
+      key: "GEMINI_API_KEY",
+      label: "Gemini API キー",
+      required: true,
+      secret: true,
+      configured: Boolean(config.geminiApiKey),
+      displayValue: maskSecret(Boolean(config.geminiApiKey)),
+      hint: "Gemini AI 応答・要約・画像生成に必須",
+    },
+    {
+      key: "GEMINI_MODEL",
+      label: "メイン Gemini モデル",
+      required: false,
+      secret: false,
+      configured: Boolean(process.env.GEMINI_MODEL?.trim()),
+      displayValue: config.geminiModel,
+      hint: "既定モデル ID",
+    },
+    {
+      key: "GEMINI_FALLBACK_MODELS",
+      label: "フォールバックモデル",
+      required: false,
+      secret: false,
+      configured: config.geminiFallbackModels.length > 0,
+      displayValue: config.geminiFallbackModels.join(", ") || "なし",
+      hint: "429 / 503 発生時の自動切替先",
+    },
+    {
+      key: "DASHBOARD_TOKEN",
+      label: "ダッシュボード認証トークン",
+      required: false,
+      secret: true,
+      configured: Boolean(config.dashboardToken),
+      displayValue: maskSecret(Boolean(config.dashboardToken)),
+      hint: "設定すると管理画面 API に Bearer / クエリ認証を要求",
+    },
+    {
+      key: "DASHBOARD_PORT",
+      label: "ダッシュボード待受設定",
+      required: false,
+      secret: false,
+      configured: Boolean(config.dashboardPort),
+      displayValue: config.dashboardPort
+        ? `${config.dashboardHost}:${config.dashboardPort}`
+        : "未設定",
+      hint: "ローカル Web 管理画面のホスト・ポート",
+    },
+    {
+      key: "GITHUB_TOKEN",
+      label: "GitHub API トークン",
+      required: false,
+      secret: true,
+      configured: Boolean(config.githubToken),
+      displayValue: maskSecret(Boolean(config.githubToken)),
+      hint: "設定すると /monitor github のレート上限が 60→5000回/時 に拡張",
+    },
+    {
+      key: "BOT_OWNER_ID",
+      label: "Bot オーナー ID",
+      required: false,
+      secret: false,
+      configured: Boolean(config.botOwnerId),
+      displayValue: config.botOwnerId ? "設定済み" : "未設定",
+      hint: "/admin 等のオーナー限定操作に利用",
+    },
+    {
+      key: "DISCORD_GUILD_ID",
+      label: "コマンド登録対象サーバー",
+      required: false,
+      secret: false,
+      configured: config.discordGuildIds.length > 0,
+      displayValue:
+        config.discordGuildIds.length > 0
+          ? `指定 ${config.discordGuildIds.length} サーバー`
+          : "全参加サーバーへ自動登録",
+      hint: "未指定時は参加中の全サーバーへ自動同期",
+    },
+    {
+      key: "ENABLE_GUILD_MEMBERS_INTENT",
+      label: "GuildMembers Intent",
+      required: false,
+      secret: false,
+      configured: config.enableGuildMembersIntent,
+      displayValue: config.enableGuildMembersIntent ? "ON" : "OFF",
+      hint: "ウェルカム＆退出通知 (/welcome) を動かす場合は ON 推奨",
+    },
+    {
+      key: "STATE_SPLIT_BY_GUILD",
+      label: "ギルド別ステート分離保存",
+      required: false,
+      secret: false,
+      configured: isGuildSplitPersistenceEnabled(),
+      displayValue: isGuildSplitPersistenceEnabled()
+        ? "ON (data/guilds/*.json)"
+        : "OFF (単一 state.json)",
+      hint: "大規模運用時のファイル分離永続化モード",
+    },
+    {
+      key: "SYSTEM_INSTRUCTION",
+      label: "既定システムプロンプト",
+      required: false,
+      secret: false,
+      configured: Boolean(process.env.SYSTEM_INSTRUCTION?.trim()),
+      displayValue: process.env.SYSTEM_INSTRUCTION?.trim()
+        ? "カスタム設定"
+        : "デフォルト",
+      hint: "チャンネル別ペルソナ未設定時のベース人格",
+    },
+  ];
+}
+
 function describeDashboardAuditAction(
   method: string,
   pathname: string,
@@ -1927,6 +2050,7 @@ export function createDashboardServer(
             geminiModel: config.geminiModel,
             fallbackModels: [...config.geminiFallbackModels],
             splitByGuild: isGuildSplitPersistenceEnabled(),
+            checklist: buildEnvChecklist(),
           },
           permissionChecks: clientStats.permissionChecks ?? [],
           textChannels: clientStats.textChannels ?? [],

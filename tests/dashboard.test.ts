@@ -227,7 +227,16 @@ describe("local web dashboard", () => {
       assert.equal(ovRes.status, 200);
       const ov = (await ovRes.json()) as {
         client: { guilds: number; pingMs: number };
-        environment: { geminiModel: string; splitByGuild: boolean };
+        environment: {
+          geminiModel: string;
+          splitByGuild: boolean;
+          checklist: Array<{
+            key: string;
+            secret: boolean;
+            configured: boolean;
+            displayValue: string;
+          }>;
+        };
         permissionChecks: Array<{ guildId: string; missing: string[] }>;
         textChannels: Array<{ id: string; name: string }>;
         recentActivities: Array<{ kind: string; summary: string }>;
@@ -236,6 +245,15 @@ describe("local web dashboard", () => {
       };
       assert.equal(ov.client.guilds, 2);
       assert.ok(ov.environment.geminiModel.length > 0);
+      assert.ok(ov.environment.checklist.length >= 10);
+      for (const item of ov.environment.checklist) {
+        if (item.secret) {
+          assert.ok(
+            item.displayValue === "••••••••" || item.displayValue === "未設定",
+            `Secret env ${item.key} must be masked`,
+          );
+        }
+      }
       assert.equal(ov.permissionChecks[0]?.guildId, guildId);
       assert.equal(ov.textChannels[0]?.id, "ch-general");
       assert.equal(ov.recentActivities[0]?.summary, "/pet show");

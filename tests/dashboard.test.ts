@@ -1726,6 +1726,8 @@ describe("local web dashboard", () => {
   it("DASHBOARD_HTML 内のインライン <script> に JavaScript 構文エラーがない", () => {
     const match = DASHBOARD_HTML.match(/<script>([\s\S]*?)<\/script>/);
     assert.ok(match?.[1], "<script> ブロックが存在すること");
+    assert.match(DASHBOARD_HTML, /id="cmd-palette-backdrop"/);
+    assert.match(match[1], /function openCommandPalette\(\)/);
     assert.doesNotThrow(() => {
       new vm.Script(match[1], { filename: "dashboard-inline.js" });
     });

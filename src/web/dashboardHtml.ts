@@ -89,12 +89,24 @@ export const DASHBOARD_HTML = `<!doctype html>
   .mx-btn { padding: 3px 10px; border-radius: 999px; font-size: 0.78rem; min-width: 72px; font-weight: 600; }
   .mx-on { background: rgba(63, 185, 80, .18); color: var(--ok); border-color: rgba(63, 185, 80, .5); }
   .mx-off { background: var(--card2); color: var(--muted); border-color: var(--border); }
+  .cp-backdrop { position: fixed; inset: 0; z-index: 999; background: rgba(0, 0, 0, .58); display: none; align-items: flex-start; justify-content: center; padding-top: 10vh; }
+  .cp-backdrop.open { display: flex; }
+  .cp-modal { width: min(620px, 92vw); background: var(--card); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 20px 50px rgba(0, 0, 0, .45); overflow: hidden; }
+  .cp-head { padding: 12px 14px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 8px; }
+  .cp-input { flex: 1; background: var(--input-bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 9px 12px; font-size: 0.95rem; outline: none; }
+  .cp-input:focus { border-color: var(--accent); }
+  .cp-list { max-height: 55vh; overflow-y: auto; padding: 6px; }
+  .cp-item { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text); text-align: left; cursor: pointer; font-size: 0.88rem; }
+  .cp-item:hover, .cp-item.active { background: var(--hover-bg); border-color: var(--accent); }
+  .cp-cat { font-size: 0.74rem; color: var(--muted); white-space: nowrap; }
+  .cp-foot { padding: 8px 14px; border-top: 1px solid var(--border); font-size: 0.76rem; color: var(--muted); display: flex; justify-content: space-between; }
 </style>
 </head>
 <body>
 <header>
   <h1>🤖 Discord Gemini Bot 管理ダッシュボード</h1>
   <div class="row">
+    <button id="cmd-palette-btn" onclick="openCommandPalette()" title="クイックジャンプ検索 (Ctrl+K)">🔍 検索 (Ctrl+K)</button>
     <button id="gemini-billing-btn" onclick="toggleGeminiBillingQuick()" title="Gemini API 課金機能の ON/OFF を即切替">🟢 Gemini API: ON</button>
     <span id="live-badge" class="badge ok">🟢 自動更新 接続中...</span>
     <span id="status-line" class="muted">読み込み中...</span>
@@ -123,6 +135,20 @@ export const DASHBOARD_HTML = `<!doctype html>
   <button id="tab-ops" onclick="showTab('ops')"><span>🧰 バックアップ・操作</span></button>
 </nav>
 <main id="app"></main>
+</div>
+<div id="cmd-palette-backdrop" class="cp-backdrop" onclick="if(event.target===this)closeCommandPalette()">
+  <div class="cp-modal" role="dialog" aria-modal="true" aria-label="クイックジャンプ検索">
+    <div class="cp-head">
+      <span>🔍</span>
+      <input id="cmd-palette-input" class="cp-input" placeholder="タブ・機能・サーバー名・/コマンドで検索..." oninput="onCommandPaletteInput(this.value)" />
+      <button type="button" onclick="closeCommandPalette()">Esc</button>
+    </div>
+    <div id="cmd-palette-list" class="cp-list"></div>
+    <div class="cp-foot">
+      <span>↑↓ 選択 / Enter 移動 / Esc 閉じる</span>
+      <span id="cmd-palette-count"></span>
+    </div>
+  </div>
 </div>
 <script>
 const token = new URLSearchParams(location.search).get("token") || "";
@@ -3144,7 +3170,7 @@ refreshAll();
 let sseConnected = false;
 let pendingRefreshAfterEdit = false;
 
-const EDIT_INPUT_IDS = new Set(["budget-input", "ov-gemini-reason", "us-gemini-reason", "mem-ch", "mem-text", "mem-search", "mem-edit-text", "mem-copy-ch", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "audit-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "bd-uid", "bd-name", "bd-m", "bd-d", "bd-note", "bdc-hour", "cd-title", "cd-date", "cd-hour", "rem-msg", "rem-at", "dig-time", "dig-topic", "sched-edit-at", "sched-edit-content", "sched-edit-title", "sched-edit-desc", "rp-title", "rp-desc", "rp-label", "vp-title", "vp-desc", "tvc-lobby", "tvc-tpl", "tvc-limit", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-model-a", "pg-model-b", "pg-tpl-name", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
+const EDIT_INPUT_IDS = new Set(["budget-input", "cmd-palette-input", "ov-gemini-reason", "us-gemini-reason", "mem-ch", "mem-text", "mem-search", "mem-edit-text", "mem-copy-ch", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "audit-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "bd-uid", "bd-name", "bd-m", "bd-d", "bd-note", "bdc-hour", "cd-title", "cd-date", "cd-hour", "rem-msg", "rem-at", "dig-time", "dig-topic", "sched-edit-at", "sched-edit-content", "sched-edit-title", "sched-edit-desc", "rp-title", "rp-desc", "rp-label", "vp-title", "vp-desc", "tvc-lobby", "tvc-tpl", "tvc-limit", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-model-a", "pg-model-b", "pg-tpl-name", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
 
 function isEditingInput(el) {
   if (!el || !el.id) return false;
@@ -3219,6 +3245,146 @@ setInterval(() => {
     scheduleAutoRefresh();
   }
 }, 15000);
+
+// --- コマンドパレット (Ctrl+K クイックジャンプ) ---
+let cpOpen = false;
+let cpQuery = "";
+let cpSelectedIndex = 0;
+let cpFilteredItems = [];
+
+function buildCommandPaletteItems() {
+  const items = [
+    { cat: "タブ", title: "🩺 概要・障害監視", keywords: "overview status env health breaker 権限 環境変数", run: () => showTab("overview") },
+    { cat: "タブ", title: "📊 API使用量・健全性", keywords: "usage cost budget token heatmap コスト 予算 課金", run: () => showTab("usage") },
+    { cat: "タブ", title: "🪵 ログビューア", keywords: "logs error warn tail ログ エラー", run: () => showTab("logs") },
+    { cat: "タブ", title: "🕵️ 操作監査ログ", keywords: "audit history 監査 履歴", run: () => showTab("audit") },
+    { cat: "タブ", title: "🐾 ペット＆殿堂入り", keywords: "pets gif hall ペット", run: () => showTab("pets") },
+    { cat: "タブ", title: "🏆 ランキング＆統計", keywords: "community coin xp level rank ランキング コイン 経験値", run: () => showTab("community") },
+    { cat: "タブ", title: "🎮 ゲーム・ガチャ・おみくじ", keywords: "games gacha fortune ogiri synchro ゲーム ガチャ", run: () => showTab("games") },
+    { cat: "タブ", title: "📡 /monitor 一覧", keywords: "monitors youtube twitch github rss steam weather price quake 監視", run: () => showTab("monitors") },
+    { cat: "タブ", title: "⏰ タスク・ミュート", keywords: "tasks remind digest announce mute リマインダー ダイジェスト 予約 アナウンス", run: () => showTab("tasks") },
+    { cat: "タブ", title: "⚙️ AI設定・記憶メモ", keywords: "ai model persona thinking memory sticky bridge モデル キャラ 記憶 固定", run: () => showTab("ai") },
+    { cat: "タブ", title: "🧪 AI プレイグラウンド", keywords: "playground prompt ab compare 試運転 比較", run: () => showTab("playground") },
+    { cat: "タブ", title: "🛡️ サーバー管理・投稿", keywords: "guildadmin matrix automod welcome ticket tempvc rolepanel verify birthday schedule event countdown 誕生日 日程 認証 チケット", run: () => showTab("guildadmin") },
+    { cat: "タブ", title: "📚 コマンド一覧・ランキング", keywords: "commands analytics ranking コマンド 利用回数 未使用", run: () => showTab("commands") },
+    { cat: "タブ", title: "🧰 バックアップ・操作", keywords: "ops backup restore presence announce バックアップ 復元 ステータス", run: () => showTab("ops") },
+    { cat: "クイック操作", title: "💳 Gemini API 課金機能の ON/OFF 切替", keywords: "gemini billing stop 課金 停止 再開", run: () => toggleGeminiBillingQuick() },
+    { cat: "クイック操作", title: "🔄 ダッシュボードを今すぐ再読込", keywords: "refresh reload 更新", run: () => refreshAll() },
+    { cat: "クイック操作", title: "🌓 ダーク／ライトテーマ切替", keywords: "theme dark light テーマ", run: () => toggleTheme() },
+    { cat: "機能ジャンプ", title: "🎂 誕生日登録＆自動お祝い設定", keywords: "birthday 誕生日 毎年 1回きり", run: () => showTab("guildadmin") },
+    { cat: "機能ジャンプ", title: "📆 日程調整投票 (/schedule) 集計ビューア", keywords: "schedule poll 日程 投票", run: () => showTab("guildadmin") },
+    { cat: "機能ジャンプ", title: "⚖️ ルール同意・認証パネル (/verify) ビルダー", keywords: "verify panel 認証 ルール", run: () => showTab("guildadmin") },
+    { cat: "機能ジャンプ", title: "🎭 ロールパネルビルダー", keywords: "rolepanel ロール パネル", run: () => showTab("guildadmin") },
+    { cat: "機能ジャンプ", title: "📌 固定メッセージ (/sticky) ビルダー", keywords: "sticky 固定 メッセージ", run: () => showTab("ai") },
+  ];
+
+  const guilds = state.guildadmin?.guilds || [];
+  for (const g of guilds) {
+    items.push({
+      cat: "サーバー",
+      title: "🏆 " + g.guildName + " のランキング＆統計を開く",
+      keywords: "guild server community " + g.guildName + " " + g.guildId,
+      run: () => { selectedGuildId = g.guildId; showTab("community"); refreshAll(); },
+    });
+  }
+
+  const cmds = state.commands || [];
+  for (const c of cmds) {
+    items.push({
+      cat: "コマンド",
+      title: "/" + c.name + " — " + (c.description || "").slice(0, 48),
+      keywords: "command slash /" + c.name + " " + (c.description || ""),
+      run: () => { cmdQuery = c.name; showTab("commands"); },
+    });
+  }
+  return items;
+}
+
+function renderCommandPalette() {
+  const listEl = document.getElementById("cmd-palette-list");
+  const cntEl = document.getElementById("cmd-palette-count");
+  if (!listEl) return;
+  const q = cpQuery.trim().toLowerCase();
+  const all = buildCommandPaletteItems();
+  cpFilteredItems = (q
+    ? all.filter((it) => (it.title + " " + it.keywords + " " + it.cat).toLowerCase().includes(q))
+    : all
+  ).slice(0, 30);
+  if (cpSelectedIndex >= cpFilteredItems.length) cpSelectedIndex = 0;
+  if (cntEl) cntEl.textContent = cpFilteredItems.length + " 件ヒット";
+  if (cpFilteredItems.length === 0) {
+    listEl.innerHTML = '<div class="muted" style="padding:14px;text-align:center">一致する項目がありません</div>';
+    return;
+  }
+  listEl.innerHTML = cpFilteredItems.map((it, idx) =>
+    '<button type="button" class="cp-item' + (idx === cpSelectedIndex ? ' active' : '') + '" onclick="runCommandPaletteItem(' + idx + ')">' +
+      '<span>' + esc(it.title) + '</span>' +
+      '<span class="cp-cat">' + esc(it.cat) + '</span>' +
+    '</button>'
+  ).join("");
+}
+
+function openCommandPalette() {
+  const bd = document.getElementById("cmd-palette-backdrop");
+  const inp = document.getElementById("cmd-palette-input");
+  if (!bd || !inp) return;
+  cpOpen = true;
+  cpQuery = "";
+  cpSelectedIndex = 0;
+  inp.value = "";
+  bd.classList.add("open");
+  renderCommandPalette();
+  setTimeout(() => inp.focus(), 0);
+}
+
+function closeCommandPalette() {
+  const bd = document.getElementById("cmd-palette-backdrop");
+  cpOpen = false;
+  if (bd) bd.classList.remove("open");
+}
+
+function onCommandPaletteInput(val) {
+  cpQuery = val || "";
+  cpSelectedIndex = 0;
+  renderCommandPalette();
+}
+
+function runCommandPaletteItem(index) {
+  const item = cpFilteredItems[index];
+  closeCommandPalette();
+  if (item && typeof item.run === "function") {
+    item.run();
+  }
+}
+
+document.addEventListener("keydown", (ev) => {
+  if ((ev.ctrlKey || ev.metaKey) && String(ev.key || "").toLowerCase() === "k") {
+    ev.preventDefault();
+    if (cpOpen) closeCommandPalette();
+    else openCommandPalette();
+    return;
+  }
+  if (!cpOpen) return;
+  if (ev.key === "Escape") {
+    ev.preventDefault();
+    closeCommandPalette();
+  } else if (ev.key === "ArrowDown") {
+    ev.preventDefault();
+    if (cpFilteredItems.length > 0) {
+      cpSelectedIndex = (cpSelectedIndex + 1) % cpFilteredItems.length;
+      renderCommandPalette();
+    }
+  } else if (ev.key === "ArrowUp") {
+    ev.preventDefault();
+    if (cpFilteredItems.length > 0) {
+      cpSelectedIndex = (cpSelectedIndex - 1 + cpFilteredItems.length) % cpFilteredItems.length;
+      renderCommandPalette();
+    }
+  } else if (ev.key === "Enter") {
+    ev.preventDefault();
+    runCommandPaletteItem(cpSelectedIndex);
+  }
+});
 </script>
 </body>
 </html>`;

@@ -5,6 +5,10 @@ import path from "node:path";
 import { ApplicationCommandOptionType } from "discord.js";
 import { getRegisteredSlashCommands } from "../commands/index.js";
 import { config } from "../config.js";
+import {
+  getRecentActivityEvents,
+  subscribeActivityFeed,
+} from "../discord/activityFeed.js";
 import { externalApiBreaker } from "../discord/circuitBreaker.js";
 import { GACHA_ITEMS } from "../discord/coinManager.js";
 import { runInMemoryCleanup } from "../discord/memoryCleanup.js";
@@ -120,6 +124,12 @@ export interface DashboardOptions {
       guildId: string;
       guildName: string;
       missing: string[];
+    }>;
+    textChannels?: Array<{
+      id: string;
+      name: string;
+      guildId: string;
+      guildName: string;
     }>;
   };
   onPresenceUpdated?: () => void;
@@ -980,6 +990,9 @@ export function createDashboardServer(
   const unsubBreaker = externalApiBreaker.subscribe(() =>
     broadcastUpdate("circuit-breaker"),
   );
+  const unsubActivity = subscribeActivityFeed(() =>
+    broadcastUpdate("activity"),
+  );
   const keepAliveTimer = setInterval(() => {
     for (const clientRes of [...sseClients]) {
       try {
@@ -1075,6 +1088,8 @@ export function createDashboardServer(
             splitByGuild: isGuildSplitPersistenceEnabled(),
           },
           permissionChecks: clientStats.permissionChecks ?? [],
+          textChannels: clientStats.textChannels ?? [],
+          recentActivities: getRecentActivityEvents(50),
           metricsHistory,
           schedulers: getRegisteredSchedulers(),
           circuitBreakers: externalApiBreaker.getAllStatuses(),
@@ -1537,6 +1552,7 @@ export function createDashboardServer(
   const dispose = () => {
     unsubState();
     unsubBreaker();
+    unsubActivity();
     clearInterval(keepAliveTimer);
     clearInterval(metricsTimer);
     if (debounceTimer) {

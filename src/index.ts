@@ -1,4 +1,11 @@
-import { MessageFlags, Client, Events, GatewayIntentBits, Partials } from "discord.js";
+import {
+  ChannelType,
+  Client,
+  Events,
+  GatewayIntentBits,
+  MessageFlags,
+  Partials,
+} from "discord.js";
 import {
   dispatchAutocomplete,
   dispatchMessageContextMenu,
@@ -7,6 +14,7 @@ import {
   registerSlashCommandsForGuild,
 } from "./commands/index.js";
 import { config } from "./config.js";
+import { recordActivityEvent } from "./discord/activityFeed.js";
 import {
   hasAdminOrOwnerPermission,
   isAdminGuardedButton,
@@ -137,6 +145,11 @@ client.once(Events.ClientReady, async (readyClient) => {
   console.log(
     `ログイン完了: ${readyClient.user.tag} (Model: ${config.geminiModel})`,
   );
+  recordActivityEvent({
+    kind: "system",
+    guildName: "System",
+    summary: `Bot 起動完了 (${readyClient.user.tag} / ${readyClient.guilds.cache.size}サーバー)`,
+  });
   startReminderScheduler(readyClient);
   startDigestScheduler(readyClient);
   startUsageNotifyScheduler(readyClient);
@@ -171,6 +184,24 @@ client.once(Events.ClientReady, async (readyClient) => {
           guildName: r.guildName,
           missing: r.missing.map((m) => m.label),
         })),
+        textChannels: [...readyClient.guilds.cache.values()]
+          .flatMap((g) =>
+            [...g.channels.cache.values()]
+              .filter(
+                (ch) =>
+                  ch.type === ChannelType.GuildText ||
+                  ch.type === ChannelType.GuildAnnouncement,
+              )
+              .map((ch) => ({
+                id: ch.id,
+                name: ch.name,
+                guildId: g.id,
+                guildName: g.name,
+              })),
+          )
+          .sort((a, b) =>
+            `${a.guildName}/${a.name}`.localeCompare(`${b.guildName}/${b.name}`),
+          ),
       }),
       onPresenceUpdated: () => {
         applyBotPresence(readyClient);
@@ -295,12 +326,36 @@ client.on(Events.InteractionCreate, async (interaction) => {
             return;
           }
         }
+        const sub = interaction.options.getSubcommand(false);
+        const cmdLabel = [
+          `/${interaction.commandName}`,
+          subcommandGroup,
+          sub,
+        ]
+          .filter(Boolean)
+          .join(" ");
+        recordActivityEvent({
+          kind: "command",
+          guildName: usageUser.guildName,
+          channelName:
+            interaction.channel && "name" in interaction.channel
+              ? (interaction.channel.name ?? undefined)
+              : undefined,
+          userName: usageUser.userName,
+          summary: cmdLabel,
+        });
         await dispatchSlashCommand(interaction);
         void awardCommandXp(interaction);
         awardCommandCoins(interaction);
         return;
       }
       if (interaction.isMessageContextMenuCommand()) {
+        recordActivityEvent({
+          kind: "context",
+          guildName: usageUser.guildName,
+          userName: usageUser.userName,
+          summary: `右クリック: ${interaction.commandName}`,
+        });
         await dispatchMessageContextMenu(interaction);
         return;
       }
@@ -318,14 +373,32 @@ client.on(Events.InteractionCreate, async (interaction) => {
           });
           return;
         }
+        recordActivityEvent({
+          kind: "button",
+          guildName: usageUser.guildName,
+          userName: usageUser.userName,
+          summary: `ボタン: ${interaction.customId}`,
+        });
         await dispatchButtonInteraction(interaction);
         return;
       }
       if (interaction.isStringSelectMenu()) {
+        recordActivityEvent({
+          kind: "select",
+          guildName: usageUser.guildName,
+          userName: usageUser.userName,
+          summary: `メニュー: ${interaction.customId}`,
+        });
         await dispatchSelectMenuInteraction(interaction);
         return;
       }
       if (interaction.isModalSubmit()) {
+        recordActivityEvent({
+          kind: "modal",
+          guildName: usageUser.guildName,
+          userName: usageUser.userName,
+          summary: `モーダル: ${interaction.customId}`,
+        });
         await dispatchModalInteraction(interaction);
       }
     } catch (error) {

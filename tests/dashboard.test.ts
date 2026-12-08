@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import {
+  clearActivityFeedForTest,
+  recordActivityEvent,
+} from "../src/discord/activityFeed.js";
 import { externalApiBreaker } from "../src/discord/circuitBreaker.js";
 import { createInitialGuildPet } from "../src/discord/petManager.js";
 import {
@@ -59,6 +63,15 @@ describe("local web dashboard", () => {
     const announced: Array<{ channelId: string; message: string }> = [];
     saveHistory("ch-hist-dash", [], "hi", [], "hello");
 
+    clearActivityFeedForTest();
+    recordActivityEvent({
+      kind: "command",
+      guildName: "テストサーバー",
+      channelName: "general",
+      userName: "Alice",
+      summary: "/pet show",
+    });
+
     const running = await startDashboardServer({
       port: 0,
       host: "127.0.0.1",
@@ -70,6 +83,14 @@ describe("local web dashboard", () => {
         guildNames: { [guildId]: "テストサーバー" },
         permissionChecks: [
           { guildId, guildName: "テストサーバー", missing: [] },
+        ],
+        textChannels: [
+          {
+            id: "ch-general",
+            name: "general",
+            guildId,
+            guildName: "テストサーバー",
+          },
         ],
       }),
       onTriggerMonitorPoll: async (kind) => {
@@ -104,12 +125,16 @@ describe("local web dashboard", () => {
         client: { guilds: number; pingMs: number };
         environment: { geminiModel: string; splitByGuild: boolean };
         permissionChecks: Array<{ guildId: string; missing: string[] }>;
+        textChannels: Array<{ id: string; name: string }>;
+        recentActivities: Array<{ kind: string; summary: string }>;
         metricsHistory: Array<{ rssMb: number; heapMb: number; pingMs: number }>;
         circuitBreakers: Array<{ key: string; state: string }>;
       };
       assert.equal(ov.client.guilds, 2);
       assert.ok(ov.environment.geminiModel.length > 0);
       assert.equal(ov.permissionChecks[0]?.guildId, guildId);
+      assert.equal(ov.textChannels[0]?.id, "ch-general");
+      assert.equal(ov.recentActivities[0]?.summary, "/pet show");
       assert.ok(ov.metricsHistory.length >= 1);
 
       // 3b) 全スラッシュコマンド一覧 API

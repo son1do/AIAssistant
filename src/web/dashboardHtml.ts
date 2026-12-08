@@ -184,6 +184,23 @@ function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 }
 
+function getChannelLabel(channelId) {
+  const list = state.overview?.textChannels || [];
+  const found = list.find((c) => c.id === channelId);
+  return found ? found.guildName + " / #" + found.name : channelId;
+}
+
+function buildChannelPicker(id, placeholder) {
+  const list = state.overview?.textChannels || [];
+  if (list.length === 0) {
+    return '<input id="' + id + '" placeholder="' + esc(placeholder || "チャンネルID") + '" />';
+  }
+  const opts = ['<option value="">チャンネルを選択...</option>']
+    .concat(list.map((c) => '<option value="' + esc(c.id) + '">' + esc(c.guildName) + ' / #' + esc(c.name) + '</option>'))
+    .join("");
+  return '<select id="' + id + '" style="min-width:220px">' + opts + '</select>';
+}
+
 function showTab(tab) {
   activeTab = tab;
   document.querySelectorAll("nav button").forEach((b) => b.classList.remove("active"));
@@ -484,6 +501,15 @@ function renderOverview() {
   const rssSvg = buildSparklineSvg(mh.map((p) => ({ v: p.rssMb, ts: p.ts })), "var(--accent)", " MB");
   const heapSvg = buildSparklineSvg(mh.map((p) => ({ v: p.heapMb, ts: p.ts })), "var(--ok)", " MB");
   const pingSvg = buildSparklineSvg(mh.map((p) => ({ v: p.pingMs, ts: p.ts })), "var(--warn)", " ms");
+  const acts = o.recentActivities || [];
+  const actRows = acts.length === 0
+    ? '<tr><td colspan="4" class="muted">まだアクティビティはありません（コマンド実行などで自動更新されます）</td></tr>'
+    : acts.slice(0, 20).map((a) => '<tr>' +
+        '<td class="muted" style="white-space:nowrap">' + esc(formatAxisTime(a.ts)) + '</td>' +
+        '<td><span class="badge ok">' + esc(a.kind) + '</span></td>' +
+        '<td>' + esc(a.guildName) + (a.channelName ? ' / #' + esc(a.channelName) : '') + (a.userName ? '<div class="muted">' + esc(a.userName) + '</div>' : '') + '</td>' +
+        '<td><code>' + esc(a.summary) + '</code></td>' +
+      '</tr>').join("");
   return (
     '<div class="grid">' +
       '<div class="card"><div class="muted">稼働時間</div><div class="kpi">' + Math.floor(o.uptimeSec / 60) + ' 分</div></div>' +
@@ -508,6 +534,7 @@ function renderOverview() {
         '<div style="margin-top:6px"><strong>永続化モード:</strong> ' + (env.splitByGuild ? '<span class="badge ok">ギルド別分離 (data/guilds/*.json)</span>' : '<span class="badge">単一ファイル (data/state.json)</span>') + '</div>' +
       '</div>' +
     '</div>' +
+    '<div class="card"><h2>⚡ リアルタイム・ライブアクティビティ（最新 ' + acts.length + '件）</h2><table><thead><tr><th>時刻</th><th>種別</th><th>場所・ユーザー</th><th>内容</th></tr></thead><tbody>' + actRows + '</tbody></table></div>' +
     '<div class="card"><h2>⏱️ 稼働中スケジューラ</h2><div class="muted">' + o.schedulers.map((s) => esc(s.name) + ' (' + Math.round(s.intervalMs / 1000) + 's)').join(" / ") + '</div></div>'
   );
 }
@@ -670,7 +697,7 @@ function renderMonitors() {
         '<option value="train"' + (monitorCreateKind === "train" ? " selected" : "") + '>電車遅延</option>' +
         '<option value="weather"' + (monitorCreateKind === "weather" ? " selected" : "") + '>天気アラート</option>' +
       '</select>' +
-      '<input id="mon-ch" placeholder="通知先チャンネルID" />' +
+      buildChannelPicker("mon-ch", "通知先チャンネルID") +
       extraInputs +
       '<button onclick="createMonitorEntry()">＋ 登録</button>' +
     '</div></div>';
@@ -680,7 +707,7 @@ function renderMonitors() {
     .map(([kind, items]) => {
       const body = items.length === 0
         ? '<tr><td colspan="4" class="muted">登録なし</td></tr>'
-        : items.map((it) => '<tr><td>' + esc(it.label) + '</td><td class="muted">' + esc(it.detail) + '</td><td class="muted">' + esc(it.channelId) + '</td><td><button class="danger" onclick="removeMonitor(\\'' + esc(kind) + '\\',\\'' + esc(it.id) + '\\')">削除</button></td></tr>').join("");
+        : items.map((it) => '<tr><td>' + esc(it.label) + '</td><td class="muted">' + esc(it.detail) + '</td><td class="muted">' + esc(getChannelLabel(it.channelId)) + '</td><td><button class="danger" onclick="removeMonitor(\\'' + esc(kind) + '\\',\\'' + esc(it.id) + '\\')">削除</button></td></tr>').join("");
       return '<div class="card"><h3>📡 ' + esc(kind) + ' (' + items.length + '件)</h3><table><thead><tr><th>対象</th><th>詳細</th><th>チャンネル</th><th>操作</th></tr></thead><tbody>' + body + '</tbody></table></div>';
     }).join("");
 
@@ -803,7 +830,7 @@ function renderAiSettings() {
   return (
     '<div class="card"><h2>⚙️ チャンネル別 AI・固定設定 (' + a.channels.length + '件)</h2><table><thead><tr><th>チャンネルID</th><th>モデル</th><th>キャラ</th><th>思考レベル</th><th>翻訳ブリッジ</th><th>固定案内</th></tr></thead><tbody>' + chRows + '</tbody></table></div>' +
     '<div class="card"><h2>🧠 記憶メモ管理 (' + a.memories.length + '件)</h2>' +
-      '<div class="row" style="margin-bottom:10px"><input id="mem-ch" placeholder="チャンネルID" /><input id="mem-text" style="flex:1;min-width:220px" placeholder="追加する前提知識・メモ" /><button onclick="addMemory()">＋ 追加</button></div>' +
+      '<div class="row" style="margin-bottom:10px">' + buildChannelPicker("mem-ch", "チャンネルID") + '<input id="mem-text" style="flex:1;min-width:220px" placeholder="追加する前提知識・メモ" /><button onclick="addMemory()">＋ 追加</button></div>' +
       '<table><thead><tr><th>チャンネルID</th><th>内容</th><th>登録者</th><th>操作</th></tr></thead><tbody>' + memRows + '</tbody></table>' +
     '</div>' +
     '<div class="card"><h2>💬 チャンネル会話履歴 (' + (a.conversations || []).length + '件)</h2><table><thead><tr><th>チャンネルID</th><th>保持メッセージ数</th><th>操作</th></tr></thead><tbody>' + histRows + '</tbody></table></div>'
@@ -872,7 +899,7 @@ function renderOps() {
       '<button onclick="triggerPoll(\\'steam\\')">🎮 Steam</button>' +
     '</div></div>' +
     '<div class="card"><h2>📢 Bot からアナウンス送信</h2><div class="row">' +
-      '<input id="ann-ch" placeholder="送信先チャンネルID" />' +
+      buildChannelPicker("ann-ch", "送信先チャンネルID") +
       '<input id="ann-msg" style="flex:1;min-width:240px" placeholder="送信するお知らせメッセージ" />' +
       '<button onclick="sendAnnouncement()">📤 送信</button>' +
     '</div></div>' +

@@ -1,23 +1,30 @@
 {
   "version": "2.0.0",
   "tasks": [
-    /*
     {
-      "label": "Run dev server",
-      "type": "npm",
-      "script": "dev",
-      "isBackground": true,
+      "label": "Open Bot Dashboard",
+      "type": "shell",
+      "command": "echo ${input:openDashboard}",
       "runOptions": {
         "runOn": "folderOpen"
       },
       "presentation": {
-        "reveal": "always",
-        "panel": "dedicated",
+        "echo": false,
+        "reveal": "never",
         "focus": false,
-        "clear": true
+        "panel": "shared",
+        "showReuseMessage": false,
+        "close": true
       },
       "problemMatcher": []
     }
-    */
+  ],
+  "inputs": [
+    {
+      "id": "openDashboard",
+      "type": "command",
+      "command": "simpleBrowser.show",
+      "args": "http://192.168.11.23:3456/?token=114514"
+    }
   ]
 }

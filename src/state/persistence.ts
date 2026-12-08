@@ -7,6 +7,13 @@ import {
   writeJsonAtomically,
   writeJsonAtomicallyAsync,
 } from "../statePersistence.js";
+import {
+  extractGuildScopedState,
+  loadAllGuildStates,
+  mergeGuildScopedState,
+  writeGuildStatesAsync,
+  writeGuildStatesSync,
+} from "./guildStorage.js";
 import type { PersistedState } from "./types.js";
 
 export function isRunningUnderNodeTest(
@@ -55,6 +62,7 @@ export function resolveStateDataDir(options?: {
 const resolvedStateDir = resolveStateDataDir();
 const STATE_FILE_PATH = path.join(resolvedStateDir.dataDir, "state.json");
 const STATE_BACKUP_DIR = path.join(resolvedStateDir.dataDir, "backups");
+const STATE_GUILDS_DIR = path.join(resolvedStateDir.dataDir, "guilds");
 const MAX_BACKUP_GENERATIONS = 7;
 
 if (resolvedStateDir.isTempTestDir) {
@@ -69,6 +77,17 @@ if (resolvedStateDir.isTempTestDir) {
 
 export function getStateFilePath(): string {
   return STATE_FILE_PATH;
+}
+
+export function getGuildsDataDir(): string {
+  return STATE_GUILDS_DIR;
+}
+
+export function isGuildSplitPersistenceEnabled(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  const raw = env.STATE_SPLIT_BY_GUILD?.trim().toLowerCase();
+  return raw === "1" || raw === "true" || raw === "yes";
 }
 
 export interface StateSlice {
@@ -209,7 +228,20 @@ const mainPersister = createDebouncedPersister({
   maxWaitMs: DEFAULT_PERSIST_MAX_WAIT_MS,
   writeAsync: async () => {
     const payload = buildPersistedPayload();
-    const json = await writeJsonAtomicallyAsync(STATE_FILE_PATH, payload);
+    let json: string;
+    if (isGuildSplitPersistenceEnabled()) {
+      const { globalState, guildStates } = extractGuildScopedState(payload);
+      const res = await writeGuildStatesAsync(STATE_GUILDS_DIR, guildStates);
+      for (const err of res.errors) {
+        console.error(
+          `[State] ギルド別保存エラー (guildId=${err.guildId}):`,
+          err.error,
+        );
+      }
+      json = await writeJsonAtomicallyAsync(STATE_FILE_PATH, globalState);
+    } else {
+      json = await writeJsonAtomicallyAsync(STATE_FILE_PATH, payload);
+    }
     try {
       ensureDailyBackup(STATE_BACKUP_DIR, json, {
         maxGenerations: MAX_BACKUP_GENERATIONS,
@@ -220,7 +252,20 @@ const mainPersister = createDebouncedPersister({
   },
   writeSync: () => {
     const payload = buildPersistedPayload();
-    const json = writeJsonAtomically(STATE_FILE_PATH, payload);
+    let json: string;
+    if (isGuildSplitPersistenceEnabled()) {
+      const { globalState, guildStates } = extractGuildScopedState(payload);
+      const res = writeGuildStatesSync(STATE_GUILDS_DIR, guildStates);
+      for (const err of res.errors) {
+        console.error(
+          `[State] ギルド別同期保存エラー (guildId=${err.guildId}):`,
+          err.error,
+        );
+      }
+      json = writeJsonAtomically(STATE_FILE_PATH, globalState);
+    } else {
+      json = writeJsonAtomically(STATE_FILE_PATH, payload);
+    }
     try {
       ensureDailyBackup(STATE_BACKUP_DIR, json, {
         maxGenerations: MAX_BACKUP_GENERATIONS,
@@ -278,9 +323,22 @@ export function loadAllStateSlices(onLoaded?: () => void): void {
         `[State] バックアップから自動復旧しました: ${result.recoveredFrom}`,
       );
     }
-    if (!result.data) return;
+    const guildLoaded = loadAllGuildStates(STATE_GUILDS_DIR);
+    for (const bad of guildLoaded.corruptedFiles) {
+      console.warn(
+        `[State] 破損したギルドファイルを退避しました: ${bad.filePath} -> ${bad.quarantinePath ?? "(退避失敗)"} (${bad.error})`,
+      );
+    }
+    const baseData: PersistedState | null = result.data;
+    if (!baseData && guildLoaded.guildStates.size === 0) return;
+
+    const mergedData =
+      guildLoaded.guildStates.size > 0
+        ? mergeGuildScopedState(baseData ?? {}, guildLoaded.guildStates)
+        : (baseData ?? {});
+
     for (const slice of registeredSlices) {
-      slice.hydrate(result.data);
+      slice.hydrate(mergedData);
     }
     onLoaded?.();
   } catch (error) {

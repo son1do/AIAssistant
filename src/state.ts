@@ -11,11 +11,14 @@ export {
   createDebouncedPersister,
   flushPersistStateAsync,
   flushPersistStateSync,
+  getGuildsDataDir,
   getStateFilePath,
   hasPendingPersistState,
+  isGuildSplitPersistenceEnabled,
   isRunningUnderNodeTest,
   resolveStateDataDir,
 } from "./state/persistence.js";
+export * from "./state/guildStorage.js";
 export * from "./state/chat.js";
 export * from "./state/games.js";
 export * from "./state/usage.js";

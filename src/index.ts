@@ -1,3 +1,4 @@
+import { ThinkingLevel } from "@google/genai";
 import {
   ChannelType,
   Client,
@@ -94,6 +95,7 @@ import {
   handleGuildMemberAdd,
   handleGuildMemberRemove,
 } from "./discord/welcomeManager.js";
+import { generateWithRetry } from "./gemini.js";
 import { handleMessage } from "./handlers/message.js";
 import { handleQuoteReaction } from "./handlers/quoteReaction.js";
 import { handleReactionTranslate } from "./handlers/reaction.js";
@@ -232,6 +234,45 @@ client.once(Events.ClientReady, async (readyClient) => {
         return {
           guildCount: guildIds.length,
           commandCount: getRegisteredSlashCommands().length,
+        };
+      },
+      onRunPlayground: async ({
+        prompt,
+        model,
+        systemInstruction,
+        thinkingLevel,
+      }) => {
+        const levelMap = {
+          low: ThinkingLevel.LOW,
+          medium: ThinkingLevel.MEDIUM,
+          high: ThinkingLevel.HIGH,
+        } as const;
+        const startedAt = Date.now();
+        const result = await runWithUsageUser(
+          {
+            userId: "dashboard",
+            userName: "Dashboard",
+            feature: "AIプレイグラウンド",
+            guildId: "dashboard",
+            guildName: "Dashboard",
+          },
+          () =>
+            generateWithRetry(
+              [{ role: "user", parts: [{ text: prompt }] }],
+              {
+                label: "DashboardPlayground",
+                model,
+                systemInstruction,
+                thinkingLevel: thinkingLevel
+                  ? levelMap[thinkingLevel]
+                  : undefined,
+              },
+            ),
+        );
+        return {
+          text: result.text,
+          usedModel: result.usedModel,
+          latencyMs: Date.now() - startedAt,
         };
       },
     })

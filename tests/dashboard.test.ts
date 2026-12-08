@@ -62,6 +62,12 @@ describe("local web dashboard", () => {
     const pollCalls: string[] = [];
     const announced: Array<{ channelId: string; content?: string; embedTitle?: string }> = [];
     let resyncCount = 0;
+    const playgroundCalls: Array<{
+      prompt: string;
+      model?: string;
+      systemInstruction?: string;
+      thinkingLevel?: string;
+    }> = [];
     saveHistory("ch-hist-dash", [], "hi", [], "hello");
 
     clearActivityFeedForTest();
@@ -108,6 +114,14 @@ describe("local web dashboard", () => {
       onResyncCommands: async () => {
         resyncCount += 1;
         return { guildCount: 2, commandCount: 67 };
+      },
+      onRunPlayground: async (input) => {
+        playgroundCalls.push(input);
+        return {
+          text: `echo:${input.prompt}`,
+          usedModel: input.model ?? "gemini-2.5-flash",
+          latencyMs: 123,
+        };
       },
     });
 
@@ -289,13 +303,83 @@ describe("local web dashboard", () => {
       });
       const aiData = (await aiRes.json()) as {
         memories: Array<{ id: string; text: string }>;
+        personaPresets: Array<{ key: string; label: string; instruction: string }>;
       };
       assert.ok(aiData.memories.some((m) => m.id === addedMem.entry.id));
+      assert.ok(aiData.personaPresets.length > 0);
       const delMemRes = await fetch(
         `${running.url}/api/memories/ch-mem-test/${addedMem.entry.id}`,
         { method: "DELETE", headers: authHeaders },
       );
       assert.equal(delMemRes.status, 200);
+
+      // 11b) ペルソナ直接編集 (カスタム & プリセット) + AI プレイグラウンド + 日別ヒートマップ
+      const personaCustomRes = await fetch(
+        `${running.url}/api/ai-settings/persona`,
+        {
+          method: "POST",
+          headers: { ...authHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            channelId: "ch-pg-test",
+            customInstruction: "関西弁で短く答えて",
+          }),
+        },
+      );
+      assert.equal(personaCustomRes.status, 200);
+      const pgRes = await fetch(`${running.url}/api/ai/playground`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          channelId: "ch-pg-test",
+          prompt: "こんにちは",
+          thinkingLevel: "low",
+        }),
+      });
+      assert.equal(pgRes.status, 200);
+      const pgData = (await pgRes.json()) as {
+        ok: boolean;
+        text: string;
+        usedModel: string;
+        latencyMs: number;
+        appliedThinkingLevel: string;
+      };
+      assert.equal(pgData.ok, true);
+      assert.equal(pgData.text, "echo:こんにちは");
+      assert.equal(pgData.latencyMs, 123);
+      assert.equal(pgData.appliedThinkingLevel, "low");
+      assert.equal(playgroundCalls[0]?.systemInstruction, "関西弁で短く答えて");
+
+      const personaResetRes = await fetch(
+        `${running.url}/api/ai-settings/persona`,
+        {
+          method: "POST",
+          headers: { ...authHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            channelId: "ch-pg-test",
+            presetKey: "default",
+          }),
+        },
+      );
+      assert.equal(personaResetRes.status, 200);
+
+      const usageHmRes = await fetch(`${running.url}/api/usage`, {
+        headers: authHeaders,
+      });
+      const usageHm = (await usageHmRes.json()) as {
+        dailyHeatmap: Array<{
+          date: string;
+          day: number;
+          weekday: number;
+          intensity: number;
+        }>;
+      };
+      assert.ok(usageHm.dailyHeatmap.length >= 28 && usageHm.dailyHeatmap.length <= 31);
+      assert.equal(usageHm.dailyHeatmap[0]?.day, 1);
+      assert.ok(
+        usageHm.dailyHeatmap.every(
+          (d) => d.weekday >= 0 && d.weekday <= 6 && d.intensity >= 0 && d.intensity <= 4,
+        ),
+      );
 
       // 12) サーバー管理・意見箱ステータス更新・名言削除
       const sugId = `sug-dash-${Date.now()}`;

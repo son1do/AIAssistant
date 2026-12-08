@@ -70,6 +70,22 @@ export const DASHBOARD_HTML = `<!doctype html>
   .embed-preview-desc { white-space: pre-wrap; font-size: 0.85rem; }
   .embed-preview-footer { margin-top: 6px; font-size: 0.75rem; color: var(--muted); }
   textarea { background: var(--input-bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font-size: 0.84rem; font-family: inherit; }
+  .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin-top: 8px; }
+  .cal-head { text-align: center; font-size: 0.74rem; color: var(--muted); font-weight: 600; padding-bottom: 2px; }
+  .cal-empty { min-height: 52px; }
+  .cal-cell { min-height: 52px; border-radius: 7px; border: 1px solid var(--border); padding: 5px 6px; display: flex; flex-direction: column; justify-content: space-between; font-size: 0.74rem; transition: transform .1s, border-color .1s; }
+  .cal-cell:hover { transform: translateY(-1px); border-color: var(--accent); }
+  .cal-day { font-weight: 700; font-size: 0.76rem; }
+  .cal-meta { font-size: 0.68rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cal-lv0 { background: var(--card2); }
+  .cal-lv1 { background: rgba(63, 185, 80, .18); }
+  .cal-lv2 { background: rgba(63, 185, 80, .36); }
+  .cal-lv3 { background: rgba(63, 185, 80, .58); }
+  .cal-lv4 { background: rgba(63, 185, 80, .82); color: #0b0e14; }
+  .cal-lv4 .cal-meta { color: #0b0e14; }
+  .cal-legend { display: inline-flex; align-items: center; gap: 4px; font-size: 0.74rem; color: var(--muted); }
+  .cal-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; border: 1px solid var(--border); }
+  .pg-output { background: var(--log-bg); border: 1px solid var(--border); border-radius: 8px; padding: 12px; white-space: pre-wrap; word-break: break-word; line-height: 1.55; font-size: 0.88rem; min-height: 80px; }
 </style>
 </head>
 <body>
@@ -96,6 +112,7 @@ export const DASHBOARD_HTML = `<!doctype html>
   <button id="tab-monitors" onclick="showTab('monitors')"><span>📡 /monitor 一覧</span><span id="badge-monitors" class="nav-badge" style="display:none"></span></button>
   <button id="tab-tasks" onclick="showTab('tasks')"><span>⏰ タスク・ミュート</span><span id="badge-tasks" class="nav-badge" style="display:none"></span></button>
   <button id="tab-ai" onclick="showTab('ai')"><span>⚙️ AI設定・記憶メモ</span></button>
+  <button id="tab-playground" onclick="showTab('playground')"><span>🧪 AI プレイグラウンド</span></button>
   <button id="tab-guildadmin" onclick="showTab('guildadmin')"><span>🛡️ サーバー管理・投稿</span></button>
   <button id="tab-commands" onclick="showTab('commands')"><span>📚 コマンド一覧</span><span id="badge-commands" class="nav-badge" style="display:none"></span></button>
   <button id="tab-ops" onclick="showTab('ops')"><span>🧰 バックアップ・操作</span></button>
@@ -114,6 +131,17 @@ let logQuery = "";
 let cmdQuery = "";
 let monitorCreateKind = "github";
 let gifCacheBust = Date.now();
+let playgroundRunning = false;
+let playgroundResult = null;
+let playgroundError = "";
+const playgroundDraft = {
+  channelId: "",
+  model: "",
+  presetKey: "",
+  thinkingLevel: "",
+  customInstruction: "",
+  prompt: "",
+};
 const state = {
   overview: null,
   usage: null,
@@ -462,6 +490,71 @@ async function resyncCommands() {
   alert("スラッシュコマンドを再登録しました (" + res.commandCount + "コマンド / " + res.guildCount + "サーバー)");
 }
 
+function loadPersonaForChannel() {
+  const channelId = document.getElementById("persona-ch")?.value?.trim() || "";
+  const ch = (state.ai?.channels || []).find((c) => c.channelId === channelId);
+  const presetEl = document.getElementById("persona-preset");
+  const customEl = document.getElementById("persona-custom");
+  if (presetEl) presetEl.value = ch?.personaPreset && ch.personaPreset !== "custom" ? ch.personaPreset : "default";
+  if (customEl) customEl.value = ch?.personaInstruction || "";
+}
+
+async function saveChannelPersona(mode) {
+  const channelId = document.getElementById("persona-ch")?.value?.trim() || "";
+  if (!channelId) { alert("対象チャンネルを選択してください"); return; }
+  const payload = { channelId };
+  if (mode === "custom") {
+    const customInstruction = document.getElementById("persona-custom")?.value?.trim() || "";
+    if (!customInstruction) { alert("カスタムシステムプロンプトを入力してください"); return; }
+    payload.customInstruction = customInstruction;
+  } else {
+    payload.presetKey = document.getElementById("persona-preset")?.value || "default";
+  }
+  const res = await api("/api/ai-settings/persona", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  alert("ペルソナを更新しました: " + (res.persona?.label || "完了"));
+  await refreshAll();
+}
+
+async function runAiPlayground() {
+  if (playgroundRunning) return;
+  const prompt = (document.getElementById("pg-prompt")?.value || "").trim();
+  if (!prompt) { alert("テストするプロンプトを入力してください"); return; }
+  playgroundDraft.channelId = document.getElementById("pg-ch")?.value || "";
+  playgroundDraft.model = document.getElementById("pg-model")?.value?.trim() || "";
+  playgroundDraft.presetKey = document.getElementById("pg-preset")?.value || "";
+  playgroundDraft.thinkingLevel = document.getElementById("pg-thinking")?.value || "";
+  playgroundDraft.customInstruction = document.getElementById("pg-sys")?.value || "";
+  playgroundDraft.prompt = prompt;
+
+  playgroundRunning = true;
+  playgroundError = "";
+  render();
+  try {
+    const res = await api("/api/ai/playground", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        prompt,
+        channelId: playgroundDraft.channelId || undefined,
+        model: playgroundDraft.model || undefined,
+        presetKey: playgroundDraft.presetKey || undefined,
+        thinkingLevel: playgroundDraft.thinkingLevel || undefined,
+        customInstruction: playgroundDraft.customInstruction.trim() || undefined,
+      }),
+    });
+    playgroundResult = { ...res, prompt };
+  } catch (e) {
+    playgroundError = e instanceof Error ? e.message : String(e);
+  } finally {
+    playgroundRunning = false;
+    await refreshAll();
+  }
+}
+
 async function setChannelMuteDirect(muted) {
   const channelId = document.getElementById("ctrl-ch")?.value?.trim() || "";
   if (!channelId) { alert("対象チャンネルを選択してください"); return; }
@@ -745,6 +838,29 @@ function renderUsage() {
         '<div><div class="muted">フォールバック</div><div class="kpi">' + h.fallbackCount + ' 回</div><div class="muted">' + esc(h.topFallbackRoute || "切替なし") + '</div></div>' +
       '</div>';
 
+  const hmDays = u.dailyHeatmap || [];
+  const hmLeadingEmpty = hmDays.length > 0 ? hmDays[0].weekday : 0;
+  const hmHeads = ["日", "月", "火", "水", "木", "金", "土"]
+    .map((w) => '<div class="cal-head">' + w + '</div>')
+    .join("");
+  const hmEmptyCells = Array.from({ length: hmLeadingEmpty }, () => '<div class="cal-empty"></div>').join("");
+  const hmCells = hmDays.map((d) => {
+    const tip = d.date + ": " + d.requests + "回 / " + d.totalTokens.toLocaleString() + " tokens / ¥" + d.costJpy.toLocaleString() + " ($" + d.costUsd.toFixed(4) + ")";
+    const meta = d.requests > 0 ? ("¥" + d.costJpy.toLocaleString() + " / " + d.requests + "回") : "-";
+    return '<div class="cal-cell cal-lv' + d.intensity + '" title="' + esc(tip) + '">' +
+      '<div class="cal-day">' + d.day + '</div>' +
+      '<div class="cal-meta">' + esc(meta) + '</div>' +
+    '</div>';
+  }).join("");
+  const hmLegend =
+    '<span class="cal-legend">少 ' +
+      '<span class="cal-swatch cal-lv0"></span>' +
+      '<span class="cal-swatch cal-lv1"></span>' +
+      '<span class="cal-swatch cal-lv2"></span>' +
+      '<span class="cal-swatch cal-lv3"></span>' +
+      '<span class="cal-swatch cal-lv4"></span> 多' +
+    '</span>';
+
   return (
     '<div class="card row" style="justify-content:space-between">' +
       '<div class="row"><strong>対象月:</strong><select onchange="selectedMonth=this.value;refreshAll()">' + opts + '</select>' +
@@ -761,6 +877,7 @@ function renderUsage() {
       '<div class="card"><div class="muted">💡 Flash 節約試算</div><div class="kpi">¥' + (u.flashSavings?.savedJpy ?? 0).toLocaleString() + '</div><div class="muted">全件Flashなら ¥' + (u.flashSavings?.flashEstJpy ?? 0).toLocaleString() + '</div></div>' +
     '</div>' +
     (u.budgetJpy ? '<div class="card"><div class="muted">月間予算進捗: ¥' + u.costJpy.toLocaleString() + ' / ¥' + u.budgetJpy.toLocaleString() + ' (' + u.budgetPercent + '%)</div><div class="bar-bg"><div class="bar-fill ' + budgetClass + '" style="width:' + pct + '%"></div></div></div>' : '') +
+    '<div class="card"><div class="row" style="justify-content:space-between"><h2>🗓️ 日別コストカレンダー（' + esc(u.monthKey) + ' ヒートマップ）</h2>' + hmLegend + '</div><div class="cal-grid">' + hmHeads + hmEmptyCells + hmCells + '</div></div>' +
     '<div class="card"><h3>⚖️ 入力 / 出力トークン比率</h3><div class="muted">入力 ' + inPct + '% (' + u.total.promptTokens.toLocaleString() + ') / 出力 ' + outPct + '% (' + u.total.candidatesTokens.toLocaleString() + ')</div><div class="split-bar"><div class="split-in" style="width:' + inPct + '%"></div><div class="split-out" style="width:' + outPct + '%"></div></div></div>' +
     '<div class="card"><h2>🩺 API 健全性レポート</h2>' + healthHtml + '</div>' +
     '<div class="grid-2">' +
@@ -999,6 +1116,13 @@ function renderAiSettings() {
   const histRows = (a.conversations || []).length === 0
     ? '<tr><td colspan="3" class="muted">保持中の会話履歴はありません</td></tr>'
     : a.conversations.map((h) => '<tr><td><code>' + esc(h.channelId) + '</code></td><td>' + h.messageCount + ' 件</td><td><button class="danger" onclick="clearChannelHistory(\\'' + esc(h.channelId) + '\\')">履歴リセット</button></td></tr>').join("");
+  const presetOpts = (a.personaPresets || [])
+    .map((p) => '<option value="' + esc(p.key) + '">' + esc(p.label) + '</option>')
+    .join("");
+  const personaChPicker = buildChannelPicker("persona-ch", "チャンネルID").replace(
+    'id="persona-ch"',
+    'id="persona-ch" onchange="loadPersonaForChannel()"',
+  );
   return (
     '<div class="card"><h2>⚙️ チャンネル別 AI・固定設定 (' + a.channels.length + '件)</h2>' +
       '<div class="row" style="margin-bottom:10px">' +
@@ -1008,6 +1132,17 @@ function renderAiSettings() {
         '<button onclick="saveChannelAiSettings()">💾 設定保存</button>' +
       '</div>' +
       '<table><thead><tr><th>チャンネル</th><th>モデル</th><th>キャラ</th><th>思考レベル</th><th>翻訳ブリッジ</th><th>固定案内</th></tr></thead><tbody>' + chRows + '</tbody></table>' +
+    '</div>' +
+    '<div class="card"><h2>🎭 チャンネル別ペルソナ（キャラ設定）直接編集</h2>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        personaChPicker +
+        '<select id="persona-preset">' + presetOpts + '</select>' +
+        '<button onclick="saveChannelPersona(\\'preset\\')">🎭 プリセット適用</button>' +
+      '</div>' +
+      '<div class="row">' +
+        '<textarea id="persona-custom" rows="3" style="flex:1;min-width:260px" placeholder="カスタムシステムプロンプトを入力（例: 関西弁で簡潔に答えるシニアエンジニアとして振る舞って）"></textarea>' +
+        '<button onclick="saveChannelPersona(\\'custom\\')">💾 カスタム保存</button>' +
+      '</div>' +
     '</div>' +
     '<div class="card"><h2>🔕 チャンネル別ミュート＆自動翻訳ブリッジ</h2><div class="row">' +
       buildChannelPicker("ctrl-ch", "チャンネルID") +
@@ -1025,6 +1160,59 @@ function renderAiSettings() {
       '<table><thead><tr><th>チャンネルID</th><th>内容</th><th>登録者</th><th>操作</th></tr></thead><tbody>' + memRows + '</tbody></table>' +
     '</div>' +
     '<div class="card"><h2>💬 チャンネル会話履歴 (' + (a.conversations || []).length + '件)</h2><table><thead><tr><th>チャンネルID</th><th>保持メッセージ数</th><th>操作</th></tr></thead><tbody>' + histRows + '</tbody></table></div>'
+  );
+}
+
+function renderPlayground() {
+  const a = state.ai || { personaPresets: [], defaultModel: "" };
+  const chList = state.overview?.textChannels || [];
+  const chOpts = ['<option value="">(チャンネル設定を引き継がない)</option>']
+    .concat(chList.map((c) => '<option value="' + esc(c.id) + '"' + (playgroundDraft.channelId === c.id ? " selected" : "") + '>' + esc(c.guildName) + ' / #' + esc(c.name) + '</option>'))
+    .join("");
+  const presetOpts = ['<option value="">(チャンネル既定 / 標準)</option>']
+    .concat((a.personaPresets || []).map((p) => '<option value="' + esc(p.key) + '"' + (playgroundDraft.presetKey === p.key ? " selected" : "") + '>' + esc(p.label) + '</option>'))
+    .join("");
+  const thinkOpts = [
+    ["", "思考レベル: 自動 (チャンネル既定 / high)"],
+    ["high", "思考レベル: high"],
+    ["medium", "思考レベル: medium"],
+    ["low", "思考レベル: low"],
+  ].map(([v, label]) => '<option value="' + v + '"' + (playgroundDraft.thinkingLevel === v ? " selected" : "") + '>' + label + '</option>').join("");
+
+  const resultHtml = playgroundRunning
+    ? '<div class="pg-output muted">⏳ Gemini に問い合わせ中...</div>'
+    : playgroundError
+      ? '<div class="pg-output log-err">❌ エラー: ' + esc(playgroundError) + '</div>'
+      : playgroundResult
+        ? '<div class="row" style="margin-bottom:8px">' +
+            '<span class="badge ok">モデル: ' + esc(playgroundResult.usedModel) + '</span>' +
+            '<span class="badge">思考: ' + esc(playgroundResult.appliedThinkingLevel || "-") + '</span>' +
+            '<span class="badge">ペルソナ: ' + esc(playgroundResult.appliedPersonaLabel || "標準") + '</span>' +
+            '<span class="badge warn">応答: ' + playgroundResult.latencyMs + ' ms</span>' +
+          '</div>' +
+          '<div class="pg-output">' + esc(playgroundResult.text) + '</div>'
+        : '<div class="pg-output muted">ここに Gemini の応答結果が表示されます（Discord には投稿されません。使用量は「AIプレイグラウンド」として集計されます）。</div>';
+
+  return (
+    '<div class="card"><h2>🧪 AI プレイグラウンド（Gemini 直接テスト）</h2>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        '<select id="pg-ch" style="min-width:220px" onchange="playgroundDraft.channelId=this.value">' + chOpts + '</select>' +
+        '<select id="pg-preset" onchange="playgroundDraft.presetKey=this.value">' + presetOpts + '</select>' +
+        '<input id="pg-model" style="min-width:190px" value="' + esc(playgroundDraft.model) + '" placeholder="モデルID (空=' + esc(a.defaultModel || "既定") + ')" oninput="playgroundDraft.model=this.value" />' +
+        '<select id="pg-thinking" onchange="playgroundDraft.thinkingLevel=this.value">' + thinkOpts + '</select>' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        '<textarea id="pg-sys" rows="2" style="width:100%" placeholder="カスタムシステムプロンプト（任意・入力するとプリセットより優先）" oninput="playgroundDraft.customInstruction=this.value">' + esc(playgroundDraft.customInstruction) + '</textarea>' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:10px">' +
+        '<textarea id="pg-prompt" rows="4" style="width:100%" placeholder="テストしたいプロンプトを入力..." oninput="playgroundDraft.prompt=this.value">' + esc(playgroundDraft.prompt) + '</textarea>' +
+      '</div>' +
+      '<div class="row">' +
+        '<button onclick="runAiPlayground()"' + (playgroundRunning ? " disabled" : "") + '>' + (playgroundRunning ? "⏳ 実行中..." : "▶ テスト実行") + '</button>' +
+        '<button onclick="playgroundResult=null;playgroundError=\\'\\';render()">🗑️ 結果クリア</button>' +
+      '</div>' +
+    '</div>' +
+    '<div class="card"><h2>💬 応答プレビュー</h2>' + resultHtml + '</div>'
   );
 }
 
@@ -1136,6 +1324,7 @@ function render() {
   else if (activeTab === "monitors") el.innerHTML = renderMonitors();
   else if (activeTab === "tasks") el.innerHTML = renderTasks();
   else if (activeTab === "ai") el.innerHTML = renderAiSettings();
+  else if (activeTab === "playground") el.innerHTML = renderPlayground();
   else if (activeTab === "guildadmin") el.innerHTML = renderGuildAdmin();
   else if (activeTab === "commands") el.innerHTML = renderCommands();
   else if (activeTab === "ops") el.innerHTML = renderOps();
@@ -1157,7 +1346,7 @@ refreshAll();
 let sseConnected = false;
 let pendingRefreshAfterEdit = false;
 
-const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "mon-ch", "mon-val", "mon-title", "ai-ch", "ai-model", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
+const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "mon-ch", "mon-val", "mon-title", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
 
 function scheduleAutoRefresh() {
   const activeEl = document.activeElement;

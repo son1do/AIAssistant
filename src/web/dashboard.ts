@@ -63,6 +63,9 @@ import {
   getAllWatchSubscriptions,
   getAllWeatherAlerts,
   getBotPresenceConfig,
+  getChannelModel,
+  getChannelPersona,
+  getChannelThinkingLevelKey,
   getDashboardChatSettingsSnapshot,
   getDashboardCommunityPostsSnapshot,
   getDashboardGamesSnapshot,
@@ -76,6 +79,7 @@ import {
   getMutedChannels,
   getUsageBudgetConfig,
   muteChannel,
+  PERSONA_PRESETS,
   removeChannelDigest,
   removeChannelMemory,
   removeChannelQuakeAlert,
@@ -98,7 +102,9 @@ import {
   saveScheduledAnnouncement,
   saveTrainAlert,
   setBotPresenceConfig,
+  setChannelCustomPersona,
   setChannelModel,
+  setChannelPersonaPreset,
   setChannelSticky,
   setChannelThinkingLevel,
   setChannelTranslateBridge,
@@ -165,6 +171,12 @@ export interface DashboardOptions {
     guildCount: number;
     commandCount: number;
   }>;
+  onRunPlayground?: (input: {
+    prompt: string;
+    model?: string;
+    systemInstruction?: string;
+    thinkingLevel?: ThinkingLevelKey;
+  }) => Promise<{ text: string; usedModel: string; latencyMs: number }>;
 }
 
 export interface RunningDashboardServer {
@@ -375,6 +387,44 @@ function buildUsageResponse(monthParam?: string | null) {
       })()
     : null;
 
+  // 選択月の日別コストカレンダー（1日〜末日のヒートマップ）
+  const [hmYearStr, hmMonthStr] = monthKey.split("-");
+  const hmYear = Number(hmYearStr);
+  const hmMonth = Number(hmMonthStr);
+  const daysInMonth =
+    Number.isFinite(hmYear) && Number.isFinite(hmMonth)
+      ? new Date(hmYear, hmMonth, 0).getDate()
+      : 31;
+  const dailyMap = new Map(getAllDailyUsage());
+  const rawHeatmapDays = Array.from({ length: daysInMonth }, (_, idx) => {
+    const day = idx + 1;
+    const date = `${monthKey}-${String(day).padStart(2, "0")}`;
+    const weekday = new Date(hmYear, hmMonth - 1, day).getDay();
+    const d = dailyMap.get(date);
+    const dCostUsd = d ? estimateUsageCostUsd(d) : 0;
+    return {
+      date,
+      day,
+      weekday,
+      requests: d?.requests ?? 0,
+      totalTokens: d?.totalTokens ?? 0,
+      costUsd: Number(dCostUsd.toFixed(4)),
+      costJpy: Math.round(dCostUsd * USD_TO_JPY),
+    };
+  });
+  const maxHeatmapTokens = rawHeatmapDays.reduce(
+    (max, item) => Math.max(max, item.totalTokens),
+    0,
+  );
+  const dailyHeatmap = rawHeatmapDays.map((item) => {
+    let intensity = 0;
+    if (item.totalTokens > 0 && maxHeatmapTokens > 0) {
+      const ratio = item.totalTokens / maxHeatmapTokens;
+      intensity = ratio >= 0.75 ? 4 : ratio >= 0.5 ? 3 : ratio >= 0.25 ? 2 : 1;
+    }
+    return { ...item, intensity };
+  });
+
   return {
     monthKey,
     availableMonths,
@@ -400,6 +450,7 @@ function buildUsageResponse(monthParam?: string | null) {
     flashSavings,
     healthSummary,
     trend,
+    dailyHeatmap,
   };
 }
 
@@ -635,13 +686,31 @@ function buildAiSettingsResponse() {
     ]),
   ].sort();
 
-  const channels = channelIds.map((channelId) => ({
-    channelId,
-    model: chat.models[channelId] ?? null,
-    persona: chat.personas[channelId]?.label ?? null,
-    thinkingLevel: chat.thinkingLevels[channelId] ?? null,
-    translateBridge: chat.translateBridges[channelId]?.pair ?? null,
-    stickyTitle: mod.stickies[channelId]?.title ?? (mod.stickies[channelId] ? "固定案内" : null),
+  const channels = channelIds.map((channelId) => {
+    const chPersona = chat.personas[channelId];
+    const matchedPresetKey = chPersona
+      ? Object.entries(PERSONA_PRESETS).find(
+          ([, p]) => p.instruction === chPersona.instruction,
+        )?.[0] ?? "custom"
+      : null;
+    return {
+      channelId,
+      model: chat.models[channelId] ?? null,
+      persona: chPersona?.label ?? null,
+      personaPreset: matchedPresetKey,
+      personaInstruction: chPersona?.instruction ?? null,
+      thinkingLevel: chat.thinkingLevels[channelId] ?? null,
+      translateBridge: chat.translateBridges[channelId]?.pair ?? null,
+      stickyTitle:
+        mod.stickies[channelId]?.title ??
+        (mod.stickies[channelId] ? "固定案内" : null),
+    };
+  });
+
+  const personaPresets = Object.entries(PERSONA_PRESETS).map(([key, p]) => ({
+    key,
+    label: p.label,
+    instruction: p.instruction,
   }));
 
   const memories = Object.entries(chat.memories).flatMap(([channelId, list]) =>
@@ -658,7 +727,13 @@ function buildAiSettingsResponse() {
     (a, b) => b.messageCount - a.messageCount,
   );
 
-  return { channels, memories, conversations };
+  return {
+    channels,
+    memories,
+    conversations,
+    personaPresets,
+    defaultModel: config.geminiModel,
+  };
 }
 
 function buildGamesResponse(guildNames: Record<string, string>) {
@@ -1418,6 +1493,105 @@ export function createDashboardServer(
         return;
       }
 
+      if (method === "POST" && url.pathname === "/api/ai-settings/persona") {
+        const body = (await readJsonBody(req)) as {
+          channelId?: string;
+          presetKey?: string;
+          customInstruction?: string;
+        };
+        const channelId = body.channelId?.trim();
+        if (!channelId) {
+          sendJson(res, 400, { error: "channelId is required" });
+          return;
+        }
+        const custom = body.customInstruction?.trim();
+        if (custom) {
+          const persona = setChannelCustomPersona(
+            channelId,
+            custom.slice(0, 2000),
+          );
+          sendJson(res, 200, { ok: true, channelId, persona });
+          return;
+        }
+        const presetKey = body.presetKey?.trim() || "default";
+        const persona = setChannelPersonaPreset(channelId, presetKey);
+        if (!persona) {
+          sendJson(res, 400, { error: `Unknown preset: ${presetKey}` });
+          return;
+        }
+        sendJson(res, 200, { ok: true, channelId, persona });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/ai/playground") {
+        if (!options.onRunPlayground) {
+          sendJson(res, 501, { error: "AI playground is not configured" });
+          return;
+        }
+        const body = (await readJsonBody(req)) as {
+          prompt?: string;
+          channelId?: string;
+          model?: string;
+          presetKey?: string;
+          customInstruction?: string;
+          thinkingLevel?: ThinkingLevelKey | "default" | "";
+        };
+        const prompt = body.prompt?.trim();
+        if (!prompt) {
+          sendJson(res, 400, { error: "prompt is required" });
+          return;
+        }
+        const channelId = body.channelId?.trim();
+        const chModel = channelId ? getChannelModel(channelId) : undefined;
+        const chThinking = channelId
+          ? getChannelThinkingLevelKey(channelId)
+          : undefined;
+        const chPersona = channelId ? getChannelPersona(channelId) : undefined;
+
+        const appliedModel =
+          body.model?.trim() || chModel || config.geminiModel;
+        const appliedThinkingLevel: ThinkingLevelKey =
+          body.thinkingLevel === "low" ||
+          body.thinkingLevel === "medium" ||
+          body.thinkingLevel === "high"
+            ? body.thinkingLevel
+            : chThinking ?? "high";
+
+        let systemInstruction: string | undefined;
+        let appliedPersonaLabel = "標準";
+        const customInstruction = body.customInstruction?.trim();
+        if (customInstruction) {
+          systemInstruction = customInstruction.slice(0, 2000);
+          appliedPersonaLabel = "カスタム";
+        } else if (body.presetKey?.trim()) {
+          const preset = PERSONA_PRESETS[body.presetKey.trim()];
+          if (preset) {
+            systemInstruction = preset.instruction || undefined;
+            appliedPersonaLabel = preset.label;
+          }
+        } else if (chPersona) {
+          systemInstruction = chPersona.instruction || undefined;
+          appliedPersonaLabel = chPersona.label;
+        }
+
+        const result = await options.onRunPlayground({
+          prompt: prompt.slice(0, 4000),
+          model: appliedModel,
+          systemInstruction,
+          thinkingLevel: appliedThinkingLevel,
+        });
+        sendJson(res, 200, {
+          ok: true,
+          text: result.text,
+          usedModel: result.usedModel,
+          latencyMs: result.latencyMs,
+          appliedModel,
+          appliedThinkingLevel,
+          appliedPersonaLabel,
+        });
+        return;
+      }
+
       if (method === "POST" && url.pathname === "/api/memories") {
         const body = (await readJsonBody(req)) as {
           channelId?: string;
@@ -1930,6 +2104,7 @@ export async function startDashboardServer(
     onTriggerMonitorPoll: options.onTriggerMonitorPoll,
     onSendAnnouncement: options.onSendAnnouncement,
     onResyncCommands: options.onResyncCommands,
+    onRunPlayground: options.onRunPlayground,
   });
 
   await new Promise<void>((resolve, reject) => {

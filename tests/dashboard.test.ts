@@ -712,6 +712,29 @@ describe("local web dashboard", () => {
       assert.equal(pgData.appliedThinkingLevel, "low");
       assert.equal(playgroundCalls[0]?.systemInstruction, "関西弁で短く答えて");
 
+      // A/B 左右比較モード (Flash vs Pro)
+      const cmpRes = await fetch(`${running.url}/api/ai/playground/compare`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: "比較テスト",
+          modelA: "gemini-2.5-flash",
+          modelB: "gemini-2.5-pro",
+          thinkingLevel: "medium",
+        }),
+      });
+      assert.equal(cmpRes.status, 200);
+      const cmpData = (await cmpRes.json()) as {
+        ok: boolean;
+        resultA: { ok: boolean; usedModel: string; text: string };
+        resultB: { ok: boolean; usedModel: string; text: string };
+      };
+      assert.equal(cmpData.ok, true);
+      assert.equal(cmpData.resultA.ok, true);
+      assert.equal(cmpData.resultA.usedModel, "gemini-2.5-flash");
+      assert.equal(cmpData.resultB.ok, true);
+      assert.equal(cmpData.resultB.usedModel, "gemini-2.5-pro");
+
       const personaResetRes = await fetch(
         `${running.url}/api/ai-settings/persona`,
         {

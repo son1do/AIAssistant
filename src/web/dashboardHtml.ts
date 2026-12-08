@@ -149,16 +149,67 @@ let matrixOnlyIncomplete = false;
 let matrixPendingEnable = null;
 let gifCacheBust = Date.now();
 let playgroundRunning = false;
+let playgroundMode = "single";
 let playgroundResult = null;
+let playgroundCompareResult = null;
 let playgroundError = "";
 const playgroundDraft = {
   channelId: "",
   model: "",
+  modelA: "gemini-2.5-flash",
+  modelB: "gemini-2.5-pro",
   presetKey: "",
   thinkingLevel: "",
   customInstruction: "",
   prompt: "",
 };
+const BUILTIN_PG_TEMPLATES = [
+  {
+    id: "builtin-persona",
+    name: "🎭 ペルソナ口調チェック",
+    builtin: true,
+    prompt: "自己紹介と、今日のおすすめの過ごし方を 3 行で教えてください。",
+    customInstruction: "",
+    presetKey: "",
+    model: "",
+    thinkingLevel: "low",
+  },
+  {
+    id: "builtin-summary",
+    name: "📝 要約・箇条書き品質テスト",
+    builtin: true,
+    prompt: "以下の議事録を「結論」「決定事項」「次のアクション」の3項目に簡潔に整理してください。\n・来週金曜21時からオンライン懇親会を開催\n・司会は田中さん、景品予算は3000円\n・参加フォームは火曜までに配布",
+    customInstruction: "",
+    presetKey: "",
+    model: "",
+    thinkingLevel: "medium",
+  },
+  {
+    id: "builtin-code",
+    name: "🛠️ コードレビュー試運転",
+    builtin: true,
+    prompt: "TypeScript で非同期処理のタイムアウト付きリトライ関数を実装する際の注意点と簡潔なサンプルを提示してください。",
+    customInstruction: "シニアエンジニアとして簡潔かつ実践的に回答してください。",
+    presetKey: "",
+    model: "",
+    thinkingLevel: "high",
+  },
+];
+function loadPgTemplates() {
+  try {
+    const raw = localStorage.getItem("dashboard-pg-templates");
+    const list = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+function persistPgTemplates(list) {
+  try {
+    localStorage.setItem("dashboard-pg-templates", JSON.stringify(list));
+  } catch {}
+}
+let customPgTemplates = loadPgTemplates();
 const state = {
   overview: null,
   usage: null,
@@ -991,7 +1042,9 @@ async function runAiPlayground() {
   const prompt = (document.getElementById("pg-prompt")?.value || "").trim();
   if (!prompt) { alert("テストするプロンプトを入力してください"); return; }
   playgroundDraft.channelId = document.getElementById("pg-ch")?.value || "";
-  playgroundDraft.model = document.getElementById("pg-model")?.value?.trim() || "";
+  playgroundDraft.model = document.getElementById("pg-model")?.value?.trim() || playgroundDraft.model;
+  playgroundDraft.modelA = document.getElementById("pg-model-a")?.value?.trim() || playgroundDraft.modelA;
+  playgroundDraft.modelB = document.getElementById("pg-model-b")?.value?.trim() || playgroundDraft.modelB;
   playgroundDraft.presetKey = document.getElementById("pg-preset")?.value || "";
   playgroundDraft.thinkingLevel = document.getElementById("pg-thinking")?.value || "";
   playgroundDraft.customInstruction = document.getElementById("pg-sys")?.value || "";
@@ -1001,25 +1054,84 @@ async function runAiPlayground() {
   playgroundError = "";
   render();
   try {
-    const res = await api("/api/ai/playground", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        prompt,
-        channelId: playgroundDraft.channelId || undefined,
-        model: playgroundDraft.model || undefined,
-        presetKey: playgroundDraft.presetKey || undefined,
-        thinkingLevel: playgroundDraft.thinkingLevel || undefined,
-        customInstruction: playgroundDraft.customInstruction.trim() || undefined,
-      }),
-    });
-    playgroundResult = { ...res, prompt };
+    if (playgroundMode === "compare") {
+      const res = await api("/api/ai/playground/compare", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt,
+          channelId: playgroundDraft.channelId || undefined,
+          presetKey: playgroundDraft.presetKey || undefined,
+          thinkingLevel: playgroundDraft.thinkingLevel || undefined,
+          customInstruction: playgroundDraft.customInstruction.trim() || undefined,
+          modelA: playgroundDraft.modelA || "gemini-2.5-flash",
+          modelB: playgroundDraft.modelB || "gemini-2.5-pro",
+        }),
+      });
+      playgroundCompareResult = { ...res, prompt };
+    } else {
+      const res = await api("/api/ai/playground", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt,
+          channelId: playgroundDraft.channelId || undefined,
+          model: playgroundDraft.model || undefined,
+          presetKey: playgroundDraft.presetKey || undefined,
+          thinkingLevel: playgroundDraft.thinkingLevel || undefined,
+          customInstruction: playgroundDraft.customInstruction.trim() || undefined,
+        }),
+      });
+      playgroundResult = { ...res, prompt };
+    }
   } catch (e) {
     playgroundError = e instanceof Error ? e.message : String(e);
   } finally {
     playgroundRunning = false;
     await refreshAll();
   }
+}
+
+function savePgTemplate() {
+  const name = (document.getElementById("pg-tpl-name")?.value || "").trim();
+  const prompt = (document.getElementById("pg-prompt")?.value || playgroundDraft.prompt || "").trim();
+  if (!name || !prompt) {
+    alert("テンプレート名とプロンプト本文を入力してください");
+    return;
+  }
+  const tpl = {
+    id: "tpl-" + Date.now(),
+    name: name.slice(0, 60),
+    prompt,
+    customInstruction: document.getElementById("pg-sys")?.value || "",
+    presetKey: document.getElementById("pg-preset")?.value || "",
+    model: document.getElementById("pg-model")?.value?.trim() || "",
+    thinkingLevel: document.getElementById("pg-thinking")?.value || "",
+  };
+  customPgTemplates = [tpl, ...customPgTemplates].slice(0, 30);
+  persistPgTemplates(customPgTemplates);
+  const nameEl = document.getElementById("pg-tpl-name");
+  if (nameEl) nameEl.value = "";
+  render();
+}
+
+function applyPgTemplate(id) {
+  const all = BUILTIN_PG_TEMPLATES.concat(customPgTemplates);
+  const tpl = all.find((t) => t.id === id);
+  if (!tpl) return;
+  playgroundDraft.prompt = tpl.prompt || "";
+  playgroundDraft.customInstruction = tpl.customInstruction || "";
+  playgroundDraft.presetKey = tpl.presetKey || "";
+  if (tpl.model) playgroundDraft.model = tpl.model;
+  playgroundDraft.thinkingLevel = tpl.thinkingLevel || "";
+  render();
+}
+
+function deletePgTemplate(id) {
+  if (!confirm("このテンプレートを削除しますか？")) return;
+  customPgTemplates = customPgTemplates.filter((t) => t.id !== id);
+  persistPgTemplates(customPgTemplates);
+  render();
 }
 
 async function setChannelMuteDirect(muted) {
@@ -2018,26 +2130,96 @@ function renderPlayground() {
     ["low", "思考レベル: low"],
   ].map(([v, label]) => '<option value="' + v + '"' + (playgroundDraft.thinkingLevel === v ? " selected" : "") + '>' + label + '</option>').join("");
 
-  const resultHtml = playgroundRunning
-    ? '<div class="pg-output muted">⏳ Gemini に問い合わせ中...</div>'
-    : playgroundError
-      ? '<div class="pg-output log-err">❌ エラー: ' + esc(playgroundError) + '</div>'
-      : playgroundResult
-        ? '<div class="row" style="margin-bottom:8px">' +
-            '<span class="badge ok">モデル: ' + esc(playgroundResult.usedModel) + '</span>' +
-            '<span class="badge">思考: ' + esc(playgroundResult.appliedThinkingLevel || "-") + '</span>' +
-            '<span class="badge">ペルソナ: ' + esc(playgroundResult.appliedPersonaLabel || "標準") + '</span>' +
-            '<span class="badge warn">応答: ' + playgroundResult.latencyMs + ' ms</span>' +
-          '</div>' +
-          '<div class="pg-output">' + esc(playgroundResult.text) + '</div>'
-        : '<div class="pg-output muted">ここに Gemini の応答結果が表示されます（Discord には投稿されません。使用量は「AIプレイグラウンド」として集計されます）。</div>';
+  const renderSideResult = (label, r) => {
+    if (!r) return '<div class="pg-output muted">未実行</div>';
+    if (!r.ok) {
+      return '<div class="row" style="margin-bottom:6px"><span class="badge open">' + label + ': ' + esc(r.requestedModel) + '</span></div>' +
+        '<div class="pg-output log-err">❌ ' + esc(r.error || "エラー") + '</div>';
+    }
+    return '<div class="row" style="margin-bottom:6px">' +
+        '<span class="badge ok">' + label + ': ' + esc(r.usedModel) + '</span>' +
+        '<span class="badge warn">' + r.latencyMs + ' ms</span>' +
+        '<span class="muted">' + String(r.text || "").length + ' 文字</span>' +
+      '</div>' +
+      '<div class="pg-output">' + esc(r.text) + '</div>';
+  };
+
+  let resultHtml = "";
+  if (playgroundRunning) {
+    resultHtml = '<div class="pg-output muted">⏳ Gemini に問い合わせ中...</div>';
+  } else if (playgroundError) {
+    resultHtml = '<div class="pg-output log-err">❌ エラー: ' + esc(playgroundError) + '</div>';
+  } else if (playgroundMode === "compare") {
+    if (playgroundCompareResult) {
+      const cr = playgroundCompareResult;
+      const diffBadge =
+        cr.resultA?.ok && cr.resultB?.ok
+          ? '<span class="badge ok">⚡ ' +
+              (cr.resultA.latencyMs <= cr.resultB.latencyMs
+                ? "モデル A が " + (cr.resultB.latencyMs - cr.resultA.latencyMs) + " ms 高速"
+                : "モデル B が " + (cr.resultA.latencyMs - cr.resultB.latencyMs) + " ms 高速") +
+            '</span>'
+          : "";
+      resultHtml =
+        '<div class="row" style="margin-bottom:8px">' +
+          '<span class="badge">思考: ' + esc(cr.appliedThinkingLevel || "-") + '</span>' +
+          '<span class="badge">ペルソナ: ' + esc(cr.appliedPersonaLabel || "標準") + '</span>' +
+          diffBadge +
+        '</div>' +
+        '<div class="grid-2">' +
+          '<div>' + renderSideResult("🅰️ モデル A", cr.resultA) + '</div>' +
+          '<div>' + renderSideResult("🅱️ モデル B", cr.resultB) + '</div>' +
+        '</div>';
+    } else {
+      resultHtml = '<div class="pg-output muted">2 つのモデル（例: Flash vs Pro）を並列実行し、応答品質と速度を左右比較します。</div>';
+    }
+  } else if (playgroundResult) {
+    resultHtml =
+      '<div class="row" style="margin-bottom:8px">' +
+        '<span class="badge ok">モデル: ' + esc(playgroundResult.usedModel) + '</span>' +
+        '<span class="badge">思考: ' + esc(playgroundResult.appliedThinkingLevel || "-") + '</span>' +
+        '<span class="badge">ペルソナ: ' + esc(playgroundResult.appliedPersonaLabel || "標準") + '</span>' +
+        '<span class="badge warn">応答: ' + playgroundResult.latencyMs + ' ms</span>' +
+      '</div>' +
+      '<div class="pg-output">' + esc(playgroundResult.text) + '</div>';
+  } else {
+    resultHtml = '<div class="pg-output muted">ここに Gemini の応答結果が表示されます（Discord には投稿されません。使用量は「AIプレイグラウンド」として集計されます）。</div>';
+  }
+
+  const allTemplates = BUILTIN_PG_TEMPLATES.concat(customPgTemplates);
+  const tplChips = allTemplates.map((t) =>
+    '<div class="row" style="gap:4px;background:var(--card2);border:1px solid var(--border);border-radius:8px;padding:4px 8px">' +
+      '<button type="button" style="border:none;background:transparent;padding:2px 4px" onclick="applyPgTemplate(\\'' + esc(t.id) + '\\')">' + esc(t.name) + '</button>' +
+      (t.builtin ? '' : '<button type="button" class="danger" style="padding:1px 6px;font-size:0.72rem" onclick="deletePgTemplate(\\'' + esc(t.id) + '\\')">×</button>') +
+    '</div>'
+  ).join("");
+
+  const modelInputs = playgroundMode === "compare"
+    ? '<input id="pg-model-a" style="min-width:170px" value="' + esc(playgroundDraft.modelA) + '" placeholder="モデル A (例: gemini-2.5-flash)" oninput="playgroundDraft.modelA=this.value" />' +
+      '<span class="muted">vs</span>' +
+      '<input id="pg-model-b" style="min-width:170px" value="' + esc(playgroundDraft.modelB) + '" placeholder="モデル B (例: gemini-2.5-pro)" oninput="playgroundDraft.modelB=this.value" />'
+    : '<input id="pg-model" style="min-width:190px" value="' + esc(playgroundDraft.model) + '" placeholder="モデルID (空=' + esc(a.defaultModel || "既定") + ')" oninput="playgroundDraft.model=this.value" />';
 
   return (
-    '<div class="card"><h2>🧪 AI プレイグラウンド（Gemini 直接テスト）</h2>' +
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
+        '<h2>📚 プロンプトテンプレート集（ワンクリック呼出＆保存）</h2>' +
+        '<div class="row"><input id="pg-tpl-name" placeholder="保存するテンプレート名" style="min-width:180px" /><button type="button" onclick="savePgTemplate()">💾 現在のプロンプトを保存</button></div>' +
+      '</div>' +
+      '<div class="row">' + tplChips + '</div>' +
+    '</div>' +
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
+        '<h2>🧪 AI プレイグラウンド（Gemini 直接テスト）</h2>' +
+        '<div class="row">' +
+          '<button class="' + (playgroundMode === "single" ? "active" : "") + '" onclick="playgroundMode=\\'single\\';render()">🧪 シングル実行</button>' +
+          '<button class="' + (playgroundMode === "compare" ? "active" : "") + '" onclick="playgroundMode=\\'compare\\';render()">⚖️ A/B 左右比較 (Flash vs Pro)</button>' +
+        '</div>' +
+      '</div>' +
       '<div class="row" style="margin-bottom:8px">' +
         '<select id="pg-ch" style="min-width:220px" onchange="playgroundDraft.channelId=this.value">' + chOpts + '</select>' +
         '<select id="pg-preset" onchange="playgroundDraft.presetKey=this.value">' + presetOpts + '</select>' +
-        '<input id="pg-model" style="min-width:190px" value="' + esc(playgroundDraft.model) + '" placeholder="モデルID (空=' + esc(a.defaultModel || "既定") + ')" oninput="playgroundDraft.model=this.value" />' +
+        modelInputs +
         '<select id="pg-thinking" onchange="playgroundDraft.thinkingLevel=this.value">' + thinkOpts + '</select>' +
       '</div>' +
       '<div class="row" style="margin-bottom:8px">' +
@@ -2047,8 +2229,8 @@ function renderPlayground() {
         '<textarea id="pg-prompt" rows="4" style="width:100%" placeholder="テストしたいプロンプトを入力..." oninput="playgroundDraft.prompt=this.value">' + esc(playgroundDraft.prompt) + '</textarea>' +
       '</div>' +
       '<div class="row">' +
-        '<button onclick="runAiPlayground()"' + (playgroundRunning ? " disabled" : "") + '>' + (playgroundRunning ? "⏳ 実行中..." : "▶ テスト実行") + '</button>' +
-        '<button onclick="playgroundResult=null;playgroundError=\\'\\';render()">🗑️ 結果クリア</button>' +
+        '<button onclick="runAiPlayground()"' + (playgroundRunning ? " disabled" : "") + '>' + (playgroundRunning ? "⏳ 実行中..." : playgroundMode === "compare" ? "⚖️ 左右比較を実行" : "▶ テスト実行") + '</button>' +
+        '<button onclick="playgroundResult=null;playgroundCompareResult=null;playgroundError=\\'\\';render()">🗑️ 結果クリア</button>' +
       '</div>' +
     '</div>' +
     '<div class="card"><h2>💬 応答プレビュー</h2>' + resultHtml + '</div>'
@@ -2303,7 +2485,7 @@ refreshAll();
 let sseConnected = false;
 let pendingRefreshAfterEdit = false;
 
-const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "mem-search", "mem-edit-text", "mem-copy-ch", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "bd-uid", "bd-name", "bd-m", "bd-d", "cd-title", "cd-date", "cd-hour", "rem-msg", "rem-at", "dig-time", "dig-topic", "sched-edit-at", "sched-edit-content", "sched-edit-title", "sched-edit-desc", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
+const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "mem-search", "mem-edit-text", "mem-copy-ch", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "bd-uid", "bd-name", "bd-m", "bd-d", "cd-title", "cd-date", "cd-hour", "rem-msg", "rem-at", "dig-time", "dig-topic", "sched-edit-at", "sched-edit-content", "sched-edit-title", "sched-edit-desc", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-model-a", "pg-model-b", "pg-tpl-name", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
 
 function isEditingInput(el) {
   if (!el || !el.id) return false;

@@ -2306,6 +2306,106 @@ export function createDashboardServer(
         return;
       }
 
+      if (method === "POST" && url.pathname === "/api/ai/playground/compare") {
+        if (!options.onRunPlayground) {
+          sendJson(res, 501, { error: "AI playground is not configured" });
+          return;
+        }
+        const body = (await readJsonBody(req)) as {
+          prompt?: string;
+          channelId?: string;
+          presetKey?: string;
+          customInstruction?: string;
+          thinkingLevel?: ThinkingLevelKey | "default" | "";
+          modelA?: string;
+          modelB?: string;
+        };
+        const prompt = body.prompt?.trim();
+        const modelA = body.modelA?.trim() || "gemini-2.5-flash";
+        const modelB = body.modelB?.trim() || "gemini-2.5-pro";
+        if (!prompt) {
+          sendJson(res, 400, { error: "prompt is required" });
+          return;
+        }
+        const channelId = body.channelId?.trim();
+        const chThinking = channelId
+          ? getChannelThinkingLevelKey(channelId)
+          : undefined;
+        const chPersona = channelId ? getChannelPersona(channelId) : undefined;
+        const appliedThinkingLevel: ThinkingLevelKey =
+          body.thinkingLevel === "low" ||
+          body.thinkingLevel === "medium" ||
+          body.thinkingLevel === "high"
+            ? body.thinkingLevel
+            : chThinking ?? "high";
+
+        let systemInstruction: string | undefined;
+        let appliedPersonaLabel = "標準";
+        const customInstruction = body.customInstruction?.trim();
+        if (customInstruction) {
+          systemInstruction = customInstruction.slice(0, 2000);
+          appliedPersonaLabel = "カスタム";
+        } else if (body.presetKey?.trim()) {
+          const preset = PERSONA_PRESETS[body.presetKey.trim()];
+          if (preset) {
+            systemInstruction = preset.instruction || undefined;
+            appliedPersonaLabel = preset.label;
+          }
+        } else if (chPersona) {
+          systemInstruction = chPersona.instruction || undefined;
+          appliedPersonaLabel = chPersona.label;
+        }
+
+        const safePrompt = prompt.slice(0, 4000);
+        const [settledA, settledB] = await Promise.allSettled([
+          options.onRunPlayground({
+            prompt: safePrompt,
+            model: modelA,
+            systemInstruction,
+            thinkingLevel: appliedThinkingLevel,
+          }),
+          options.onRunPlayground({
+            prompt: safePrompt,
+            model: modelB,
+            systemInstruction,
+            thinkingLevel: appliedThinkingLevel,
+          }),
+        ]);
+        const mapSettled = (
+          settled: PromiseSettledResult<{
+            text: string;
+            usedModel: string;
+            latencyMs: number;
+          }>,
+          requestedModel: string,
+        ) =>
+          settled.status === "fulfilled"
+            ? {
+                ok: true,
+                requestedModel,
+                text: settled.value.text,
+                usedModel: settled.value.usedModel,
+                latencyMs: settled.value.latencyMs,
+              }
+            : {
+                ok: false,
+                requestedModel,
+                error:
+                  settled.reason instanceof Error
+                    ? settled.reason.message
+                    : String(settled.reason),
+              };
+
+        sendJson(res, 200, {
+          ok: true,
+          appliedThinkingLevel,
+          appliedPersonaLabel,
+          resultA: mapSettled(settledA, modelA),
+          resultB: mapSettled(settledB, modelB),
+        });
+        return;
+      }
+
       if (method === "GET" && url.pathname === "/api/memories/export") {
         const filterCh = url.searchParams.get("channelId")?.trim();
         const chat = getDashboardChatSettingsSnapshot();

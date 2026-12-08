@@ -14,11 +14,6 @@ import { externalApiBreaker } from "../discord/circuitBreaker.js";
 import { GACHA_ITEMS } from "../discord/coinManager.js";
 import { runInMemoryCleanup } from "../discord/memoryCleanup.js";
 import {
-  getModerationHistory,
-  getModerationSummaryByGuild,
-  subscribeModerationHistory,
-} from "../discord/moderationHistory.js";
-import {
   applyPetDecay,
   determinePetPersonality,
   getPetLevelFromXp,
@@ -607,7 +602,6 @@ function buildCommunityResponse(
       knownUsers: [],
       rankConfig: null,
       activity14d: [],
-      activityHeatmap: { maxCount: 0, peak: null, rows: [] },
       totalMessages14d: 0,
     };
   }
@@ -694,61 +688,6 @@ function buildCommunityResponse(
       .sort((a, b) => a.level - b.level),
   };
 
-  // 曜日 (0=日..6=土) × 時間帯 (0..23) の 7×24 活性度ヒートマップ集計
-  const weekdayLabels = ["日", "月", "火", "水", "木", "金", "土"];
-  const matrix: number[][] = Array.from({ length: 7 }, () =>
-    Array.from({ length: 24 }, () => 0),
-  );
-  for (const [dateKey, bucket] of Object.entries(dailyMap)) {
-    const m = dateKey.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    if (!m) continue;
-    const wd = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getDay();
-    for (const [hKey, cnt] of Object.entries(bucket.byHour ?? {})) {
-      const h = Number(hKey);
-      if (Number.isInteger(h) && h >= 0 && h <= 23 && cnt > 0) {
-        matrix[wd][h] += cnt;
-      }
-    }
-  }
-  let hmMaxCount = 0;
-  let peak: {
-    weekday: number;
-    weekdayLabel: string;
-    hour: number;
-    count: number;
-  } | null = null;
-  for (let wd = 0; wd < 7; wd++) {
-    for (let h = 0; h < 24; h++) {
-      const c = matrix[wd][h];
-      if (c > hmMaxCount) {
-        hmMaxCount = c;
-        peak = {
-          weekday: wd,
-          weekdayLabel: weekdayLabels[wd],
-          hour: h,
-          count: c,
-        };
-      }
-    }
-  }
-  const activityHeatmap = {
-    maxCount: hmMaxCount,
-    peak,
-    rows: weekdayLabels.map((label, wd) => ({
-      weekday: wd,
-      label,
-      cells: Array.from({ length: 24 }, (_, h) => {
-        const count = matrix[wd][h];
-        let intensity = 0;
-        if (count > 0 && hmMaxCount > 0) {
-          const ratio = count / hmMaxCount;
-          intensity = ratio >= 0.75 ? 4 : ratio >= 0.5 ? 3 : ratio >= 0.25 ? 2 : 1;
-        }
-        return { hour: h, count, intensity };
-      }),
-    })),
-  };
-
   return {
     guilds,
     selectedGuildId,
@@ -757,7 +696,6 @@ function buildCommunityResponse(
     knownUsers,
     rankConfig,
     activity14d,
-    activityHeatmap,
     totalMessages14d,
   };
 }
@@ -1152,367 +1090,7 @@ function buildGuildAdminResponse(guildNames: Record<string, string>) {
     note: c.note ?? null,
   }));
 
-  const moderationHistory = getModerationHistory(50);
-  const moderationSummary = getModerationSummaryByGuild(guildNames);
-
-  return {
-    guilds,
-    suggestions,
-    quotes,
-    events,
-    birthdays,
-    countdowns,
-    moderationHistory,
-    moderationSummary,
-  };
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (ch) => {
-    switch (ch) {
-      case "&":
-        return "&amp;";
-      case "<":
-        return "&lt;";
-      case ">":
-        return "&gt;";
-      case '"':
-        return "&quot;";
-      default:
-        return "&#39;";
-    }
-  });
-}
-
-function buildMonthlyReportPayload(
-  monthParam: string | null,
-  guildNames: Record<string, string>,
-) {
-  const usage = buildUsageResponse(monthParam);
-  const bucket = getMonthlyUsage(usage.monthKey);
-  const topFeatures = Object.entries(bucket.byFeature ?? {})
-    .map(([feature, c]) => ({
-      feature,
-      requests: c.requests,
-      totalTokens: c.totalTokens,
-    }))
-    .sort((a, b) => b.requests - a.requests || b.totalTokens - a.totalTokens)
-    .slice(0, 10);
-
-  const guildIds = [
-    ...new Set([
-      ...Object.keys(guildNames),
-      ...getAllActivityGuildIds(),
-      ...usage.byGuild.map((g) => g.guildId),
-    ]),
-  ];
-  const today = new Date();
-  const serverActivity = guildIds
-    .map((gid) => {
-      const daily = getGuildActivityDaily(gid);
-      let messages14d = 0;
-      for (let i = 0; i < 14; i++) {
-        const d = new Date(today);
-        d.setDate(today.getDate() - i);
-        messages14d += daily[formatLocalDateKey(d)]?.messages ?? 0;
-      }
-      const apiRow = usage.byGuild.find((g) => g.guildId === gid);
-      return {
-        guildId: gid,
-        guildName: guildNames[gid] ?? apiRow?.name ?? gid,
-        messages14d,
-        apiRequests: apiRow?.requests ?? 0,
-        apiTokens: apiRow?.totalTokens ?? 0,
-      };
-    })
-    .sort((a, b) => b.messages14d - a.messages14d || b.apiRequests - a.apiRequests);
-
-  const errorSummary = summarizeRecentErrors({ maxFiles: 7, topN: 5 });
-  const moderationSummary = getModerationSummaryByGuild(guildNames);
-
-  return {
-    generatedAt: new Date().toISOString(),
-    monthKey: usage.monthKey,
-    usage,
-    topFeatures,
-    serverActivity,
-    errorSummary,
-    moderationSummary,
-  };
-}
-
-function renderMonthlyReportMarkdown(
-  data: ReturnType<typeof buildMonthlyReportPayload>,
-): string {
-  const { usage, topFeatures, serverActivity, errorSummary, moderationSummary } =
-    data;
-  const lines: string[] = [
-    `# Discord Gemini Bot 月次運用レポート (${data.monthKey})`,
-    "",
-    `- 生成日時: ${data.generatedAt}`,
-    "",
-    "## 1. API 使用量・コストサマリー",
-    "",
-    "| 項目 | 値 |",
-    "| --- | --- |",
-    `| 総リクエスト数 | ${usage.total.requests.toLocaleString()} 回 |`,
-    `| 総トークン数 | ${usage.total.totalTokens.toLocaleString()} (入力 ${usage.ioRatio.inputPercent}% / 出力 ${usage.ioRatio.outputPercent}%) |`,
-    `| 概算コスト | ¥${usage.costJpy.toLocaleString()} ($${usage.costUsd.toFixed(4)}) |`,
-    `| 月間予算進捗 | ${usage.budgetJpy ? `¥${usage.costJpy.toLocaleString()} / ¥${usage.budgetJpy.toLocaleString()} (${usage.budgetPercent}%)` : "未設定"} |`,
-    `| Flash 統一時の節約試算 | ¥${usage.flashSavings.savedJpy.toLocaleString()} |`,
-    "",
-  ];
-
-  if (usage.healthSummary) {
-    const h = usage.healthSummary;
-    lines.push(
-      "## 2. API 健全性",
-      "",
-      `- 成功率: **${h.successRate}%** (成功 ${h.successCount} / エラー ${h.errorCount})`,
-      `- 応答時間: 平均 ${h.avgLatencyMs} ms / P95 ${h.p95LatencyMs} ms / 最遅 ${h.maxLatencyMs} ms`,
-      `- フォールバック回数: ${h.fallbackCount} 回 (${h.topFallbackRoute ?? "切替なし"})`,
-      `- エラー種別: 429=${h.errorsByType.rate_limit}, 503=${h.errorsByType.overloaded}, Timeout=${h.errorsByType.timeout}, その他=${h.errorsByType.other}`,
-      "",
-    );
-  }
-
-  lines.push("## 3. 人気コマンド・機能 Top 10", "");
-  if (topFeatures.length === 0) {
-    lines.push("_データなし_", "");
-  } else {
-    lines.push("| 順位 | コマンド / 機能 | 実行回数 | 総トークン |", "| --- | --- | ---: | ---: |");
-    topFeatures.forEach((f, idx) => {
-      lines.push(
-        `| #${idx + 1} | ${f.feature} | ${f.requests.toLocaleString()} | ${f.totalTokens.toLocaleString()} |`,
-      );
-    });
-    lines.push("");
-  }
-
-  lines.push("## 4. サーバー活性度＆利用状況", "");
-  if (serverActivity.length === 0) {
-    lines.push("_データなし_", "");
-  } else {
-    lines.push(
-      "| サーバー | 直近14日発言数 | 月間API回数 | 月間トークン |",
-      "| --- | ---: | ---: | ---: |",
-    );
-    for (const s of serverActivity) {
-      lines.push(
-        `| ${s.guildName} | ${s.messages14d.toLocaleString()} | ${s.apiRequests.toLocaleString()} | ${s.apiTokens.toLocaleString()} |`,
-      );
-    }
-    lines.push("");
-  }
-
-  lines.push(
-    `## 5. エラー履歴サマリー（直近 ${errorSummary.scannedFiles} 日間 / 合計 ${errorSummary.totalErrors} 件）`,
-    "",
-  );
-  if (errorSummary.topErrors.length === 0) {
-    lines.push("直近のログにエラーはありません。", "");
-  } else {
-    lines.push("| 回数 | 最終発生 | エラー概要 |", "| ---: | --- | --- |");
-    for (const e of errorSummary.topErrors) {
-      lines.push(
-        `| ${e.count} | ${e.lastSeen} | \`${e.sample.replace(/\|/g, "\\|")}\` |`,
-      );
-    }
-    lines.push("");
-  }
-
-  if (moderationSummary.length > 0) {
-    lines.push("## 6. AutoMod・監査ログ集計", "");
-    lines.push(
-      "| サーバー | 招待遮断 | 連投遮断 | 削除監査 | 編集監査 | 合計 |",
-      "| --- | ---: | ---: | ---: | ---: | ---: |",
-    );
-    for (const m of moderationSummary) {
-      lines.push(
-        `| ${m.guildName} | ${m.inviteBlocks} | ${m.spamBlocks} | ${m.auditDeletes} | ${m.auditEdits} | ${m.total} |`,
-      );
-    }
-    lines.push("");
-  }
-
-  return lines.join("\n");
-}
-
-function renderMonthlyReportHtml(
-  data: ReturnType<typeof buildMonthlyReportPayload>,
-): string {
-  const { usage, topFeatures, serverActivity, errorSummary, moderationSummary } =
-    data;
-  const featRows =
-    topFeatures.length === 0
-      ? '<tr><td colspan="4">データなし</td></tr>'
-      : topFeatures
-          .map(
-            (f, i) =>
-              `<tr><td>#${i + 1}</td><td>${escapeHtml(f.feature)}</td><td>${f.requests.toLocaleString()}</td><td>${f.totalTokens.toLocaleString()}</td></tr>`,
-          )
-          .join("");
-  const srvRows =
-    serverActivity.length === 0
-      ? '<tr><td colspan="4">データなし</td></tr>'
-      : serverActivity
-          .map(
-            (s) =>
-              `<tr><td>${escapeHtml(s.guildName)}</td><td>${s.messages14d.toLocaleString()}</td><td>${s.apiRequests.toLocaleString()}</td><td>${s.apiTokens.toLocaleString()}</td></tr>`,
-          )
-          .join("");
-  const errRows =
-    errorSummary.topErrors.length === 0
-      ? '<tr><td colspan="3">エラーなし</td></tr>'
-      : errorSummary.topErrors
-          .map(
-            (e) =>
-              `<tr><td>${e.count}回</td><td>${escapeHtml(e.lastSeen)}</td><td><code>${escapeHtml(e.sample)}</code></td></tr>`,
-          )
-          .join("");
-  const modRows =
-    moderationSummary.length === 0
-      ? '<tr><td colspan="6">記録なし</td></tr>'
-      : moderationSummary
-          .map(
-            (m) =>
-              `<tr><td>${escapeHtml(m.guildName)}</td><td>${m.inviteBlocks}</td><td>${m.spamBlocks}</td><td>${m.auditDeletes}</td><td>${m.auditEdits}</td><td>${m.total}</td></tr>`,
-          )
-          .join("");
-
-  return `<!doctype html>
-<html lang="ja">
-<head>
-<meta charset="utf-8" />
-<title>Discord Gemini Bot 月次運用レポート (${escapeHtml(data.monthKey)})</title>
-<style>
-  body { font-family: system-ui, -apple-system, sans-serif; max-width: 960px; margin: 24px auto; padding: 0 16px; color: #1f2328; line-height: 1.5; }
-  h1 { border-bottom: 2px solid #0969da; padding-bottom: 8px; }
-  h2 { margin-top: 24px; font-size: 1.1rem; }
-  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 16px 0; }
-  .kpi { border: 1px solid #d0d7de; border-radius: 8px; padding: 12px; background: #f6f8fa; }
-  .kpi-lbl { font-size: 0.8rem; color: #59636e; }
-  .kpi-val { font-size: 1.3rem; font-weight: 700; margin-top: 4px; }
-  table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 0.9rem; }
-  th, td { border: 1px solid #d0d7de; padding: 6px 10px; text-align: left; }
-  th { background: #f6f8fa; }
-  code { font-family: ui-monospace, Consolas, monospace; font-size: 0.82rem; }
-</style>
-</head>
-<body>
-<h1>🤖 Discord Gemini Bot 月次運用レポート (${escapeHtml(data.monthKey)})</h1>
-<p>生成日時: ${escapeHtml(data.generatedAt)}</p>
-<div class="kpi-grid">
-  <div class="kpi"><div class="kpi-lbl">総リクエスト数</div><div class="kpi-val">${usage.total.requests.toLocaleString()} 回</div></div>
-  <div class="kpi"><div class="kpi-lbl">総トークン</div><div class="kpi-val">${usage.total.totalTokens.toLocaleString()}</div></div>
-  <div class="kpi"><div class="kpi-lbl">概算コスト</div><div class="kpi-val">¥${usage.costJpy.toLocaleString()} ($${usage.costUsd.toFixed(4)})</div></div>
-  <div class="kpi"><div class="kpi-lbl">直近7日エラー</div><div class="kpi-val">${errorSummary.totalErrors} 件</div></div>
-</div>
-<h2>🔥 人気コマンド・機能 Top 10</h2>
-<table><thead><tr><th>順位</th><th>コマンド / 機能</th><th>実行回数</th><th>総トークン</th></tr></thead><tbody>${featRows}</tbody></table>
-<h2>🏠 サーバー活性度＆利用状況</h2>
-<table><thead><tr><th>サーバー</th><th>直近14日発言数</th><th>月間API回数</th><th>月間トークン</th></tr></thead><tbody>${srvRows}</tbody></table>
-<h2>⚠️ 頻出エラー Top 5（直近 ${errorSummary.scannedFiles} 日間）</h2>
-<table><thead><tr><th>回数</th><th>最終発生</th><th>エラー概要</th></tr></thead><tbody>${errRows}</tbody></table>
-<h2>🛡️ AutoMod・監査ログ集計</h2>
-<table><thead><tr><th>サーバー</th><th>招待遮断</th><th>連投遮断</th><th>削除監査</th><th>編集監査</th><th>合計</th></tr></thead><tbody>${modRows}</tbody></table>
-</body>
-</html>`;
-}
-
-function computeStateDiff(
-  currentObj: Record<string, unknown>,
-  backupObj: Record<string, unknown>,
-) {
-  const keys = [
-    ...new Set([...Object.keys(currentObj), ...Object.keys(backupObj)]),
-  ].sort();
-  const changes: Array<{
-    section: string;
-    kind: "array" | "object" | "scalar";
-    currentCount: number;
-    backupCount: number;
-    delta: number;
-    addedKeys: string[];
-    removedKeys: string[];
-    changedKeys: string[];
-  }> = [];
-  let unchangedCount = 0;
-
-  for (const key of keys) {
-    const curVal = currentObj[key];
-    const bkVal = backupObj[key];
-    if (JSON.stringify(curVal) === JSON.stringify(bkVal)) {
-      unchangedCount += 1;
-      continue;
-    }
-    if (Array.isArray(curVal) || Array.isArray(bkVal)) {
-      const curArr = Array.isArray(curVal) ? curVal : [];
-      const bkArr = Array.isArray(bkVal) ? bkVal : [];
-      changes.push({
-        section: key,
-        kind: "array",
-        currentCount: curArr.length,
-        backupCount: bkArr.length,
-        delta: bkArr.length - curArr.length,
-        addedKeys: [],
-        removedKeys: [],
-        changedKeys: [],
-      });
-    } else if (
-      (curVal && typeof curVal === "object") ||
-      (bkVal && typeof bkVal === "object")
-    ) {
-      const curRec =
-        curVal && typeof curVal === "object"
-          ? (curVal as Record<string, unknown>)
-          : {};
-      const bkRec =
-        bkVal && typeof bkVal === "object"
-          ? (bkVal as Record<string, unknown>)
-          : {};
-      const curKeys = Object.keys(curRec);
-      const bkKeys = Object.keys(bkRec);
-      const curSet = new Set(curKeys);
-      const bkSet = new Set(bkKeys);
-      const addedKeys = bkKeys.filter((k) => !curSet.has(k)).slice(0, 10);
-      const removedKeys = curKeys.filter((k) => !bkSet.has(k)).slice(0, 10);
-      const changedKeys = curKeys
-        .filter(
-          (k) =>
-            bkSet.has(k) &&
-            JSON.stringify(curRec[k]) !== JSON.stringify(bkRec[k]),
-        )
-        .slice(0, 10);
-      changes.push({
-        section: key,
-        kind: "object",
-        currentCount: curKeys.length,
-        backupCount: bkKeys.length,
-        delta: bkKeys.length - curKeys.length,
-        addedKeys,
-        removedKeys,
-        changedKeys,
-      });
-    } else {
-      changes.push({
-        section: key,
-        kind: "scalar",
-        currentCount: curVal !== undefined ? 1 : 0,
-        backupCount: bkVal !== undefined ? 1 : 0,
-        delta: (bkVal !== undefined ? 1 : 0) - (curVal !== undefined ? 1 : 0),
-        addedKeys: [],
-        removedKeys: [],
-        changedKeys: [key],
-      });
-    }
-  }
-
-  return {
-    totalChangedSections: changes.length,
-    unchangedCount,
-    changes,
-  };
+  return { guilds, suggestions, quotes, events, birthdays, countdowns };
 }
 
 function buildEnvChecklist() {
@@ -1964,9 +1542,6 @@ export function createDashboardServer(
   );
   const unsubActivity = subscribeActivityFeed(() =>
     broadcastUpdate("activity"),
-  );
-  const unsubModeration = subscribeModerationHistory(() =>
-    broadcastUpdate("moderation"),
   );
   const unsubLog = subscribeLogLine((ev) => {
     const payload = `event: log\ndata: ${JSON.stringify(ev)}\n\n`;
@@ -2950,30 +2525,6 @@ export function createDashboardServer(
         return;
       }
 
-      if (method === "GET" && url.pathname === "/api/usage/report") {
-        const format = url.searchParams.get("format") === "html" ? "html" : "md";
-        const data = buildMonthlyReportPayload(
-          url.searchParams.get("month"),
-          guildNames,
-        );
-        if (format === "html") {
-          res.writeHead(200, {
-            "Content-Type": "text/html; charset=utf-8",
-            "Content-Disposition": `attachment; filename="bot-report-${data.monthKey}.html"`,
-            "Cache-Control": "no-store",
-          });
-          res.end(renderMonthlyReportHtml(data));
-          return;
-        }
-        res.writeHead(200, {
-          "Content-Type": "text/markdown; charset=utf-8",
-          "Content-Disposition": `attachment; filename="bot-report-${data.monthKey}.md"`,
-          "Cache-Control": "no-store",
-        });
-        res.end(renderMonthlyReportMarkdown(data));
-        return;
-      }
-
       if (method === "GET" && url.pathname === "/api/ai-settings") {
         sendJson(res, 200, buildAiSettingsResponse());
         return;
@@ -3919,35 +3470,6 @@ export function createDashboardServer(
         return;
       }
 
-      if (method === "GET" && url.pathname === "/api/ops/backup/diff") {
-        const fileName = url.searchParams.get("file")?.trim() ?? "";
-        if (!isSafeBackupFileName(fileName)) {
-          sendJson(res, 400, { error: "Invalid backup filename" });
-          return;
-        }
-        const backupPath = path.join(STATE_BACKUP_DIR, fileName);
-        if (!fs.existsSync(backupPath)) {
-          sendJson(res, 404, { error: "Backup file not found" });
-          return;
-        }
-        flushPersistStateSync(true);
-        const currentRaw = fs.existsSync(STATE_FILE_PATH)
-          ? fs.readFileSync(STATE_FILE_PATH, "utf8")
-          : "{}";
-        const backupRaw = fs.readFileSync(backupPath, "utf8");
-        const currentObj = JSON.parse(currentRaw) as Record<string, unknown>;
-        const backupObj = JSON.parse(backupRaw) as Record<string, unknown>;
-        const diff = computeStateDiff(currentObj, backupObj);
-        sendJson(res, 200, {
-          ok: true,
-          fileName,
-          currentSizeKb: Number((Buffer.byteLength(currentRaw, "utf8") / 1024).toFixed(1)),
-          backupSizeKb: Number((Buffer.byteLength(backupRaw, "utf8") / 1024).toFixed(1)),
-          ...diff,
-        });
-        return;
-      }
-
       if (method === "POST" && url.pathname === "/api/ops/backup/restore") {
         const body = (await readJsonBody(req)) as { fileName?: string };
         const fileName = body.fileName?.trim() ?? "";
@@ -4325,7 +3847,6 @@ export function createDashboardServer(
     unsubState();
     unsubBreaker();
     unsubActivity();
-    unsubModeration();
     unsubLog();
     clearInterval(keepAliveTimer);
     clearInterval(metricsTimer);

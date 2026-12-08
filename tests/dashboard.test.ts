@@ -8,10 +8,6 @@ import {
   recordActivityEvent,
 } from "../src/discord/activityFeed.js";
 import { externalApiBreaker } from "../src/discord/circuitBreaker.js";
-import {
-  clearModerationHistoryForTest,
-  recordModerationEvent,
-} from "../src/discord/moderationHistory.js";
 import { createInitialGuildPet } from "../src/discord/petManager.js";
 import { buildSuggestionEmbed } from "../src/discord/suggestManager.js";
 import { appendLogLine, summarizeRecentErrors } from "../src/logger.js";
@@ -92,27 +88,6 @@ describe("local web dashboard", () => {
     saveHistory("ch-hist-dash", [], "hi", [], "hello");
 
     clearActivityFeedForTest();
-    clearModerationHistoryForTest();
-    recordModerationEvent({
-      kind: "automod_invite",
-      guildId,
-      guildName: "テストサーバー",
-      channelId: "ch-general",
-      userId: "u-spam",
-      userName: "Spammer#0001",
-      action: "自動削除＋警告",
-      detail: "https://discord.gg/external",
-    });
-    recordModerationEvent({
-      kind: "audit_delete",
-      guildId,
-      guildName: "テストサーバー",
-      channelId: "ch-general",
-      userId: "u1",
-      userName: "Alice#0001",
-      action: "メッセージ削除",
-      detail: "削除されたメッセージ",
-    });
     recordActivityEvent({
       kind: "command",
       guildName: "テストサーバー",
@@ -359,22 +334,12 @@ describe("local web dashboard", () => {
         topCoins: Array<{ userId: string; balance: number }>;
         topXp: Array<{ userId: string; level: number }>;
         activity14d: unknown[];
-        activityHeatmap: {
-          maxCount: number;
-          rows: Array<{
-            weekday: number;
-            label: string;
-            cells: Array<{ hour: number; count: number; intensity: number }>;
-          }>;
-        };
       };
       assert.equal(comm.topCoins[0]?.userId, "u-rich");
       assert.equal(comm.topCoins[0]?.balance, 500);
       assert.equal(comm.topXp[0]?.userId, "u-rich");
       assert.ok((comm.topXp[0]?.level ?? 0) >= 3);
       assert.equal(comm.activity14d.length, 14);
-      assert.equal(comm.activityHeatmap.rows.length, 7);
-      assert.ok(comm.activityHeatmap.rows.every((r) => r.cells.length === 24));
 
       // 6b) コイン・XP・レベルの手動付与／調整（監査メモ付き）
       const adjRes = await fetch(`${running.url}/api/community/adjust`, {
@@ -666,26 +631,6 @@ describe("local web dashboard", () => {
       const csvText = await csvRes.text();
       assert.match(csvText, /date,requests,prompt_tokens/);
 
-      // 10b) 月次運用レポート (Markdown / HTML) ワンクリック生成
-      const mdRepRes = await fetch(`${running.url}/api/usage/report?format=md`, {
-        headers: authHeaders,
-      });
-      assert.equal(mdRepRes.status, 200);
-      assert.match(mdRepRes.headers.get("content-type") ?? "", /text\/markdown/);
-      const mdText = await mdRepRes.text();
-      assert.match(mdText, /# Discord Gemini Bot 月次運用レポート/);
-      assert.match(mdText, /## 1\. API 使用量・コストサマリー/);
-
-      const htmlRepRes = await fetch(
-        `${running.url}/api/usage/report?format=html`,
-        { headers: authHeaders },
-      );
-      assert.equal(htmlRepRes.status, 200);
-      assert.match(htmlRepRes.headers.get("content-type") ?? "", /text\/html/);
-      const htmlRepText = await htmlRepRes.text();
-      assert.match(htmlRepText, /<!doctype html>/i);
-      assert.match(htmlRepText, /月次運用レポート/);
-
       // 11) AI設定 & 記憶メモ CRUD
       const addMemRes = await fetch(`${running.url}/api/memories`, {
         method: "POST",
@@ -903,23 +848,9 @@ describe("local web dashboard", () => {
       const gaData = (await gaRes.json()) as {
         suggestions: Array<{ id: string }>;
         quotes: Array<{ id: string }>;
-        moderationHistory: Array<{ kind: string; guildId: string }>;
-        moderationSummary: Array<{
-          guildId: string;
-          inviteBlocks: number;
-          auditDeletes: number;
-          total: number;
-        }>;
       };
       assert.ok(gaData.suggestions.some((s) => s.id === sugId));
       assert.ok(gaData.quotes.some((q) => q.id === quoteEntry.entry.id));
-      assert.ok(
-        gaData.moderationHistory.some((h) => h.kind === "automod_invite"),
-      );
-      const sumRow = gaData.moderationSummary.find((s) => s.guildId === guildId);
-      assert.equal(sumRow?.inviteBlocks, 1);
-      assert.equal(sumRow?.auditDeletes, 1);
-      assert.equal(sumRow?.total, 2);
 
       const sugUpdRes = await fetch(
         `${running.url}/api/suggestions/${encodeURIComponent(sugId)}/status`,
@@ -1501,30 +1432,6 @@ describe("local web dashboard", () => {
 
       const bkFileName = opsData.backups[0]?.fileName;
       assert.ok(bkFileName);
-
-      // バックアップ差分比較 API
-      const diffRes = await fetch(
-        `${running.url}/api/ops/backup/diff?file=${encodeURIComponent(bkFileName)}`,
-        { headers: authHeaders },
-      );
-      assert.equal(diffRes.status, 200);
-      const diffData = (await diffRes.json()) as {
-        ok: boolean;
-        fileName: string;
-        totalChangedSections: number;
-        unchangedCount: number;
-        changes: unknown[];
-      };
-      assert.equal(diffData.ok, true);
-      assert.equal(diffData.fileName, bkFileName);
-      assert.ok(Array.isArray(diffData.changes));
-
-      const badDiffRes = await fetch(
-        `${running.url}/api/ops/backup/diff?file=..%2F.env`,
-        { headers: authHeaders },
-      );
-      assert.equal(badDiffRes.status, 400);
-
       const restoreRes = await fetch(`${running.url}/api/ops/backup/restore`, {
         method: "POST",
         headers: { ...authHeaders, "Content-Type": "application/json" },

@@ -89,11 +89,6 @@ export const DASHBOARD_HTML = `<!doctype html>
   .mx-btn { padding: 3px 10px; border-radius: 999px; font-size: 0.78rem; min-width: 72px; font-weight: 600; }
   .mx-on { background: rgba(63, 185, 80, .18); color: var(--ok); border-color: rgba(63, 185, 80, .5); }
   .mx-off { background: var(--card2); color: var(--muted); border-color: var(--border); }
-  .hm7-wrap { overflow-x: auto; }
-  .hm7-grid { display: grid; grid-template-columns: 30px repeat(24, minmax(18px, 1fr)); gap: 3px; align-items: center; min-width: 520px; }
-  .hm7-hdr { text-align: center; font-size: 0.66rem; color: var(--muted); }
-  .hm7-wd { font-size: 0.74rem; font-weight: 600; color: var(--muted); text-align: center; }
-  .hm7-cell { height: 22px; border-radius: 4px; border: 1px solid var(--border); font-size: 0.64rem; display: flex; align-items: center; justify-content: center; }
 </style>
 </head>
 <body>
@@ -142,8 +137,6 @@ let logSound = false;
 let logNotify = false;
 let actKindFilter = "";
 let actGuildFilter = "";
-let modHistKindFilter = "";
-let modHistGuildFilter = "";
 let auditCatFilter = "";
 let auditResultFilter = "";
 let auditQuery = "";
@@ -158,7 +151,6 @@ let editingMemKey = "";
 let copyingMemKey = "";
 let matrixOnlyIncomplete = false;
 let matrixPendingEnable = null;
-let backupDiffData = null;
 const rolePanelDraft = {
   channelId: "",
   title: "",
@@ -648,18 +640,8 @@ async function restoreBackup(fileName) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ fileName }),
   });
-  backupDiffData = null;
   alert("復元しました: " + res.restoredFrom + "\\n事前退避: " + res.preRestoreBackup);
   await refreshAll();
-}
-
-async function inspectBackupDiff(fileName) {
-  try {
-    backupDiffData = await api("/api/ops/backup/diff?file=" + encodeURIComponent(fileName));
-    render();
-  } catch (err) {
-    alert("差分取得エラー: " + (err instanceof Error ? err.message : String(err)));
-  }
 }
 
 async function clearAuditLogs() {
@@ -1730,8 +1712,6 @@ function renderUsage() {
         '<a href="' + withToken("/api/usage/csv?type=daily&month=" + encodeURIComponent(u.monthKey)) + '"><button type="button">📥 日別CSV</button></a>' +
         '<a href="' + withToken("/api/usage/csv?type=feature&month=" + encodeURIComponent(u.monthKey)) + '"><button type="button">📥 機能別CSV</button></a>' +
         '<a href="' + withToken("/api/usage/csv?type=monthly") + '"><button type="button">📥 月別CSV</button></a>' +
-        '<a href="' + withToken("/api/usage/report?format=md&month=" + encodeURIComponent(u.monthKey)) + '"><button type="button">📄 月次レポート (MD)</button></a>' +
-        '<a href="' + withToken("/api/usage/report?format=html&month=" + encodeURIComponent(u.monthKey)) + '"><button type="button">🌐 月次レポート (HTML)</button></a>' +
       '</div>' +
       '<div class="row"><strong>月間予算 (JPY):</strong><input id="budget-input" type="number" min="0" value="' + (u.budgetJpy ?? "") + '" placeholder="未設定" /><button onclick="saveBudget()">保存</button></div>' +
     '</div>' +
@@ -1844,27 +1824,6 @@ function renderCommunity() {
     ? '<tr><td colspan="3" class="muted">レベル達成ロール報酬はまだ設定されていません</td></tr>'
     : rc.roleRewards.map((r) => '<tr><td><strong>Lv.' + r.level + '</strong></td><td>' + esc(getRoleLabel(r.roleId)) + '</td><td><button class="danger" onclick="removeRankRoleReward(' + r.level + ')">削除</button></td></tr>').join("");
 
-  const hm7 = c.activityHeatmap || { maxCount: 0, peak: null, rows: [] };
-  const hm7HoursHdr = '<div></div>' + Array.from({ length: 24 }, (_, h) => '<div class="hm7-hdr">' + (h % 3 === 0 ? h : '') + '</div>').join("");
-  const hm7Body = (hm7.rows || []).map((row) =>
-    '<div class="hm7-wd">' + esc(row.label) + '</div>' +
-    row.cells.map((cell) => {
-      const tip = row.label + "曜 " + String(cell.hour).padStart(2, "0") + ":00〜" + String(cell.hour).padStart(2, "0") + ":59 — " + cell.count + "件";
-      return '<div class="hm7-cell cal-lv' + cell.intensity + '" title="' + esc(tip) + '">' + (cell.count > 0 ? cell.count : "") + '</div>';
-    }).join("")
-  ).join("");
-  const hm7PeakBadge = hm7.peak
-    ? '<span class="badge ok">🔥 ピーク: ' + esc(hm7.peak.weekdayLabel) + '曜 ' + String(hm7.peak.hour).padStart(2, "0") + '時台 (' + hm7.peak.count + '件)</span>'
-    : '<span class="muted">データ収集中</span>';
-  const hm7Legend =
-    '<span class="cal-legend">少 ' +
-      '<span class="cal-swatch cal-lv0"></span>' +
-      '<span class="cal-swatch cal-lv1"></span>' +
-      '<span class="cal-swatch cal-lv2"></span>' +
-      '<span class="cal-swatch cal-lv3"></span>' +
-      '<span class="cal-swatch cal-lv4"></span> 多' +
-    '</span>';
-
   return (
     '<div class="card row"><strong>対象サーバー:</strong><select onchange="selectedGuildId=this.value;refreshAll()">' + opts + '</select><span class="muted">直近14日間 合計発言: ' + c.totalMessages14d.toLocaleString() + '件</span></div>' +
     '<div class="card"><h2>🎖️ ロール報酬（レベル達成ロール / /rank）直接編集</h2>' +
@@ -1901,13 +1860,6 @@ function renderCommunity() {
       '</div>' +
     '</div>' +
     '<div class="card"><h2>📈 直近 14 日間の日別発言アクティビティ</h2><div class="mini-bars">' + bars + '</div></div>' +
-    '<div class="card">' +
-      '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
-        '<h2>🗓️ サーバー活性度グラフ（曜日 × 時間帯 7×24 ヒートマップ）</h2>' +
-        '<div class="row">' + hm7PeakBadge + hm7Legend + '</div>' +
-      '</div>' +
-      '<div class="hm7-wrap"><div class="hm7-grid">' + hm7HoursHdr + hm7Body + '</div></div>' +
-    '</div>' +
     '<div class="grid-2">' +
       '<div class="card"><h2>🪙 コイン富豪 Top 10</h2><table><thead><tr><th>ユーザー</th><th>所持コイン</th><th>累計獲得</th></tr></thead><tbody>' + coinRows + '</tbody></table></div>' +
       '<div class="card"><h2>⭐ XP レベル Top 10</h2><table><thead><tr><th>ユーザー</th><th>レベル</th><th>総XP</th></tr></thead><tbody>' + xpRows + '</tbody></table></div>' +
@@ -2606,40 +2558,6 @@ function renderGuildAdmin() {
           voiceList.map((v) => '<option value="' + esc(v.id) + '">' + esc(v.guildName) + ' / 🔊 ' + esc(v.name) + '</option>').join("") +
         '</select>'
       : '<input id="tvc-lobby" placeholder="ロビーボイスチャンネルID" style="min-width:190px" />';
-  const modSummary = g.moderationSummary || [];
-  const modSummaryRows = modSummary.length === 0
-    ? '<tr><td colspan="6" class="muted">まだ AutoMod ブロック・監査ログの記録はありません</td></tr>'
-    : modSummary.map((s) => '<tr>' +
-        '<td><strong>' + esc(s.guildName) + '</strong></td>' +
-        '<td>' + s.inviteBlocks + '回</td>' +
-        '<td>' + s.spamBlocks + '回</td>' +
-        '<td>' + s.auditDeletes + '回</td>' +
-        '<td>' + s.auditEdits + '回</td>' +
-        '<td><span class="badge ' + (s.inviteBlocks + s.spamBlocks > 0 ? "open" : "ok") + '">' + s.total + '件</span></td>' +
-      '</tr>').join("");
-  const modHist = g.moderationHistory || [];
-  const modHistGuilds = [...new Set(modHist.map((h) => h.guildName).filter(Boolean))];
-  const filteredModHist = modHist.filter((h) =>
-    (!modHistKindFilter || h.kind === modHistKindFilter) &&
-    (!modHistGuildFilter || h.guildName === modHistGuildFilter)
-  );
-  const modKindLabel = (k) =>
-    k === "automod_invite" ? "🚫 招待リンク" :
-    k === "automod_spam" ? "🚫 連投スパム" :
-    k === "audit_delete" ? "🗑️ 削除監査" : "✏️ 編集監査";
-  const modHistRows = filteredModHist.length === 0
-    ? '<tr><td colspan="6" class="muted">該当する履歴はありません</td></tr>'
-    : filteredModHist.slice(0, 30).map((h) => '<tr>' +
-        '<td class="muted" style="white-space:nowrap">' + esc(formatAxisTime(h.ts)) + '</td>' +
-        '<td><span class="badge ' + (h.kind.startsWith("automod") ? "open" : "warn") + '">' + modKindLabel(h.kind) + '</span></td>' +
-        '<td>' + esc(h.guildName) + '<div class="muted">' + esc(getChannelLabel(h.channelId)) + '</div></td>' +
-        '<td>' + esc(h.userName) + '</td>' +
-        '<td class="muted">' + esc(h.action) + '</td>' +
-        '<td><code>' + esc(h.detail) + '</code></td>' +
-      '</tr>').join("");
-  const modGuildFilterOpts = ['<option value="">全サーバー</option>']
-    .concat(modHistGuilds.map((gn) => '<option value="' + esc(gn) + '"' + (modHistGuildFilter === gn ? " selected" : "") + '>' + esc(gn) + '</option>'))
-    .join("");
   const rpPreviewHtml =
     '<div class="embed-preview" style="border-left-color:#5865f2">' +
       '<div class="embed-preview-title">🎭 ' + esc(rolePanelDraft.title || "ロールパネルタイトル") + '</div>' +
@@ -2701,24 +2619,6 @@ function renderGuildAdmin() {
       rpPreviewHtml +
     '</div>' +
     '<div class="card"><h2>📮 意見箱 (/suggest)</h2><table><thead><tr><th>No.</th><th>内容</th><th>状態</th><th>ステータス変更</th></tr></thead><tbody>' + sugRows + '</tbody></table></div>' +
-    '<div class="card">' +
-      '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
-        '<h2>🚨 監査ログ (/audit) ＆ AutoMod ヒット履歴 (' + filteredModHist.length + ' / ' + modHist.length + '件)</h2>' +
-        '<div class="row">' +
-          '<select onchange="modHistKindFilter=this.value;render()">' +
-            '<option value=""' + (modHistKindFilter === "" ? " selected" : "") + '>全種別</option>' +
-            '<option value="automod_invite"' + (modHistKindFilter === "automod_invite" ? " selected" : "") + '>🚫 招待リンク</option>' +
-            '<option value="automod_spam"' + (modHistKindFilter === "automod_spam" ? " selected" : "") + '>🚫 連投スパム</option>' +
-            '<option value="audit_delete"' + (modHistKindFilter === "audit_delete" ? " selected" : "") + '>🗑️ 削除監査</option>' +
-            '<option value="audit_edit"' + (modHistKindFilter === "audit_edit" ? " selected" : "") + '>✏️ 編集監査</option>' +
-          '</select>' +
-          '<select onchange="modHistGuildFilter=this.value;render()">' + modGuildFilterOpts + '</select>' +
-        '</div>' +
-      '</div>' +
-      '<table><thead><tr><th>サーバー</th><th>招待リンク遮断</th><th>連投遮断</th><th>削除監査</th><th>編集監査</th><th>合計</th></tr></thead><tbody>' + modSummaryRows + '</tbody></table>' +
-      '<br/>' +
-      '<table><thead><tr><th>時刻</th><th>種別</th><th>場所</th><th>ユーザー</th><th>対応</th><th>内容</th></tr></thead><tbody>' + modHistRows + '</tbody></table>' +
-    '</div>' +
     '<div class="card"><h2>⭐ 名言集 (/quote)</h2><table><thead><tr><th>発言者</th><th>本文</th><th>星</th><th>操作</th></tr></thead><tbody>' + qRows + '</tbody></table></div>' +
     '<div class="card"><h2>📅 イベント登録＆管理 (' + g.events.length + '件)</h2>' +
       '<div class="row" style="margin-bottom:8px">' +
@@ -2763,38 +2663,7 @@ function renderOps() {
   const p = o.presence;
   const bkRows = o.backups.length === 0
     ? '<tr><td colspan="4" class="muted">バックアップファイルはまだありません</td></tr>'
-    : o.backups.map((b) => '<tr><td><code>' + esc(b.fileName) + '</code></td><td>' + b.sizeKb + ' KB</td><td class="muted">' + (b.mtimeMs ? new Date(b.mtimeMs).toLocaleString() : '-') + '</td><td class="row"><button type="button" onclick="inspectBackupDiff(\\'' + esc(b.fileName) + '\\')">🔍 差分比較</button><a href="' + withToken("/api/ops/backup/download?file=" + encodeURIComponent(b.fileName)) + '"><button type="button">📥 DL</button></a><button class="danger" onclick="restoreBackup(\\'' + esc(b.fileName) + '\\')">⏪ 復元</button></td></tr>').join("");
-
-  let diffCardHtml = "";
-  if (backupDiffData) {
-    const d = backupDiffData;
-    const diffRows = d.changes.length === 0
-      ? '<tr><td colspan="4" class="muted">現在の state.json と完全に一致しています（差分なし） 🎉</td></tr>'
-      : d.changes.map((c) => {
-          const deltaBadge = c.delta > 0
-            ? '<span class="badge ok">+' + c.delta + '</span>'
-            : c.delta < 0
-              ? '<span class="badge open">' + c.delta + '</span>'
-              : '<span class="badge warn">内容変更</span>';
-          const details = [];
-          if (c.addedKeys.length > 0) details.push("+追加: " + c.addedKeys.join(", "));
-          if (c.removedKeys.length > 0) details.push("-削除: " + c.removedKeys.join(", "));
-          if (c.changedKeys.length > 0) details.push("~変更: " + c.changedKeys.join(", "));
-          return '<tr><td><code>' + esc(c.section) + '</code></td><td>' + c.currentCount + ' → ' + c.backupCount + '</td><td>' + deltaBadge + '</td><td class="muted">' + esc(details.join(" / ") || "-") + '</td></tr>';
-        }).join("");
-    diffCardHtml =
-      '<div class="card" style="border-color:var(--accent)">' +
-        '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
-          '<h2>🔍 設定差分ビューア: 現在 (' + d.currentSizeKb + ' KB) → ' + esc(d.fileName) + ' (' + d.backupSizeKb + ' KB)</h2>' +
-          '<div class="row">' +
-            '<span class="badge warn">変更 ' + d.totalChangedSections + ' セクション / 一致 ' + d.unchangedCount + '</span>' +
-            '<button class="danger" onclick="restoreBackup(\\'' + esc(d.fileName) + '\\')">⏪ この内容で復元</button>' +
-            '<button onclick="backupDiffData=null;render()">閉じる</button>' +
-          '</div>' +
-        '</div>' +
-        '<table><thead><tr><th>セクション</th><th>現在 → 復元後</th><th>増減</th><th>キー差分詳細</th></tr></thead><tbody>' + diffRows + '</tbody></table>' +
-      '</div>';
-  }
+    : o.backups.map((b) => '<tr><td><code>' + esc(b.fileName) + '</code></td><td>' + b.sizeKb + ' KB</td><td class="muted">' + (b.mtimeMs ? new Date(b.mtimeMs).toLocaleString() : '-') + '</td><td class="row"><a href="' + withToken("/api/ops/backup/download?file=" + encodeURIComponent(b.fileName)) + '"><button type="button">📥 DL</button></a><button class="danger" onclick="restoreBackup(\\'' + esc(b.fileName) + '\\')">⏪ 復元</button></td></tr>').join("");
 
   return (
     '<div class="card"><h2>🎮 Bot ステータス表示 (/admin presence)</h2>' +
@@ -2828,10 +2697,9 @@ function renderOps() {
       '<div class="row"><textarea id="ann-emb-desc" rows="3" style="flex:1;min-width:260px" placeholder="Embed 説明文（改行・Markdown対応）" oninput="updateEmbedPreview()"></textarea><button onclick="sendAnnouncement()">📤 送信 / 予約登録</button></div>' +
       '<div id="ann-preview-box" class="embed-preview"><div class="muted">Embed タイトルや説明を入力するとここに Discord 風プレビューが表示されます</div></div>' +
     '</div>' +
-    '<div class="card"><div class="row" style="justify-content:space-between"><h2>💾 ステート＆バックアップ管理 (state.json: ' + o.stateSizeKb + ' KB)</h2><div class="row"><a href="' + withToken("/api/usage/report?format=md") + '"><button type="button">📄 今月レポート (MD)</button></a><a href="' + withToken("/api/usage/report?format=html") + '"><button type="button">🌐 今月レポート (HTML)</button></a><a href="' + withToken("/api/ops/backup/download?file=state.json") + '"><button type="button">📥 state.json DL</button></a><button onclick="runManualBackup()">💾 今すぐ手動バックアップ</button></div></div>' +
+    '<div class="card"><div class="row" style="justify-content:space-between"><h2>💾 ステート＆バックアップ管理 (state.json: ' + o.stateSizeKb + ' KB)</h2><div class="row"><a href="' + withToken("/api/ops/backup/download?file=state.json") + '"><button type="button">📥 state.json DL</button></a><button onclick="runManualBackup()">💾 今すぐ手動バックアップ</button></div></div>' +
       '<table><thead><tr><th>ファイル名</th><th>サイズ</th><th>更新日時</th><th>操作</th></tr></thead><tbody>' + bkRows + '</tbody></table>' +
-    '</div>' +
-    diffCardHtml
+    '</div>'
   );
 }
 

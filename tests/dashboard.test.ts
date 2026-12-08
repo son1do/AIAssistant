@@ -24,6 +24,7 @@ import {
   removeGuildSuggestion,
   removeWatchSubscription,
   saveHistory,
+  saveSchedulePoll,
   saveWatchSubscription,
   setBotPresenceConfig,
   setGeminiBillingConfig,
@@ -1102,6 +1103,52 @@ describe("local web dashboard", () => {
         { method: "DELETE", headers: authHeaders },
       );
       assert.equal(bdDelRes.status, 200);
+
+      // 日程調整投票 (/schedule) 集計ビューア＆締切・削除
+      const pollId = `poll-dash-${Date.now()}`;
+      saveSchedulePoll({
+        id: pollId,
+        guildId,
+        channelId: "ch-general",
+        creatorId: "u-creator",
+        title: "忘年会の日程調整",
+        note: "20時開始予定",
+        candidates: ["12/18(金)", "12/19(土)"],
+        responses: {
+          u1: { userId: "u1", name: "Alice", marks: { "0": "maybe", "1": "ok" } },
+          u2: { userId: "u2", name: "Bob", marks: { "0": "ng", "1": "ok" } },
+        },
+        closed: false,
+        createdAt: Date.now(),
+      });
+      const gaWithPoll = (await (
+        await fetch(`${running.url}/api/guild-admin`, { headers: authHeaders })
+      ).json()) as {
+        schedulePolls: Array<{
+          id: string;
+          respondentCount: number;
+          bestCandidates: string[];
+          closed: boolean;
+          candidates: Array<{ label: string; okCount: number; isAllOk: boolean; isBest: boolean }>;
+        }>;
+      };
+      const foundPoll = gaWithPoll.schedulePolls.find((p) => p.id === pollId);
+      assert.ok(foundPoll);
+      assert.equal(foundPoll.respondentCount, 2);
+      assert.deepEqual(foundPoll.bestCandidates, ["12/19(土)"]);
+      assert.equal(foundPoll.candidates[1]?.okCount, 2);
+      assert.equal(foundPoll.candidates[1]?.isAllOk, true);
+
+      const pollCloseRes = await fetch(
+        `${running.url}/api/guild-admin/schedule-polls/${encodeURIComponent(pollId)}/toggle-close`,
+        { method: "POST", headers: authHeaders },
+      );
+      assert.equal(pollCloseRes.status, 200);
+      const pollDelRes = await fetch(
+        `${running.url}/api/guild-admin/schedule-polls/${encodeURIComponent(pollId)}`,
+        { method: "DELETE", headers: authHeaders },
+      );
+      assert.equal(pollDelRes.status, 200);
 
       const cdCreateRes = await fetch(`${running.url}/api/guild-admin/countdowns`, {
         method: "POST",

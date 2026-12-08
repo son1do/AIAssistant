@@ -92,6 +92,10 @@ export function getSchedulePoll(id: string): SchedulePollEntry | undefined {
   return schedulePollStore.get(id);
 }
 
+export function getAllSchedulePolls(): SchedulePollEntry[] {
+  return [...schedulePollStore.values()];
+}
+
 export function saveSchedulePoll(entry: SchedulePollEntry): void {
   schedulePollStore.set(entry.id, entry);
   while (schedulePollStore.size > MAX_SCHEDULE_POLLS) {
@@ -100,6 +104,14 @@ export function saveSchedulePoll(entry: SchedulePollEntry): void {
     schedulePollStore.delete(oldestKey);
   }
   persistState();
+}
+
+export function removeSchedulePoll(id: string): boolean {
+  const deleted = schedulePollStore.delete(id);
+  if (deleted) {
+    persistState();
+  }
+  return deleted;
 }
 
 export function deleteSchedulePollForTest(id: string): void {

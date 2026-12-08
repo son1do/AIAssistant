@@ -151,6 +151,7 @@ let memChannelFilter = "";
 let editingMemKey = "";
 let copyingMemKey = "";
 let matrixOnlyIncomplete = false;
+let schedulePollOnlyOpen = false;
 let matrixPendingEnable = null;
 const rolePanelDraft = {
   channelId: "",
@@ -974,6 +975,17 @@ async function toggleEventClosed(id, nextClosed) {
 async function removeEventDirect(id) {
   if (!confirm("このイベントを削除しますか？")) return;
   await api("/api/guild-admin/events/" + encodeURIComponent(id), { method: "DELETE" });
+  await refreshAll();
+}
+
+async function toggleSchedulePollCloseDirect(id) {
+  await api("/api/guild-admin/schedule-polls/" + encodeURIComponent(id) + "/toggle-close", { method: "POST" });
+  await refreshAll();
+}
+
+async function removeSchedulePollDirect(id) {
+  if (!confirm("この日程調整投票を削除しますか？")) return;
+  await api("/api/guild-admin/schedule-polls/" + encodeURIComponent(id), { method: "DELETE" });
   await refreshAll();
 }
 
@@ -2778,6 +2790,45 @@ function renderGuildAdmin() {
   const cdRows = g.countdowns.length === 0
     ? '<tr><td colspan="5" class="muted">登録なし</td></tr>'
     : g.countdowns.map((c) => '<tr><td>' + esc(c.title) + '</td><td>' + esc(c.targetDate) + '</td><td class="muted">' + esc(c.notifyMode === "daily" ? "毎日" : "節目のみ") + ' (' + (c.hour ?? 8) + '時)</td><td class="muted">' + esc(getChannelLabel(c.channelId)) + '</td><td><button class="danger" onclick="removeCountdownDirect(\\'' + esc(c.id) + '\\')">削除</button></td></tr>').join("");
+  const allPolls = g.schedulePolls || [];
+  const openPollCount = allPolls.filter((p) => !p.closed).length;
+  const shownPolls = schedulePollOnlyOpen ? allPolls.filter((p) => !p.closed) : allPolls;
+  const pollCardsHtml = shownPolls.length === 0
+    ? '<div class="muted">' + (allPolls.length === 0 ? '登録されている日程調整投票はありません（Discord で /schedule を実行すると表示されます）' : '進行中の日程調整投票はありません') + '</div>'
+    : shownPolls.map((p) => {
+        const bestText = p.bestCandidates && p.bestCandidates.length > 0
+          ? '<span class="badge ok">🏆 最多候補: ' + esc(p.bestCandidates.join(" / ")) + '</span>'
+          : '<span class="badge">回答待ち</span>';
+        const candRows = (p.candidates || []).map((c) => {
+          const mark = c.isAllOk ? ' 🌟全員OK' : (c.isBest ? ' 🏆最多' : '');
+          const okHint = c.okUsers.length > 0 ? ' <span class="muted">(' + esc(c.okUsers.join(", ")) + ')</span>' : '';
+          const maybeHint = c.maybeUsers.length > 0 ? ' <span class="muted">(' + esc(c.maybeUsers.join(", ")) + ')</span>' : '';
+          const ngHint = c.ngUsers.length > 0 ? ' <span class="muted">(' + esc(c.ngUsers.join(", ")) + ')</span>' : '';
+          return '<tr' + (c.isBest ? ' style="background:rgba(63,185,80,0.08)"' : '') + '>' +
+            '<td><strong>' + esc(c.label) + '</strong>' + mark + '</td>' +
+            '<td>🟢 ' + c.okCount + okHint + '</td>' +
+            '<td>🟡 ' + c.maybeCount + maybeHint + '</td>' +
+            '<td>🔴 ' + c.ngCount + ngHint + '</td>' +
+            '<td class="muted">' + c.score + '</td>' +
+          '</tr>';
+        }).join("");
+        return '<div style="background:var(--card2);border:1px solid var(--border);border-radius:8px;padding:10px;margin-bottom:10px">' +
+          '<div class="row" style="justify-content:space-between;margin-bottom:6px">' +
+            '<div class="row">' +
+              '<span class="badge ' + (p.closed ? 'open' : 'ok') + '">' + (p.closed ? '🔒 締切' : '🟢 受付中') + '</span>' +
+              '<strong>' + esc(p.title) + '</strong>' +
+              bestText +
+            '</div>' +
+            '<div class="row">' +
+              '<span class="muted">回答: ' + p.respondentCount + '人 / ' + esc(getChannelLabel(p.channelId)) + '</span>' +
+              '<button type="button" onclick="toggleSchedulePollCloseDirect(\\'' + esc(p.id) + '\\')">' + (p.closed ? '再開' : '締切') + '</button>' +
+              '<button type="button" class="danger" onclick="removeSchedulePollDirect(\\'' + esc(p.id) + '\\')">削除</button>' +
+            '</div>' +
+          '</div>' +
+          (p.note ? '<div class="muted" style="margin-bottom:6px;font-size:0.82rem">📝 ' + esc(p.note) + '</div>' : '') +
+          '<table><thead><tr><th>候補日</th><th>○ 参加可</th><th>△ 調整可</th><th>× 不可</th><th>スコア</th></tr></thead><tbody>' + candRows + '</tbody></table>' +
+        '</div>';
+      }).join("");
 
   const guildOpts = g.guilds.map((x) => '<option value="' + esc(x.guildId) + '">' + esc(x.guildName) + '</option>').join("");
   const rpChPicker = buildChannelPicker("rp-ch", "投稿先チャンネル", rolePanelDraft.channelId).replace(
@@ -2917,6 +2968,13 @@ function renderGuildAdmin() {
         '<button onclick="createEventDirect()">＋ イベント追加</button>' +
       '</div>' +
       '<table><thead><tr><th>タイトル</th><th>場所</th><th>日時</th><th>状況</th><th>操作</th></tr></thead><tbody>' + evRows + '</tbody></table>' +
+    '</div>' +
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
+        '<h2>📆 日程調整投票 (/schedule) 集計ビューア（進行中 ' + openPollCount + ' / 全 ' + allPolls.length + ' 件）</h2>' +
+        '<button type="button" class="' + (schedulePollOnlyOpen ? "active" : "") + '" onclick="schedulePollOnlyOpen=!schedulePollOnlyOpen;render()">🟢 進行中のみ表示</button>' +
+      '</div>' +
+      pollCardsHtml +
     '</div>' +
     '<div class="grid-2">' +
       '<div class="card"><h2>🎂 誕生日登録＆管理 (' + g.birthdays.length + '件)</h2>' +

@@ -28,6 +28,7 @@ import {
   xpRequiredForLevel,
 } from "../discord/rankSystem.js";
 import { getRegisteredSchedulers } from "../discord/schedulerRegistry.js";
+import { evaluateScheduleCandidates } from "../discord/schedulePoll.js";
 import {
   buildUsageCsv,
   estimateCounterCostUsd,
@@ -68,6 +69,7 @@ import {
   getAllQuakeAlerts,
   getAllReminders,
   getAllRssSubscriptions,
+  getAllSchedulePolls,
   getAllScheduledAnnouncements,
   getAllSteamWatches,
   getAllTrainAlerts,
@@ -94,6 +96,7 @@ import {
   getGuildUserXp,
   getMonthlyUsage,
   getMutedChannels,
+  getSchedulePoll,
   getGeminiBillingConfig,
   getUsageBudgetConfig,
   muteChannel,
@@ -119,6 +122,7 @@ import {
   removeReminder,
   removeRssSubscription,
   removeScheduledAnnouncement,
+  removeSchedulePoll,
   removeSteamWatch,
   removeTrainAlert,
   removeWatchSubscription,
@@ -128,6 +132,7 @@ import {
   savePriceAlert,
   saveRssSubscription,
   saveScheduledAnnouncement,
+  saveSchedulePoll,
   saveSteamWatch,
   saveTrainAlert,
   saveWatchSubscription,
@@ -1116,7 +1121,40 @@ function buildGuildAdminResponse(guildNames: Record<string, string>) {
     note: c.note ?? null,
   }));
 
-  return { guilds, suggestions, quotes, events, birthdays, birthdayConfigs, countdowns };
+  const schedulePolls = getAllSchedulePolls()
+    .sort((a, b) => Number(a.closed) - Number(b.closed) || b.createdAt - a.createdAt)
+    .map((p) => {
+      const evaluated = evaluateScheduleCandidates(p);
+      const respondents = Object.values(p.responses).map((r) => r.name);
+      const bestCandidates = evaluated.filter((c) => c.isBest).map((c) => c.label);
+      return {
+        id: p.id,
+        guildId: p.guildId ?? null,
+        guildName: p.guildId ? (guildNames[p.guildId] ?? p.guildId) : "-",
+        channelId: p.channelId,
+        title: p.title,
+        note: p.note ?? null,
+        closed: p.closed,
+        createdAt: p.createdAt,
+        respondentCount: respondents.length,
+        respondents,
+        bestCandidates,
+        candidates: evaluated.map((c) => ({
+          label: c.label,
+          okCount: c.okUsers.length,
+          maybeCount: c.maybeUsers.length,
+          ngCount: c.ngUsers.length,
+          okUsers: c.okUsers,
+          maybeUsers: c.maybeUsers,
+          ngUsers: c.ngUsers,
+          score: c.score,
+          isAllOk: c.isAllOk,
+          isBest: c.isBest,
+        })),
+      };
+    });
+
+  return { guilds, suggestions, quotes, events, birthdays, birthdayConfigs, countdowns, schedulePolls };
 }
 
 function buildEnvChecklist() {
@@ -3531,6 +3569,39 @@ export function createDashboardServer(
         }
         const removed = removeGuildBirthday(guildId, userId);
         sendJson(res, removed ? 200 : 404, { ok: removed, guildId, userId });
+        return;
+      }
+
+      if (
+        method === "POST" &&
+        url.pathname.startsWith("/api/guild-admin/schedule-polls/") &&
+        url.pathname.endsWith("/toggle-close")
+      ) {
+        const pollId = decodeURIComponent(
+          url.pathname.slice(
+            "/api/guild-admin/schedule-polls/".length,
+            -"/toggle-close".length,
+          ),
+        );
+        const existing = getSchedulePoll(pollId);
+        if (!existing) {
+          sendJson(res, 404, { error: "Schedule poll not found" });
+          return;
+        }
+        saveSchedulePoll({ ...existing, closed: !existing.closed });
+        sendJson(res, 200, { ok: true, id: pollId, closed: !existing.closed });
+        return;
+      }
+
+      if (
+        method === "DELETE" &&
+        url.pathname.startsWith("/api/guild-admin/schedule-polls/")
+      ) {
+        const pollId = decodeURIComponent(
+          url.pathname.slice("/api/guild-admin/schedule-polls/".length),
+        );
+        const removed = removeSchedulePoll(pollId);
+        sendJson(res, removed ? 200 : 404, { ok: removed, id: pollId });
         return;
       }
 

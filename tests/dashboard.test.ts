@@ -728,6 +728,73 @@ describe("local web dashboard", () => {
         assert.equal(offRes.status, 200);
       }
 
+      // 12c) イベント・誕生日・カウントダウンの登録・締切切替・削除
+      const evCreateRes = await fetch(`${running.url}/api/guild-admin/events`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          channelId: "ch-general",
+          title: "週末ゲーム大会",
+          eventAt: new Date(Date.now() + 86_400_000).toISOString(),
+          capacity: 16,
+          description: "参加自由",
+        }),
+      });
+      assert.equal(evCreateRes.status, 200);
+      const evCreated = (await evCreateRes.json()) as { id: string };
+      const evToggleRes = await fetch(
+        `${running.url}/api/guild-admin/events/${encodeURIComponent(evCreated.id)}/toggle`,
+        {
+          method: "POST",
+          headers: { ...authHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify({ closed: true }),
+        },
+      );
+      assert.equal(evToggleRes.status, 200);
+      assert.equal(((await evToggleRes.json()) as { closed: boolean }).closed, true);
+      const evDelRes = await fetch(
+        `${running.url}/api/guild-admin/events/${encodeURIComponent(evCreated.id)}`,
+        { method: "DELETE", headers: authHeaders },
+      );
+      assert.equal(evDelRes.status, 200);
+
+      const bdCreateRes = await fetch(`${running.url}/api/guild-admin/birthdays`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          guildId,
+          userId: "u-bday",
+          userName: "Bob",
+          month: 7,
+          day: 14,
+        }),
+      });
+      assert.equal(bdCreateRes.status, 200);
+      const bdDelRes = await fetch(
+        `${running.url}/api/guild-admin/birthdays/${encodeURIComponent(guildId)}/u-bday`,
+        { method: "DELETE", headers: authHeaders },
+      );
+      assert.equal(bdDelRes.status, 200);
+
+      const cdCreateRes = await fetch(`${running.url}/api/guild-admin/countdowns`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          channelId: "ch-general",
+          title: "周年イベント",
+          targetDate: "2027-01-01",
+          mode: "daily",
+          hour: 9,
+        }),
+      });
+      assert.equal(cdCreateRes.status, 200);
+      const cdCreated = (await cdCreateRes.json()) as { id: string };
+      const cdDelRes = await fetch(
+        `${running.url}/api/guild-admin/countdowns/${encodeURIComponent(cdCreated.id)}`,
+        { method: "DELETE", headers: authHeaders },
+      );
+      assert.equal(cdDelRes.status, 200);
+
       // 13) 運用コントロール (Presence 切替 & 手動バックアップ)
       const presRes = await fetch(`${running.url}/api/ops/presence`, {
         method: "POST",

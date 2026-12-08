@@ -81,6 +81,7 @@ import {
   getGuildActivityDaily,
   getGuildCoinUser,
   getGuildCoinUsers,
+  getGuildEvent,
   getGuildPet,
   getGuildPetHallOfFame,
   getGuildRankConfig,
@@ -98,9 +99,12 @@ import {
   removeChannelSticky,
   removeChannelTranslateBridge,
   removeChannelWeatherAlert,
+  removeCountdown,
   removeGitHubWatch,
   removeGuildAuditLogConfig,
   removeGuildAutoModConfig,
+  removeGuildBirthday,
+  removeGuildEvent,
   removeGuildQuote,
   removeGuildTempVcConfig,
   removeGuildTicketConfig,
@@ -112,7 +116,9 @@ import {
   removeSteamWatch,
   removeTrainAlert,
   removeWatchSubscription,
+  saveCountdown,
   saveGitHubWatch,
+  saveGuildEvent,
   savePriceAlert,
   saveRssSubscription,
   saveScheduledAnnouncement,
@@ -131,6 +137,7 @@ import {
   setGuildAdminGuard,
   setGuildAuditLogConfig,
   setGuildAutoModConfig,
+  setGuildBirthday,
   setGuildRankConfig,
   setGuildTempVcConfig,
   setGuildTicketConfig,
@@ -1020,7 +1027,10 @@ function buildGuildAdminResponse(guildNames: Record<string, string>) {
       id: e.id,
       guildId: e.guildId ?? "",
       guildName: (e.guildId && guildNames[e.guildId]) || e.guildId || "-",
+      channelId: e.channelId,
       title: e.title,
+      description: e.description ?? null,
+      capacity: e.capacity ?? null,
       startsAt: e.eventAt,
       closed: Boolean(e.closed),
       goingCount: Object.values(e.rsvps).filter((r) => r.status === "join").length,
@@ -1034,6 +1044,7 @@ function buildGuildAdminResponse(guildNames: Record<string, string>) {
       userName: b.userName,
       month: b.month,
       day: b.day,
+      note: b.note ?? null,
     })),
   );
 
@@ -1043,6 +1054,8 @@ function buildGuildAdminResponse(guildNames: Record<string, string>) {
     title: c.title,
     targetDate: c.targetDate,
     notifyMode: c.mode,
+    hour: c.hour,
+    note: c.note ?? null,
   }));
 
   return { guilds, suggestions, quotes, events, birthdays, countdowns };
@@ -2316,6 +2329,206 @@ export function createDashboardServer(
         }
         const removed = Boolean(removeGuildQuote(scopeId, id));
         sendJson(res, removed ? 200 : 404, { ok: removed });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/guild-admin/events") {
+        const body = (await readJsonBody(req)) as {
+          guildId?: string;
+          channelId?: string;
+          title?: string;
+          eventAt?: string | number;
+          description?: string;
+          capacity?: number | null;
+        };
+        const channelId = body.channelId?.trim();
+        const title = body.title?.trim();
+        const ts =
+          typeof body.eventAt === "number"
+            ? body.eventAt
+            : Date.parse(String(body.eventAt ?? ""));
+        if (!channelId || !title || !Number.isFinite(ts)) {
+          sendJson(res, 400, {
+            error: "channelId, title, and valid eventAt are required",
+          });
+          return;
+        }
+        const matchedCh = (clientStats.textChannels ?? []).find(
+          (c) => c.id === channelId,
+        );
+        const cap =
+          body.capacity !== undefined &&
+          body.capacity !== null &&
+          Number(body.capacity) > 0
+            ? Math.min(500, Math.floor(Number(body.capacity)))
+            : undefined;
+        const id = crypto.randomBytes(4).toString("hex");
+        saveGuildEvent({
+          id,
+          guildId: body.guildId?.trim() || matchedCh?.guildId || undefined,
+          channelId,
+          creatorId: "dashboard",
+          title: title.slice(0, 100),
+          eventAt: ts,
+          description: body.description?.trim().slice(0, 500) || undefined,
+          capacity: cap,
+          rsvps: {},
+          closed: false,
+          createdAt: Date.now(),
+        });
+        sendJson(res, 200, { ok: true, id });
+        return;
+      }
+
+      if (
+        method === "POST" &&
+        url.pathname.startsWith("/api/guild-admin/events/") &&
+        url.pathname.endsWith("/toggle")
+      ) {
+        const id = decodeURIComponent(
+          url.pathname.slice(
+            "/api/guild-admin/events/".length,
+            -"/toggle".length,
+          ),
+        );
+        const existing = getGuildEvent(id);
+        if (!existing) {
+          sendJson(res, 404, { error: "Event not found" });
+          return;
+        }
+        const body = (await readJsonBody(req)) as { closed?: boolean };
+        const nextClosed =
+          typeof body.closed === "boolean" ? body.closed : !existing.closed;
+        saveGuildEvent({ ...existing, closed: nextClosed });
+        sendJson(res, 200, { ok: true, id, closed: nextClosed });
+        return;
+      }
+
+      if (
+        method === "DELETE" &&
+        url.pathname.startsWith("/api/guild-admin/events/")
+      ) {
+        const id = decodeURIComponent(
+          url.pathname.slice("/api/guild-admin/events/".length),
+        );
+        const removed = Boolean(removeGuildEvent(id));
+        sendJson(res, removed ? 200 : 404, { ok: removed, id });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/guild-admin/birthdays") {
+        const body = (await readJsonBody(req)) as {
+          guildId?: string;
+          userId?: string;
+          userName?: string;
+          month?: number;
+          day?: number;
+          note?: string;
+        };
+        const guildId = body.guildId?.trim();
+        const userId = body.userId?.trim();
+        const userName = body.userName?.trim() || userId;
+        const month = Math.trunc(Number(body.month));
+        const day = Math.trunc(Number(body.day));
+        if (
+          !guildId ||
+          !userId ||
+          !Number.isFinite(month) ||
+          month < 1 ||
+          month > 12 ||
+          !Number.isFinite(day) ||
+          day < 1 ||
+          day > 31
+        ) {
+          sendJson(res, 400, {
+            error: "guildId, userId, month (1-12), and day (1-31) are required",
+          });
+          return;
+        }
+        setGuildBirthday(guildId, {
+          userId,
+          userName: (userName ?? userId).slice(0, 80),
+          month,
+          day,
+          note: body.note?.trim().slice(0, 120) || undefined,
+          updatedAt: Date.now(),
+        });
+        sendJson(res, 200, { ok: true, guildId, userId, month, day });
+        return;
+      }
+
+      if (
+        method === "DELETE" &&
+        url.pathname.startsWith("/api/guild-admin/birthdays/")
+      ) {
+        const parts = url.pathname
+          .slice("/api/guild-admin/birthdays/".length)
+          .split("/")
+          .map((p) => decodeURIComponent(p));
+        const [guildId, userId] = parts;
+        if (!guildId || !userId) {
+          sendJson(res, 400, { error: "Invalid birthday target" });
+          return;
+        }
+        const removed = removeGuildBirthday(guildId, userId);
+        sendJson(res, removed ? 200 : 404, { ok: removed, guildId, userId });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/guild-admin/countdowns") {
+        const body = (await readJsonBody(req)) as {
+          channelId?: string;
+          title?: string;
+          targetDate?: string;
+          mode?: "milestones" | "daily";
+          hour?: number;
+          note?: string;
+        };
+        const channelId = body.channelId?.trim();
+        const title = body.title?.trim();
+        const targetDate = body.targetDate?.trim();
+        if (
+          !channelId ||
+          !title ||
+          !targetDate ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(targetDate)
+        ) {
+          sendJson(res, 400, {
+            error: "channelId, title, and targetDate (YYYY-MM-DD) are required",
+          });
+          return;
+        }
+        const mode = body.mode === "daily" ? "daily" : "milestones";
+        const hourRaw = Number(body.hour ?? 8);
+        const hour =
+          Number.isFinite(hourRaw) && hourRaw >= 0 && hourRaw <= 23
+            ? Math.floor(hourRaw)
+            : 8;
+        const id = crypto.randomBytes(4).toString("hex");
+        saveCountdown({
+          id,
+          channelId,
+          userId: "dashboard",
+          title: title.slice(0, 100),
+          targetDate,
+          mode,
+          hour,
+          note: body.note?.trim().slice(0, 200) || undefined,
+          createdAt: Date.now(),
+        });
+        sendJson(res, 200, { ok: true, id });
+        return;
+      }
+
+      if (
+        method === "DELETE" &&
+        url.pathname.startsWith("/api/guild-admin/countdowns/")
+      ) {
+        const id = decodeURIComponent(
+          url.pathname.slice("/api/guild-admin/countdowns/".length),
+        );
+        const removed = Boolean(removeCountdown(id));
+        sendJson(res, removed ? 200 : 404, { ok: removed, id });
         return;
       }
 

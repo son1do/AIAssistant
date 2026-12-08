@@ -601,6 +601,117 @@ async function saveRankNotifyConfig() {
   await refreshAll();
 }
 
+async function createEventDirect() {
+  const channelId = document.getElementById("ev-ch")?.value?.trim() || "";
+  const title = document.getElementById("ev-title")?.value?.trim() || "";
+  const eventAtRaw = document.getElementById("ev-at")?.value?.trim() || "";
+  const capRaw = document.getElementById("ev-cap")?.value?.trim() || "";
+  const description = document.getElementById("ev-desc")?.value?.trim() || "";
+  if (!channelId || !title || !eventAtRaw) {
+    alert("通知チャンネル・タイトル・開催日時を入力してください");
+    return;
+  }
+  try {
+    await api("/api/guild-admin/events", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        channelId,
+        title,
+        eventAt: new Date(eventAtRaw).toISOString(),
+        capacity: capRaw ? Number(capRaw) : null,
+        description: description || undefined,
+      }),
+    });
+    ["ev-title", "ev-at", "ev-cap", "ev-desc"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.value = "";
+    });
+    await refreshAll();
+  } catch (err) {
+    alert("イベント登録エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function toggleEventClosed(id, nextClosed) {
+  await api("/api/guild-admin/events/" + encodeURIComponent(id) + "/toggle", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ closed: nextClosed }),
+  });
+  await refreshAll();
+}
+
+async function removeEventDirect(id) {
+  if (!confirm("このイベントを削除しますか？")) return;
+  await api("/api/guild-admin/events/" + encodeURIComponent(id), { method: "DELETE" });
+  await refreshAll();
+}
+
+async function saveBirthdayDirect() {
+  const guildId = document.getElementById("bd-guild")?.value?.trim() || "";
+  const userId = document.getElementById("bd-uid")?.value?.trim() || "";
+  const userName = document.getElementById("bd-name")?.value?.trim() || "";
+  const month = Number(document.getElementById("bd-m")?.value || "0");
+  const day = Number(document.getElementById("bd-d")?.value || "0");
+  if (!guildId || !userId || month < 1 || month > 12 || day < 1 || day > 31) {
+    alert("サーバー・ユーザーID・月(1-12)・日(1-31)を入力してください");
+    return;
+  }
+  try {
+    await api("/api/guild-admin/birthdays", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId, userId, userName, month, day }),
+    });
+    ["bd-uid", "bd-name", "bd-m", "bd-d"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.value = "";
+    });
+    await refreshAll();
+  } catch (err) {
+    alert("誕生日登録エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function removeBirthdayDirect(guildId, userId) {
+  if (!confirm("この誕生日登録を削除しますか？")) return;
+  await api("/api/guild-admin/birthdays/" + encodeURIComponent(guildId) + "/" + encodeURIComponent(userId), { method: "DELETE" });
+  await refreshAll();
+}
+
+async function createCountdownDirect() {
+  const channelId = document.getElementById("cd-ch")?.value?.trim() || "";
+  const title = document.getElementById("cd-title")?.value?.trim() || "";
+  const targetDate = document.getElementById("cd-date")?.value?.trim() || "";
+  const mode = document.getElementById("cd-mode")?.value || "milestones";
+  const hour = Number(document.getElementById("cd-hour")?.value || "8");
+  if (!channelId || !title || !targetDate) {
+    alert("通知チャンネル・タイトル・目標日を入力してください");
+    return;
+  }
+  try {
+    await api("/api/guild-admin/countdowns", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ channelId, title, targetDate, mode, hour }),
+    });
+    ["cd-title", "cd-date"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.value = "";
+    });
+    await refreshAll();
+  } catch (err) {
+    alert("カウントダウン登録エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function removeCountdownDirect(id) {
+  if (!confirm("このカウントダウンを削除しますか？")) return;
+  await api("/api/guild-admin/countdowns/" + encodeURIComponent(id), { method: "DELETE" });
+  await refreshAll();
+}
+
 async function savePresence(mode) {
   const kind = document.getElementById("presence-kind")?.value || "playing";
   const text = document.getElementById("presence-text")?.value?.trim() || "";
@@ -1752,14 +1863,23 @@ function renderGuildAdmin() {
     ? '<tr><td colspan="4" class="muted">名言クリップはありません</td></tr>'
     : g.quotes.slice(0, 30).map((q) => '<tr><td>' + esc(q.authorName) + '<div class="muted">' + esc(q.guildName) + '</div></td><td>' + esc(q.content) + '</td><td>⭐' + q.stars + '</td><td><button class="danger" onclick="removeQuote(\\'' + esc(q.scopeId) + '\\',\\'' + esc(q.id) + '\\')">削除</button></td></tr>').join("");
   const evRows = g.events.length === 0
-    ? '<tr><td colspan="4" class="muted">登録イベントなし</td></tr>'
-    : g.events.map((e) => '<tr><td>' + esc(e.title) + '</td><td>' + esc(e.guildName) + '</td><td>' + new Date(e.startsAt).toLocaleString() + '</td><td>参加 ' + e.goingCount + '人' + (e.closed ? ' (締切)' : '') + '</td></tr>').join("");
+    ? '<tr><td colspan="5" class="muted">登録イベントなし</td></tr>'
+    : g.events.map((e) => '<tr>' +
+        '<td><strong>' + esc(e.title) + '</strong>' + (e.description ? '<div class="muted">' + esc(e.description.slice(0, 80)) + '</div>' : '') + '</td>' +
+        '<td>' + esc(e.guildName) + '<div class="muted">' + esc(getChannelLabel(e.channelId)) + '</div></td>' +
+        '<td style="white-space:nowrap">' + new Date(e.startsAt).toLocaleString() + '</td>' +
+        '<td>参加 ' + e.goingCount + '人' + (e.capacity ? '/' + e.capacity : '') + ' ' + (e.closed ? '<span class="badge open">締切</span>' : '<span class="badge ok">募集中</span>') + '</td>' +
+        '<td><div class="row">' +
+          '<button onclick="toggleEventClosed(\\'' + esc(e.id) + '\\',' + (!e.closed) + ')">' + (e.closed ? "🔓 再開" : "🔒 締切") + '</button>' +
+          '<button class="danger" onclick="removeEventDirect(\\'' + esc(e.id) + '\\')">削除</button>' +
+        '</div></td>' +
+      '</tr>').join("");
   const bdRows = g.birthdays.length === 0
-    ? '<tr><td colspan="3" class="muted">登録なし</td></tr>'
-    : g.birthdays.map((b) => '<tr><td>' + esc(b.userName) + '</td><td>' + b.month + '月' + b.day + '日</td><td class="muted">' + esc(b.guildName) + '</td></tr>').join("");
+    ? '<tr><td colspan="4" class="muted">登録なし</td></tr>'
+    : g.birthdays.map((b) => '<tr><td>' + esc(b.userName) + ' <span class="muted">(' + esc(b.userId) + ')</span></td><td>' + b.month + '月' + b.day + '日</td><td class="muted">' + esc(b.guildName) + '</td><td><button class="danger" onclick="removeBirthdayDirect(\\'' + esc(b.guildId) + '\\',\\'' + esc(b.userId) + '\\')">削除</button></td></tr>').join("");
   const cdRows = g.countdowns.length === 0
-    ? '<tr><td colspan="3" class="muted">登録なし</td></tr>'
-    : g.countdowns.map((c) => '<tr><td>' + esc(c.title) + '</td><td>' + esc(c.targetDate) + '</td><td class="muted">' + esc(c.notifyMode) + '</td></tr>').join("");
+    ? '<tr><td colspan="5" class="muted">登録なし</td></tr>'
+    : g.countdowns.map((c) => '<tr><td>' + esc(c.title) + '</td><td>' + esc(c.targetDate) + '</td><td class="muted">' + esc(c.notifyMode === "daily" ? "毎日" : "節目のみ") + ' (' + (c.hour ?? 8) + '時)</td><td class="muted">' + esc(getChannelLabel(c.channelId)) + '</td><td><button class="danger" onclick="removeCountdownDirect(\\'' + esc(c.id) + '\\')">削除</button></td></tr>').join("");
 
   const guildOpts = g.guilds.map((x) => '<option value="' + esc(x.guildId) + '">' + esc(x.guildName) + '</option>').join("");
   return (
@@ -1788,9 +1908,40 @@ function renderGuildAdmin() {
     '</div>' +
     '<div class="card"><h2>📮 意見箱 (/suggest)</h2><table><thead><tr><th>No.</th><th>内容</th><th>状態</th><th>ステータス変更</th></tr></thead><tbody>' + sugRows + '</tbody></table></div>' +
     '<div class="card"><h2>⭐ 名言集 (/quote)</h2><table><thead><tr><th>発言者</th><th>本文</th><th>星</th><th>操作</th></tr></thead><tbody>' + qRows + '</tbody></table></div>' +
+    '<div class="card"><h2>📅 イベント登録＆管理 (' + g.events.length + '件)</h2>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        buildChannelPicker("ev-ch", "通知チャンネル") +
+        '<input id="ev-title" placeholder="イベントタイトル" style="min-width:180px" />' +
+        '<input id="ev-at" type="datetime-local" title="開催日時" />' +
+        '<input id="ev-cap" type="number" min="1" max="500" placeholder="定員 (任意)" style="width:110px" />' +
+        '<input id="ev-desc" placeholder="概要メモ (任意)" style="flex:1;min-width:160px" />' +
+        '<button onclick="createEventDirect()">＋ イベント追加</button>' +
+      '</div>' +
+      '<table><thead><tr><th>タイトル</th><th>場所</th><th>日時</th><th>状況</th><th>操作</th></tr></thead><tbody>' + evRows + '</tbody></table>' +
+    '</div>' +
     '<div class="grid-2">' +
-      '<div class="card"><h2>📅 イベント (' + g.events.length + '件)</h2><table><thead><tr><th>タイトル</th><th>サーバー</th><th>日時</th><th>状況</th></tr></thead><tbody>' + evRows + '</tbody></table></div>' +
-      '<div class="card"><h2>🎂 誕生日 (' + g.birthdays.length + '件) / ⏳ カウントダウン (' + g.countdowns.length + '件)</h2><table><thead><tr><th>名前</th><th>日付</th><th>サーバー</th></tr></thead><tbody>' + bdRows + '</tbody></table><br/><table><thead><tr><th>カウントダウン</th><th>目標日</th><th>モード</th></tr></thead><tbody>' + cdRows + '</tbody></table></div>' +
+      '<div class="card"><h2>🎂 誕生日登録＆管理 (' + g.birthdays.length + '件)</h2>' +
+        '<div class="row" style="margin-bottom:8px">' +
+          '<select id="bd-guild">' + guildOpts + '</select>' +
+          '<input id="bd-uid" placeholder="ユーザーID" style="width:130px" />' +
+          '<input id="bd-name" placeholder="表示名" style="width:120px" />' +
+          '<input id="bd-m" type="number" min="1" max="12" placeholder="月" style="width:62px" />' +
+          '<input id="bd-d" type="number" min="1" max="31" placeholder="日" style="width:62px" />' +
+          '<button onclick="saveBirthdayDirect()">＋ 登録</button>' +
+        '</div>' +
+        '<table><thead><tr><th>名前</th><th>日付</th><th>サーバー</th><th>操作</th></tr></thead><tbody>' + bdRows + '</tbody></table>' +
+      '</div>' +
+      '<div class="card"><h2>⏳ カウントダウン登録＆管理 (' + g.countdowns.length + '件)</h2>' +
+        '<div class="row" style="margin-bottom:8px">' +
+          buildChannelPicker("cd-ch", "通知チャンネル") +
+          '<input id="cd-title" placeholder="記念日・イベント名" style="min-width:150px" />' +
+          '<input id="cd-date" type="date" title="目標日" />' +
+          '<select id="cd-mode"><option value="milestones">節目のみ</option><option value="daily">毎日</option></select>' +
+          '<input id="cd-hour" type="number" min="0" max="23" value="8" style="width:62px" title="通知時刻(時)" />' +
+          '<button onclick="createCountdownDirect()">＋ 追加</button>' +
+        '</div>' +
+        '<table><thead><tr><th>タイトル</th><th>目標日</th><th>通知</th><th>チャンネル</th><th>操作</th></tr></thead><tbody>' + cdRows + '</tbody></table>' +
+      '</div>' +
     '</div>'
   );
 }
@@ -1879,7 +2030,7 @@ refreshAll();
 let sseConnected = false;
 let pendingRefreshAfterEdit = false;
 
-const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
+const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "bd-uid", "bd-name", "bd-m", "bd-d", "cd-title", "cd-date", "cd-hour", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
 
 function scheduleAutoRefresh() {
   const activeEl = document.activeElement;

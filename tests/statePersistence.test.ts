@@ -3,11 +3,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { createDebouncedPersister } from "../src/state/persistence.js";
 import {
   ensureDailyBackup,
   listStateBackups,
   readJsonStateWithRecovery,
   writeJsonAtomically,
+  writeJsonAtomicallyAsync,
 } from "../src/statePersistence.js";
 
 describe("statePersistence", () => {
@@ -85,6 +87,69 @@ describe("statePersistence", () => {
         result.corruptedQuarantinePath &&
           fs.existsSync(result.corruptedQuarantinePath),
       );
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("非同期アトミック保存とデバウンスまとめ書き・終了時同期フラッシュが正しく動く", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "state-debounce-"));
+    try {
+      const filePath = path.join(tmpDir, "state.json");
+
+      // 1) writeJsonAtomicallyAsync が一時ファイルを残さず保存する
+      const written = await writeJsonAtomicallyAsync(filePath, { asyncOk: true });
+      assert.deepEqual(JSON.parse(written), { asyncOk: true });
+      assert.deepEqual(JSON.parse(fs.readFileSync(filePath, "utf-8")), {
+        asyncOk: true,
+      });
+      assert.equal(
+        fs.readdirSync(tmpDir).filter((f) => f.endsWith(".tmp")).length,
+        0,
+      );
+
+      // 2) デバウンスにより連続5回の schedule() が1回の非同期保存にまとまる
+      let asyncCount = 0;
+      let syncCount = 0;
+      let value = 0;
+      const persister = createDebouncedPersister({
+        debounceMs: 40,
+        maxWaitMs: 200,
+        writeAsync: async () => {
+          asyncCount += 1;
+          await writeJsonAtomicallyAsync(filePath, { value });
+        },
+        writeSync: () => {
+          syncCount += 1;
+          writeJsonAtomically(filePath, { value });
+        },
+      });
+
+      for (let i = 1; i <= 5; i++) {
+        value = i;
+        persister.schedule();
+      }
+      assert.equal(persister.hasPending(), true);
+      await new Promise((r) => setTimeout(r, 90));
+      assert.equal(asyncCount, 1);
+      assert.equal(persister.hasPending(), false);
+      assert.deepEqual(JSON.parse(fs.readFileSync(filePath, "utf-8")), {
+        value: 5,
+      });
+
+      // 3) 終了時の flushSync() でデバウンス待ちをキャンセルして即座に同期保存される
+      value = 99;
+      persister.schedule();
+      assert.equal(persister.flushSync(), true);
+      assert.equal(syncCount, 1);
+      assert.equal(persister.hasPending(), false);
+      assert.deepEqual(JSON.parse(fs.readFileSync(filePath, "utf-8")), {
+        value: 99,
+      });
+
+      // 未変更時の flushSync() は false を返し余計な書き込みをしない
+      assert.equal(persister.flushSync(), false);
+      assert.equal(syncCount, 1);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

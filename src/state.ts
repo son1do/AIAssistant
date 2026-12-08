@@ -8,7 +8,11 @@ import "./state/guild.js";
 
 export * from "./state/types.js";
 export {
+  createDebouncedPersister,
+  flushPersistStateAsync,
+  flushPersistStateSync,
   getStateFilePath,
+  hasPendingPersistState,
   isRunningUnderNodeTest,
   resolveStateDataDir,
 } from "./state/persistence.js";

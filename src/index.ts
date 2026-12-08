@@ -119,7 +119,11 @@ import { handleQuoteReaction } from "./handlers/quoteReaction.js";
 import { handleReactionTranslate } from "./handlers/reaction.js";
 import { installFileLogger } from "./logger.js";
 import { acquireSingleInstanceLockOrExit } from "./singleInstance.js";
-import { isChannelMuted, isGuildAdminGuardEnabled } from "./state.js";
+import {
+  flushPersistStateSync,
+  isChannelMuted,
+  isGuildAdminGuardEnabled,
+} from "./state.js";
 import { runWithUsageUser } from "./usageContext.js";
 
 installFileLogger({
@@ -423,8 +427,12 @@ async function gracefulShutdown(signal: string): Promise<void> {
   );
   const stoppedSchedulers = stopAllSchedulers();
   console.log(`[Shutdown] 定期スケジューラ ${stoppedSchedulers} 件を停止しました。`);
+  if (flushPersistStateSync()) {
+    console.log("[Shutdown] 未保存ステートを同期フラッシュしました。");
+  }
 
   const forceTimer = setTimeout(() => {
+    flushPersistStateSync();
     releaseSingleInstanceLock();
     process.exit(1);
   }, 3_000);
@@ -436,6 +444,7 @@ async function gracefulShutdown(signal: string): Promise<void> {
     console.error("[Shutdown] client.destroy() エラー:", error);
   } finally {
     clearTimeout(forceTimer);
+    flushPersistStateSync();
     releaseSingleInstanceLock();
     process.exit(0);
   }

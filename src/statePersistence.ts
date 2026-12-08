@@ -44,6 +44,43 @@ export function writeJsonAtomically(filePath: string, data: unknown): string {
   }
 }
 
+export async function writeJsonAtomicallyAsync(
+  filePath: string,
+  data: unknown,
+): Promise<string> {
+  const dir = path.dirname(filePath);
+  await fs.promises.mkdir(dir, { recursive: true });
+
+  const json = JSON.stringify(data, null, 2);
+  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+
+  let handle: fs.promises.FileHandle | undefined;
+  try {
+    handle = await fs.promises.open(tmpPath, "w");
+    await handle.writeFile(json, "utf-8");
+    await handle.sync();
+    await handle.close();
+    handle = undefined;
+
+    await fs.promises.rename(tmpPath, filePath);
+    return json;
+  } catch (error) {
+    if (handle !== undefined) {
+      try {
+        await handle.close();
+      } catch {
+        // 無視
+      }
+    }
+    try {
+      await fs.promises.unlink(tmpPath);
+    } catch {
+      // 無視
+    }
+    throw error;
+  }
+}
+
 export function listStateBackups(backupDir: string): string[] {
   if (!fs.existsSync(backupDir)) return [];
   return fs

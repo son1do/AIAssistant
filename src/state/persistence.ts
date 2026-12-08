@@ -5,6 +5,7 @@ import {
   ensureDailyBackup,
   readJsonStateWithRecovery,
   writeJsonAtomically,
+  writeJsonAtomicallyAsync,
 } from "../statePersistence.js";
 import type { PersistedState } from "./types.js";
 
@@ -78,17 +79,147 @@ export interface StateSlice {
 const registeredSlices: StateSlice[] = [];
 let hasLoaded = false;
 
-export function registerStateSlice(slice: StateSlice): void {
-  registeredSlices.push(slice);
+export const DEFAULT_PERSIST_DEBOUNCE_MS = 1_500;
+export const DEFAULT_PERSIST_MAX_WAIT_MS = 10_000;
+
+export interface DebouncedPersister {
+  schedule(): void;
+  flushAsync(): Promise<void>;
+  flushSync(force?: boolean): boolean;
+  cancel(): void;
+  hasPending(): boolean;
 }
 
-export function persistState(): void {
-  try {
-    const payload: PersistedState = {};
-    for (const slice of registeredSlices) {
-      Object.assign(payload, slice.serialize());
-    }
+export function createDebouncedPersister(options: {
+  debounceMs?: number;
+  maxWaitMs?: number;
+  writeAsync: () => Promise<void>;
+  writeSync: () => void;
+  onError?: (error: unknown) => void;
+}): DebouncedPersister {
+  const debounceMs = options.debounceMs ?? DEFAULT_PERSIST_DEBOUNCE_MS;
+  const maxWaitMs = options.maxWaitMs ?? DEFAULT_PERSIST_MAX_WAIT_MS;
+  const onError = options.onError ?? (() => {});
 
+  let pending = false;
+  let dirtyWhileWriting = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let firstPendingAt: number | null = null;
+  let activeWrite: Promise<void> | null = null;
+
+  const clearTimer = () => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  };
+
+  const runAsyncWrite = async (): Promise<void> => {
+    if (activeWrite) {
+      await activeWrite;
+      return;
+    }
+    if (!pending && !dirtyWhileWriting) return;
+
+    const doLoop = async () => {
+      while (pending || dirtyWhileWriting) {
+        pending = false;
+        dirtyWhileWriting = false;
+        firstPendingAt = null;
+        clearTimer();
+        try {
+          await options.writeAsync();
+        } catch (error) {
+          onError(error);
+        }
+      }
+    };
+
+    activeWrite = doLoop().finally(() => {
+      activeWrite = null;
+    });
+    await activeWrite;
+  };
+
+  const schedule = () => {
+    const now = Date.now();
+    if (activeWrite) {
+      dirtyWhileWriting = true;
+      return;
+    }
+    pending = true;
+    if (firstPendingAt === null) {
+      firstPendingAt = now;
+    }
+    clearTimer();
+
+    const elapsed = now - firstPendingAt;
+    const delay =
+      elapsed >= maxWaitMs ? 0 : Math.min(debounceMs, maxWaitMs - elapsed);
+
+    timer = setTimeout(() => {
+      timer = null;
+      void runAsyncWrite();
+    }, delay);
+    timer.unref();
+  };
+
+  const flushSync = (force = false): boolean => {
+    clearTimer();
+    const shouldWrite = force || pending || dirtyWhileWriting;
+    if (!shouldWrite) return false;
+    pending = false;
+    dirtyWhileWriting = false;
+    firstPendingAt = null;
+    try {
+      options.writeSync();
+      return true;
+    } catch (error) {
+      onError(error);
+      return false;
+    }
+  };
+
+  const cancel = () => {
+    clearTimer();
+    pending = false;
+    dirtyWhileWriting = false;
+    firstPendingAt = null;
+  };
+
+  return {
+    schedule,
+    flushAsync: runAsyncWrite,
+    flushSync,
+    cancel,
+    hasPending: () => pending || dirtyWhileWriting,
+  };
+}
+
+function buildPersistedPayload(): PersistedState {
+  const payload: PersistedState = {};
+  for (const slice of registeredSlices) {
+    Object.assign(payload, slice.serialize());
+  }
+  return payload;
+}
+
+const mainPersister = createDebouncedPersister({
+  debounceMs: DEFAULT_PERSIST_DEBOUNCE_MS,
+  maxWaitMs: DEFAULT_PERSIST_MAX_WAIT_MS,
+  writeAsync: async () => {
+    const payload = buildPersistedPayload();
+    const json = await writeJsonAtomicallyAsync(STATE_FILE_PATH, payload);
+    try {
+      ensureDailyBackup(STATE_BACKUP_DIR, json, {
+        maxGenerations: MAX_BACKUP_GENERATIONS,
+      });
+    } catch (backupError) {
+      console.error("[State] 日次バックアップの作成に失敗しました:", backupError);
+    }
+  },
+  writeSync: () => {
+    const payload = buildPersistedPayload();
     const json = writeJsonAtomically(STATE_FILE_PATH, payload);
     try {
       ensureDailyBackup(STATE_BACKUP_DIR, json, {
@@ -97,9 +228,36 @@ export function persistState(): void {
     } catch (backupError) {
       console.error("[State] 日次バックアップの作成に失敗しました:", backupError);
     }
-  } catch (error) {
+  },
+  onError: (error) => {
     console.error("[State] 設定の保存に失敗しました:", error);
-  }
+  },
+});
+
+if (resolvedStateDir.isTempTestDir) {
+  process.once("beforeExit", () => {
+    mainPersister.cancel();
+  });
+}
+
+export function registerStateSlice(slice: StateSlice): void {
+  registeredSlices.push(slice);
+}
+
+export function persistState(): void {
+  mainPersister.schedule();
+}
+
+export function flushPersistStateAsync(): Promise<void> {
+  return mainPersister.flushAsync();
+}
+
+export function flushPersistStateSync(force = false): boolean {
+  return mainPersister.flushSync(force);
+}
+
+export function hasPendingPersistState(): boolean {
+  return mainPersister.hasPending();
 }
 
 export function loadAllStateSlices(onLoaded?: () => void): void {

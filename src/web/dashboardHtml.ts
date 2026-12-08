@@ -666,6 +666,10 @@ async function createMonitorEntry() {
     body.platform = document.getElementById("mon-sub")?.value || "youtube";
     body.targetId = document.getElementById("mon-val")?.value?.trim() || "";
     body.displayName = document.getElementById("mon-title")?.value?.trim() || "";
+    if (body.platform === "youtube") {
+      body.includeShorts = Boolean(document.getElementById("mon-inc-shorts")?.checked);
+      body.includeLive = Boolean(document.getElementById("mon-inc-live")?.checked);
+    }
   } else if (kind === "steam") {
     body.appId = document.getElementById("mon-val")?.value?.trim() || "";
     body.name = document.getElementById("mon-title")?.value?.trim() || "";
@@ -686,6 +690,15 @@ async function createMonitorEntry() {
   ["mon-val", "mon-title", "mon-price"].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.value = "";
+  });
+  await refreshAll();
+}
+
+async function toggleWatchOption(id, patch) {
+  await api("/api/monitors/watch/options", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id, ...patch }),
   });
   await refreshAll();
 }
@@ -1051,7 +1064,9 @@ function renderMonitors() {
     extraInputs =
       '<select id="mon-sub"><option value="youtube">YouTube</option><option value="twitch">Twitch</option></select>' +
       '<input id="mon-val" placeholder="チャンネルID (UC...) / Twitch ID" style="min-width:210px" />' +
-      '<input id="mon-title" placeholder="表示名 (任意)" />';
+      '<input id="mon-title" placeholder="表示名 (任意)" />' +
+      '<label title="YouTube Shorts も通知に含める"><input id="mon-inc-shorts" type="checkbox" /> Shorts含む</label>' +
+      '<label title="YouTube ライブ配信・配信アーカイブも通知に含める"><input id="mon-inc-live" type="checkbox" checked /> 配信含む</label>';
   } else if (monitorCreateKind === "steam") {
     extraInputs =
       '<input id="mon-val" placeholder="Steam AppID (例: 1245620)" style="min-width:170px" />' +
@@ -1100,7 +1115,14 @@ function renderMonitors() {
     .map(([kind, items]) => {
       const body = items.length === 0
         ? '<tr><td colspan="4" class="muted">登録なし</td></tr>'
-        : items.map((it) => '<tr><td>' + esc(it.label) + '</td><td class="muted">' + esc(it.detail) + '</td><td class="muted">' + esc(getChannelLabel(it.channelId)) + '</td><td><button class="danger" onclick="removeMonitor(\\'' + esc(kind) + '\\',\\'' + esc(it.id) + '\\')">削除</button></td></tr>').join("");
+        : items.map((it) => {
+            const watchControls =
+              kind === "watch" && it.platform === "youtube"
+                ? '<button onclick="toggleWatchOption(\\'' + esc(it.id) + '\\',{includeShorts:' + (!it.includeShorts) + '})">' + (it.includeShorts ? "📱 Shorts含む" : "🚫 Shorts除外") + '</button> ' +
+                  '<button onclick="toggleWatchOption(\\'' + esc(it.id) + '\\',{includeLive:' + (!it.includeLive) + '})">' + (it.includeLive ? "🔴 配信含む" : "🚫 配信除外") + '</button> '
+                : "";
+            return '<tr><td>' + esc(it.label) + '</td><td class="muted">' + esc(it.detail) + '</td><td class="muted">' + esc(getChannelLabel(it.channelId)) + '</td><td><div class="row">' + watchControls + '<button class="danger" onclick="removeMonitor(\\'' + esc(kind) + '\\',\\'' + esc(it.id) + '\\')">削除</button></div></td></tr>';
+          }).join("");
       return '<div class="card"><h3>📡 ' + esc(kind) + ' (' + items.length + '件)</h3><table><thead><tr><th>対象</th><th>詳細</th><th>チャンネル</th><th>操作</th></tr></thead><tbody>' + body + '</tbody></table></div>';
     }).join("");
 

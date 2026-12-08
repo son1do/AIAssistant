@@ -599,8 +599,16 @@ function buildMonitorsResponse() {
     watch: getAllWatchSubscriptions().map((s) => ({
       id: s.id,
       channelId: s.channelId,
+      platform: s.platform,
+      includeShorts: s.includeShorts !== false,
+      includeLive: s.includeLive !== false,
       label: `[${s.platform}] ${s.displayName} (${s.targetId})`,
-      detail: s.includeShorts === false ? "Shorts除外" : "全動画",
+      detail:
+        s.platform === "youtube"
+          ? `Shorts: ${s.includeShorts === false ? "除外" : "含む"} / 配信: ${s.includeLive === false ? "除外" : "含む"}`
+          : s.isLive
+            ? "🔴 配信中"
+            : "⚪ オフライン",
     })),
     github: getAllGitHubWatches().map((g) => ({
       id: g.id,
@@ -1322,6 +1330,7 @@ export function createDashboardServer(
           displayName?: string;
           url?: string;
           includeShorts?: boolean;
+          includeLive?: boolean;
           appId?: string;
           name?: string;
           symbol?: string;
@@ -1417,7 +1426,10 @@ export function createDashboardServer(
             targetId,
             displayName: body.displayName?.trim() || targetId,
             url: resolvedUrl,
-            includeShorts: body.includeShorts !== false,
+            includeShorts:
+              platform === "youtube" ? body.includeShorts === true : undefined,
+            includeLive:
+              platform === "youtube" ? body.includeLive !== false : undefined,
             createdAt: Date.now(),
           });
           sendJson(res, 200, { ok: true, kind: "watch", id });
@@ -1481,6 +1493,43 @@ export function createDashboardServer(
           return;
         }
         sendJson(res, 400, { error: "Unsupported monitor kind" });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/monitors/watch/options") {
+        const body = (await readJsonBody(req)) as {
+          id?: string;
+          includeShorts?: boolean;
+          includeLive?: boolean;
+        };
+        const id = body.id?.trim();
+        if (!id) {
+          sendJson(res, 400, { error: "id is required" });
+          return;
+        }
+        const existing = getAllWatchSubscriptions().find((w) => w.id === id);
+        if (!existing) {
+          sendJson(res, 404, { error: "Watch subscription not found" });
+          return;
+        }
+        const updated = {
+          ...existing,
+          includeShorts:
+            typeof body.includeShorts === "boolean"
+              ? body.includeShorts
+              : existing.includeShorts,
+          includeLive:
+            typeof body.includeLive === "boolean"
+              ? body.includeLive
+              : existing.includeLive,
+        };
+        saveWatchSubscription(updated);
+        sendJson(res, 200, {
+          ok: true,
+          id: updated.id,
+          includeShorts: updated.includeShorts !== false,
+          includeLive: updated.includeLive !== false,
+        });
         return;
       }
 

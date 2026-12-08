@@ -4,6 +4,7 @@ import { buildWatchChoices, watchCommand } from "../src/commands/watch.js";
 import {
   checkSingleWatchSubscription,
   extractYouTubeChannelIdFromHtml,
+  isYouTubeLiveHtml,
   isYouTubeShortsLink,
   isYouTubeShortVideo,
   parseTwitchLiveHtml,
@@ -179,6 +180,7 @@ describe("watchNotifier", () => {
     };
     const addSub = json.options?.find((o) => o.name === "add");
     assert.ok(addSub?.options?.some((o) => o.name === "include_shorts"));
+    assert.ok(addSub?.options?.some((o) => o.name === "include_live"));
 
     // checkSingleWatchSubscription の通知スキップ & 許可を検証
     const shortsFeedXml = `<?xml version="1.0" encoding="UTF-8"?>
@@ -246,6 +248,41 @@ describe("watchNotifier", () => {
       });
       assert.equal(allowed.notified, true);
       assert.equal(sentCount, 1);
+
+      // YouTube ライブ配信 HTML 判定 & includeLive === false によるスキップ検証
+      assert.equal(isYouTubeLiveHtml('{"isLiveContent":true}'), true);
+      assert.equal(isYouTubeLiveHtml('{"liveBroadcastDetails":{"isLiveNow":true}}'), true);
+      assert.equal(isYouTubeLiveHtml('{"isLiveContent":false}'), false);
+
+      const liveFeedXml = `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015">
+  <title>テストチャンネル</title>
+  <entry>
+    <yt:videoId>LIVE_ID_01</yt:videoId>
+    <title>雑談ライブ配信</title>
+    <link rel="alternate" href="https://www.youtube.com/watch?v=LIVE_ID_01"/>
+    <author><name>テストチャンネル</name></author>
+    <published>2026-12-08T01:00:00+00:00</published>
+  </entry>
+</feed>`;
+      const subNoLive: WatchSubscription = {
+        ...subNoShorts,
+        lastItemId: "OLD_VIDEO_00",
+        includeShorts: true,
+        includeLive: false,
+      };
+      saveWatchSubscription(subNoLive);
+      const liveSkipped = await checkSingleWatchSubscription(mockClient, subNoLive, {
+        fetchText: async () => liveFeedXml,
+        isLiveVideo: async () => true,
+      });
+      assert.equal(liveSkipped.notified, false);
+      assert.match(liveSkipped.detail, /配信のためスキップ/);
+      assert.equal(sentCount, 1);
+      assert.equal(
+        getChannelWatchSubscriptions(chId)[0]?.lastItemId,
+        "LIVE_ID_01",
+      );
     } finally {
       removeWatchSubscription(subId);
     }

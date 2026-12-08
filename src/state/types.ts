@@ -231,6 +231,7 @@ export interface WatchSubscription {
   lastItemId?: string;
   isLive?: boolean;
   includeShorts?: boolean;
+  includeLive?: boolean;
   mentionRoleId?: string;
   createdAt: number;
 }

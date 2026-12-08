@@ -64,6 +64,30 @@ export async function isYouTubeShortVideo(
   }
 }
 
+export function isYouTubeLiveHtml(html: string): boolean {
+  return (
+    /"isLiveContent"\s*:\s*true/i.test(html) ||
+    /"isLiveBroadcast"\s*:\s*true/i.test(html) ||
+    /"isLiveNow"\s*:\s*true/i.test(html) ||
+    /"liveBroadcastDetails"\s*:\s*\{/i.test(html)
+  );
+}
+
+export async function isYouTubeLiveVideo(
+  videoId: string,
+  fetchText: (url: string) => Promise<string> = fetchTextWithTimeout,
+): Promise<boolean> {
+  if (!/^[A-Za-z0-9_-]{6,20}$/.test(videoId)) return false;
+  try {
+    const html = await fetchText(
+      `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`,
+    );
+    return isYouTubeLiveHtml(html);
+  } catch {
+    return false;
+  }
+}
+
 export interface TwitchLiveStatus {
   isLive: boolean;
   displayName: string;
@@ -307,10 +331,13 @@ export async function checkSingleWatchSubscription(
   deps?: {
     fetchText?: (url: string) => Promise<string>;
     isShortVideo?: (videoId: string, link?: string) => Promise<boolean>;
+    isLiveVideo?: (videoId: string) => Promise<boolean>;
   },
 ): Promise<{ notified: boolean; detail: string }> {
   const fetchText = deps?.fetchText ?? fetchTextWithTimeout;
   const checkShort = deps?.isShortVideo ?? isYouTubeShortVideo;
+  const checkLive =
+    deps?.isLiveVideo ?? ((videoId: string) => isYouTubeLiveVideo(videoId, fetchText));
 
   if (sub.platform === "youtube") {
     const feedXml = await fetchText(
@@ -341,6 +368,19 @@ export async function checkSingleWatchSubscription(
           lastItemId: latest.videoId,
         });
         return { notified: false, detail: `Shorts のためスキップ: ${latest.title}` };
+      }
+    }
+
+    // 配信除外設定（includeLive === false）の場合は通知をスキップして lastItemId のみ更新
+    if (sub.includeLive === false) {
+      const isLive = await checkLive(latest.videoId);
+      if (isLive) {
+        saveWatchSubscription({
+          ...sub,
+          displayName: latest.author || sub.displayName,
+          lastItemId: latest.videoId,
+        });
+        return { notified: false, detail: `配信のためスキップ: ${latest.title}` };
       }
     }
 

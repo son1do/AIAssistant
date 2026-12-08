@@ -90,6 +90,14 @@ export const watchCommand: SlashCommand = {
               "YouTube Shorts も通知に含めるか（YouTube用・既定: 含めない）",
             )
             .setRequired(false),
+        )
+        .addBooleanOption((option) =>
+          option
+            .setName("include_live")
+            .setDescription(
+              "YouTube のライブ配信・配信アーカイブも通知に含めるか（YouTube用・既定: 含める）",
+            )
+            .setRequired(false),
         ),
     )
     .addSubcommand((sub) =>
@@ -151,6 +159,10 @@ export const watchCommand: SlashCommand = {
         platform === "youtube"
           ? (interaction.options.getBoolean("include_shorts") ?? false)
           : undefined;
+      const includeLive =
+        platform === "youtube"
+          ? (interaction.options.getBoolean("include_live") ?? true)
+          : undefined;
 
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       try {
@@ -175,6 +187,7 @@ export const watchCommand: SlashCommand = {
           lastItemId: resolved.lastItemId,
           isLive: resolved.isLive,
           includeShorts,
+          includeLive,
           mentionRoleId: role?.id,
           createdAt: Date.now(),
         };
@@ -188,7 +201,8 @@ export const watchCommand: SlashCommand = {
         ];
         if (platform === "youtube") {
           replyLines.push(
-            `• **Shorts 通知**: ${includeShorts ? "あり（Shorts も通知）" : "なし（通常動画・配信のみ）"}`,
+            `• **Shorts 通知**: ${includeShorts ? "あり（Shorts も通知）" : "なし（Shorts 除外）"}`,
+            `• **配信通知**: ${includeLive ? "あり（配信・アーカイブも通知）" : "なし（配信除外）"}`,
           );
         }
         replyLines.push(
@@ -224,9 +238,7 @@ export const watchCommand: SlashCommand = {
             ? w.isLive
               ? " 🔴配信中"
               : " ⚪オフライン"
-            : w.includeShorts === false
-              ? " 🚫Shorts除外"
-              : " 📱Shorts含む";
+            : `${w.includeShorts === false ? " 🚫Shorts除外" : " 📱Shorts含む"}${w.includeLive === false ? " 🚫配信除外" : " 🔴配信含む"}`;
         return `• \`${w.id}\` ${icon} **[${w.displayName}](<${w.url}>)**${statusTag}${roleTag}`;
       });
 

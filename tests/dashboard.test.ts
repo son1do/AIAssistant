@@ -271,9 +271,11 @@ describe("local web dashboard", () => {
           payload: {
             kind: "watch",
             channelId: "ch-mon-full",
-            platform: "twitch",
-            targetId: "teststreamer",
-            displayName: "テスト配信者",
+            platform: "youtube",
+            targetId: "UC1234567890123456789012",
+            displayName: "テストYouTube",
+            includeShorts: false,
+            includeLive: false,
           },
         },
         {
@@ -314,6 +316,26 @@ describe("local web dashboard", () => {
         assert.equal(createRes.status, 200);
         const created = (await createRes.json()) as { ok: boolean; id: string };
         assert.equal(created.ok, true);
+        if (item.kind === "watch") {
+          const optRes = await fetch(`${running.url}/api/monitors/watch/options`, {
+            method: "POST",
+            headers: { ...authHeaders, "Content-Type": "application/json" },
+            body: JSON.stringify({
+              id: created.id,
+              includeShorts: true,
+              includeLive: false,
+            }),
+          });
+          assert.equal(optRes.status, 200);
+          const optData = (await optRes.json()) as {
+            ok: boolean;
+            includeShorts: boolean;
+            includeLive: boolean;
+          };
+          assert.equal(optData.ok, true);
+          assert.equal(optData.includeShorts, true);
+          assert.equal(optData.includeLive, false);
+        }
         const rmRes = await fetch(
           `${running.url}/api/monitors/${item.kind}/${encodeURIComponent(created.id)}`,
           { method: "DELETE", headers: authHeaders },

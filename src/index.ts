@@ -64,7 +64,11 @@ import { awardCommandXp, awardMessageXp } from "./discord/rankSystem.js";
 import { startRecapScheduler } from "./discord/recapGenerator.js";
 import { startReminderScheduler } from "./discord/reminders.js";
 import { startPresenceScheduler } from "./discord/presenceManager.js";
-import { handlePetButton, handlePetModal } from "./discord/petManager.js";
+import {
+  handlePetButton,
+  handlePetModal,
+  handlePetSelectMenu,
+} from "./discord/petManager.js";
 import { handleReplyActionButton } from "./discord/replyActions.js";
 import { handleRolePanelButton } from "./discord/rolePanel.js";
 import { startRssNotifierScheduler } from "./discord/rssNotifier.js";
@@ -329,6 +333,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
       }
       if (interaction.isStringSelectMenu()) {
         if (await handleHelpSelectMenu(interaction)) return;
+        if (await handlePetSelectMenu(interaction)) return;
         return;
       }
       if (interaction.isModalSubmit()) {

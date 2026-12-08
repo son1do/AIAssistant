@@ -6,11 +6,14 @@ import {
   EmbedBuilder,
   MessageFlags,
   ModalBuilder,
+  StringSelectMenuBuilder,
+  StringSelectMenuOptionBuilder,
   TextInputBuilder,
   TextInputStyle,
   type ButtonInteraction,
   type ChatInputCommandInteraction,
   type ModalSubmitInteraction,
+  type StringSelectMenuInteraction,
 } from "discord.js";
 import { generateWithRetry } from "../gemini.js";
 import {
@@ -52,6 +55,7 @@ import {
 } from "./weatherAlert.js";
 
 export const PET_BUTTON_PREFIX = "pet:";
+export const PET_SELECT_PREFIX = "pet:select:";
 export const PET_TALK_MODAL_ID = "pet:talk_modal_submit";
 export type PetActionType =
   | "feed"
@@ -65,6 +69,7 @@ export type PetActionType =
   | "talk_modal"
   | "achievements"
   | "gallery"
+  | "customize"
   | "heal";
 
 const CARE_COOLDOWN_MS = 30 * 1000;
@@ -2845,6 +2850,10 @@ export function buildPetComponents(
 
   const row3Buttons: ButtonBuilder[] = [
     new ButtonBuilder()
+      .setCustomId(`${PET_BUTTON_PREFIX}customize`)
+      .setLabel("🎨 着せ替え")
+      .setStyle(ButtonStyle.Primary),
+    new ButtonBuilder()
       .setCustomId(`${PET_BUTTON_PREFIX}gallery`)
       .setLabel("🏛️ 歴代")
       .setStyle(ButtonStyle.Secondary),
@@ -3127,6 +3136,15 @@ export async function handlePetButton(
     return true;
   }
 
+  if (action === "customize") {
+    await interaction.reply({
+      content: `🎨 **${current.name}** の着せ替えメニュー（選ぶとペット画面が自動で更新されます！）`,
+      components: buildPetCustomizeComponents(current),
+      flags: MessageFlags.Ephemeral,
+    });
+    return true;
+  }
+
   if (action === "heal") {
     const userName =
       interaction.member && "displayName" in interaction.member
@@ -3262,5 +3280,225 @@ export async function handlePetModal(
     console.error("Gemini API error (pet talk modal):", error);
     await interaction.editReply(formatErrorMessage(error));
   }
+  return true;
+}
+
+export function buildPetCustomizeComponents(
+  pet: GuildPetState,
+): ActionRowBuilder<StringSelectMenuBuilder>[] {
+  const curRoom = pet.roomTheme ?? "default";
+  const curColor = pet.colorVariant ?? "default";
+  const curAcc = pet.accessory ?? "none";
+  const curBuddy = pet.buddy ?? "none";
+  const curDecor = pet.decor ?? "none";
+  const curFrame = pet.frame ?? "none";
+  const curSeason = pet.season ?? "auto";
+
+  const roomMenu = new StringSelectMenuBuilder()
+    .setCustomId(`${PET_SELECT_PREFIX}room`)
+    .setPlaceholder(`🏠 お部屋テーマ（現在: ${PET_ROOM_LABELS[curRoom]}）`)
+    .addOptions(
+      (Object.entries(PET_ROOM_LABELS) as Array<[GuildPetRoomTheme, string]>).map(
+        ([value, label]) =>
+          new StringSelectMenuOptionBuilder()
+            .setLabel(label.slice(0, 100))
+            .setValue(value)
+            .setDefault(value === curRoom),
+      ),
+    );
+
+  const colorMenu = new StringSelectMenuBuilder()
+    .setCustomId(`${PET_SELECT_PREFIX}color`)
+    .setPlaceholder(`🎨 毛色カラー（現在: ${PET_COLOR_LABELS[curColor]}）`)
+    .addOptions(
+      (
+        Object.entries(PET_COLOR_LABELS) as Array<[GuildPetColorVariant, string]>
+      ).map(([value, label]) =>
+        new StringSelectMenuOptionBuilder()
+          .setLabel(label.slice(0, 100))
+          .setValue(value)
+          .setDefault(value === curColor),
+      ),
+    );
+
+  const accMenu = new StringSelectMenuBuilder()
+    .setCustomId(`${PET_SELECT_PREFIX}accessory`)
+    .setPlaceholder(`✨ 装備アクセサリー（現在: ${PET_ACCESSORY_LABELS[curAcc]}）`)
+    .addOptions(
+      (
+        Object.entries(PET_ACCESSORY_LABELS) as Array<[GuildPetAccessory, string]>
+      ).map(([value, label]) =>
+        new StringSelectMenuOptionBuilder()
+          .setLabel(label.slice(0, 100))
+          .setValue(value)
+          .setDefault(value === curAcc),
+      ),
+    );
+
+  const buddyMenu = new StringSelectMenuBuilder()
+    .setCustomId(`${PET_SELECT_PREFIX}buddy`)
+    .setPlaceholder(`🤝 おともだち（現在: ${PET_BUDDY_LABELS[curBuddy]}）`)
+    .addOptions(
+      (Object.entries(PET_BUDDY_LABELS) as Array<[GuildPetBuddy, string]>).map(
+        ([value, label]) =>
+          new StringSelectMenuOptionBuilder()
+            .setLabel(label.slice(0, 100))
+            .setValue(value)
+            .setDefault(value === curBuddy),
+      ),
+    );
+
+  const extraOptions: StringSelectMenuOptionBuilder[] = [
+    ...(Object.entries(PET_FRAME_LABELS) as Array<[GuildPetFrame, string]>).map(
+      ([value, label]) =>
+        new StringSelectMenuOptionBuilder()
+          .setLabel(`[枠] ${label}`.slice(0, 100))
+          .setValue(`frame:${value}`)
+          .setDescription(value === curFrame ? "現在選択中" : "フレームを変更"),
+    ),
+    ...(Object.entries(PET_DECOR_LABELS) as Array<[GuildPetDecor, string]>).map(
+      ([value, label]) =>
+        new StringSelectMenuOptionBuilder()
+          .setLabel(`[家具] ${label}`.slice(0, 100))
+          .setValue(`decor:${value}`)
+          .setDescription(value === curDecor ? "現在選択中" : "お部屋の家具を変更"),
+    ),
+    ...(Object.entries(PET_SEASON_LABELS) as Array<[GuildPetSeason, string]>).map(
+      ([value, label]) =>
+        new StringSelectMenuOptionBuilder()
+          .setLabel(`[季節] ${label}`.slice(0, 100))
+          .setValue(`season:${value}`)
+          .setDescription(value === curSeason ? "現在選択中" : "季節演出を変更"),
+    ),
+  ];
+
+  const extraMenu = new StringSelectMenuBuilder()
+    .setCustomId(`${PET_SELECT_PREFIX}extra`)
+    .setPlaceholder("🖼️ フレーム / 🛋️ 家具 / 🗓️ 季節演出を変更")
+    .addOptions(extraOptions.slice(0, 25));
+
+  return [
+    new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(roomMenu),
+    new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(colorMenu),
+    new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(accMenu),
+    new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(buddyMenu),
+    new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(extraMenu),
+  ];
+}
+
+export async function handlePetSelectMenu(
+  interaction: StringSelectMenuInteraction,
+): Promise<boolean> {
+  if (!interaction.customId.startsWith(PET_SELECT_PREFIX)) return false;
+  if (!interaction.guildId) return true;
+
+  const current = getGuildPet(interaction.guildId);
+  if (!current) {
+    await interaction.reply({
+      content: "🐾 まだペットがいません。`/pet adopt` でお迎えしましょう！",
+      flags: MessageFlags.Ephemeral,
+    });
+    return true;
+  }
+
+  const category = interaction.customId.slice(PET_SELECT_PREFIX.length);
+  const selected = interaction.values[0];
+  if (!selected) return true;
+
+  const decayed = applyPetDecay(current);
+  let updated: GuildPetState = decayed;
+  let note = "";
+  let effect: PetEffectKind | undefined;
+
+  if (category === "room") {
+    const theme = selected as GuildPetRoomTheme;
+    const unlockedRooms = Array.from(
+      new Set([...(decayed.unlockedRooms ?? []), decayed.roomTheme ?? "default", theme]),
+    );
+    updated = { ...decayed, roomTheme: theme, unlockedRooms };
+    note = `🏠 お部屋を **${PET_ROOM_LABELS[theme]}** に模様替えしました！`;
+    effect = "clean";
+  } else if (category === "color") {
+    const variant = selected as GuildPetColorVariant;
+    updated = { ...decayed, colorVariant: variant };
+    note =
+      variant === "default"
+        ? "🎨 毛色を元のカラーに戻しました！"
+        : `🎨 毛色を **${PET_COLOR_LABELS[variant]}** にチェンジしました！`;
+    effect = "clean";
+  } else if (category === "accessory") {
+    const item = selected as GuildPetAccessory;
+    const accList = [...(decayed.unlockedAccessories ?? [])];
+    if (item !== "none" && !accList.includes(item)) {
+      accList.push(item);
+    }
+    updated = { ...decayed, accessory: item, unlockedAccessories: accList };
+    note =
+      item === "none"
+        ? "✨ アクセサリーを外しました。"
+        : `✨ **${PET_ACCESSORY_LABELS[item]}** を装備しました！`;
+  } else if (category === "buddy") {
+    const buddy = selected as GuildPetBuddy;
+    updated = { ...decayed, buddy };
+    note =
+      buddy === "none"
+        ? "🤝 おともだちをお見送りしました。"
+        : `🤝 **${PET_BUDDY_LABELS[buddy]}** がおともだちとして遊びに来ました！`;
+  } else if (category === "extra") {
+    const [kind, val] = selected.split(":");
+    if (kind === "frame") {
+      const style = val as GuildPetFrame;
+      updated = { ...decayed, frame: style };
+      note =
+        style === "none"
+          ? "🖼️ フレームを外しました。"
+          : `🖼️ フレームを **${PET_FRAME_LABELS[style]}** に変更しました！`;
+    } else if (kind === "decor") {
+      const item = val as GuildPetDecor;
+      updated = { ...decayed, decor: item };
+      note =
+        item === "none"
+          ? "🛋️ お部屋の家具を片付けました。"
+          : `🛋️ お部屋に **${PET_DECOR_LABELS[item]}** を飾りました！`;
+    } else if (kind === "season") {
+      const season = val as GuildPetSeason;
+      updated = { ...decayed, season };
+      note = `🗓️ 季節演出を **${PET_SEASON_LABELS[season]}** に変更しました！`;
+    } else {
+      return true;
+    }
+  } else {
+    return true;
+  }
+
+  setGuildPet(updated);
+
+  // 既存のペットパネルをその場で更新（更新完了後にメニュー自体も最新選択状態へ更新）
+  let updatedPanel = false;
+  if (updated.panelChannelId && updated.panelMessageId) {
+    try {
+      const channel = await interaction.client.channels.fetch(
+        updated.panelChannelId,
+      );
+      if (channel && channel.isTextBased() && "messages" in channel) {
+        const existingMsg = await channel.messages.fetch(
+          updated.panelMessageId,
+        );
+        const payload = buildPetMessagePayload(updated, note, effect);
+        await existingMsg.edit({ ...payload, attachments: [] });
+        updatedPanel = true;
+      }
+    } catch {
+      // 既存メッセージが見つからない場合は無視してメニューのみ更新
+    }
+  }
+
+  const suffix = updatedPanel
+    ? "\n*(ペット画面に反映しました！続けて他の項目も選べます)*"
+    : "\n*(`/pet show` で反映後のペットを確認できます)*";
+  await interaction.update({
+    content: `${note}${suffix}`,
+    components: buildPetCustomizeComponents(updated),
+  });
   return true;
 }

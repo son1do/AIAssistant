@@ -4,6 +4,7 @@ import {
   applyPetDecay,
   buildPetAchievementsEmbed,
   buildPetComponents,
+  buildPetCustomizeComponents,
   buildPetEmbed,
   buildPetGalleryEmbed,
   buildPetGameComponents,
@@ -27,6 +28,7 @@ import {
   givePetTreat,
   graduateGuildPet,
   handlePetButton,
+  handlePetSelectMenu,
   healGuildPet,
   performPetCareAction,
   playPetRpsGame,
@@ -149,7 +151,7 @@ describe("petManager", () => {
       assert.equal(rows.length, 3);
       assert.equal(rows[0].components.length, 4);
       assert.equal(rows[1].components.length, 5);
-      assert.equal(rows[2].components.length, 1);
+      assert.equal(rows[2].components.length, 2);
 
       assert.equal(removeGuildPet(guildId), true);
       assert.equal(getGuildPet(guildId), undefined);
@@ -734,7 +736,7 @@ describe("petManager", () => {
       // マスク＋冷えピタ＋体温計GIF生成（風邪時は3行目に「💊 お薬をあげる」ボタンが出現）
       const sickGif = renderPetCardGif(decayed);
       assert.equal(sickGif.subarray(0, 6).toString("ascii"), "GIF89a");
-      assert.equal(buildPetComponents(decayed)[2].components.length, 2);
+      assert.equal(buildPetComponents(decayed)[2].components.length, 3);
 
       // /pet heal で回復＆報酬獲得
       const healed = healGuildPet(decayed, "u1", "Alice", t0 + 6 * 60 * 60 * 1000);
@@ -1364,6 +1366,90 @@ describe("petManager", () => {
       assert.ok(Array.isArray(updatePayload?.embeds));
       assert.ok(Array.isArray(updatePayload?.files));
       assert.deepEqual(updatePayload?.attachments, []);
+    } finally {
+      removeGuildPet(guildId);
+    }
+  });
+
+  it("「🎨 着せ替え」ボタンから5行セレクトメニューが開き、選択するとペット状態と既存パネルが即時更新される", async () => {
+    const guildId = `guild-pet-customize-${Date.now()}`;
+    const t0 = Date.now();
+    try {
+      removeGuildPet(guildId);
+      const pet = {
+        ...createInitialGuildPet(guildId, "おしゃれまる", "cat", t0, () => 0.9),
+        panelChannelId: "ch-panel",
+        panelMessageId: "msg-panel",
+      };
+      setGuildPet(pet);
+
+      // 1) buildPetCustomizeComponents は Discord 上限内の 5 行セレクトメニューを返す
+      const menuRows = buildPetCustomizeComponents(pet);
+      assert.equal(menuRows.length, 5);
+      for (const row of menuRows) {
+        const menuJson = row.components[0].toJSON();
+        assert.ok(menuJson.options.length >= 2 && menuJson.options.length <= 25);
+      }
+
+      // 2) pet:customize ボタンで Ephemeral 着せ替えメニューが返る
+      let customizeReply: Record<string, unknown> | null = null;
+      const btnHandled = await handlePetButton({
+        customId: "pet:customize",
+        guildId,
+        channelId: "ch-panel",
+        message: { id: "msg-panel" },
+        user: { id: "u1", displayName: "Alice", username: "alice" },
+        member: { displayName: "Alice" },
+        reply: async (p: Record<string, unknown>) => {
+          customizeReply = p;
+        },
+      } as unknown as Parameters<typeof handlePetButton>[0]);
+      assert.equal(btnHandled, true);
+      assert.ok(Array.isArray(customizeReply?.components));
+      assert.equal((customizeReply?.components as unknown[]).length, 5);
+
+      // 3) セレクトメニューで毛色・フレームを選択すると状態保存＋既存パネル edit＋メニュー update される
+      let panelEdited = 0;
+      let menuUpdated: Record<string, unknown> | null = null;
+      const makeSelectInteraction = (customId: string, value: string) =>
+        ({
+          customId,
+          guildId,
+          values: [value],
+          client: {
+            channels: {
+              fetch: async () => ({
+                isTextBased: () => true,
+                messages: {
+                  fetch: async () => ({
+                    edit: async () => {
+                      panelEdited += 1;
+                    },
+                  }),
+                },
+              }),
+            },
+          },
+          update: async (p: Record<string, unknown>) => {
+            menuUpdated = p;
+          },
+          reply: async () => {},
+        }) as unknown as Parameters<typeof handlePetSelectMenu>[0];
+
+      assert.equal(
+        await handlePetSelectMenu(makeSelectInteraction("pet:select:color", "sakura")),
+        true,
+      );
+      assert.equal(getGuildPet(guildId)?.colorVariant, "sakura");
+      assert.equal(panelEdited, 1);
+      assert.match(String(menuUpdated?.content ?? ""), /サクラ/);
+
+      assert.equal(
+        await handlePetSelectMenu(makeSelectInteraction("pet:select:extra", "frame:handheld")),
+        true,
+      );
+      assert.equal(getGuildPet(guildId)?.frame, "handheld");
+      assert.equal(panelEdited, 2);
     } finally {
       removeGuildPet(guildId);
     }

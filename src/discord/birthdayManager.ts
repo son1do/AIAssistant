@@ -104,7 +104,11 @@ async function checkAndCelebrateBirthdays(client: Client): Promise<void> {
 
         const roleMention = cfg.mentionRoleId ? `<@&${cfg.mentionRoleId}> ` : "";
         for (const entry of due) {
-          let aiMessage = `🎉 <@${entry.userId}> さん、お誕生日おめでとうございます！素敵な一年になりますように！🎂✨`;
+          const isDiscordUser = /^\d{15,22}$/.test(entry.userId);
+          const mentionLabel = isDiscordUser
+            ? `<@${entry.userId}>`
+            : `**${entry.userName}**`;
+          let aiMessage = `🎉 ${mentionLabel} さん、お誕生日おめでとうございます！素敵な一年になりますように！🎂✨`;
           try {
             aiMessage = await generateBirthdayMessage(entry.userName, entry.note);
           } catch (err) {
@@ -112,7 +116,7 @@ async function checkAndCelebrateBirthdays(client: Client): Promise<void> {
           }
 
           await channel.send({
-            content: `${roleMention}🎂 <@${entry.userId}> さん、お誕生日おめでとうございます！🎉`,
+            content: `${roleMention}🎂 ${mentionLabel} さん、お誕生日おめでとうございます！🎉`,
             embeds: [buildBirthdayCelebrateEmbed(entry, aiMessage)],
           });
 

@@ -29,7 +29,7 @@ export const birthdayCommand: SlashCommand = {
     .addSubcommand((sub) =>
       sub
         .setName("set")
-        .setDescription("自分の誕生日をこのサーバーに登録・更新します")
+        .setDescription("自分や誰かの誕生日をこのサーバーに登録・更新します")
         .addIntegerOption((opt) =>
           opt
             .setName("month")
@@ -46,6 +46,19 @@ export const birthdayCommand: SlashCommand = {
             .setMaxValue(31)
             .setRequired(true),
         )
+        .addUserOption((opt) =>
+          opt
+            .setName("user")
+            .setDescription("誕生日を登録するメンバー（省略時は自分）")
+            .setRequired(false),
+        )
+        .addStringOption((opt) =>
+          opt
+            .setName("name")
+            .setDescription("Discord外の誰か・推し等の名前（user未指定時に利用可・任意）")
+            .setMaxLength(50)
+            .setRequired(false),
+        )
         .addStringOption((opt) =>
           opt
             .setName("note")
@@ -56,7 +69,20 @@ export const birthdayCommand: SlashCommand = {
     .addSubcommand((sub) =>
       sub
         .setName("remove")
-        .setDescription("このサーバーに登録した自分の誕生日を削除します"),
+        .setDescription("このサーバーに登録した誕生日を削除します")
+        .addUserOption((opt) =>
+          opt
+            .setName("user")
+            .setDescription("削除するメンバー（省略時は自分）")
+            .setRequired(false),
+        )
+        .addStringOption((opt) =>
+          opt
+            .setName("name")
+            .setDescription("削除するカスタム登録名（nameで登録した場合）")
+            .setMaxLength(50)
+            .setRequired(false),
+        ),
     )
     .addSubcommand((sub) =>
       sub
@@ -109,6 +135,8 @@ export const birthdayCommand: SlashCommand = {
     if (sub === "set") {
       const month = interaction.options.getInteger("month", true);
       const day = interaction.options.getInteger("day", true);
+      const targetUser = interaction.options.getUser("user");
+      const customName = interaction.options.getString("name")?.trim() || undefined;
       const note = interaction.options.getString("note")?.trim() || undefined;
 
       if (!isValidBirthdayDate(month, day)) {
@@ -119,13 +147,35 @@ export const birthdayCommand: SlashCommand = {
         return;
       }
 
-      const displayName =
-        interaction.member && "displayName" in interaction.member
-          ? interaction.member.displayName
-          : interaction.user.displayName || interaction.user.username;
+      let targetId: string;
+      let displayName: string;
+      let targetLabel: string;
+
+      if (targetUser) {
+        targetId = targetUser.id;
+        const member =
+          interaction.guild.members.cache.get(targetUser.id) ??
+          (await interaction.guild.members.fetch(targetUser.id).catch(() => null));
+        displayName =
+          member?.displayName ||
+          targetUser.displayName ||
+          targetUser.username;
+        targetLabel = `<@${targetUser.id}>（${displayName}）`;
+      } else if (customName) {
+        targetId = `custom:${customName.toLowerCase()}`;
+        displayName = customName;
+        targetLabel = `**${displayName}**`;
+      } else {
+        targetId = interaction.user.id;
+        displayName =
+          interaction.member && "displayName" in interaction.member
+            ? interaction.member.displayName
+            : interaction.user.displayName || interaction.user.username;
+        targetLabel = `<@${interaction.user.id}>`;
+      }
 
       setGuildBirthday(interaction.guildId, {
-        userId: interaction.user.id,
+        userId: targetId,
         userName: displayName,
         month,
         day,
@@ -139,21 +189,30 @@ export const birthdayCommand: SlashCommand = {
         : "※ まだ自動お祝いチャンネルが未設定です（管理者が `/birthday config` を実行すると当日自動でお祝いされます）。";
 
       await interaction.reply({
-        content: `🎂 誕生日を **${month}月${day}日** で登録しました！${note ? `\n• メモ: ${note}` : ""}\n${cfgHint}`,
+        content: `🎂 ${targetLabel} の誕生日を **${month}月${day}日** で登録しました！${note ? `\n• メモ: ${note}` : ""}\n${cfgHint}`,
         flags: MessageFlags.Ephemeral,
       });
       return;
     }
 
     if (sub === "remove") {
-      const removed = removeGuildBirthday(
-        interaction.guildId,
-        interaction.user.id,
-      );
+      const targetUser = interaction.options.getUser("user");
+      const customName = interaction.options.getString("name")?.trim() || undefined;
+      const targetId = targetUser
+        ? targetUser.id
+        : customName
+          ? `custom:${customName.toLowerCase()}`
+          : interaction.user.id;
+      const targetLabel = targetUser
+        ? `<@${targetUser.id}> の`
+        : customName
+          ? `**${customName}** の`
+          : "あなたの";
+      const removed = removeGuildBirthday(interaction.guildId, targetId);
       await interaction.reply({
         content: removed
-          ? "🗑️ このサーバーに登録していた誕生日を削除しました。"
-          : "あなたの誕生日はこのサーバーに登録されていません。",
+          ? `🗑️ ${targetLabel}誕生日をこのサーバーから削除しました。`
+          : `${targetLabel}誕生日はこのサーバーに登録されていません。`,
         flags: MessageFlags.Ephemeral,
       });
       return;
@@ -178,7 +237,10 @@ export const birthdayCommand: SlashCommand = {
 
       const lines = sorted.map(({ entry, days }) => {
         const badge = days === 0 ? "🎉 **今日！**" : `あと ${days} 日`;
-        return `• **${entry.month}月${entry.day}日** — <@${entry.userId}>（${entry.userName}）｜ ${badge}`;
+        const who = /^\d{15,22}$/.test(entry.userId)
+          ? `<@${entry.userId}>（${entry.userName}）`
+          : `**${entry.userName}**`;
+        return `• **${entry.month}月${entry.day}日** — ${who}｜ ${badge}`;
       });
 
       const footerText = cfg

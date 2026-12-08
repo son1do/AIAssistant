@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { birthdayCommand } from "../src/commands/birthday.js";
 import {
   buildBirthdayCelebrateEmbed,
   daysUntilBirthday,
@@ -101,6 +102,98 @@ describe("birthdayManager", () => {
     } finally {
       removeGuildBirthday(guildId, userId);
       removeGuildBirthdayConfig(guildId);
+    }
+  });
+
+  it("/birthday set / remove で他メンバー(user)やカスタム名(name)の誕生日を登録・削除できる", async () => {
+    const json = birthdayCommand.data.toJSON() as {
+      options?: Array<{ name: string; options?: Array<{ name: string }> }>;
+    };
+    const setSub = json.options?.find((o) => o.name === "set");
+    const rmSub = json.options?.find((o) => o.name === "remove");
+    assert.ok(setSub?.options?.some((o) => o.name === "user"));
+    assert.ok(setSub?.options?.some((o) => o.name === "name"));
+    assert.ok(rmSub?.options?.some((o) => o.name === "user"));
+    assert.ok(rmSub?.options?.some((o) => o.name === "name"));
+
+    const guildId = `__test_bday_other_${Date.now()}__`;
+    const otherUserId = "123456789012345678";
+    const replies: string[] = [];
+
+    const makeInteraction = (params: {
+      sub: "set" | "remove";
+      month?: number;
+      day?: number;
+      user?: { id: string; username: string; displayName?: string } | null;
+      name?: string | null;
+      note?: string | null;
+    }) =>
+      ({
+        guildId,
+        guild: {
+          members: {
+            cache: new Map(),
+            fetch: async () => null,
+          },
+        },
+        user: { id: "999999999999999999", username: "caller", displayName: "Caller" },
+        member: { displayName: "Caller" },
+        options: {
+          getSubcommand: () => params.sub,
+          getInteger: (k: string) => (k === "month" ? params.month : params.day),
+          getUser: () => params.user ?? null,
+          getString: (k: string) => (k === "name" ? (params.name ?? null) : (params.note ?? null)),
+        },
+        reply: async (arg: { content?: string }) => {
+          replies.push(arg.content ?? "");
+        },
+      }) as unknown as Parameters<typeof birthdayCommand.execute>[0];
+
+    try {
+      // 1) 別メンバー(user)を指定して登録
+      await birthdayCommand.execute(
+        makeInteraction({
+          sub: "set",
+          month: 8,
+          day: 20,
+          user: { id: otherUserId, username: "bob", displayName: "ボブ" },
+          note: "カレー好き",
+        }),
+      );
+      const list1 = getGuildBirthdays(guildId);
+      assert.equal(list1.length, 1);
+      assert.equal(list1[0]?.userId, otherUserId);
+      assert.equal(list1[0]?.userName, "ボブ");
+
+      // 2) Discord外の誰か(name)を指定して登録
+      await birthdayCommand.execute(
+        makeInteraction({
+          sub: "set",
+          month: 3,
+          day: 9,
+          name: "初音ミク",
+        }),
+      );
+      const list2 = getGuildBirthdays(guildId);
+      assert.equal(list2.length, 2);
+      assert.ok(list2.some((e) => e.userId === "custom:初音ミク" && e.userName === "初音ミク"));
+
+      // 3) 別メンバー・カスタム名それぞれ削除
+      await birthdayCommand.execute(
+        makeInteraction({
+          sub: "remove",
+          user: { id: otherUserId, username: "bob", displayName: "ボブ" },
+        }),
+      );
+      await birthdayCommand.execute(
+        makeInteraction({ sub: "remove", name: "初音ミク" }),
+      );
+      assert.equal(getGuildBirthdays(guildId).length, 0);
+      assert.ok(replies.some((r) => r.includes("ボブ")));
+      assert.ok(replies.some((r) => r.includes("初音ミク")));
+    } finally {
+      removeGuildBirthday(guildId, otherUserId);
+      removeGuildBirthday(guildId, "custom:初音ミク");
     }
   });
 });

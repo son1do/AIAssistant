@@ -28,14 +28,9 @@ export const DASHBOARD_HTML = `<!doctype html>
   .drawer-btn { display: none; padding: 6px 10px; font-size: 1rem; line-height: 1; }
   .drawer-backdrop { display: none; position: fixed; inset: 0; z-index: 940; background: rgba(0, 0, 0, .55); }
   .drawer-backdrop.open { display: block; }
-  .pin-bar { position: sticky; top: 53px; z-index: 9; display: flex; align-items: center; gap: 6px; padding: 7px 16px; background: var(--sidebar); border-bottom: 1px solid var(--border); overflow-x: auto; -webkit-overflow-scrolling: touch; }
-  .pin-bar::-webkit-scrollbar { height: 4px; }
-  .pin-chip { white-space: nowrap; flex-shrink: 0; padding: 4px 10px; font-size: 0.78rem; border-radius: 999px; background: var(--btn-bg); }
   .pin-editor { position: fixed; inset: 0; z-index: 995; background: rgba(0, 0, 0, .55); display: none; align-items: center; justify-content: center; }
   .pin-editor.open { display: flex; }
   .pin-editor-box { width: min(460px, 92vw); max-height: 80vh; overflow-y: auto; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
-  .pin-opt-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 6px; margin: 10px 0 14px; }
-  .pin-opt { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--card2); font-size: 0.82rem; cursor: pointer; }
   .bell-btn { position: relative; display: inline-flex; align-items: center; gap: 5px; }
   .bell-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; background: var(--err); color: #fff; }
   .bell-badge.warn { background: var(--warn); color: #0b0e14; }
@@ -49,7 +44,6 @@ export const DASHBOARD_HTML = `<!doctype html>
     header h1 { font-size: 0.94rem; }
     .drawer-btn { display: inline-flex; align-items: center; justify-content: center; }
     #status-line { display: none; }
-    .pin-bar { top: 49px; padding: 6px 10px; }
     nav.sidebar { position: fixed; top: 0; left: 0; bottom: 0; width: 268px; max-width: 82vw; z-index: 950; transform: translateX(-105%); transition: transform .2s ease; overflow-y: auto; box-shadow: 6px 0 28px rgba(0, 0, 0, .45); padding-top: 16px; }
     nav.sidebar.drawer-open { transform: translateX(0); }
     main { padding: 12px; }
@@ -142,7 +136,6 @@ export const DASHBOARD_HTML = `<!doctype html>
     <button onclick="refreshAll()">🔄 更新</button>
   </div>
 </header>
-<div id="pinned-bar" class="pin-bar"></div>
 <div id="drawer-backdrop" class="drawer-backdrop" onclick="closeDrawer()"></div>
 <div class="layout">
 <nav id="sidebar-nav" class="sidebar">
@@ -190,19 +183,6 @@ export const DASHBOARD_HTML = `<!doctype html>
       </div>
     </div>
     <div id="alert-center-list"></div>
-  </div>
-</div>
-<div id="pin-editor-backdrop" class="pin-editor" onclick="if(event.target===this)closePinEditor()">
-  <div class="pin-editor-box" role="dialog" aria-modal="true" aria-label="ピン留め操作の編集">
-    <div class="row" style="justify-content:space-between">
-      <strong>📌 上部クイックバーのピン留め設定</strong>
-      <button type="button" onclick="closePinEditor()">閉じる</button>
-    </div>
-    <div id="pin-editor-options" class="pin-opt-grid"></div>
-    <div class="row" style="justify-content:space-between">
-      <button type="button" onclick="resetPinnedActions()">初期設定に戻す</button>
-      <button type="button" class="active" onclick="closePinEditor()">完了</button>
-    </div>
   </div>
 </div>
 <script>
@@ -4630,7 +4610,7 @@ document.addEventListener("keydown", (ev) => {
   }
 });
 
-// --- モバイルドロワー & ピン留めクイックバー ---
+// --- モバイルドロワー ---
 function toggleDrawer() {
   const nav = document.getElementById("sidebar-nav");
   const bd = document.getElementById("drawer-backdrop");
@@ -4644,95 +4624,6 @@ function closeDrawer() {
   document.getElementById("sidebar-nav")?.classList.remove("drawer-open");
   document.getElementById("drawer-backdrop")?.classList.remove("open");
 }
-
-const PINNABLE_ACTIONS = [
-  { id: "billing", label: "💳 Gemini ON/OFF", run: () => toggleGeminiBillingQuick() },
-  { id: "tab-overview", label: "🩺 概要", run: () => showTab("overview") },
-  { id: "tab-usage", label: "📊 使用量", run: () => showTab("usage") },
-  { id: "tab-logs", label: "🪵 ログ", run: () => showTab("logs") },
-  { id: "tab-guildadmin", label: "🛡️ サーバー管理", run: () => showTab("guildadmin") },
-  { id: "tab-community", label: "🏆 ランキング＆検索", run: () => showTab("community") },
-  { id: "tab-monitors", label: "📡 監視", run: () => showTab("monitors") },
-  { id: "tab-tasks", label: "⏰ タスク", run: () => showTab("tasks") },
-  { id: "tab-ai", label: "⚙️ AI設定", run: () => showTab("ai") },
-  { id: "tab-playground", label: "🧪 試運転", run: () => showTab("playground") },
-  { id: "tab-commands", label: "📚 コマンド", run: () => showTab("commands") },
-  { id: "tab-ops", label: "🧰 バックアップ", run: () => showTab("ops") },
-  { id: "tab-audit", label: "🕵️ 監査ログ", run: () => showTab("audit") },
-  { id: "search", label: "🔍 クイック検索", run: () => openCommandPalette() },
-  { id: "refresh", label: "🔄 今すぐ更新", run: () => refreshAll() },
-];
-const DEFAULT_PINNED_IDS = ["billing", "tab-usage", "tab-logs", "tab-guildadmin", "tab-community", "tab-ops"];
-
-function loadPinnedActionIds() {
-  try {
-    const raw = localStorage.getItem("dashboard-pinned-actions");
-    const parsed = raw ? JSON.parse(raw) : null;
-    if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-  } catch {}
-  return DEFAULT_PINNED_IDS.slice();
-}
-
-let pinnedActionIds = loadPinnedActionIds();
-
-function savePinnedActionIds() {
-  try {
-    localStorage.setItem("dashboard-pinned-actions", JSON.stringify(pinnedActionIds));
-  } catch {}
-}
-
-function runPinnedAction(id) {
-  const act = PINNABLE_ACTIONS.find((a) => a.id === id);
-  if (act) act.run();
-}
-
-function renderPinnedBar() {
-  const bar = document.getElementById("pinned-bar");
-  if (!bar) return;
-  const items = pinnedActionIds
-    .map((id) => PINNABLE_ACTIONS.find((a) => a.id === id))
-    .filter(Boolean);
-  const chips = items
-    .map((a) => '<button type="button" class="pin-chip" onclick="runPinnedAction(\\'' + esc(a.id) + '\\')">' + esc(a.label) + '</button>')
-    .join("");
-  bar.innerHTML =
-    '<span class="muted" style="white-space:nowrap;font-size:0.76rem">📌 ピン留め:</span>' +
-    chips +
-    '<button type="button" class="pin-chip" style="margin-left:auto" onclick="openPinEditor()">⚙️ 編集</button>';
-}
-
-function openPinEditor() {
-  const bd = document.getElementById("pin-editor-backdrop");
-  const box = document.getElementById("pin-editor-options");
-  if (!bd || !box) return;
-  box.innerHTML = PINNABLE_ACTIONS.map((a) =>
-    '<label class="pin-opt"><input type="checkbox" ' + (pinnedActionIds.includes(a.id) ? "checked" : "") + ' onchange="togglePinnedAction(\\'' + esc(a.id) + '\\', this.checked)" /> ' + esc(a.label) + '</label>'
-  ).join("");
-  bd.classList.add("open");
-}
-
-function closePinEditor() {
-  document.getElementById("pin-editor-backdrop")?.classList.remove("open");
-}
-
-function togglePinnedAction(id, checked) {
-  if (checked) {
-    if (!pinnedActionIds.includes(id)) pinnedActionIds.push(id);
-  } else {
-    pinnedActionIds = pinnedActionIds.filter((x) => x !== id);
-  }
-  savePinnedActionIds();
-  renderPinnedBar();
-}
-
-function resetPinnedActions() {
-  pinnedActionIds = DEFAULT_PINNED_IDS.slice();
-  savePinnedActionIds();
-  renderPinnedBar();
-  openPinEditor();
-}
-
-renderPinnedBar();
 
 // --- ヘッダー通知ベル (🔔 アラートセンター) ---
 let acknowledgedAlertKeys = new Set();

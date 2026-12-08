@@ -36,6 +36,8 @@ import { findWeatherArea, WEATHER_AREAS } from "../discord/weatherAlert.js";
 import {
   listLogFiles,
   readRecentLogLines,
+  subscribeLogLine,
+  summarizeRecentErrors,
   type LogFilterLevel,
 } from "../logger.js";
 import {
@@ -98,13 +100,17 @@ import {
   removeTrainAlert,
   removeWatchSubscription,
   saveGitHubWatch,
+  savePriceAlert,
   saveRssSubscription,
   saveScheduledAnnouncement,
+  saveSteamWatch,
   saveTrainAlert,
+  saveWatchSubscription,
   setBotPresenceConfig,
   setChannelCustomPersona,
   setChannelModel,
   setChannelPersonaPreset,
+  setChannelQuakeAlert,
   setChannelSticky,
   setChannelThinkingLevel,
   setChannelTranslateBridge,
@@ -1116,6 +1122,16 @@ export function createDashboardServer(
   const unsubActivity = subscribeActivityFeed(() =>
     broadcastUpdate("activity"),
   );
+  const unsubLog = subscribeLogLine((ev) => {
+    const payload = `event: log\ndata: ${JSON.stringify(ev)}\n\n`;
+    for (const clientRes of [...sseClients]) {
+      try {
+        clientRes.write(payload);
+      } catch {
+        sseClients.delete(clientRes);
+      }
+    }
+  });
   const keepAliveTimer = setInterval(() => {
     for (const clientRes of [...sseClients]) {
       try {
@@ -1301,6 +1317,19 @@ export function createDashboardServer(
           lineName?: string;
           commuteOnly?: boolean;
           areaKey?: string;
+          platform?: "youtube" | "twitch";
+          targetId?: string;
+          displayName?: string;
+          url?: string;
+          includeShorts?: boolean;
+          appId?: string;
+          name?: string;
+          symbol?: string;
+          direction?: "above" | "below";
+          targetPrice?: number;
+          currency?: string;
+          minScale?: number;
+          prefectureFilter?: string;
         };
         const channelId = body.channelId?.trim();
         if (!channelId) {
@@ -1369,6 +1398,88 @@ export function createDashboardServer(
           sendJson(res, 200, { ok: true, kind: "weather", id: channelId });
           return;
         }
+        if (body.kind === "watch") {
+          const platform = body.platform === "twitch" ? "twitch" : "youtube";
+          const targetId = body.targetId?.trim();
+          if (!targetId) {
+            sendJson(res, 400, { error: "targetId is required" });
+            return;
+          }
+          const resolvedUrl =
+            body.url?.trim() ||
+            (platform === "youtube"
+              ? `https://www.youtube.com/channel/${targetId}`
+              : `https://www.twitch.tv/${targetId.toLowerCase()}`);
+          saveWatchSubscription({
+            id,
+            channelId,
+            platform,
+            targetId,
+            displayName: body.displayName?.trim() || targetId,
+            url: resolvedUrl,
+            includeShorts: body.includeShorts !== false,
+            createdAt: Date.now(),
+          });
+          sendJson(res, 200, { ok: true, kind: "watch", id });
+          return;
+        }
+        if (body.kind === "steam") {
+          const appId = body.appId?.trim();
+          if (!appId || !/^\d+$/.test(appId)) {
+            sendJson(res, 400, { error: "numeric appId is required" });
+            return;
+          }
+          saveSteamWatch({
+            id,
+            channelId,
+            userId: "dashboard",
+            appId,
+            name: body.name?.trim() || `Steam App ${appId}`,
+            createdAt: Date.now(),
+          });
+          sendJson(res, 200, { ok: true, kind: "steam", id });
+          return;
+        }
+        if (body.kind === "price") {
+          const symbol = body.symbol?.trim();
+          const targetPrice = Number(body.targetPrice);
+          if (!symbol || !Number.isFinite(targetPrice) || targetPrice <= 0) {
+            sendJson(res, 400, {
+              error: "symbol and positive targetPrice are required",
+            });
+            return;
+          }
+          const direction = body.direction === "below" ? "below" : "above";
+          savePriceAlert({
+            id,
+            channelId,
+            userId: "dashboard",
+            symbol: symbol.toUpperCase(),
+            displayName: body.displayName?.trim() || symbol.toUpperCase(),
+            direction,
+            targetPrice,
+            currency: body.currency?.trim().toUpperCase() || "JPY",
+            createdAt: Date.now(),
+          });
+          sendJson(res, 200, { ok: true, kind: "price", id });
+          return;
+        }
+        if (body.kind === "quake") {
+          const validScales = new Set([10, 20, 30, 40, 45, 50, 55, 60, 70]);
+          const minScale = Number(body.minScale ?? 30);
+          if (!validScales.has(minScale)) {
+            sendJson(res, 400, { error: "invalid minScale" });
+            return;
+          }
+          setChannelQuakeAlert({
+            channelId,
+            minScale,
+            prefectureFilter: body.prefectureFilter?.trim() || undefined,
+            updatedAt: Date.now(),
+          });
+          sendJson(res, 200, { ok: true, kind: "quake", id: channelId });
+          return;
+        }
         sendJson(res, 400, { error: "Unsupported monitor kind" });
         return;
       }
@@ -1425,9 +1536,11 @@ export function createDashboardServer(
 
         const files = listLogFiles();
         const result = readRecentLogLines({ dateKey, level, limit });
+        const errorSummary = summarizeRecentErrors({ maxFiles: 7, topN: 5 });
         sendJson(res, 200, {
           files,
           ...result,
+          errorSummary,
         });
         return;
       }
@@ -2074,6 +2187,7 @@ export function createDashboardServer(
     unsubState();
     unsubBreaker();
     unsubActivity();
+    unsubLog();
     clearInterval(keepAliveTimer);
     clearInterval(metricsTimer);
     if (debounceTimer) {

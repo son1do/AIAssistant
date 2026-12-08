@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, it } from "node:test";
 import {
   clearActivityFeedForTest,
@@ -6,6 +9,7 @@ import {
 } from "../src/discord/activityFeed.js";
 import { externalApiBreaker } from "../src/discord/circuitBreaker.js";
 import { createInitialGuildPet } from "../src/discord/petManager.js";
+import { appendLogLine, summarizeRecentErrors } from "../src/logger.js";
 import {
   addGuildCoins,
   clearGuildCoins,
@@ -260,6 +264,63 @@ describe("local web dashboard", () => {
       );
       assert.equal(delRes.status, 200);
 
+      // 7b) 監視登録フル対応 (watch / steam / price / quake)
+      for (const item of [
+        {
+          kind: "watch",
+          payload: {
+            kind: "watch",
+            channelId: "ch-mon-full",
+            platform: "twitch",
+            targetId: "teststreamer",
+            displayName: "テスト配信者",
+          },
+        },
+        {
+          kind: "steam",
+          payload: {
+            kind: "steam",
+            channelId: "ch-mon-full",
+            appId: "1245620",
+            name: "ELDEN RING",
+          },
+        },
+        {
+          kind: "price",
+          payload: {
+            kind: "price",
+            channelId: "ch-mon-full",
+            symbol: "BTC-USD",
+            direction: "above",
+            targetPrice: 100000,
+            currency: "USD",
+          },
+        },
+        {
+          kind: "quake",
+          payload: {
+            kind: "quake",
+            channelId: "ch-mon-full",
+            minScale: 40,
+            prefectureFilter: "東京都",
+          },
+        },
+      ]) {
+        const createRes = await fetch(`${running.url}/api/monitors`, {
+          method: "POST",
+          headers: { ...authHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify(item.payload),
+        });
+        assert.equal(createRes.status, 200);
+        const created = (await createRes.json()) as { ok: boolean; id: string };
+        assert.equal(created.ok, true);
+        const rmRes = await fetch(
+          `${running.url}/api/monitors/${item.kind}/${encodeURIComponent(created.id)}`,
+          { method: "DELETE", headers: authHeaders },
+        );
+        assert.equal(rmRes.status, 200);
+      }
+
       // 8) タスク・ミュート一覧 & ミュート解除
       const tasksRes = await fetch(`${running.url}/api/tasks`, {
         headers: authHeaders,
@@ -277,9 +338,18 @@ describe("local web dashboard", () => {
         headers: authHeaders,
       });
       assert.equal(logsRes.status, 200);
-      const logs = (await logsRes.json()) as { files: unknown[]; lines: unknown[] };
+      const logs = (await logsRes.json()) as {
+        files: unknown[];
+        lines: unknown[];
+        errorSummary: {
+          scannedFiles: number;
+          totalErrors: number;
+          topErrors: unknown[];
+        };
+      };
       assert.ok(Array.isArray(logs.files));
       assert.ok(Array.isArray(logs.lines));
+      assert.ok(Array.isArray(logs.errorSummary.topErrors));
 
       // 10) CSV ダウンロード
       const csvRes = await fetch(`${running.url}/api/usage/csv?type=daily`, {
@@ -765,6 +835,30 @@ describe("local web dashboard", () => {
       externalApiBreaker.recordFailure("weather-alert", new Error("503"));
       const updateChunk = await reader.read();
       assert.match(decoder.decode(updateChunk.value), /event: update/);
+
+      // リアルタイムログ配信 (event: log) とエラーサマリー集計の検証
+      const tmpLogDir = fs.mkdtempSync(path.join(os.tmpdir(), "dash-log-"));
+      try {
+        appendLogLine(tmpLogDir, "ERROR", "[Quake] ポーリングエラー: AbortError");
+        const logChunk = await reader.read();
+        const logText = decoder.decode(logChunk.value);
+        assert.match(logText, /event: log/);
+        assert.match(logText, /\[Quake\]/);
+
+        appendLogLine(tmpLogDir, "ERROR", "[Quake] ポーリングエラー: AbortError");
+        appendLogLine(tmpLogDir, "ERROR", "[RSS] タイムアウト 504");
+        const summary = summarizeRecentErrors({
+          logDir: tmpLogDir,
+          maxFiles: 7,
+          topN: 5,
+        });
+        assert.equal(summary.scannedFiles, 1);
+        assert.equal(summary.totalErrors, 3);
+        assert.equal(summary.topErrors[0]?.count, 2);
+        assert.match(summary.topErrors[0]?.signature ?? "", /\[Quake\]/);
+      } finally {
+        fs.rmSync(tmpLogDir, { recursive: true, force: true });
+      }
 
       sseController.abort();
       await reader.cancel().catch(() => {});

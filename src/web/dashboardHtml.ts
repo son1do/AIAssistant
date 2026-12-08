@@ -128,6 +128,11 @@ let logLevel = "WARN";
 let logDate = "";
 let logLines = 50;
 let logQuery = "";
+let logFollow = true;
+let logSound = false;
+let logNotify = false;
+let actKindFilter = "";
+let actGuildFilter = "";
 let cmdQuery = "";
 let monitorCreateKind = "github";
 let gifCacheBust = Date.now();
@@ -657,15 +662,75 @@ async function createMonitorEntry() {
     body.commuteOnly = (document.getElementById("mon-sub")?.value || "commute") === "commute";
   } else if (kind === "weather") {
     body.areaKey = document.getElementById("mon-area")?.value || "";
+  } else if (kind === "watch") {
+    body.platform = document.getElementById("mon-sub")?.value || "youtube";
+    body.targetId = document.getElementById("mon-val")?.value?.trim() || "";
+    body.displayName = document.getElementById("mon-title")?.value?.trim() || "";
+  } else if (kind === "steam") {
+    body.appId = document.getElementById("mon-val")?.value?.trim() || "";
+    body.name = document.getElementById("mon-title")?.value?.trim() || "";
+  } else if (kind === "price") {
+    body.symbol = document.getElementById("mon-val")?.value?.trim() || "";
+    body.targetPrice = Number(document.getElementById("mon-price")?.value || "0");
+    body.direction = document.getElementById("mon-sub")?.value || "above";
+    body.currency = document.getElementById("mon-currency")?.value?.trim() || "JPY";
+  } else if (kind === "quake") {
+    body.minScale = Number(document.getElementById("mon-sub")?.value || "30");
+    body.prefectureFilter = document.getElementById("mon-val")?.value?.trim() || "";
   }
   await api("/api/monitors", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (document.getElementById("mon-val")) document.getElementById("mon-val").value = "";
-  if (document.getElementById("mon-title")) document.getElementById("mon-title").value = "";
+  ["mon-val", "mon-title", "mon-price"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.value = "";
+  });
   await refreshAll();
+}
+
+function playErrorBeep() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(880, ctx.currentTime);
+    osc.frequency.setValueAtTime(660, ctx.currentTime + 0.1);
+    gain.gain.setValueAtTime(0.12, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.26);
+  } catch {}
+}
+
+async function toggleLogNotify() {
+  if (logNotify) {
+    logNotify = false;
+    render();
+    return;
+  }
+  if (!("Notification" in window)) {
+    alert("このブラウザはデスクトップ通知に対応していません");
+    return;
+  }
+  if (Notification.permission === "default") {
+    const perm = await Notification.requestPermission();
+    if (perm !== "granted") {
+      alert("ブラウザ通知が許可されませんでした");
+      return;
+    }
+  } else if (Notification.permission !== "granted") {
+    alert("ブラウザ設定で通知がブロックされています");
+    return;
+  }
+  logNotify = true;
+  render();
 }
 
 function formatAxisTime(ts) {
@@ -761,9 +826,21 @@ function renderOverview() {
   const heapSvg = buildSparklineSvg(mh.map((p) => ({ v: p.heapMb, ts: p.ts })), "var(--ok)", " MB");
   const pingSvg = buildSparklineSvg(mh.map((p) => ({ v: p.pingMs, ts: p.ts })), "var(--warn)", " ms");
   const acts = o.recentActivities || [];
-  const actRows = acts.length === 0
-    ? '<tr><td colspan="4" class="muted">まだアクティビティはありません（コマンド実行などで自動更新されます）</td></tr>'
-    : acts.slice(0, 20).map((a) => '<tr>' +
+  const actKinds = [...new Set(acts.map((a) => a.kind).filter(Boolean))];
+  const actGuilds = [...new Set(acts.map((a) => a.guildName).filter(Boolean))];
+  const filteredActs = acts.filter((a) =>
+    (!actKindFilter || a.kind === actKindFilter) &&
+    (!actGuildFilter || a.guildName === actGuildFilter)
+  );
+  const actKindOpts = ['<option value="">全種別</option>']
+    .concat(actKinds.map((k) => '<option value="' + esc(k) + '"' + (actKindFilter === k ? " selected" : "") + '>' + esc(k) + '</option>'))
+    .join("");
+  const actGuildOpts = ['<option value="">全サーバー</option>']
+    .concat(actGuilds.map((g) => '<option value="' + esc(g) + '"' + (actGuildFilter === g ? " selected" : "") + '>' + esc(g) + '</option>'))
+    .join("");
+  const actRows = filteredActs.length === 0
+    ? '<tr><td colspan="4" class="muted">該当するアクティビティはありません</td></tr>'
+    : filteredActs.slice(0, 30).map((a) => '<tr>' +
         '<td class="muted" style="white-space:nowrap">' + esc(formatAxisTime(a.ts)) + '</td>' +
         '<td><span class="badge ok">' + esc(a.kind) + '</span></td>' +
         '<td>' + esc(a.guildName) + (a.channelName ? ' / #' + esc(a.channelName) : '') + (a.userName ? '<div class="muted">' + esc(a.userName) + '</div>' : '') + '</td>' +
@@ -793,7 +870,7 @@ function renderOverview() {
         '<div style="margin-top:6px"><strong>永続化モード:</strong> ' + (env.splitByGuild ? '<span class="badge ok">ギルド別分離 (data/guilds/*.json)</span>' : '<span class="badge">単一ファイル (data/state.json)</span>') + '</div>' +
       '</div>' +
     '</div>' +
-    '<div class="card"><h2>⚡ リアルタイム・ライブアクティビティ（最新 ' + acts.length + '件）</h2><table><thead><tr><th>時刻</th><th>種別</th><th>場所・ユーザー</th><th>内容</th></tr></thead><tbody>' + actRows + '</tbody></table></div>' +
+    '<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h2>⚡ リアルタイム・ライブアクティビティ (' + filteredActs.length + ' / ' + acts.length + '件)</h2><div class="row"><select onchange="actKindFilter=this.value;render()">' + actKindOpts + '</select><select onchange="actGuildFilter=this.value;render()">' + actGuildOpts + '</select></div></div><table><thead><tr><th>時刻</th><th>種別</th><th>場所・ユーザー</th><th>内容</th></tr></thead><tbody>' + actRows + '</tbody></table></div>' +
     '<div class="card"><h2>⏱️ 稼働中スケジューラ</h2><div class="muted">' + o.schedulers.map((s) => esc(s.name) + ' (' + Math.round(s.intervalMs / 1000) + 's)').join(" / ") + '</div></div>'
   );
 }
@@ -967,18 +1044,51 @@ function renderMonitors() {
     extraInputs =
       '<input id="mon-val" placeholder="路線名 (例: 山手線)" />' +
       '<select id="mon-sub"><option value="commute">朝のみ (6-10時)</option><option value="allday">終日</option></select>';
-  } else {
+  } else if (monitorCreateKind === "weather") {
     extraInputs =
       '<select id="mon-area">' + areas.map((a) => '<option value="' + esc(a.key) + '">' + esc(a.name) + '</option>').join("") + '</select>';
+  } else if (monitorCreateKind === "watch") {
+    extraInputs =
+      '<select id="mon-sub"><option value="youtube">YouTube</option><option value="twitch">Twitch</option></select>' +
+      '<input id="mon-val" placeholder="チャンネルID (UC...) / Twitch ID" style="min-width:210px" />' +
+      '<input id="mon-title" placeholder="表示名 (任意)" />';
+  } else if (monitorCreateKind === "steam") {
+    extraInputs =
+      '<input id="mon-val" placeholder="Steam AppID (例: 1245620)" style="min-width:170px" />' +
+      '<input id="mon-title" placeholder="ゲーム名 (任意)" />';
+  } else if (monitorCreateKind === "price") {
+    extraInputs =
+      '<input id="mon-val" placeholder="シンボル (例: BTC-USD, USDJPY=X)" style="min-width:190px" />' +
+      '<input id="mon-price" type="number" step="any" placeholder="目標価格" style="width:110px" />' +
+      '<select id="mon-sub"><option value="above">以上になったら</option><option value="below">以下になったら</option></select>' +
+      '<input id="mon-currency" value="JPY" placeholder="通貨" style="width:72px" />';
+  } else {
+    extraInputs =
+      '<select id="mon-sub">' +
+        '<option value="10">震度 1 以上</option>' +
+        '<option value="20">震度 2 以上</option>' +
+        '<option value="30" selected>震度 3 以上</option>' +
+        '<option value="40">震度 4 以上</option>' +
+        '<option value="45">震度 5弱 以上</option>' +
+        '<option value="50">震度 5強 以上</option>' +
+        '<option value="55">震度 6弱 以上</option>' +
+        '<option value="60">震度 6強 以上</option>' +
+        '<option value="70">震度 7</option>' +
+      '</select>' +
+      '<input id="mon-val" placeholder="都道府県フィルタ (任意・空=全国)" style="min-width:200px" />';
   }
 
   const formHtml =
-    '<div class="card"><h2>＋ 監視を新規登録</h2><div class="row">' +
+    '<div class="card"><h2>＋ 監視を新規登録（全8種対応）</h2><div class="row">' +
       '<select onchange="monitorCreateKind=this.value;render()">' +
         '<option value="github"' + (monitorCreateKind === "github" ? " selected" : "") + '>GitHub</option>' +
         '<option value="rss"' + (monitorCreateKind === "rss" ? " selected" : "") + '>RSS</option>' +
         '<option value="train"' + (monitorCreateKind === "train" ? " selected" : "") + '>電車遅延</option>' +
         '<option value="weather"' + (monitorCreateKind === "weather" ? " selected" : "") + '>天気アラート</option>' +
+        '<option value="watch"' + (monitorCreateKind === "watch" ? " selected" : "") + '>YouTube / Twitch</option>' +
+        '<option value="steam"' + (monitorCreateKind === "steam" ? " selected" : "") + '>Steam セール</option>' +
+        '<option value="price"' + (monitorCreateKind === "price" ? " selected" : "") + '>価格アラート</option>' +
+        '<option value="quake"' + (monitorCreateKind === "quake" ? " selected" : "") + '>地震アラート</option>' +
       '</select>' +
       buildChannelPicker("mon-ch", "通知先チャンネルID") +
       extraInputs +
@@ -1064,7 +1174,14 @@ function renderLogs() {
         const cls = line.includes("[ERROR]") ? "log-err" : line.includes("[WARN]") ? "log-warn" : "";
         return '<div class="' + cls + '">' + esc(line) + '</div>';
       }).join("");
+  const es = l.errorSummary || { scannedFiles: 0, totalErrors: 0, topErrors: [] };
+  const errSummaryRows = es.topErrors.length === 0
+    ? '<tr><td colspan="3" class="muted">直近 ' + es.scannedFiles + ' 日間のログにエラーはありません 🎉</td></tr>'
+    : es.topErrors.map((e) => '<tr><td><span class="badge open">' + e.count + '回</span></td><td class="muted" style="white-space:nowrap">' + esc(e.lastSeen) + '</td><td><code>' + esc(e.sample || e.signature) + '</code></td></tr>').join("");
   return (
+    '<div class="card"><h2>🔥 全エラー履歴サマリー（直近 ' + es.scannedFiles + ' 日間 / 合計 ' + es.totalErrors + ' 件・頻出 Top 5）</h2>' +
+      '<table><thead><tr><th>回数</th><th>最終発生</th><th>エラー内容</th></tr></thead><tbody>' + errSummaryRows + '</tbody></table>' +
+    '</div>' +
     '<div class="card row" style="justify-content:space-between">' +
       '<div class="row">' +
         '<strong>日付:</strong><select onchange="logDate=this.value;refreshLogs()">' + dateOpts + '</select>' +
@@ -1079,10 +1196,13 @@ function renderLogs() {
           '<option value="100"' + (logLines === 100 ? " selected" : "") + '>100行</option>' +
         '</select>' +
         '<input id="log-search" value="' + esc(logQuery) + '" placeholder="キーワード絞り込み..." oninput="logQuery=this.value;render()" />' +
+        '<button class="' + (logFollow ? "active" : "") + '" onclick="logFollow=!logFollow;render()">' + (logFollow ? "📡 追従 ON" : "⏸ 追従 OFF") + '</button>' +
+        '<button class="' + (logSound ? "active" : "") + '" onclick="logSound=!logSound;if(logSound)playErrorBeep();render()">' + (logSound ? "🔊 警告音 ON" : "🔇 警告音 OFF") + '</button>' +
+        '<button class="' + (logNotify ? "active" : "") + '" onclick="toggleLogNotify()">' + (logNotify ? "🔔 通知 ON" : "🔕 通知 OFF") + '</button>' +
       '</div>' +
       '<div class="muted">' + esc(l.fileName || "ログなし") + ' (表示 ' + visibleLines.length + '行 / ERROR ' + l.errorCount + ' / WARN ' + l.warnCount + ')</div>' +
     '</div>' +
-    '<div class="log-box">' + formatted + '</div>'
+    '<div id="log-stream-box" class="log-box">' + formatted + '</div>'
   );
 }
 
@@ -1338,6 +1458,10 @@ function render() {
       }
     }
   }
+  if (activeTab === "logs" && logFollow) {
+    const lb = document.getElementById("log-stream-box");
+    if (lb) lb.scrollTop = lb.scrollHeight;
+  }
 }
 
 refreshAll();
@@ -1346,7 +1470,7 @@ refreshAll();
 let sseConnected = false;
 let pendingRefreshAfterEdit = false;
 
-const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "mon-ch", "mon-val", "mon-title", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
+const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
 
 function scheduleAutoRefresh() {
   const activeEl = document.activeElement;
@@ -1376,6 +1500,29 @@ function connectEvents() {
   };
   es.addEventListener("update", () => {
     scheduleAutoRefresh();
+  });
+  es.addEventListener("log", (ev) => {
+    try {
+      const data = JSON.parse(ev.data);
+      if (data.level === "ERROR") {
+        if (logSound) playErrorBeep();
+        if (logNotify && "Notification" in window && Notification.permission === "granted") {
+          new Notification("Discord Bot ERROR", { body: String(data.line || "").slice(0, 180) });
+        }
+      }
+      if (!state.logs || logDate) return;
+      if (data.level === "ERROR") state.logs.errorCount = (state.logs.errorCount || 0) + 1;
+      else if (data.level === "WARN") state.logs.warnCount = (state.logs.warnCount || 0) + 1;
+      updateSidebarBadges();
+      const matchLevel =
+        logLevel === "ALL" ||
+        (logLevel === "ERROR" && data.level === "ERROR") ||
+        (logLevel === "WARN" && (data.level === "WARN" || data.level === "ERROR"));
+      if (logFollow && matchLevel && data.line) {
+        state.logs.lines = (state.logs.lines || []).concat(data.line).slice(-logLines);
+        if (activeTab === "logs") render();
+      }
+    } catch {}
   });
   es.onerror = () => {
     sseConnected = false;

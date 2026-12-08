@@ -8,6 +8,112 @@ const LOG_FILE_PATTERN = /^(\d{4}-\d{2}-\d{2})\.log$/;
 
 export type LogLevel = "INFO" | "WARN" | "ERROR";
 
+export interface LogLineEvent {
+  level: LogLevel;
+  line: string;
+  ts: number;
+}
+
+type LogLineListener = (event: LogLineEvent) => void;
+const logLineListeners = new Set<LogLineListener>();
+
+export function subscribeLogLine(listener: LogLineListener): () => void {
+  logLineListeners.add(listener);
+  return () => {
+    logLineListeners.delete(listener);
+  };
+}
+
+export interface ErrorSummaryItem {
+  signature: string;
+  count: number;
+  lastSeen: string;
+  sample: string;
+}
+
+export function normalizeErrorSignature(rawMessage: string): string {
+  return rawMessage
+    .replace(/\b\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?\b/g, "<ts>")
+    .replace(/\b\d{6,}\b/g, "<id>")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120);
+}
+
+export function summarizeRecentErrors(options?: {
+  logDir?: string;
+  maxFiles?: number;
+  topN?: number;
+}): {
+  scannedFiles: number;
+  totalErrors: number;
+  topErrors: ErrorSummaryItem[];
+} {
+  const logDir = options?.logDir ?? DEFAULT_LOG_DIR;
+  const maxFiles = Math.max(1, Math.min(30, options?.maxFiles ?? 7));
+  const topN = Math.max(1, Math.min(20, options?.topN ?? 5));
+
+  const files = listLogFiles(logDir).slice(0, maxFiles);
+  if (files.length === 0) {
+    return { scannedFiles: 0, totalErrors: 0, topErrors: [] };
+  }
+
+  const counts = new Map<
+    string,
+    { count: number; lastSeen: string; sample: string }
+  >();
+  let totalErrors = 0;
+
+  for (const file of files) {
+    let raw = "";
+    try {
+      raw = fs.readFileSync(path.join(logDir, file), "utf-8");
+    } catch {
+      continue;
+    }
+    const lines = raw.split(/\r?\n/);
+    for (const line of lines) {
+      const m = line.match(/^\[([^\]]+)\]\s+\[ERROR\]\s+(.+)$/);
+      if (!m) continue;
+      const ts = m[1];
+      const msg = m[2].trim();
+      if (!msg) continue;
+      totalErrors += 1;
+      const sig = normalizeErrorSignature(msg);
+      const existing = counts.get(sig);
+      if (existing) {
+        existing.count += 1;
+        if (ts > existing.lastSeen) {
+          existing.lastSeen = ts;
+          existing.sample = msg.slice(0, 200);
+        }
+      } else {
+        counts.set(sig, {
+          count: 1,
+          lastSeen: ts,
+          sample: msg.slice(0, 200),
+        });
+      }
+    }
+  }
+
+  const topErrors: ErrorSummaryItem[] = [...counts.entries()]
+    .map(([signature, v]) => ({
+      signature,
+      count: v.count,
+      lastSeen: v.lastSeen,
+      sample: v.sample,
+    }))
+    .sort((a, b) => b.count - a.count || b.lastSeen.localeCompare(a.lastSeen))
+    .slice(0, topN);
+
+  return {
+    scannedFiles: files.length,
+    totalErrors,
+    topErrors,
+  };
+}
+
 export function formatLocalDateKey(date: Date): string {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, "0");
@@ -153,8 +259,20 @@ export function appendLogLine(
   fs.mkdirSync(logDir, { recursive: true });
   const filePath = path.join(logDir, `${formatLocalDateKey(now)}.log`);
   const safeMessage = maskSecrets(message, options?.secrets);
-  const line = `[${formatLocalTimestamp(now)}] [${level}] ${safeMessage}\n`;
-  fs.appendFileSync(filePath, line, "utf-8");
+  const formattedLine = `[${formatLocalTimestamp(now)}] [${level}] ${safeMessage}`;
+  fs.appendFileSync(filePath, `${formattedLine}\n`, "utf-8");
+  const event: LogLineEvent = {
+    level,
+    line: formattedLine,
+    ts: now.getTime(),
+  };
+  for (const listener of logLineListeners) {
+    try {
+      listener(event);
+    } catch {
+      // ignore listener errors
+    }
+  }
   return filePath;
 }
 

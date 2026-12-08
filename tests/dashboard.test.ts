@@ -2619,11 +2619,14 @@ describe("local web dashboard", () => {
     assert.ok(match?.[1], "<script> ブロックが存在すること");
     assert.match(DASHBOARD_HTML, /id="cmd-palette-backdrop"/);
     assert.match(DASHBOARD_HTML, /id="drawer-toggle-btn"/);
+    assert.match(DASHBOARD_HTML, /id="global-guild-select"/);
     assert.doesNotMatch(DASHBOARD_HTML, /id="pinned-bar"/);
     assert.match(DASHBOARD_HTML, /id="alert-bell-btn"/);
     assert.match(DASHBOARD_HTML, /id="alert-center-backdrop"/);
     assert.match(match[1], /function openCommandPalette\(\)/);
     assert.match(match[1], /function toggleDrawer\(\)/);
+    assert.match(match[1], /async function onGlobalGuildFilterChange\(/);
+    assert.match(match[1], /function renderGlobalGuildBanner\(\)/);
     assert.match(match[1], /function collectDashboardAlerts\(\)/);
     assert.match(match[1], /function toggleAlertCenter\(\)/);
     assert.doesNotThrow(() => {

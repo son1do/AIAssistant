@@ -127,6 +127,9 @@ export const DASHBOARD_HTML = `<!doctype html>
     <h1>🤖 Discord Gemini Bot 管理ダッシュボード</h1>
   </div>
   <div class="row">
+    <select id="global-guild-select" onchange="onGlobalGuildFilterChange(this.value)" title="全タブの表示を特定サーバーだけに絞り込み" style="max-width:210px">
+      <option value="">🌐 全サーバー</option>
+    </select>
     <button id="alert-bell-btn" class="bell-btn" type="button" onclick="toggleAlertCenter()" title="アラートセンター（要対応事項）">🔔<span id="alert-bell-badge" class="bell-badge zero">0</span></button>
     <button id="cmd-palette-btn" onclick="openCommandPalette()" title="クイックジャンプ検索 (Ctrl+K)">🔍 検索 (Ctrl+K)</button>
     <button id="gemini-billing-btn" onclick="toggleGeminiBillingQuick()" title="Gemini API 課金機能の ON/OFF を即切替">🟢 Gemini API: ON</button>
@@ -245,6 +248,90 @@ let recapUseAi = true;
 let rankSimXp = 0;
 let rankSimTargetLv = 10;
 let rankSimDailyMsgs = 15;
+let globalGuildFilter = (() => {
+  try { return localStorage.getItem("dashboard-global-guild") || ""; } catch { return ""; }
+})();
+
+function getAllKnownGuilds() {
+  const map = new Map();
+  for (const g of (state.guildadmin?.guilds || [])) {
+    if (g.guildId) map.set(g.guildId, g.guildName || g.guildId);
+  }
+  for (const g of (state.community?.guilds || [])) {
+    if (g.guildId && !map.has(g.guildId)) map.set(g.guildId, g.guildName || g.guildId);
+  }
+  for (const ch of (state.overview?.textChannels || [])) {
+    if (ch.guildId && !map.has(ch.guildId)) map.set(ch.guildId, ch.guildName || ch.guildId);
+  }
+  for (const ch of (state.overview?.voiceChannels || [])) {
+    if (ch.guildId && !map.has(ch.guildId)) map.set(ch.guildId, ch.guildName || ch.guildId);
+  }
+  return [...map.entries()].map(([guildId, guildName]) => ({ guildId, guildName }));
+}
+
+function getGlobalGuildName() {
+  if (!globalGuildFilter) return "";
+  const found = getAllKnownGuilds().find((g) => g.guildId === globalGuildFilter);
+  return found ? found.guildName : globalGuildFilter;
+}
+
+function getChannelGuildId(channelId) {
+  if (!channelId) return "";
+  const tc = (state.overview?.textChannels || []).find((c) => c.id === channelId);
+  if (tc && tc.guildId) return tc.guildId;
+  const vc = (state.overview?.voiceChannels || []).find((c) => c.id === channelId);
+  if (vc && vc.guildId) return vc.guildId;
+  return "";
+}
+
+function isInGlobalGuild(guildId) {
+  if (!globalGuildFilter) return true;
+  return guildId === globalGuildFilter;
+}
+
+function isChannelInGlobalGuild(channelId) {
+  if (!globalGuildFilter) return true;
+  const gid = getChannelGuildId(channelId);
+  return gid === globalGuildFilter;
+}
+
+function syncGlobalGuildSelect() {
+  const sel = document.getElementById("global-guild-select");
+  if (!sel) return;
+  const guilds = getAllKnownGuilds();
+  if (globalGuildFilter && guilds.length > 0 && !guilds.some((g) => g.guildId === globalGuildFilter)) {
+    globalGuildFilter = "";
+    try { localStorage.removeItem("dashboard-global-guild"); } catch {}
+  }
+  sel.innerHTML =
+    '<option value="">🌐 全サーバー (' + guilds.length + ')</option>' +
+    guilds.map((g) => '<option value="' + esc(g.guildId) + '"' + (g.guildId === globalGuildFilter ? " selected" : "") + '>🏠 ' + esc(g.guildName) + '</option>').join("");
+  sel.value = globalGuildFilter;
+}
+
+async function onGlobalGuildFilterChange(guildId) {
+  globalGuildFilter = (guildId || "").trim();
+  try {
+    if (globalGuildFilter) localStorage.setItem("dashboard-global-guild", globalGuildFilter);
+    else localStorage.removeItem("dashboard-global-guild");
+  } catch {}
+  if (globalGuildFilter) {
+    selectedGuildId = globalGuildFilter;
+    bdCalendarGuildFilter = globalGuildFilter;
+    await refreshAll();
+  } else {
+    bdCalendarGuildFilter = "all";
+    render();
+  }
+}
+
+function renderGlobalGuildBanner() {
+  if (!globalGuildFilter) return "";
+  return '<div class="card row" style="justify-content:space-between;padding:8px 14px;border-left:4px solid var(--accent);margin-bottom:12px">' +
+    '<span>🏠 <strong>サーバー絞り込み中:</strong> ' + esc(getGlobalGuildName()) + ' <span class="muted">(' + esc(globalGuildFilter) + ') — 全タブに自動適用中</span></span>' +
+    '<button type="button" onclick="onGlobalGuildFilterChange(\\'\\')">✕ 絞り込み解除</button>' +
+  '</div>';
+}
 let playgroundRunning = false;
 let playgroundMode = "single";
 let playgroundResult = null;
@@ -415,7 +502,8 @@ function formatChannelDisplay(channelId) {
 }
 
 function buildChannelPicker(id, placeholder, selectedId = "") {
-  const list = state.overview?.textChannels || [];
+  const rawList = state.overview?.textChannels || [];
+  const list = globalGuildFilter ? rawList.filter((c) => c.guildId === globalGuildFilter) : rawList;
   if (list.length === 0) {
     return '<input id="' + id + '" value="' + esc(selectedId) + '" placeholder="' + esc(placeholder || "チャンネルID") + '" />';
   }
@@ -433,7 +521,8 @@ function getRoleLabel(roleId) {
 }
 
 function buildRolePicker(id, selectedId = "") {
-  const list = state.overview?.roles || [];
+  const rawList = state.overview?.roles || [];
+  const list = globalGuildFilter ? rawList.filter((r) => r.guildId === globalGuildFilter) : rawList;
   if (list.length === 0) {
     return '<input id="' + id + '" value="' + esc(selectedId) + '" placeholder="通知ロールID (任意)" style="width:165px" />';
   }
@@ -500,7 +589,11 @@ async function refreshAll() {
     updateSidebarBadges();
     updateHeaderBillingButton();
     updateAlertBell();
-    if (!selectedGuildId && community.selectedGuildId) {
+    syncGlobalGuildSelect();
+    if (globalGuildFilter) {
+      selectedGuildId = globalGuildFilter;
+      bdCalendarGuildFilter = globalGuildFilter;
+    } else if (!selectedGuildId && community.selectedGuildId) {
       selectedGuildId = community.selectedGuildId;
     }
     gifCacheBust = Date.now();
@@ -745,7 +838,7 @@ function renderGeminiBillingCard(prefix) {
   for (const gid of disabledGuildIds) {
     if (!guildNameMap.has(gid)) guildNameMap.set(gid, gid);
   }
-  const allGuildEntries = [...guildNameMap.entries()];
+  const allGuildEntries = [...guildNameMap.entries()].filter(([gid]) => isInGlobalGuild(gid));
   const guildRowsHtml = allGuildEntries.length === 0
     ? '<div class="muted" style="font-size:0.82rem">参加サーバー情報がありません</div>'
     : '<table style="margin-top:6px"><thead><tr><th>サーバー</th><th>課金機能の状態</th><th>操作</th></tr></thead><tbody>' +
@@ -2474,9 +2567,10 @@ function renderUsage() {
   const userRows = (u.topUsers || []).length === 0
     ? '<tr><td colspan="3" class="muted">データなし</td></tr>'
     : u.topUsers.map((x, i) => '<tr><td>#' + (i + 1) + ' ' + esc(x.name) + '</td><td>' + x.requests + '回</td><td>' + x.totalTokens.toLocaleString() + '</td></tr>').join("");
-  const guildRows = (u.byGuild || []).length === 0
+  const filteredByGuild = (u.byGuild || []).filter((x) => !globalGuildFilter || x.guildId === globalGuildFilter || x.name === getGlobalGuildName());
+  const guildRows = filteredByGuild.length === 0
     ? '<tr><td colspan="3" class="muted">データなし</td></tr>'
-    : u.byGuild.map((x) => '<tr><td>' + esc(x.name) + '</td><td>' + x.requests + '回</td><td>' + x.totalTokens.toLocaleString() + '</td></tr>').join("");
+    : filteredByGuild.map((x) => '<tr><td>' + esc(x.name) + '</td><td>' + x.requests + '回</td><td>' + x.totalTokens.toLocaleString() + '</td></tr>').join("");
 
   const h = u.healthSummary;
   const healthHtml = !h
@@ -2516,7 +2610,7 @@ function renderUsage() {
     weekly: "🗓️ 毎週月曜",
     monthly: "📆 毎月1日",
   };
-  const unList = u.usageNotifies || [];
+  const unList = (u.usageNotifies || []).filter((n) => n.targetType === "dm" || isChannelInGlobalGuild(n.targetId));
   const unRows = unList.length === 0
     ? '<tr><td colspan="6" class="muted">登録されている使用量定期通知はありません</td></tr>'
     : unList.map((n) => '<tr>' +
@@ -2588,7 +2682,12 @@ function renderUsage() {
 }
 
 function renderPets() {
-  const data = state.pets;
+  const rawPets = state.pets;
+  const data = {
+    ...rawPets,
+    active: (rawPets.active || []).filter((p) => isInGlobalGuild(p.guildId)),
+    hallOfFame: (rawPets.hallOfFame || []).filter((h) => isInGlobalGuild(h.guildId)),
+  };
   const activeHtml = data.active.length === 0
     ? '<div class="card muted">育成中のペットはいません</div>'
     : data.active.map((p) => {
@@ -2931,7 +3030,19 @@ function renderCommunity() {
 }
 
 function renderMonitors() {
-  const m = state.monitors;
+  const rawMon = state.monitors;
+  const m = globalGuildFilter
+    ? {
+        ...rawMon,
+        watch: (rawMon.watch || []).filter((x) => isChannelInGlobalGuild(x.channelId)),
+        github: (rawMon.github || []).filter((x) => isChannelInGlobalGuild(x.channelId)),
+        rss: (rawMon.rss || []).filter((x) => isChannelInGlobalGuild(x.channelId)),
+        steam: (rawMon.steam || []).filter((x) => isChannelInGlobalGuild(x.channelId)),
+        weather: (rawMon.weather || []).filter((x) => isChannelInGlobalGuild(x.channelId)),
+        quake: (rawMon.quake || []).filter((x) => isChannelInGlobalGuild(x.channelId)),
+        price: (rawMon.price || []).filter((x) => isChannelInGlobalGuild(x.channelId)),
+      }
+    : rawMon;
   const areas = m.weatherAreas || [];
   const healthList = m.health || [];
   const healthRows = healthList.map((h) => {
@@ -3110,7 +3221,16 @@ function renderMonitors() {
 }
 
 function renderTasks() {
-  const t = state.tasks;
+  const rawTasks = state.tasks;
+  const t = globalGuildFilter
+    ? {
+        ...rawTasks,
+        reminders: (rawTasks.reminders || []).filter((x) => isChannelInGlobalGuild(x.channelId)),
+        digests: (rawTasks.digests || []).filter((x) => isChannelInGlobalGuild(x.channelId)),
+        mutedChannels: (rawTasks.mutedChannels || []).filter((ch) => isChannelInGlobalGuild(ch)),
+        scheduledAnnouncements: (rawTasks.scheduledAnnouncements || []).filter((x) => isChannelInGlobalGuild(x.channelId)),
+      }
+    : rawTasks;
   const remRows = t.reminders.length === 0
     ? '<tr><td colspan="4" class="muted">登録なし</td></tr>'
     : t.reminders.map((r) => '<tr><td>' + esc(r.message) + '</td><td class="muted">' + new Date(r.fireAt).toLocaleString() + (r.repeatLabel ? ' (' + esc(r.repeatLabel) + ')' : '') + '</td><td class="muted">' + esc(getChannelLabel(r.channelId)) + '</td><td><button class="danger" onclick="removeTask(\\'reminder\\',\\'' + esc(r.id) + '\\')">削除</button></td></tr>').join("");
@@ -3403,7 +3523,20 @@ async function removeOgiriHofDirect(scopeId, createdAt, userId) {
 }
 
 function renderGames() {
-  const g = state.games;
+  const rawGames = state.games;
+  const g = globalGuildFilter
+    ? {
+        ...rawGames,
+        gachaCollections: (rawGames.gachaCollections || []).filter((x) => isInGlobalGuild(x.guildId)),
+        ogiriHallOfFame: (rawGames.ogiriHallOfFame || []).filter((x) => isInGlobalGuild(x.scopeId)),
+        coinEconomy: rawGames.coinEconomy
+          ? {
+              ...rawGames.coinEconomy,
+              byGuild: (rawGames.coinEconomy.byGuild || []).filter((x) => isInGlobalGuild(x.guildId)),
+            }
+          : rawGames.coinEconomy,
+      }
+    : rawGames;
   const lbRows = g.leaderboard.length === 0
     ? '<tr><td colspan="4" class="muted">ゲーム戦績はまだありません</td></tr>'
     : g.leaderboard.map((p, i) => '<tr><td>#' + (i + 1) + ' ' + esc(p.name) + '</td><td>' + p.ogiriPlays + '回 (平均 ' + p.ogiriAvg + ')</td><td>' + p.rankingPlays + '回 (最高 ' + p.rankingBest + ')</td><td>' + p.synchroPlays + '回 (一致 ' + p.synchroMatches + ')</td></tr>').join("");
@@ -3500,7 +3633,14 @@ function renderGames() {
 }
 
 function renderAiSettings() {
-  const a = state.ai;
+  const rawAi = state.ai;
+  const a = globalGuildFilter
+    ? {
+        ...rawAi,
+        channels: (rawAi.channels || []).filter((x) => isChannelInGlobalGuild(x.channelId)),
+        memories: (rawAi.memories || []).filter((x) => isChannelInGlobalGuild(x.channelId)),
+      }
+    : rawAi;
   const chRows = a.channels.length === 0
     ? '<tr><td colspan="6" class="muted">カスタム設定のあるチャンネルはありません</td></tr>'
     : a.channels.map((c) => '<tr><td>' + formatChannelDisplay(c.channelId) + '</td><td>' + esc(c.model || "既定") + '</td><td>' + esc(c.persona || "既定") + '</td><td>' + esc(c.thinkingLevel || "既定") + '</td><td>' + esc(c.translateBridge || "-") + '</td><td>' + esc(c.stickyTitle || "-") + '</td></tr>').join("");
@@ -3746,7 +3886,45 @@ function renderPlayground() {
 }
 
 function renderGuildAdmin() {
-  const g = state.guildadmin;
+  const rawGa = state.guildadmin;
+  const g = globalGuildFilter
+    ? (() => {
+        const filteredSugs = (rawGa.suggestions || []).filter((x) => isInGlobalGuild(x.guildId));
+        const openC = filteredSugs.filter((s) => s.status === "open").length;
+        const revC = filteredSugs.filter((s) => s.status === "reviewing").length;
+        const accC = filteredSugs.filter((s) => s.status === "accepted").length;
+        const decC = filteredSugs.filter((s) => s.status === "declined").length;
+        const decidedC = accC + decC;
+        return {
+          ...rawGa,
+          guilds: (rawGa.guilds || []).filter((x) => isInGlobalGuild(x.guildId)),
+          activeTempVcs: (rawGa.activeTempVcs || []).filter((x) => isInGlobalGuild(x.guildId)),
+          suggestions: filteredSugs,
+          suggestionStats: {
+            total: filteredSugs.length,
+            openCount: openC,
+            reviewingCount: revC,
+            pendingCount: openC + revC,
+            acceptedCount: accC,
+            declinedCount: decC,
+            decidedCount: decidedC,
+            acceptanceRate: decidedC > 0 ? Math.round((accC / decidedC) * 1000) / 10 : null,
+            overallAcceptanceRate: filteredSugs.length > 0 ? Math.round((accC / filteredSugs.length) * 1000) / 10 : 0,
+            totalUpvotes: filteredSugs.reduce((s, x) => s + (x.upvotes || 0), 0),
+            totalDownvotes: filteredSugs.reduce((s, x) => s + (x.downvotes || 0), 0),
+            topRated: filteredSugs.slice().sort((a, b) => (b.score || 0) - (a.score || 0)).slice(0, 5),
+          },
+          quotes: (rawGa.quotes || []).filter((x) => isInGlobalGuild(x.scopeId)),
+          events: (rawGa.events || []).filter((x) => isInGlobalGuild(x.guildId)),
+          birthdays: (rawGa.birthdays || []).filter((x) => isInGlobalGuild(x.guildId)),
+          birthdayConfigs: (rawGa.birthdayConfigs || []).filter((x) => isInGlobalGuild(x.guildId)),
+          recapConfigs: (rawGa.recapConfigs || []).filter((x) => isInGlobalGuild(x.guildId)),
+          trainAlerts: (rawGa.trainAlerts || []).filter((x) => isChannelInGlobalGuild(x.channelId)),
+          countdowns: (rawGa.countdowns || []).filter((x) => isChannelInGlobalGuild(x.channelId)),
+          schedulePolls: (rawGa.schedulePolls || []).filter((x) => isChannelInGlobalGuild(x.channelId)),
+        };
+      })()
+    : rawGa;
   const countEnabled = (x) =>
     (x.adminGuard ? 1 : 0) +
     (x.autoModEnabled ? 1 : 0) +
@@ -4589,20 +4767,20 @@ function render() {
   if (!state.overview) { el.innerHTML = '<div class="card">読み込み中...</div>'; return; }
   const prevFocusId = document.activeElement?.id || "";
   const prevCaret = typeof document.activeElement?.selectionStart === "number" ? document.activeElement.selectionStart : null;
-  if (activeTab === "overview") el.innerHTML = renderOverview();
-  else if (activeTab === "usage") el.innerHTML = renderUsage();
-  else if (activeTab === "pets") el.innerHTML = renderPets();
-  else if (activeTab === "community") el.innerHTML = renderCommunity();
-  else if (activeTab === "games") el.innerHTML = renderGames();
-  else if (activeTab === "monitors") el.innerHTML = renderMonitors();
-  else if (activeTab === "tasks") el.innerHTML = renderTasks();
-  else if (activeTab === "ai") el.innerHTML = renderAiSettings();
-  else if (activeTab === "playground") el.innerHTML = renderPlayground();
-  else if (activeTab === "guildadmin") el.innerHTML = renderGuildAdmin();
-  else if (activeTab === "commands") el.innerHTML = renderCommands();
-  else if (activeTab === "ops") el.innerHTML = renderOps();
-  else if (activeTab === "audit") el.innerHTML = renderAuditLog();
-  else el.innerHTML = renderLogs();
+  if (activeTab === "overview") el.innerHTML = renderGlobalGuildBanner() + renderOverview();
+  else if (activeTab === "usage") el.innerHTML = renderGlobalGuildBanner() + renderUsage();
+  else if (activeTab === "pets") el.innerHTML = renderGlobalGuildBanner() + renderPets();
+  else if (activeTab === "community") el.innerHTML = renderGlobalGuildBanner() + renderCommunity();
+  else if (activeTab === "games") el.innerHTML = renderGlobalGuildBanner() + renderGames();
+  else if (activeTab === "monitors") el.innerHTML = renderGlobalGuildBanner() + renderMonitors();
+  else if (activeTab === "tasks") el.innerHTML = renderGlobalGuildBanner() + renderTasks();
+  else if (activeTab === "ai") el.innerHTML = renderGlobalGuildBanner() + renderAiSettings();
+  else if (activeTab === "playground") el.innerHTML = renderGlobalGuildBanner() + renderPlayground();
+  else if (activeTab === "guildadmin") el.innerHTML = renderGlobalGuildBanner() + renderGuildAdmin();
+  else if (activeTab === "commands") el.innerHTML = renderGlobalGuildBanner() + renderCommands();
+  else if (activeTab === "ops") el.innerHTML = renderGlobalGuildBanner() + renderOps();
+  else if (activeTab === "audit") el.innerHTML = renderGlobalGuildBanner() + renderAuditLog();
+  else el.innerHTML = renderGlobalGuildBanner() + renderLogs();
   if (prevFocusId && (prevFocusId === "log-search" || prevFocusId === "cmd-search" || prevFocusId === "mem-search" || prevFocusId === "audit-search")) {
     const restored = document.getElementById(prevFocusId);
     if (restored) {

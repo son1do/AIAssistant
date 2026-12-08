@@ -1686,6 +1686,8 @@ function renderUsage() {
         '<a href="' + withToken("/api/usage/csv?type=daily&month=" + encodeURIComponent(u.monthKey)) + '"><button type="button">📥 日別CSV</button></a>' +
         '<a href="' + withToken("/api/usage/csv?type=feature&month=" + encodeURIComponent(u.monthKey)) + '"><button type="button">📥 機能別CSV</button></a>' +
         '<a href="' + withToken("/api/usage/csv?type=monthly") + '"><button type="button">📥 月別CSV</button></a>' +
+        '<a href="' + withToken("/api/usage/report?format=md&month=" + encodeURIComponent(u.monthKey)) + '"><button type="button">📄 月次レポート (MD)</button></a>' +
+        '<a href="' + withToken("/api/usage/report?format=html&month=" + encodeURIComponent(u.monthKey)) + '"><button type="button">🌐 月次レポート (HTML)</button></a>' +
       '</div>' +
       '<div class="row"><strong>月間予算 (JPY):</strong><input id="budget-input" type="number" min="0" value="' + (u.budgetJpy ?? "") + '" placeholder="未設定" /><button onclick="saveBudget()">保存</button></div>' +
     '</div>' +
@@ -2690,7 +2692,7 @@ function renderOps() {
       '<div class="row"><textarea id="ann-emb-desc" rows="3" style="flex:1;min-width:260px" placeholder="Embed 説明文（改行・Markdown対応）" oninput="updateEmbedPreview()"></textarea><button onclick="sendAnnouncement()">📤 送信 / 予約登録</button></div>' +
       '<div id="ann-preview-box" class="embed-preview"><div class="muted">Embed タイトルや説明を入力するとここに Discord 風プレビューが表示されます</div></div>' +
     '</div>' +
-    '<div class="card"><div class="row" style="justify-content:space-between"><h2>💾 ステート＆バックアップ管理 (state.json: ' + o.stateSizeKb + ' KB)</h2><div class="row"><a href="' + withToken("/api/ops/backup/download?file=state.json") + '"><button type="button">📥 state.json DL</button></a><button onclick="runManualBackup()">💾 今すぐ手動バックアップ</button></div></div>' +
+    '<div class="card"><div class="row" style="justify-content:space-between"><h2>💾 ステート＆バックアップ管理 (state.json: ' + o.stateSizeKb + ' KB)</h2><div class="row"><a href="' + withToken("/api/usage/report?format=md") + '"><button type="button">📄 今月レポート (MD)</button></a><a href="' + withToken("/api/usage/report?format=html") + '"><button type="button">🌐 今月レポート (HTML)</button></a><a href="' + withToken("/api/ops/backup/download?file=state.json") + '"><button type="button">📥 state.json DL</button></a><button onclick="runManualBackup()">💾 今すぐ手動バックアップ</button></div></div>' +
       '<table><thead><tr><th>ファイル名</th><th>サイズ</th><th>更新日時</th><th>操作</th></tr></thead><tbody>' + bkRows + '</tbody></table>' +
     '</div>'
   );

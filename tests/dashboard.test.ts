@@ -619,6 +619,26 @@ describe("local web dashboard", () => {
       const csvText = await csvRes.text();
       assert.match(csvText, /date,requests,prompt_tokens/);
 
+      // 10b) 月次運用レポート (Markdown / HTML) ワンクリック生成
+      const mdRepRes = await fetch(`${running.url}/api/usage/report?format=md`, {
+        headers: authHeaders,
+      });
+      assert.equal(mdRepRes.status, 200);
+      assert.match(mdRepRes.headers.get("content-type") ?? "", /text\/markdown/);
+      const mdText = await mdRepRes.text();
+      assert.match(mdText, /# Discord Gemini Bot 月次運用レポート/);
+      assert.match(mdText, /## 1\. API 使用量・コストサマリー/);
+
+      const htmlRepRes = await fetch(
+        `${running.url}/api/usage/report?format=html`,
+        { headers: authHeaders },
+      );
+      assert.equal(htmlRepRes.status, 200);
+      assert.match(htmlRepRes.headers.get("content-type") ?? "", /text\/html/);
+      const htmlRepText = await htmlRepRes.text();
+      assert.match(htmlRepText, /<!doctype html>/i);
+      assert.match(htmlRepText, /月次運用レポート/);
+
       // 11) AI設定 & 記憶メモ CRUD
       const addMemRes = await fetch(`${running.url}/api/memories`, {
         method: "POST",

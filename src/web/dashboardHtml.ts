@@ -136,6 +136,8 @@ let logSound = false;
 let logNotify = false;
 let actKindFilter = "";
 let actGuildFilter = "";
+let modHistKindFilter = "";
+let modHistGuildFilter = "";
 let cmdQuery = "";
 let monitorCreateKind = "watch";
 let watchCreatePlatform = "youtube";
@@ -2497,6 +2499,40 @@ function renderGuildAdmin() {
           voiceList.map((v) => '<option value="' + esc(v.id) + '">' + esc(v.guildName) + ' / 🔊 ' + esc(v.name) + '</option>').join("") +
         '</select>'
       : '<input id="tvc-lobby" placeholder="ロビーボイスチャンネルID" style="min-width:190px" />';
+  const modSummary = g.moderationSummary || [];
+  const modSummaryRows = modSummary.length === 0
+    ? '<tr><td colspan="6" class="muted">まだ AutoMod ブロック・監査ログの記録はありません</td></tr>'
+    : modSummary.map((s) => '<tr>' +
+        '<td><strong>' + esc(s.guildName) + '</strong></td>' +
+        '<td>' + s.inviteBlocks + '回</td>' +
+        '<td>' + s.spamBlocks + '回</td>' +
+        '<td>' + s.auditDeletes + '回</td>' +
+        '<td>' + s.auditEdits + '回</td>' +
+        '<td><span class="badge ' + (s.inviteBlocks + s.spamBlocks > 0 ? "open" : "ok") + '">' + s.total + '件</span></td>' +
+      '</tr>').join("");
+  const modHist = g.moderationHistory || [];
+  const modHistGuilds = [...new Set(modHist.map((h) => h.guildName).filter(Boolean))];
+  const filteredModHist = modHist.filter((h) =>
+    (!modHistKindFilter || h.kind === modHistKindFilter) &&
+    (!modHistGuildFilter || h.guildName === modHistGuildFilter)
+  );
+  const modKindLabel = (k) =>
+    k === "automod_invite" ? "🚫 招待リンク" :
+    k === "automod_spam" ? "🚫 連投スパム" :
+    k === "audit_delete" ? "🗑️ 削除監査" : "✏️ 編集監査";
+  const modHistRows = filteredModHist.length === 0
+    ? '<tr><td colspan="6" class="muted">該当する履歴はありません</td></tr>'
+    : filteredModHist.slice(0, 30).map((h) => '<tr>' +
+        '<td class="muted" style="white-space:nowrap">' + esc(formatAxisTime(h.ts)) + '</td>' +
+        '<td><span class="badge ' + (h.kind.startsWith("automod") ? "open" : "warn") + '">' + modKindLabel(h.kind) + '</span></td>' +
+        '<td>' + esc(h.guildName) + '<div class="muted">' + esc(getChannelLabel(h.channelId)) + '</div></td>' +
+        '<td>' + esc(h.userName) + '</td>' +
+        '<td class="muted">' + esc(h.action) + '</td>' +
+        '<td><code>' + esc(h.detail) + '</code></td>' +
+      '</tr>').join("");
+  const modGuildFilterOpts = ['<option value="">全サーバー</option>']
+    .concat(modHistGuilds.map((gn) => '<option value="' + esc(gn) + '"' + (modHistGuildFilter === gn ? " selected" : "") + '>' + esc(gn) + '</option>'))
+    .join("");
   const rpPreviewHtml =
     '<div class="embed-preview" style="border-left-color:#5865f2">' +
       '<div class="embed-preview-title">🎭 ' + esc(rolePanelDraft.title || "ロールパネルタイトル") + '</div>' +
@@ -2558,6 +2594,24 @@ function renderGuildAdmin() {
       rpPreviewHtml +
     '</div>' +
     '<div class="card"><h2>📮 意見箱 (/suggest)</h2><table><thead><tr><th>No.</th><th>内容</th><th>状態</th><th>ステータス変更</th></tr></thead><tbody>' + sugRows + '</tbody></table></div>' +
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
+        '<h2>🚨 監査ログ (/audit) ＆ AutoMod ヒット履歴 (' + filteredModHist.length + ' / ' + modHist.length + '件)</h2>' +
+        '<div class="row">' +
+          '<select onchange="modHistKindFilter=this.value;render()">' +
+            '<option value=""' + (modHistKindFilter === "" ? " selected" : "") + '>全種別</option>' +
+            '<option value="automod_invite"' + (modHistKindFilter === "automod_invite" ? " selected" : "") + '>🚫 招待リンク</option>' +
+            '<option value="automod_spam"' + (modHistKindFilter === "automod_spam" ? " selected" : "") + '>🚫 連投スパム</option>' +
+            '<option value="audit_delete"' + (modHistKindFilter === "audit_delete" ? " selected" : "") + '>🗑️ 削除監査</option>' +
+            '<option value="audit_edit"' + (modHistKindFilter === "audit_edit" ? " selected" : "") + '>✏️ 編集監査</option>' +
+          '</select>' +
+          '<select onchange="modHistGuildFilter=this.value;render()">' + modGuildFilterOpts + '</select>' +
+        '</div>' +
+      '</div>' +
+      '<table><thead><tr><th>サーバー</th><th>招待リンク遮断</th><th>連投遮断</th><th>削除監査</th><th>編集監査</th><th>合計</th></tr></thead><tbody>' + modSummaryRows + '</tbody></table>' +
+      '<br/>' +
+      '<table><thead><tr><th>時刻</th><th>種別</th><th>場所</th><th>ユーザー</th><th>対応</th><th>内容</th></tr></thead><tbody>' + modHistRows + '</tbody></table>' +
+    '</div>' +
     '<div class="card"><h2>⭐ 名言集 (/quote)</h2><table><thead><tr><th>発言者</th><th>本文</th><th>星</th><th>操作</th></tr></thead><tbody>' + qRows + '</tbody></table></div>' +
     '<div class="card"><h2>📅 イベント登録＆管理 (' + g.events.length + '件)</h2>' +
       '<div class="row" style="margin-bottom:8px">' +

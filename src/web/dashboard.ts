@@ -14,6 +14,11 @@ import { externalApiBreaker } from "../discord/circuitBreaker.js";
 import { GACHA_ITEMS } from "../discord/coinManager.js";
 import { runInMemoryCleanup } from "../discord/memoryCleanup.js";
 import {
+  getModerationHistory,
+  getModerationSummaryByGuild,
+  subscribeModerationHistory,
+} from "../discord/moderationHistory.js";
+import {
   applyPetDecay,
   determinePetPersonality,
   getPetLevelFromXp,
@@ -1089,7 +1094,19 @@ function buildGuildAdminResponse(guildNames: Record<string, string>) {
     note: c.note ?? null,
   }));
 
-  return { guilds, suggestions, quotes, events, birthdays, countdowns };
+  const moderationHistory = getModerationHistory(50);
+  const moderationSummary = getModerationSummaryByGuild(guildNames);
+
+  return {
+    guilds,
+    suggestions,
+    quotes,
+    events,
+    birthdays,
+    countdowns,
+    moderationHistory,
+    moderationSummary,
+  };
 }
 
 function buildCommandsResponse() {
@@ -1256,6 +1273,9 @@ export function createDashboardServer(
   );
   const unsubActivity = subscribeActivityFeed(() =>
     broadcastUpdate("activity"),
+  );
+  const unsubModeration = subscribeModerationHistory(() =>
+    broadcastUpdate("moderation"),
   );
   const unsubLog = subscribeLogLine((ev) => {
     const payload = `event: log\ndata: ${JSON.stringify(ev)}\n\n`;
@@ -3510,6 +3530,7 @@ export function createDashboardServer(
     unsubState();
     unsubBreaker();
     unsubActivity();
+    unsubModeration();
     unsubLog();
     clearInterval(keepAliveTimer);
     clearInterval(metricsTimer);

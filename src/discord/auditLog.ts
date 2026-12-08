@@ -4,6 +4,7 @@ import {
   type PartialMessage,
 } from "discord.js";
 import { getGuildAuditLogConfig } from "../state.js";
+import { recordModerationEvent } from "./moderationHistory.js";
 
 const MAX_FIELD_CHARS = 1000;
 
@@ -167,6 +168,16 @@ export async function handleMessageDeleteAudit(
       embeds: [embed],
       allowedMentions: { parse: [] },
     });
+    recordModerationEvent({
+      kind: "audit_delete",
+      guildId: message.guildId,
+      guildName: message.guild?.name ?? message.guildId,
+      channelId: message.channelId,
+      userId: message.author?.id,
+      userName: message.author?.tag ?? "不明",
+      action: "メッセージ削除",
+      detail: message.content?.trim() || "(キャッシュ外/本文なし)",
+    });
   } catch (error) {
     console.error("[AuditLog] 削除ログ送信エラー:", error);
   }
@@ -212,6 +223,16 @@ export async function handleMessageUpdateAudit(
     await logChannel.send({
       embeds: [embed],
       allowedMentions: { parse: [] },
+    });
+    recordModerationEvent({
+      kind: "audit_edit",
+      guildId,
+      guildName: newMessage.guild?.name ?? oldMessage.guild?.name ?? guildId,
+      channelId: newMessage.channelId,
+      userId: author?.id,
+      userName: author?.tag ?? "不明",
+      action: "メッセージ編集",
+      detail: `${oldMessage.content?.trim().slice(0, 60) || "(空)"} → ${newMessage.content?.trim().slice(0, 60) || "(空)"}`,
     });
   } catch (error) {
     console.error("[AuditLog] 編集ログ送信エラー:", error);

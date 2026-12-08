@@ -7,6 +7,7 @@ import {
   getGuildAuditLogConfig,
   getGuildAutoModConfig,
 } from "../state.js";
+import { recordModerationEvent } from "./moderationHistory.js";
 
 const INVITE_URL_REGEX =
   /(?:https?:\/\/)?(?:www\.)?(?:discord\.gg|discord\.com\/invite|discordapp\.com\/invite)\/([A-Za-z0-9-]{2,32})/gi;
@@ -214,6 +215,17 @@ export async function handleAutoModMessage(message: Message): Promise<boolean> {
       console.error("[AutoMod] 警告送信エラー:", error);
     }
   }
+
+  recordModerationEvent({
+    kind: violation.kind === "invite" ? "automod_invite" : "automod_spam",
+    guildId: message.guildId,
+    guildName: message.guild.name,
+    channelId: message.channelId,
+    userId: message.author.id,
+    userName: message.author.tag,
+    action: deleted ? "自動削除＋警告" : "警告のみ",
+    detail: message.content?.trim() || violation.label,
+  });
 
   await sendAutoModAuditLog(message, violation.label, deleted);
   return true;

@@ -8,6 +8,10 @@ import {
   recordActivityEvent,
 } from "../src/discord/activityFeed.js";
 import { externalApiBreaker } from "../src/discord/circuitBreaker.js";
+import {
+  clearModerationHistoryForTest,
+  recordModerationEvent,
+} from "../src/discord/moderationHistory.js";
 import { createInitialGuildPet } from "../src/discord/petManager.js";
 import { buildSuggestionEmbed } from "../src/discord/suggestManager.js";
 import { appendLogLine, summarizeRecentErrors } from "../src/logger.js";
@@ -87,6 +91,27 @@ describe("local web dashboard", () => {
     saveHistory("ch-hist-dash", [], "hi", [], "hello");
 
     clearActivityFeedForTest();
+    clearModerationHistoryForTest();
+    recordModerationEvent({
+      kind: "automod_invite",
+      guildId,
+      guildName: "テストサーバー",
+      channelId: "ch-general",
+      userId: "u-spam",
+      userName: "Spammer#0001",
+      action: "自動削除＋警告",
+      detail: "https://discord.gg/external",
+    });
+    recordModerationEvent({
+      kind: "audit_delete",
+      guildId,
+      guildName: "テストサーバー",
+      channelId: "ch-general",
+      userId: "u1",
+      userName: "Alice#0001",
+      action: "メッセージ削除",
+      detail: "削除されたメッセージ",
+    });
     recordActivityEvent({
       kind: "command",
       guildName: "テストサーバー",
@@ -811,9 +836,23 @@ describe("local web dashboard", () => {
       const gaData = (await gaRes.json()) as {
         suggestions: Array<{ id: string }>;
         quotes: Array<{ id: string }>;
+        moderationHistory: Array<{ kind: string; guildId: string }>;
+        moderationSummary: Array<{
+          guildId: string;
+          inviteBlocks: number;
+          auditDeletes: number;
+          total: number;
+        }>;
       };
       assert.ok(gaData.suggestions.some((s) => s.id === sugId));
       assert.ok(gaData.quotes.some((q) => q.id === quoteEntry.entry.id));
+      assert.ok(
+        gaData.moderationHistory.some((h) => h.kind === "automod_invite"),
+      );
+      const sumRow = gaData.moderationSummary.find((s) => s.guildId === guildId);
+      assert.equal(sumRow?.inviteBlocks, 1);
+      assert.equal(sumRow?.auditDeletes, 1);
+      assert.equal(sumRow?.total, 2);
 
       const sugUpdRes = await fetch(
         `${running.url}/api/suggestions/${encodeURIComponent(sugId)}/status`,

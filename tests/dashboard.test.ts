@@ -1812,7 +1812,11 @@ describe("local web dashboard", () => {
     const match = DASHBOARD_HTML.match(/<script>([\s\S]*?)<\/script>/);
     assert.ok(match?.[1], "<script> ブロックが存在すること");
     assert.match(DASHBOARD_HTML, /id="cmd-palette-backdrop"/);
+    assert.match(DASHBOARD_HTML, /id="drawer-toggle-btn"/);
+    assert.match(DASHBOARD_HTML, /id="pinned-bar"/);
     assert.match(match[1], /function openCommandPalette\(\)/);
+    assert.match(match[1], /function toggleDrawer\(\)/);
+    assert.match(match[1], /function renderPinnedBar\(\)/);
     assert.doesNotThrow(() => {
       new vm.Script(match[1], { filename: "dashboard-inline.js" });
     });

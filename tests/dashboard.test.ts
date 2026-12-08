@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import vm from "node:vm";
 import {
   clearActivityFeedForTest,
   recordActivityEvent,
@@ -32,6 +33,7 @@ import {
   upsertGuildSuggestion,
 } from "../src/state.js";
 import { startDashboardServer } from "../src/web/dashboard.js";
+import { DASHBOARD_HTML } from "../src/web/dashboardHtml.js";
 
 describe("local web dashboard", () => {
   it("HTML配信・認証・usage詳細・ペットGIF・ランキング・監視・タスク解除・ログ・SSEが動作する", async () => {
@@ -1525,5 +1527,13 @@ describe("local web dashboard", () => {
       clearUsageBudgetConfig();
       externalApiBreaker.reset();
     }
+  });
+
+  it("DASHBOARD_HTML 内のインライン <script> に JavaScript 構文エラーがない", () => {
+    const match = DASHBOARD_HTML.match(/<script>([\s\S]*?)<\/script>/);
+    assert.ok(match?.[1], "<script> ブロックが存在すること");
+    assert.doesNotThrow(() => {
+      new vm.Script(match[1], { filename: "dashboard-inline.js" });
+    });
   });
 });

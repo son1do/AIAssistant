@@ -58,6 +58,7 @@ import {
   getAllDailyUsage,
   getAllDigests,
   getAllGitHubWatches,
+  getAllGuildBirthdayConfigs,
   getAllGuildEvents,
   getAllGuildPets,
   getAllGuildUserXp,
@@ -81,6 +82,7 @@ import {
   getDashboardGamesSnapshot,
   getDashboardModerationSnapshot,
   getGuildActivityDaily,
+  getGuildBirthdays,
   getGuildCoinUser,
   getGuildCoinUsers,
   getGuildEvent,
@@ -107,6 +109,7 @@ import {
   removeGuildAuditLogConfig,
   removeGuildAutoModConfig,
   removeGuildBirthday,
+  removeGuildBirthdayConfig,
   removeGuildEvent,
   removeGuildQuote,
   removeGuildTempVcConfig,
@@ -142,6 +145,7 @@ import {
   setGuildAuditLogConfig,
   setGuildAutoModConfig,
   setGuildBirthday,
+  setGuildBirthdayConfig,
   setGuildRankConfig,
   setGuildTempVcConfig,
   setGuildTicketConfig,
@@ -1084,6 +1088,14 @@ function buildGuildAdminResponse(guildNames: Record<string, string>) {
     })),
   );
 
+  const birthdayConfigs = getAllGuildBirthdayConfigs().map((c) => ({
+    guildId: c.guildId,
+    guildName: guildNames[c.guildId] ?? c.guildId,
+    channelId: c.channelId,
+    hour: c.hour,
+    mentionRoleId: c.mentionRoleId ?? null,
+  }));
+
   const countdowns = getAllCountdowns().map((c) => ({
     id: c.id,
     channelId: c.channelId,
@@ -1094,7 +1106,7 @@ function buildGuildAdminResponse(guildNames: Record<string, string>) {
     note: c.note ?? null,
   }));
 
-  return { guilds, suggestions, quotes, events, birthdays, countdowns };
+  return { guilds, suggestions, quotes, events, birthdays, birthdayConfigs, countdowns };
 }
 
 function buildEnvChecklist() {
@@ -3392,6 +3404,102 @@ export function createDashboardServer(
           updatedAt: Date.now(),
         });
         sendJson(res, 200, { ok: true, guildId, userId, month, day, repeat });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/guild-admin/birthday-config") {
+        const body = (await readJsonBody(req)) as {
+          guildId?: string;
+          enabled?: boolean;
+          channelId?: string;
+          hour?: number;
+          mentionRoleId?: string | null;
+        };
+        const guildId = body.guildId?.trim();
+        if (!guildId) {
+          sendJson(res, 400, { error: "guildId is required" });
+          return;
+        }
+        if (body.enabled === false) {
+          const removed = removeGuildBirthdayConfig(guildId);
+          sendJson(res, 200, { ok: true, guildId, enabled: false, removed });
+          return;
+        }
+        const channelId = body.channelId?.trim();
+        if (!channelId) {
+          sendJson(res, 400, { error: "channelId is required when enabling birthday config" });
+          return;
+        }
+        const rawHour = Number(body.hour);
+        const hour = Number.isFinite(rawHour)
+          ? Math.max(0, Math.min(23, Math.trunc(rawHour)))
+          : 8;
+        const mentionRoleId = body.mentionRoleId?.trim() || undefined;
+        setGuildBirthdayConfig({
+          guildId,
+          channelId,
+          hour,
+          mentionRoleId,
+          updatedAt: Date.now(),
+        });
+        sendJson(res, 200, {
+          ok: true,
+          guildId,
+          enabled: true,
+          channelId,
+          hour,
+          mentionRoleId: mentionRoleId ?? null,
+        });
+        return;
+      }
+
+      if (
+        method === "PATCH" &&
+        url.pathname.startsWith("/api/guild-admin/birthdays/")
+      ) {
+        const parts = url.pathname
+          .slice("/api/guild-admin/birthdays/".length)
+          .split("/")
+          .map((p) => decodeURIComponent(p));
+        const [guildId, userId] = parts;
+        if (!guildId || !userId) {
+          sendJson(res, 400, { error: "Invalid birthday target" });
+          return;
+        }
+        const existing = getGuildBirthdays(guildId).find(
+          (b) => b.userId === userId,
+        );
+        if (!existing) {
+          sendJson(res, 404, { error: "Birthday entry not found" });
+          return;
+        }
+        const body = (await readJsonBody(req)) as {
+          repeat?: string;
+          note?: string | null;
+        };
+        const nextRepeat =
+          body.repeat === "once"
+            ? "once"
+            : body.repeat === "yearly"
+              ? "yearly"
+              : existing.repeat ?? "yearly";
+        const nextNote =
+          body.note !== undefined
+            ? (body.note?.trim().slice(0, 120) || undefined)
+            : existing.note;
+        setGuildBirthday(guildId, {
+          ...existing,
+          repeat: nextRepeat,
+          note: nextNote,
+          updatedAt: Date.now(),
+        });
+        sendJson(res, 200, {
+          ok: true,
+          guildId,
+          userId,
+          repeat: nextRepeat,
+          note: nextNote ?? null,
+        });
         return;
       }
 

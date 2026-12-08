@@ -977,6 +977,7 @@ async function saveBirthdayDirect() {
   const month = Number(document.getElementById("bd-m")?.value || "0");
   const day = Number(document.getElementById("bd-d")?.value || "0");
   const repeat = document.getElementById("bd-repeat")?.value === "once" ? "once" : "yearly";
+  const note = document.getElementById("bd-note")?.value?.trim() || "";
   if (!guildId || !userId || month < 1 || month > 12 || day < 1 || day > 31) {
     alert("サーバー・ユーザーID・月(1-12)・日(1-31)を入力してください");
     return;
@@ -985,9 +986,9 @@ async function saveBirthdayDirect() {
     await api("/api/guild-admin/birthdays", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ guildId, userId, userName, month, day, repeat }),
+      body: JSON.stringify({ guildId, userId, userName, month, day, repeat, note }),
     });
-    ["bd-uid", "bd-name", "bd-m", "bd-d"].forEach((id) => {
+    ["bd-uid", "bd-name", "bd-m", "bd-d", "bd-note"].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.value = "";
     });
@@ -995,6 +996,68 @@ async function saveBirthdayDirect() {
   } catch (err) {
     alert("誕生日登録エラー: " + (err instanceof Error ? err.message : String(err)));
   }
+}
+
+async function toggleBirthdayRepeatDirect(guildId, userId, currentRepeat) {
+  const nextRepeat = currentRepeat === "once" ? "yearly" : "once";
+  await api("/api/guild-admin/birthdays/" + encodeURIComponent(guildId) + "/" + encodeURIComponent(userId), {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ repeat: nextRepeat }),
+  });
+  await refreshAll();
+}
+
+async function editBirthdayNoteDirect(guildId, userId, currentNote) {
+  const next = prompt("お祝いメッセージに反映するメモを入力（空欄で削除）:", currentNote || "");
+  if (next === null) return;
+  await api("/api/guild-admin/birthdays/" + encodeURIComponent(guildId) + "/" + encodeURIComponent(userId), {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ note: next }),
+  });
+  await refreshAll();
+}
+
+function loadBirthdayConfigFormForGuild() {
+  const guildId = document.getElementById("bdc-guild")?.value?.trim() || "";
+  const cfg = (state.guildadmin?.birthdayConfigs || []).find((c) => c.guildId === guildId);
+  const chEl = document.getElementById("bdc-ch");
+  const hourEl = document.getElementById("bdc-hour");
+  const roleEl = document.getElementById("bdc-role");
+  if (chEl) chEl.value = cfg?.channelId || "";
+  if (hourEl) hourEl.value = cfg ? String(cfg.hour) : "8";
+  if (roleEl) roleEl.value = cfg?.mentionRoleId || "";
+}
+
+async function saveBirthdayConfigDirect(enabled) {
+  const guildId = document.getElementById("bdc-guild")?.value?.trim() || "";
+  if (!guildId) {
+    alert("サーバーを選択してください");
+    return;
+  }
+  if (!enabled) {
+    await api("/api/guild-admin/birthday-config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId, enabled: false }),
+    });
+    await refreshAll();
+    return;
+  }
+  const channelId = document.getElementById("bdc-ch")?.value?.trim() || "";
+  const hour = Number(document.getElementById("bdc-hour")?.value ?? "8");
+  const mentionRoleId = document.getElementById("bdc-role")?.value?.trim() || "";
+  if (!channelId) {
+    alert("お祝い投稿先チャンネルを選択してください");
+    return;
+  }
+  await api("/api/guild-admin/birthday-config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ guildId, enabled: true, channelId, hour, mentionRoleId: mentionRoleId || null }),
+  });
+  await refreshAll();
 }
 
 async function removeBirthdayDirect(guildId, userId) {
@@ -2614,8 +2677,22 @@ function renderGuildAdmin() {
         '</div></td>' +
       '</tr>').join("");
   const bdRows = g.birthdays.length === 0
-    ? '<tr><td colspan="5" class="muted">登録なし</td></tr>'
-    : g.birthdays.map((b) => '<tr><td>' + esc(b.userName) + ' <span class="muted">(' + esc(b.userId) + ')</span></td><td>' + b.month + '月' + b.day + '日</td><td>' + (b.repeat === "once" ? '<span class="badge open">1回きり</span>' : '<span class="badge ok">毎年</span>') + '</td><td class="muted">' + esc(b.guildName) + '</td><td><button class="danger" onclick="removeBirthdayDirect(\\'' + esc(b.guildId) + '\\',\\'' + esc(b.userId) + '\\')">削除</button></td></tr>').join("");
+    ? '<tr><td colspan="6" class="muted">登録なし</td></tr>'
+    : g.birthdays.map((b) => '<tr>' +
+        '<td>' + esc(b.userName) + ' <span class="muted">(' + esc(b.userId) + ')</span></td>' +
+        '<td>' + b.month + '月' + b.day + '日</td>' +
+        '<td><button type="button" style="padding:2px 8px;font-size:0.76rem" title="クリックで毎年 ↔ 1回きりを切替" onclick="toggleBirthdayRepeatDirect(\\'' + esc(b.guildId) + '\\',\\'' + esc(b.userId) + '\\',\\'' + esc(b.repeat || "yearly") + '\\')">' + (b.repeat === "once" ? '1️⃣ 1回きり' : '🔁 毎年') + '</button></td>' +
+        '<td class="muted">' + (b.note ? esc(b.note) : '-') + '</td>' +
+        '<td class="muted">' + esc(b.guildName) + '</td>' +
+        '<td><div class="row">' +
+          '<button type="button" onclick="editBirthdayNoteDirect(\\'' + esc(b.guildId) + '\\',\\'' + esc(b.userId) + '\\',\\'' + esc(b.note || "") + '\\')">✏️ メモ</button>' +
+          '<button class="danger" onclick="removeBirthdayDirect(\\'' + esc(b.guildId) + '\\',\\'' + esc(b.userId) + '\\')">削除</button>' +
+        '</div></td>' +
+      '</tr>').join("");
+  const bdCfgList = g.birthdayConfigs || [];
+  const bdCfgSummary = bdCfgList.length === 0
+    ? '<span class="muted">自動お祝い設定: なし（下のフォームから設定可能）</span>'
+    : bdCfgList.map((c) => '<span class="badge ok">' + esc(c.guildName) + ': ' + esc(getChannelLabel(c.channelId)) + ' / 毎日 ' + c.hour + ':00' + (c.mentionRoleId ? ' / ' + esc(getRoleLabel(c.mentionRoleId)) : '') + '</span>').join(" ");
   const cdRows = g.countdowns.length === 0
     ? '<tr><td colspan="5" class="muted">登録なし</td></tr>'
     : g.countdowns.map((c) => '<tr><td>' + esc(c.title) + '</td><td>' + esc(c.targetDate) + '</td><td class="muted">' + esc(c.notifyMode === "daily" ? "毎日" : "節目のみ") + ' (' + (c.hour ?? 8) + '時)</td><td class="muted">' + esc(getChannelLabel(c.channelId)) + '</td><td><button class="danger" onclick="removeCountdownDirect(\\'' + esc(c.id) + '\\')">削除</button></td></tr>').join("");
@@ -2726,16 +2803,29 @@ function renderGuildAdmin() {
     '</div>' +
     '<div class="grid-2">' +
       '<div class="card"><h2>🎂 誕生日登録＆管理 (' + g.birthdays.length + '件)</h2>' +
+        '<div style="background:var(--card2);border:1px solid var(--border);border-radius:8px;padding:10px;margin-bottom:10px">' +
+          '<div style="font-size:0.84rem;font-weight:600;margin-bottom:6px">⚙️ 自動お祝い設定 (/birthday config)</div>' +
+          '<div class="row" style="margin-bottom:6px">' + bdCfgSummary + '</div>' +
+          '<div class="row">' +
+            '<select id="bdc-guild" onchange="loadBirthdayConfigFormForGuild()">' + guildOpts + '</select>' +
+            buildChannelPicker("bdc-ch", "お祝い投稿チャンネル") +
+            '<input id="bdc-hour" type="number" min="0" max="23" value="8" style="width:68px" title="お祝い時刻 (0〜23時)" />' +
+            buildRolePicker("bdc-role") +
+            '<button onclick="saveBirthdayConfigDirect(true)">💾 設定保存</button>' +
+            '<button class="danger" onclick="saveBirthdayConfigDirect(false)">OFF</button>' +
+          '</div>' +
+        '</div>' +
         '<div class="row" style="margin-bottom:8px">' +
           '<select id="bd-guild">' + guildOpts + '</select>' +
           '<input id="bd-uid" placeholder="ユーザーID" style="width:130px" />' +
-          '<input id="bd-name" placeholder="表示名" style="width:120px" />' +
+          '<input id="bd-name" placeholder="表示名" style="width:110px" />' +
           '<input id="bd-m" type="number" min="1" max="12" placeholder="月" style="width:62px" />' +
           '<input id="bd-d" type="number" min="1" max="31" placeholder="日" style="width:62px" />' +
           '<select id="bd-repeat"><option value="yearly">毎年</option><option value="once">1回きり</option></select>' +
+          '<input id="bd-note" placeholder="メモ (任意)" style="width:130px" />' +
           '<button onclick="saveBirthdayDirect()">＋ 登録</button>' +
         '</div>' +
-        '<table><thead><tr><th>名前</th><th>日付</th><th>頻度</th><th>サーバー</th><th>操作</th></tr></thead><tbody>' + bdRows + '</tbody></table>' +
+        '<table><thead><tr><th>名前</th><th>日付</th><th>頻度 (クリックで切替)</th><th>メモ</th><th>サーバー</th><th>操作</th></tr></thead><tbody>' + bdRows + '</tbody></table>' +
       '</div>' +
       '<div class="card"><h2>⏳ カウントダウン登録＆管理 (' + g.countdowns.length + '件)</h2>' +
         '<div class="row" style="margin-bottom:8px">' +
@@ -2879,7 +2969,7 @@ refreshAll();
 let sseConnected = false;
 let pendingRefreshAfterEdit = false;
 
-const EDIT_INPUT_IDS = new Set(["budget-input", "ov-gemini-reason", "us-gemini-reason", "mem-ch", "mem-text", "mem-search", "mem-edit-text", "mem-copy-ch", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "audit-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "bd-uid", "bd-name", "bd-m", "bd-d", "cd-title", "cd-date", "cd-hour", "rem-msg", "rem-at", "dig-time", "dig-topic", "sched-edit-at", "sched-edit-content", "sched-edit-title", "sched-edit-desc", "rp-title", "rp-desc", "rp-label", "tvc-lobby", "tvc-tpl", "tvc-limit", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-model-a", "pg-model-b", "pg-tpl-name", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
+const EDIT_INPUT_IDS = new Set(["budget-input", "ov-gemini-reason", "us-gemini-reason", "mem-ch", "mem-text", "mem-search", "mem-edit-text", "mem-copy-ch", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "audit-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "bd-uid", "bd-name", "bd-m", "bd-d", "bd-note", "bdc-hour", "cd-title", "cd-date", "cd-hour", "rem-msg", "rem-at", "dig-time", "dig-topic", "sched-edit-at", "sched-edit-content", "sched-edit-title", "sched-edit-desc", "rp-title", "rp-desc", "rp-label", "tvc-lobby", "tvc-tpl", "tvc-limit", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-model-a", "pg-model-b", "pg-tpl-name", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
 
 function isEditingInput(el) {
   if (!el || !el.id) return false;

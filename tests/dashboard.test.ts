@@ -1024,6 +1024,66 @@ describe("local web dashboard", () => {
         gaAfterBd.birthdays.find((b) => b.userId === "u-bday")?.repeat,
         "once",
       );
+
+      // 誕生日の頻度切替 (once -> yearly) & メモ編集
+      const bdPatchRes = await fetch(
+        `${running.url}/api/guild-admin/birthdays/${encodeURIComponent(guildId)}/u-bday`,
+        {
+          method: "PATCH",
+          headers: { ...authHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify({ repeat: "yearly", note: "ショートケーキ好き" }),
+        },
+      );
+      assert.equal(bdPatchRes.status, 200);
+      const gaAfterPatch = (await (
+        await fetch(`${running.url}/api/guild-admin`, { headers: authHeaders })
+      ).json()) as {
+        birthdays: Array<{ userId: string; repeat: string; note: string | null }>;
+      };
+      const patchedBd = gaAfterPatch.birthdays.find((b) => b.userId === "u-bday");
+      assert.equal(patchedBd?.repeat, "yearly");
+      assert.equal(patchedBd?.note, "ショートケーキ好き");
+
+      // 自動お祝い設定 (/birthday config) の保存・取得・OFF
+      const bdcSaveRes = await fetch(
+        `${running.url}/api/guild-admin/birthday-config`,
+        {
+          method: "POST",
+          headers: { ...authHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            guildId,
+            enabled: true,
+            channelId: "ch-bday",
+            hour: 9,
+            mentionRoleId: "role-bday",
+          }),
+        },
+      );
+      assert.equal(bdcSaveRes.status, 200);
+      const gaAfterBdc = (await (
+        await fetch(`${running.url}/api/guild-admin`, { headers: authHeaders })
+      ).json()) as {
+        birthdayConfigs: Array<{
+          guildId: string;
+          channelId: string;
+          hour: number;
+          mentionRoleId: string | null;
+        }>;
+      };
+      const savedBdc = gaAfterBdc.birthdayConfigs.find((c) => c.guildId === guildId);
+      assert.equal(savedBdc?.channelId, "ch-bday");
+      assert.equal(savedBdc?.hour, 9);
+      assert.equal(savedBdc?.mentionRoleId, "role-bday");
+      const bdcOffRes = await fetch(
+        `${running.url}/api/guild-admin/birthday-config`,
+        {
+          method: "POST",
+          headers: { ...authHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify({ guildId, enabled: false }),
+        },
+      );
+      assert.equal(bdcOffRes.status, 200);
+
       const bdDelRes = await fetch(
         `${running.url}/api/guild-admin/birthdays/${encodeURIComponent(guildId)}/u-bday`,
         { method: "DELETE", headers: authHeaders },

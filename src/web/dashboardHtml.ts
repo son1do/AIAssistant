@@ -605,6 +605,37 @@ async function removeUsageNotifyDirect(id) {
   await refreshAll();
 }
 
+async function deleteTempVcDirect(channelId, label) {
+  if (!confirm("一時 VC「" + (label || channelId) + "」を削除しますか？")) return;
+  try {
+    await api("/api/guild-admin/tempvcs/" + encodeURIComponent(channelId), {
+      method: "DELETE",
+    });
+    await refreshAll();
+  } catch (err) {
+    alert("TempVC 削除エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function cleanupEmptyTempVcsDirect() {
+  if (!confirm("空室・存在しない一時 VC をすべて一括クリーンアップしますか？")) return;
+  try {
+    const res = await api("/api/guild-admin/tempvcs/cleanup", {
+      method: "POST",
+    });
+    alert(
+      "🧹 TempVC クリーンアップ完了\\n" +
+      "・対象: " + (res.checked || 0) + "件\\n" +
+      "・空室削除: " + (res.deleted || 0) + "件\\n" +
+      "・消滅済み解除: " + (res.removedStale || 0) + "件\\n" +
+      "・通話中スキップ: " + (res.skippedActive || 0) + "件",
+    );
+    await refreshAll();
+  } catch (err) {
+    alert("TempVC クリーンアップエラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
 function updateHeaderBillingButton() {
   const btn = document.getElementById("gemini-billing-btn");
   const cfg = state.overview?.geminiBilling || state.usage?.geminiBilling;
@@ -3724,6 +3755,43 @@ function renderGuildAdmin() {
   const recapSummary = recapList.length === 0
     ? '<span class="muted">設定済みサーバーなし</span>'
     : recapList.map((c) => '<span class="badge ok">' + esc(c.guildName) + ': ' + esc(getChannelLabel(c.channelId)) + ' / 毎月1日 ' + c.hour + ':00</span>').join(" ");
+  const activeTempVcs = g.activeTempVcs || [];
+  const tempVcEmptyCount = activeTempVcs.filter((v) => v.isEmpty || !v.exists).length;
+  const tempVcHumanTotal = activeTempVcs.reduce((sum, v) => sum + (v.humanCount || 0), 0);
+  const formatTempVcAge = (ts) => {
+    if (!ts) return "-";
+    const mins = Math.max(0, Math.floor((Date.now() - ts) / 60000));
+    if (mins < 60) return mins + "分前";
+    const hrs = Math.floor(mins / 60);
+    return hrs + "時間" + (mins % 60) + "分前";
+  };
+  const tempVcRows = activeTempVcs.length === 0
+    ? '<tr><td colspan="6" class="muted">現在稼働中の一時 VC はありません</td></tr>'
+    : activeTempVcs.map((v) => {
+        const statusBadge = !v.exists
+          ? '<span class="badge open">消滅済み</span>'
+          : v.isEmpty
+            ? '<span class="badge warn">⚪ 空室</span>'
+            : '<span class="badge ok">🟢 通話中</span>';
+        const capText = v.userLimit ? ' / 上限 ' + v.userLimit : '';
+        const botText = v.botCount > 0 ? ' (+Bot ' + v.botCount + ')' : '';
+        return '<tr>' +
+          '<td><strong>🔊 ' + esc(v.channelName) + '</strong><div class="muted" style="font-size:0.74rem"><code>' + esc(v.channelId) + '</code></div></td>' +
+          '<td class="muted">' + esc(v.guildName) + '</td>' +
+          '<td>' + (v.ownerName ? esc(v.ownerName) : '<span class="muted">不明</span>') + (v.ownerId ? '<div class="muted" style="font-size:0.74rem">' + esc(v.ownerId) + '</div>' : '') + '</td>' +
+          '<td>' + statusBadge + ' <strong>' + v.humanCount + '人</strong>' + capText + botText + '</td>' +
+          '<td class="muted">' + esc(formatTempVcAge(v.createdAt)) + '</td>' +
+          '<td><button type="button" class="danger" onclick="deleteTempVcDirect(\\'' + esc(v.channelId) + '\\',\\'' + esc(v.channelName) + '\\')">🗑️ 削除</button></td>' +
+        '</tr>';
+      }).join("");
+  const activeTempVcCardHtml =
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">' +
+        '<h2 style="margin:0">🔊 稼働中 TempVC 一覧＆クリーンアップ (' + activeTempVcs.length + '件 / 参加 ' + tempVcHumanTotal + '人 / 空室 ' + tempVcEmptyCount + '件)</h2>' +
+        '<button type="button" onclick="cleanupEmptyTempVcsDirect()"' + (activeTempVcs.length === 0 ? ' disabled' : '') + '>🧹 空室・放置を一括クリーンアップ' + (tempVcEmptyCount > 0 ? ' (' + tempVcEmptyCount + '件)' : '') + '</button>' +
+      '</div>' +
+      '<table><thead><tr><th>チャンネル</th><th>サーバー</th><th>作成者</th><th>状況・人数</th><th>作成経過</th><th>操作</th></tr></thead><tbody>' + tempVcRows + '</tbody></table>' +
+    '</div>';
   const trainList = g.trainAlerts || [];
   const trainRows = trainList.length === 0
     ? '<tr><td colspan="5" class="muted">登録されている電車遅延アラートはありません</td></tr>'
@@ -3891,6 +3959,7 @@ function renderGuildAdmin() {
         '<div class="row"><input id="tvc-tpl" value="🔊 {user} の部屋" placeholder="VC名テンプレート ({user})" style="flex:1;min-width:160px" /><input id="tvc-limit" type="number" min="0" max="99" placeholder="上限 (0=無制限)" style="width:120px" /><button onclick="saveTempVcDirect(true)">💾 保存</button><button class="danger" onclick="saveTempVcDirect(false)">OFF</button></div>' +
       '</div>' +
     '</div>' +
+    activeTempVcCardHtml +
     '<div class="grid-2">' +
       '<div class="card"><h2>⭐ 名言クリップしきい値 (/quote config)</h2>' +
         '<div class="row" style="margin-bottom:8px">' +

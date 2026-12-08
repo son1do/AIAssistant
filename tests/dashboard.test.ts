@@ -15,6 +15,7 @@ import { buildSuggestionEmbed } from "../src/discord/suggestManager.js";
 import { appendLogLine, summarizeRecentErrors } from "../src/logger.js";
 import {
   addGuildCoins,
+  addTrackedTempVc,
   clearGuildCoins,
   clearGuildQuotesForTest,
   clearGuildUserXpForTest,
@@ -24,6 +25,7 @@ import {
   recordOgiriRoundStats,
   removeGuildPet,
   removeGuildSuggestion,
+  removeTrackedTempVc,
   removeWatchSubscription,
   saveHistory,
   saveSchedulePoll,
@@ -113,6 +115,8 @@ describe("local web dashboard", () => {
       mentionMaybe: boolean;
     }> = [];
     const usageNotifyTests: Array<{ id: string; targetType: string; targetId: string }> = [];
+    const deletedTempVcs: string[] = [];
+    let cleanupTempVcCalls = 0;
     saveHistory("ch-hist-dash", [], "hi", [], "hello");
 
     clearActivityFeedForTest();
@@ -239,6 +243,47 @@ describe("local web dashboard", () => {
           targetId: cfg.targetId,
         });
         return "sent";
+      },
+      getActiveTempVcs: () => [
+        {
+          channelId: "tvc-active-1",
+          channelName: "Aliceの部屋",
+          guildId,
+          guildName: "テストサーバー",
+          ownerId: "u1",
+          ownerName: "Alice",
+          createdAt: Date.now() - 120_000,
+          humanCount: 2,
+          botCount: 0,
+          totalMembers: 2,
+          userLimit: 5,
+          isEmpty: false,
+          exists: true,
+        },
+        {
+          channelId: "tvc-empty-2",
+          channelName: "Bobの部屋",
+          guildId,
+          guildName: "テストサーバー",
+          ownerId: "u2",
+          ownerName: "Bob",
+          createdAt: Date.now() - 600_000,
+          humanCount: 0,
+          botCount: 0,
+          totalMembers: 0,
+          userLimit: null,
+          isEmpty: true,
+          exists: true,
+        },
+      ],
+      onDeleteTempVc: async (channelId) => {
+        deletedTempVcs.push(channelId);
+        removeTrackedTempVc(channelId);
+        return { deletedDiscord: true, removedTracking: true };
+      },
+      onCleanupEmptyTempVcs: async () => {
+        cleanupTempVcCalls += 1;
+        return { checked: 2, deleted: 1, removedStale: 0, skippedActive: 1 };
       },
     });
 
@@ -1289,6 +1334,50 @@ describe("local web dashboard", () => {
       assert.ok(
         julyMonth?.entries.some((e) => e.userId === "u-bday" && e.day === 14),
       );
+
+      // 稼働中 TempVC 一覧・個別削除・空室一括クリーンアップ
+      addTrackedTempVc("tvc-empty-2", {
+        guildId,
+        ownerId: "u2",
+        ownerName: "Bob",
+        createdAt: Date.now() - 600_000,
+      });
+      const gaTempVc = (await (
+        await fetch(`${running.url}/api/guild-admin`, { headers: authHeaders })
+      ).json()) as {
+        activeTempVcs: Array<{
+          channelId: string;
+          ownerName: string | null;
+          humanCount: number;
+          isEmpty: boolean;
+        }>;
+      };
+      assert.equal(gaTempVc.activeTempVcs.length, 2);
+      assert.equal(gaTempVc.activeTempVcs[0]?.ownerName, "Alice");
+      assert.equal(gaTempVc.activeTempVcs[0]?.humanCount, 2);
+      assert.equal(gaTempVc.activeTempVcs[1]?.isEmpty, true);
+
+      const tvcCleanupRes = await fetch(
+        `${running.url}/api/guild-admin/tempvcs/cleanup`,
+        { method: "POST", headers: authHeaders },
+      );
+      assert.equal(tvcCleanupRes.status, 200);
+      const tvcCleanupData = (await tvcCleanupRes.json()) as {
+        ok: boolean;
+        deleted: number;
+        skippedActive: number;
+      };
+      assert.equal(tvcCleanupData.ok, true);
+      assert.equal(tvcCleanupData.deleted, 1);
+      assert.equal(tvcCleanupData.skippedActive, 1);
+      assert.equal(cleanupTempVcCalls, 1);
+
+      const delTvcRes = await fetch(
+        `${running.url}/api/guild-admin/tempvcs/${encodeURIComponent("tvc-empty-2")}`,
+        { method: "DELETE", headers: authHeaders },
+      );
+      assert.equal(delTvcRes.status, 200);
+      assert.deepEqual(deletedTempVcs, ["tvc-empty-2"]);
 
       // 誕生日の頻度切替 (once -> yearly) & メモ編集
       const bdPatchRes = await fetch(

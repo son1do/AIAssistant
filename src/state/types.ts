@@ -333,6 +333,13 @@ export interface GuildTempVcConfig {
   updatedAt: number;
 }
 
+export interface TempVcChannelMeta {
+  guildId: string;
+  ownerId: string;
+  ownerName: string;
+  createdAt: number;
+}
+
 export interface QuakeAlertConfig {
   channelId: string;
   minScale: number; // P2P震度コード: 10=1, 20=2, 30=3, 40=4, 45=5弱, 50=5強, 55=6弱, 60=6強, 70=7
@@ -780,6 +787,7 @@ export interface PersistedState {
   guildAutoMods?: Record<string, GuildAutoModConfig>;
   guildTempVcs?: Record<string, GuildTempVcConfig>;
   tempVcChannels?: string[];
+  tempVcMeta?: Record<string, TempVcChannelMeta>;
   quakeAlerts?: Record<string, QuakeAlertConfig>;
   rssSubscriptions?: RssSubscriptionEntry[];
   guildBirthdays?: Record<string, Record<string, GuildBirthdayEntry>>;

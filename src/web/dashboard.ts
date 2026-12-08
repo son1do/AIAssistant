@@ -28,6 +28,7 @@ import {
   calculatePriceAlertProgress,
   fetchMarketQuote,
 } from "../discord/priceAlert.js";
+import type { ActiveTempVcSnapshot } from "../discord/tempVc.js";
 import {
   calculateLevelFromXp,
   xpRequiredForLevel,
@@ -79,6 +80,7 @@ import {
   getAllSchedulePolls,
   getAllScheduledAnnouncements,
   getAllSteamWatches,
+  getAllTrackedTempVcs,
   getAllTrainAlerts,
   getAllUsageNotifies,
   getAllWatchSubscriptions,
@@ -108,6 +110,7 @@ import {
   getMonthlyUsage,
   getMutedChannels,
   getSchedulePoll,
+  getTrackedTempVcMeta,
   getGeminiBillingConfig,
   getUsageBudgetConfig,
   getUsageNotify,
@@ -138,6 +141,7 @@ import {
   removeScheduledAnnouncement,
   removeSchedulePoll,
   removeSteamWatch,
+  removeTrackedTempVc,
   removeTrainAlert,
   removeUsageNotify,
   removeWatchSubscription,
@@ -290,6 +294,16 @@ export interface DashboardOptions {
   }) => Promise<{ messageId: string; mentionedCount: number }>;
   fetchPriceQuoteFn?: (symbol: string) => Promise<{ price: number; currency: string }>;
   onTestUsageNotify?: (cfg: UsageNotifyConfig) => Promise<"sent" | "skipped">;
+  getActiveTempVcs?: () => ActiveTempVcSnapshot[];
+  onDeleteTempVc?: (
+    channelId: string,
+  ) => Promise<{ deletedDiscord: boolean; removedTracking: boolean }>;
+  onCleanupEmptyTempVcs?: () => Promise<{
+    checked: number;
+    deleted: number;
+    removedStale: number;
+    skippedActive: number;
+  }>;
 }
 
 export interface RunningDashboardServer {
@@ -1698,7 +1712,10 @@ export function buildBirthdayCalendar(
   };
 }
 
-function buildGuildAdminResponse(guildNames: Record<string, string>) {
+function buildGuildAdminResponse(
+  guildNames: Record<string, string>,
+  activeTempVcsOverride?: ActiveTempVcSnapshot[],
+) {
   const chat = getDashboardChatSettingsSnapshot();
   const mod = getDashboardModerationSnapshot();
   const posts = getDashboardCommunityPostsSnapshot();
@@ -1874,8 +1891,31 @@ function buildGuildAdminResponse(guildNames: Record<string, string>) {
     wasDelayed: Boolean(t.wasDelayed),
   }));
 
+  const activeTempVcs: ActiveTempVcSnapshot[] = activeTempVcsOverride
+    ? activeTempVcsOverride
+    : getAllTrackedTempVcs().map((channelId) => {
+        const meta = getTrackedTempVcMeta(channelId);
+        const gid = meta?.guildId ?? "";
+        return {
+          channelId,
+          channelName: `#${channelId}`,
+          guildId: gid,
+          guildName: (gid && guildNames[gid]) || gid || "不明",
+          ownerId: meta?.ownerId ?? null,
+          ownerName: meta?.ownerName ?? null,
+          createdAt: meta?.createdAt ?? null,
+          humanCount: 0,
+          botCount: 0,
+          totalMembers: 0,
+          userLimit: null,
+          isEmpty: true,
+          exists: true,
+        };
+      });
+
   return {
     guilds,
+    activeTempVcs,
     suggestions,
     suggestionStats,
     quotes,
@@ -2073,6 +2113,9 @@ function describeDashboardAuditAction(
   }
   if (pathname.startsWith("/api/guild-admin/train-alerts")) {
     return { category: "サーバー管理", label: "電車遅延アラート (/train) 操作" };
+  }
+  if (pathname.startsWith("/api/guild-admin/tempvcs")) {
+    return { category: "サーバー管理", label: "稼働中 TempVC 削除／クリーンアップ" };
   }
   if (pathname === "/api/guild-admin/welcome/test") {
     return { category: "サーバー管理", label: "ウェルカムメッセージ テスト送信" };
@@ -4373,7 +4416,55 @@ export function createDashboardServer(
       }
 
       if (method === "GET" && url.pathname === "/api/guild-admin") {
-        sendJson(res, 200, buildGuildAdminResponse(guildNames));
+        const activeTempVcs = options.getActiveTempVcs
+          ? options.getActiveTempVcs()
+          : undefined;
+        sendJson(
+          res,
+          200,
+          buildGuildAdminResponse(guildNames, activeTempVcs),
+        );
+        return;
+      }
+
+      if (
+        method === "POST" &&
+        url.pathname === "/api/guild-admin/tempvcs/cleanup"
+      ) {
+        if (!options.onCleanupEmptyTempVcs) {
+          sendJson(res, 501, {
+            error: "TempVC cleanup is unavailable in this environment",
+          });
+          return;
+        }
+        const result = await options.onCleanupEmptyTempVcs();
+        sendJson(res, 200, { ok: true, ...result });
+        return;
+      }
+
+      if (
+        method === "DELETE" &&
+        url.pathname.startsWith("/api/guild-admin/tempvcs/")
+      ) {
+        const channelId = decodeURIComponent(
+          url.pathname.slice("/api/guild-admin/tempvcs/".length),
+        );
+        if (!channelId) {
+          sendJson(res, 400, { error: "channelId is required" });
+          return;
+        }
+        if (options.onDeleteTempVc) {
+          const result = await options.onDeleteTempVc(channelId);
+          sendJson(res, 200, { ok: true, channelId, ...result });
+          return;
+        }
+        const removedTracking = removeTrackedTempVc(channelId);
+        sendJson(res, removedTracking ? 200 : 404, {
+          ok: removedTracking,
+          channelId,
+          deletedDiscord: false,
+          removedTracking,
+        });
         return;
       }
 
@@ -5756,6 +5847,9 @@ export async function startDashboardServer(
     onRemindEvent: options.onRemindEvent,
     fetchPriceQuoteFn: options.fetchPriceQuoteFn,
     onTestUsageNotify: options.onTestUsageNotify,
+    getActiveTempVcs: options.getActiveTempVcs,
+    onDeleteTempVc: options.onDeleteTempVc,
+    onCleanupEmptyTempVcs: options.onCleanupEmptyTempVcs,
   });
 
   await new Promise<void>((resolve, reject) => {

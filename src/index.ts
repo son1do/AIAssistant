@@ -99,8 +99,11 @@ import {
   SUGGEST_STATUS_META,
 } from "./discord/suggestManager.js";
 import {
+  cleanupEmptyTempVcs,
   cleanupEmptyTempVcsOnStartup,
+  deleteTrackedTempVc,
   handleTempVcVoiceStateUpdate,
+  listActiveTempVcs,
 } from "./discord/tempVc.js";
 import { startTrainAlertScheduler } from "./discord/trainStatus.js";
 import {
@@ -572,6 +575,10 @@ client.once(Events.ClientReady, async (readyClient) => {
       },
       onTestUsageNotify: (cfg) =>
         sendUsageNotifyReport(readyClient, cfg, { isTest: true }),
+      getActiveTempVcs: () => listActiveTempVcs(readyClient),
+      onDeleteTempVc: (channelId) =>
+        deleteTrackedTempVc(readyClient, channelId),
+      onCleanupEmptyTempVcs: () => cleanupEmptyTempVcs(readyClient),
     })
       .then((running) => {
         dashboardServer = running;

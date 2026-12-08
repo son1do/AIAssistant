@@ -7,6 +7,7 @@ import type {
   GuildTempVcConfig,
   GuildTicketConfig,
   GuildWelcomeConfig,
+  TempVcChannelMeta,
 } from "../types.js";
 
 // --- サーバー別メッセージ監査ログ (/audit) ---
@@ -52,6 +53,7 @@ export function removeGuildAutoModConfig(guildId: string): boolean {
 // --- サーバー別 一時ボイスチャンネル自動作成 (/tempvc) ---
 const guildTempVcStore = new Map<string, GuildTempVcConfig>();
 const trackedTempVcChannels = new Set<string>();
+const trackedTempVcMeta = new Map<string, TempVcChannelMeta>();
 
 export function getGuildTempVcConfig(
   guildId: string,
@@ -70,17 +72,37 @@ export function removeGuildTempVcConfig(guildId: string): boolean {
   return deleted;
 }
 
-export function addTrackedTempVc(channelId: string): void {
+export function addTrackedTempVc(
+  channelId: string,
+  meta?: TempVcChannelMeta,
+): void {
+  let changed = false;
   if (!trackedTempVcChannels.has(channelId)) {
     trackedTempVcChannels.add(channelId);
-    persistState();
+    changed = true;
   }
+  if (meta) {
+    trackedTempVcMeta.set(channelId, meta);
+    changed = true;
+  }
+  if (changed) persistState();
 }
 
 export function removeTrackedTempVc(channelId: string): boolean {
   const deleted = trackedTempVcChannels.delete(channelId);
-  if (deleted) persistState();
+  const metaDeleted = trackedTempVcMeta.delete(channelId);
+  if (deleted || metaDeleted) persistState();
   return deleted;
+}
+
+export function getTrackedTempVcMeta(
+  channelId: string,
+): TempVcChannelMeta | undefined {
+  return trackedTempVcMeta.get(channelId);
+}
+
+export function getAllTrackedTempVcMetas(): Record<string, TempVcChannelMeta> {
+  return Object.fromEntries(trackedTempVcMeta);
 }
 
 export function isTrackedTempVc(channelId: string): boolean {
@@ -204,6 +226,7 @@ registerStateSlice({
     guildAutoMods: Object.fromEntries(guildAutoModStore),
     guildTempVcs: Object.fromEntries(guildTempVcStore),
     tempVcChannels: [...trackedTempVcChannels],
+    tempVcMeta: Object.fromEntries(trackedTempVcMeta),
     guildTicketConfigs: Object.fromEntries(guildTicketConfigStore),
     stickyMessages: Object.fromEntries(stickyMessageStore),
     guildWelcomes: Object.fromEntries(guildWelcomeStore),
@@ -278,6 +301,27 @@ registerStateSlice({
       for (const chId of parsed.tempVcChannels) {
         if (typeof chId === "string" && chId) {
           trackedTempVcChannels.add(chId);
+        }
+      }
+    }
+
+    if (parsed.tempVcMeta && typeof parsed.tempVcMeta === "object") {
+      for (const [chId, meta] of Object.entries(parsed.tempVcMeta)) {
+        if (
+          meta &&
+          typeof meta.guildId === "string" &&
+          typeof meta.ownerId === "string"
+        ) {
+          trackedTempVcMeta.set(chId, {
+            guildId: meta.guildId,
+            ownerId: meta.ownerId,
+            ownerName:
+              typeof meta.ownerName === "string" && meta.ownerName
+                ? meta.ownerName
+                : meta.ownerId,
+            createdAt:
+              typeof meta.createdAt === "number" ? meta.createdAt : Date.now(),
+          });
         }
       }
     }

@@ -156,6 +156,7 @@ export interface UsageBudgetConfig {
 export interface GeminiBillingConfig {
   enabled: boolean;
   reason?: string;
+  autoStopOnBudget100?: boolean;
   updatedAt?: number;
   updatedBy?: string;
 }

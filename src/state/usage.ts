@@ -409,9 +409,14 @@ export function setGeminiBillingConfig(
   next: GeminiBillingConfig,
 ): GeminiBillingConfig {
   const trimmedReason = next.reason?.trim() || undefined;
+  const autoStop =
+    typeof next.autoStopOnBudget100 === "boolean"
+      ? next.autoStopOnBudget100
+      : geminiBillingConfig.autoStopOnBudget100;
   geminiBillingConfig = {
     enabled: Boolean(next.enabled),
     ...(trimmedReason ? { reason: trimmedReason } : {}),
+    ...(autoStop ? { autoStopOnBudget100: true } : {}),
     ...(typeof next.updatedAt === "number" ? { updatedAt: next.updatedAt } : {}),
     ...(next.updatedBy ? { updatedBy: next.updatedBy } : {}),
   };
@@ -689,6 +694,9 @@ registerStateSlice({
       geminiBillingConfig = {
         enabled: parsed.geminiBilling.enabled,
         ...(trimmedReason ? { reason: trimmedReason } : {}),
+        ...(parsed.geminiBilling.autoStopOnBudget100 === true
+          ? { autoStopOnBudget100: true }
+          : {}),
         ...(typeof parsed.geminiBilling.updatedAt === "number"
           ? { updatedAt: parsed.geminiBilling.updatedAt }
           : {}),

@@ -14,10 +14,12 @@ import {
   getAllDailyUsage,
   getAllUsageNotifies,
   getDailyUsage,
+  getGeminiBillingConfig,
   getMonthlyUsage,
   getUsageBudgetConfig,
   markUsageBudgetAlerted,
   markUsageNotifySent,
+  setGeminiBillingConfig,
   type UsageBucket,
   type UsageBudgetConfig,
   type UsageCounter,
@@ -1171,18 +1173,54 @@ export async function sendUsageNotifyReport(
   return "sent";
 }
 
+export function evaluateAndApplyBudgetAutoStop(
+  now = new Date(),
+): {
+  triggered: boolean;
+  monthKey: string;
+  currentJpy: number;
+  budgetJpy: number;
+} | null {
+  const budget = getUsageBudgetConfig();
+  if (!budget || budget.monthlyBudgetJpy <= 0) return null;
+  const billing = getGeminiBillingConfig();
+  if (!billing.autoStopOnBudget100 || !billing.enabled) return null;
+
+  const monthKey = formatMonthKey(now);
+  const bucket = getMonthlyUsage(monthKey);
+  const currentJpy = Math.round(estimateUsageCostUsd(bucket) * USD_TO_JPY);
+  if (currentJpy < budget.monthlyBudgetJpy) return null;
+
+  setGeminiBillingConfig({
+    enabled: false,
+    autoStopOnBudget100: true,
+    reason: `月間予算100%到達により自動停止（${monthKey}: ¥${currentJpy.toLocaleString("ja-JP")} / ¥${budget.monthlyBudgetJpy.toLocaleString("ja-JP")}）`,
+    updatedAt: now.getTime(),
+    updatedBy: "AutoStop (Budget 100%)",
+  });
+  return {
+    triggered: true,
+    monthKey,
+    currentJpy,
+    budgetJpy: budget.monthlyBudgetJpy,
+  };
+}
+
 async function checkAndSendUsageBudgetAlert(
   client: Client,
   now = new Date(),
 ): Promise<void> {
   const budget = getUsageBudgetConfig();
   if (!budget) return;
+  const autoStopped = evaluateAndApplyBudgetAutoStop(now);
   const monthKey = formatMonthKey(now);
   const bucket = getMonthlyUsage(monthKey);
   const hit = evaluateUsageBudgetAlert(monthKey, bucket, budget);
-  if (!hit) return;
+  if (!hit && !autoStopped) return;
 
-  markUsageBudgetAlerted(monthKey, hit.level);
+  if (hit) {
+    markUsageBudgetAlerted(monthKey, hit.level);
+  }
 
   const ownerId = resolveBotOwnerIdSync(client);
   if (!ownerId) return;
@@ -1190,16 +1228,21 @@ async function checkAndSendUsageBudgetAlert(
   try {
     const owner = await client.users.fetch(ownerId);
     const bar = formatBudgetBar(estimateUsageCostUsd(bucket), budget) ?? "";
+    const level = hit?.level ?? 100;
     const title =
-      hit.level >= 100
+      level >= 100
         ? `🚨 Gemini API 月間予算 100% 到達アラート（${monthKey}）`
         : `⚠️ Gemini API 月間予算 80% 到達アラート（${monthKey}）`;
+    const autoStopLine = autoStopped
+      ? "🛑 **予算オートストップ発動**: 月間予算 100% 到達のため Gemini API 課金機能を自動停止しました（再開は `/gemini on` またはダッシュボードから）。"
+      : "";
     const embed = new EmbedBuilder()
-      .setColor(hit.level >= 100 ? 0xe74c3c : 0xf39c12)
+      .setColor(level >= 100 ? 0xe74c3c : 0xf39c12)
       .setTitle(title)
       .setDescription(
         [
           bar,
+          autoStopLine,
           `• **今月累計**: **${bucket.requests.toLocaleString("ja-JP")}回** / **${bucket.totalTokens.toLocaleString("ja-JP")} tokens**`,
           formatModelSavingsSimulation(bucket) ?? "",
           "",

@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { PermissionFlagsBits, type ChatInputCommandInteraction } from "discord.js";
 import { geminiCommand } from "../src/commands/gemini.js";
 import { formatErrorMessage } from "../src/discord/stream.js";
+import { evaluateAndApplyBudgetAutoStop } from "../src/discord/usage.js";
 import {
   GeminiApiDisabledError,
   assertGeminiBillingEnabled,
@@ -10,9 +11,13 @@ import {
   streamWithRetry,
 } from "../src/gemini/core.js";
 import {
+  clearUsageBudgetConfig,
   getGeminiBillingConfig,
+  getUsageBudgetConfig,
   isGeminiBillingEnabled,
+  recordGeminiUsage,
   setGeminiBillingConfig,
+  setUsageBudgetConfig,
 } from "../src/state.js";
 
 function createMockInteraction(params: {
@@ -153,6 +158,48 @@ describe("geminiBilling toggle", () => {
       assert.match(JSON.stringify(adminOn.replies[0]), /有効化しました/);
     } finally {
       setGeminiBillingConfig(original);
+    }
+  });
+
+  it("autoStopOnBudget100 が有効かつ月間予算100%到達時に自動で Gemini API を停止する", () => {
+    const originalBilling = getGeminiBillingConfig();
+    const originalBudget = getUsageBudgetConfig();
+    const testDate = new Date(2099, 5, 15); // 2099-06（他テストと衝突しない未来月）
+
+    try {
+      // 予算1円を設定し、2099-06 にコストが1円以上になる使用量を記録
+      setUsageBudgetConfig(1);
+      recordGeminiUsage(
+        "gemini-pro",
+        {
+          promptTokenCount: 100_000,
+          candidatesTokenCount: 100_000,
+          totalTokenCount: 200_000,
+        },
+        "test-autostop",
+        undefined,
+        testDate,
+      );
+
+      // オートストップ OFF の場合は停止しない
+      setGeminiBillingConfig({ enabled: true, autoStopOnBudget100: false });
+      assert.equal(evaluateAndApplyBudgetAutoStop(testDate), null);
+      assert.equal(isGeminiBillingEnabled(), true);
+
+      // オートストップ ON の場合は自動で停止し、理由と更新者が記録される
+      setGeminiBillingConfig({ enabled: true, autoStopOnBudget100: true });
+      const res = evaluateAndApplyBudgetAutoStop(testDate);
+      assert.ok(res?.triggered);
+      assert.equal(isGeminiBillingEnabled(), false);
+      assert.match(getGeminiBillingConfig().reason ?? "", /月間予算100%到達/);
+      assert.equal(getGeminiBillingConfig().updatedBy, "AutoStop (Budget 100%)");
+    } finally {
+      setGeminiBillingConfig(originalBilling);
+      if (originalBudget) {
+        setUsageBudgetConfig(originalBudget.monthlyBudgetJpy);
+      } else {
+        clearUsageBudgetConfig();
+      }
     }
   });
 });

@@ -26,6 +26,7 @@ import {
   saveHistory,
   saveWatchSubscription,
   setBotPresenceConfig,
+  setGeminiBillingConfig,
   setGuildPet,
   setGuildUserXp,
   unmuteChannel,
@@ -284,20 +285,43 @@ describe("local web dashboard", () => {
       });
       assert.equal(resetRes.status, 200);
 
-      // 4) 使用量詳細 & 予算設定
+      // 4) 使用量詳細 & 予算設定 & Gemini API 課金トグル・オートストップ
       await fetch(`${running.url}/api/usage/budget`, {
         method: "POST",
         headers: { ...authHeaders, "Content-Type": "application/json" },
         body: JSON.stringify({ monthlyBudgetJpy: 1500 }),
       });
+      const billingOffRes = await fetch(`${running.url}/api/gemini/billing`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          enabled: false,
+          reason: "ダッシュボードから一時停止",
+          autoStopOnBudget100: true,
+        }),
+      });
+      assert.equal(billingOffRes.status, 200);
       const usageRes = await fetch(`${running.url}/api/usage`, {
         headers: authHeaders,
       });
       const usage = (await usageRes.json()) as {
         budgetJpy: number | null;
+        geminiBilling: {
+          enabled: boolean;
+          reason?: string;
+          autoStopOnBudget100?: boolean;
+        };
         ioRatio: { inputPercent: number; outputPercent: number };
         trend: unknown[];
       };
+      assert.equal(usage.geminiBilling.enabled, false);
+      assert.equal(usage.geminiBilling.reason, "ダッシュボードから一時停止");
+      assert.equal(usage.geminiBilling.autoStopOnBudget100, true);
+      await fetch(`${running.url}/api/gemini/billing`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: true, autoStopOnBudget100: false }),
+      });
       assert.equal(usage.budgetJpy, 1500);
       assert.equal(usage.trend.length, 6);
       assert.equal(typeof usage.ioRatio.inputPercent, "number");
@@ -1535,6 +1559,7 @@ describe("local web dashboard", () => {
       unmuteChannel(mutedChId);
       removeWatchSubscription(watchId);
       clearUsageBudgetConfig();
+      setGeminiBillingConfig({ enabled: true, autoStopOnBudget100: false });
       externalApiBreaker.reset();
     }
   });

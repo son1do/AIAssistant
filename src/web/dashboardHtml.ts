@@ -95,6 +95,7 @@ export const DASHBOARD_HTML = `<!doctype html>
 <header>
   <h1>🤖 Discord Gemini Bot 管理ダッシュボード</h1>
   <div class="row">
+    <button id="gemini-billing-btn" onclick="toggleGeminiBillingQuick()" title="Gemini API 課金機能の ON/OFF を即切替">🟢 Gemini API: ON</button>
     <span id="live-badge" class="badge ok">🟢 自動更新 接続中...</span>
     <span id="status-line" class="muted">読み込み中...</span>
     <button id="theme-btn" onclick="toggleTheme()">☀️ ライト</button>
@@ -397,6 +398,7 @@ async function refreshAll() {
     state.logs = logs;
     state.audit = audit;
     updateSidebarBadges();
+    updateHeaderBillingButton();
     if (!selectedGuildId && community.selectedGuildId) {
       selectedGuildId = community.selectedGuildId;
     }
@@ -426,6 +428,94 @@ async function saveBudget() {
     body: JSON.stringify({ monthlyBudgetJpy: val > 0 ? val : null }),
   });
   await refreshAll();
+}
+
+function updateHeaderBillingButton() {
+  const btn = document.getElementById("gemini-billing-btn");
+  const cfg = state.overview?.geminiBilling || state.usage?.geminiBilling;
+  if (!btn || !cfg) return;
+  if (cfg.enabled) {
+    btn.className = "";
+    btn.textContent = "🟢 Gemini API: ON";
+    btn.title = "クリックして Gemini API 課金機能を停止 (OFF)";
+  } else {
+    btn.className = "danger";
+    btn.textContent = "⏸️ Gemini API: OFF";
+    btn.title = "クリックして Gemini API 課金機能を再開 (ON)";
+  }
+}
+
+async function toggleGeminiBillingQuick() {
+  const cfg = state.overview?.geminiBilling || state.usage?.geminiBilling || { enabled: true };
+  if (cfg.enabled) {
+    const reason = prompt("Gemini API（課金対象AI機能）を停止します。理由メモがあれば入力してください（省略可）:", "");
+    if (reason === null) return;
+    await api("/api/gemini/billing", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: false, reason }),
+    });
+  } else {
+    await api("/api/gemini/billing", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: true }),
+    });
+  }
+  await refreshAll();
+}
+
+async function setGeminiBillingFromCard(enabled, prefix) {
+  const reasonEl = document.getElementById(prefix + "-gemini-reason");
+  const reason = reasonEl ? reasonEl.value.trim() : "";
+  await api("/api/gemini/billing", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled, reason }),
+  });
+  await refreshAll();
+}
+
+async function toggleGeminiAutoStop(checked) {
+  await api("/api/gemini/billing", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ autoStopOnBudget100: Boolean(checked) }),
+  });
+  await refreshAll();
+}
+
+function renderGeminiBillingCard(prefix) {
+  const cfg = state.overview?.geminiBilling || state.usage?.geminiBilling || { enabled: true };
+  const budgetJpy = state.usage?.budgetJpy;
+  const statusBadge = cfg.enabled
+    ? '<span class="badge ok">🟢 有効 (ON)</span>'
+    : '<span class="badge open">⏸️ 停止中（課金防止モード）</span>';
+  const updatedText = cfg.updatedAt
+    ? new Date(cfg.updatedAt).toLocaleString("ja-JP") + (cfg.updatedBy ? " / " + esc(cfg.updatedBy) : "")
+    : "未変更（初期設定）";
+  const reasonVal = cfg.reason ? esc(cfg.reason) : "";
+  const budgetHint = budgetJpy
+    ? "（現在の月間予算: ¥" + Number(budgetJpy).toLocaleString() + "）"
+    : "（⚠️ 月間予算が未設定です。使用量タブで予算を設定してください）";
+  return (
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
+        '<h2>💳 Gemini API 課金機能コントロール</h2>' +
+        '<div>' + statusBadge + '</div>' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        '<input id="' + prefix + '-gemini-reason" value="' + reasonVal + '" placeholder="停止理由メモ（任意・例: 今月の予算節約のため）" style="flex:1;min-width:220px" />' +
+        (cfg.enabled
+          ? '<button class="danger" onclick="setGeminiBillingFromCard(false, \\'' + prefix + '\\')">⏸️ 課金機能を停止 (OFF)</button>'
+          : '<button onclick="setGeminiBillingFromCard(true, \\'' + prefix + '\\')">🟢 課金機能を再開 (ON)</button>') +
+      '</div>' +
+      '<div class="row" style="justify-content:space-between">' +
+        '<label><input type="checkbox" ' + (cfg.autoStopOnBudget100 ? "checked" : "") + ' onchange="toggleGeminiAutoStop(this.checked)" /> 🛑 月間予算 100% 到達時に自動で Gemini API を停止する（オートストップ） <span class="muted">' + budgetHint + '</span></label>' +
+        '<span class="muted">最終更新: ' + updatedText + '</span>' +
+      '</div>' +
+    '</div>'
+  );
 }
 
 async function removeMonitor(kind, id) {
@@ -1615,6 +1705,7 @@ function renderOverview() {
         '<td><code>' + esc(a.summary) + '</code></td>' +
       '</tr>').join("");
   return (
+    renderGeminiBillingCard("ov") +
     '<div class="grid">' +
       '<div class="card"><div class="muted">稼働時間</div><div class="kpi">' + Math.floor(o.uptimeSec / 60) + ' 分</div></div>' +
       '<div class="card"><div class="muted">メモリ (RSS / Heap)</div><div class="kpi">' + o.memoryMb.rss + ' / ' + o.memoryMb.heapUsed + ' MB</div></div>' +
@@ -1723,6 +1814,7 @@ function renderUsage() {
       '<div class="card"><div class="muted">💡 Flash 節約試算</div><div class="kpi">¥' + (u.flashSavings?.savedJpy ?? 0).toLocaleString() + '</div><div class="muted">全件Flashなら ¥' + (u.flashSavings?.flashEstJpy ?? 0).toLocaleString() + '</div></div>' +
     '</div>' +
     (u.budgetJpy ? '<div class="card"><div class="muted">月間予算進捗: ¥' + u.costJpy.toLocaleString() + ' / ¥' + u.budgetJpy.toLocaleString() + ' (' + u.budgetPercent + '%)</div><div class="bar-bg"><div class="bar-fill ' + budgetClass + '" style="width:' + pct + '%"></div></div></div>' : '') +
+    renderGeminiBillingCard("us") +
     '<div class="card"><div class="row" style="justify-content:space-between"><h2>🗓️ 日別コストカレンダー（' + esc(u.monthKey) + ' ヒートマップ）</h2>' + hmLegend + '</div><div class="cal-grid">' + hmHeads + hmEmptyCells + hmCells + '</div></div>' +
     '<div class="card"><h3>⚖️ 入力 / 出力トークン比率</h3><div class="muted">入力 ' + inPct + '% (' + u.total.promptTokens.toLocaleString() + ') / 出力 ' + outPct + '% (' + u.total.candidatesTokens.toLocaleString() + ')</div><div class="split-bar"><div class="split-in" style="width:' + inPct + '%"></div><div class="split-out" style="width:' + outPct + '%"></div></div></div>' +
     '<div class="card"><h2>🩺 API 健全性レポート</h2>' + healthHtml + '</div>' +
@@ -2787,7 +2879,7 @@ refreshAll();
 let sseConnected = false;
 let pendingRefreshAfterEdit = false;
 
-const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "mem-search", "mem-edit-text", "mem-copy-ch", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "audit-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "bd-uid", "bd-name", "bd-m", "bd-d", "cd-title", "cd-date", "cd-hour", "rem-msg", "rem-at", "dig-time", "dig-topic", "sched-edit-at", "sched-edit-content", "sched-edit-title", "sched-edit-desc", "rp-title", "rp-desc", "rp-label", "tvc-lobby", "tvc-tpl", "tvc-limit", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-model-a", "pg-model-b", "pg-tpl-name", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
+const EDIT_INPUT_IDS = new Set(["budget-input", "ov-gemini-reason", "us-gemini-reason", "mem-ch", "mem-text", "mem-search", "mem-edit-text", "mem-copy-ch", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "audit-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "bd-uid", "bd-name", "bd-m", "bd-d", "cd-title", "cd-date", "cd-hour", "rem-msg", "rem-at", "dig-time", "dig-topic", "sched-edit-at", "sched-edit-content", "sched-edit-title", "sched-edit-desc", "rp-title", "rp-desc", "rp-label", "tvc-lobby", "tvc-tpl", "tvc-limit", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-model-a", "pg-model-b", "pg-tpl-name", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
 
 function isEditingInput(el) {
   if (!el || !el.id) return false;
@@ -2836,6 +2928,7 @@ function connectEvents() {
       if (data.level === "ERROR") state.logs.errorCount = (state.logs.errorCount || 0) + 1;
       else if (data.level === "WARN") state.logs.warnCount = (state.logs.warnCount || 0) + 1;
       updateSidebarBadges();
+    updateHeaderBillingButton();
       const matchLevel =
         logLevel === "ALL" ||
         (logLevel === "ERROR" && data.level === "ERROR") ||

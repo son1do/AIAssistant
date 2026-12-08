@@ -92,6 +92,7 @@ import {
   getGuildUserXp,
   getMonthlyUsage,
   getMutedChannels,
+  getGeminiBillingConfig,
   getUsageBudgetConfig,
   muteChannel,
   PERSONA_PRESETS,
@@ -146,6 +147,7 @@ import {
   setGuildTicketConfig,
   setGuildUserXp,
   setGuildWelcomeConfig,
+  setGeminiBillingConfig,
   setUsageBudgetConfig,
   unmuteChannel,
   updateChannelMemory,
@@ -501,6 +503,7 @@ function buildUsageResponse(monthParam?: string | null) {
       budget && budget.monthlyBudgetJpy > 0
         ? Math.round((costJpy / budget.monthlyBudgetJpy) * 100)
         : null,
+    geminiBilling: getGeminiBillingConfig(),
     models,
     heavyFeatures,
     hourBuckets,
@@ -1251,6 +1254,9 @@ function describeDashboardAuditAction(
   if (pathname === "/api/usage/budget") {
     return { category: "コスト", label: "月間予算設定変更" };
   }
+  if (pathname === "/api/gemini/billing") {
+    return { category: "コスト", label: "Gemini API 課金機能切替・自動停止設定" };
+  }
   if (pathname.startsWith("/api/ai/playground")) {
     return { category: "AI試運転", label: pathname.endsWith("/compare") ? "AI プレイグラウンド A/B 比較" : "AI プレイグラウンド実行" };
   }
@@ -1696,6 +1702,7 @@ export function createDashboardServer(
           pid: process.pid,
           nodeVersion: process.version,
           uptimeSec: Math.floor(process.uptime()),
+          geminiBilling: getGeminiBillingConfig(),
           memoryMb: {
             rss: Number((mem.rss / 1024 / 1024).toFixed(1)),
             heapUsed: Number((mem.heapUsed / 1024 / 1024).toFixed(1)),
@@ -1753,6 +1760,36 @@ export function createDashboardServer(
         }
         const saved = setUsageBudgetConfig(Math.round(body.monthlyBudgetJpy));
         sendJson(res, 200, { ok: true, budgetJpy: saved.monthlyBudgetJpy });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/gemini/billing") {
+        const body = (await readJsonBody(req)) as {
+          enabled?: boolean;
+          reason?: string | null;
+          autoStopOnBudget100?: boolean;
+        };
+        const current = getGeminiBillingConfig();
+        const nextEnabled =
+          typeof body.enabled === "boolean" ? body.enabled : current.enabled;
+        const nextReason =
+          body.reason !== undefined
+            ? (body.reason?.trim().slice(0, 120) || undefined)
+            : nextEnabled
+              ? undefined
+              : current.reason;
+        const nextAutoStop =
+          typeof body.autoStopOnBudget100 === "boolean"
+            ? body.autoStopOnBudget100
+            : current.autoStopOnBudget100;
+        const saved = setGeminiBillingConfig({
+          enabled: nextEnabled,
+          reason: nextEnabled ? undefined : nextReason,
+          autoStopOnBudget100: nextAutoStop,
+          updatedAt: Date.now(),
+          updatedBy: "Dashboard",
+        });
+        sendJson(res, 200, { ok: true, geminiBilling: saved });
         return;
       }
 

@@ -253,6 +253,8 @@ const verifyPanelDraft = {
   challenge: false,
 };
 let gifCacheBust = Date.now();
+let sugStatusFilter = "all";
+let sugSortOrder = "newest";
 let playgroundRunning = false;
 let playgroundMode = "single";
 let playgroundResult = null;
@@ -3328,29 +3330,150 @@ function renderGuildAdmin() {
         '<button onclick="matrixPendingEnable=null;render()">キャンセル</button>' +
       '</div>';
   }
-  const sugRows = g.suggestions.length === 0
-    ? '<tr><td colspan="4" class="muted">意見箱の投稿はありません</td></tr>'
-    : g.suggestions.slice(0, 30).map((s) => '<tr>' +
-        '<td style="white-space:nowrap">#' + s.number + '<div class="muted">' + esc(s.guildName) + '</div></td>' +
-        '<td>' + esc(s.content) +
-          '<div class="muted">' + esc(s.authorName) + ' / 👍' + s.upvotes + ' 👎' + s.downvotes + '</div>' +
-          (s.reviewNote ? '<div style="margin-top:4px;font-size:0.8rem">💬 <strong>管理コメント:</strong> ' + esc(s.reviewNote) + '</div>' : '') +
-        '</td>' +
-        '<td><span class="badge ok">' + esc(s.status) + '</span></td>' +
-        '<td>' +
-          '<div class="row" style="margin-bottom:6px">' +
-            '<select id="sug-st-' + esc(s.id) + '">' +
-              '<option value="open"' + (s.status === "open" ? " selected" : "") + '>💡 受付中</option>' +
-              '<option value="reviewing"' + (s.status === "reviewing" ? " selected" : "") + '>🔎 検討中</option>' +
-              '<option value="accepted"' + (s.status === "accepted" ? " selected" : "") + '>✅ 採用</option>' +
-              '<option value="declined"' + (s.status === "declined" ? " selected" : "") + '>❌ 見送り</option>' +
-            '</select>' +
-            '<label style="font-size:0.78rem"><input id="sug-notify-' + esc(s.id) + '" type="checkbox" checked /> Discord通知</label>' +
-            '<button onclick="submitSuggestionReview(\\'' + esc(s.id) + '\\')">💾 反映</button>' +
-          '</div>' +
-          '<input id="sug-note-' + esc(s.id) + '" value="' + esc(s.reviewNote || "") + '" placeholder="採用・見送り理由や返信コメント（任意）" style="width:100%;min-width:220px" />' +
-        '</td>' +
-      '</tr>').join("");
+  const sugStatusMeta = {
+    open: { label: "💡 受付中", badge: "ok", color: "#5865f2" },
+    reviewing: { label: "🔎 検討中", badge: "warn", color: "#f59e0b" },
+    accepted: { label: "✅ 採用", badge: "ok", color: "#22c55e" },
+    declined: { label: "❌ 見送り", badge: "open", color: "#ef4444" },
+  };
+  const sugStats = g.suggestionStats || {
+    total: g.suggestions.length,
+    openCount: g.suggestions.filter((s) => s.status === "open").length,
+    reviewingCount: g.suggestions.filter((s) => s.status === "reviewing").length,
+    pendingCount: g.suggestions.filter((s) => s.status === "open" || s.status === "reviewing").length,
+    acceptedCount: g.suggestions.filter((s) => s.status === "accepted").length,
+    declinedCount: g.suggestions.filter((s) => s.status === "declined").length,
+    decidedCount: g.suggestions.filter((s) => s.status === "accepted" || s.status === "declined").length,
+    acceptanceRate: null,
+    overallAcceptanceRate: 0,
+    totalUpvotes: g.suggestions.reduce((sum, s) => sum + (s.upvotes || 0), 0),
+    totalDownvotes: g.suggestions.reduce((sum, s) => sum + (s.downvotes || 0), 0),
+    topRated: [],
+  };
+  const sugAccRatePct = sugStats.acceptanceRate != null ? sugStats.acceptanceRate : 0;
+  const sugDistSegments = [
+    { key: "open", label: "💡 受付中", count: sugStats.openCount, color: "#5865f2" },
+    { key: "reviewing", label: "🔎 検討中", count: sugStats.reviewingCount, color: "#f59e0b" },
+    { key: "accepted", label: "✅ 採用", count: sugStats.acceptedCount, color: "#22c55e" },
+    { key: "declined", label: "❌ 見送り", count: sugStats.declinedCount, color: "#ef4444" },
+  ];
+  const sugDistBarHtml = sugStats.total === 0
+    ? ""
+    : '<div style="margin:12px 0">' +
+        '<div style="display:flex;height:12px;border-radius:999px;overflow:hidden;background:var(--bg);border:1px solid var(--border)">' +
+          sugDistSegments.map((seg) => {
+            const pct = sugStats.total > 0 ? Math.round((seg.count / sugStats.total) * 1000) / 10 : 0;
+            return seg.count > 0
+              ? '<div title="' + esc(seg.label) + ': ' + seg.count + '件 (' + pct + '%)" style="width:' + pct + '%;background:' + seg.color + '"></div>'
+              : "";
+          }).join("") +
+        '</div>' +
+        '<div class="row" style="margin-top:6px;gap:12px;font-size:0.8rem">' +
+          sugDistSegments.map((seg) => {
+            const pct = sugStats.total > 0 ? Math.round((seg.count / sugStats.total) * 1000) / 10 : 0;
+            return '<span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:' + seg.color + ';margin-right:4px"></span>' + esc(seg.label) + ': <strong>' + seg.count + '</strong> (' + pct + '%)</span>';
+          }).join("") +
+        '</div>' +
+      '</div>';
+  const sugTopMaxScore = Math.max(1, ...(sugStats.topRated || []).map((t) => Math.max(0, t.score)));
+  const sugTopHtml = !sugStats.topRated || sugStats.topRated.length === 0
+    ? '<div class="muted" style="font-size:0.85rem;margin-bottom:12px">高評価ランキングの対象投稿はまだありません</div>'
+    : '<div style="margin:12px 0 14px;padding:12px;border:1px solid var(--border);border-radius:8px;background:var(--bg)">' +
+        '<div style="font-weight:700;margin-bottom:8px;font-size:0.92rem">🏆 高評価 Top 5</div>' +
+        '<div style="display:flex;flex-direction:column;gap:8px">' +
+          sugStats.topRated.map((t, idx) => {
+            const meta = sugStatusMeta[t.status] || { label: t.status, badge: "ok", color: "#5865f2" };
+            const barPct = t.score > 0 ? Math.max(8, Math.min(100, Math.round((t.score / sugTopMaxScore) * 100))) : 0;
+            const scoreLabel = (t.score > 0 ? "+" : "") + t.score;
+            return '<div style="display:grid;grid-template-columns:36px 1fr 140px;gap:10px;align-items:center">' +
+              '<div style="font-weight:700;text-align:center;font-size:0.95rem">' + (idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : "#" + (idx + 1)) + '</div>' +
+              '<div style="min-width:0">' +
+                '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
+                  '<span class="muted" style="font-size:0.78rem">#' + t.number + ' (' + esc(t.guildName) + ')</span>' +
+                  '<span class="badge ' + meta.badge + '" style="font-size:0.72rem">' + esc(meta.label) + '</span>' +
+                '</div>' +
+                '<div style="font-size:0.86rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="' + esc(t.content) + '">' + esc(t.content) + '</div>' +
+              '</div>' +
+              '<div>' +
+                '<div style="display:flex;justify-content:space-between;font-size:0.78rem;margin-bottom:3px">' +
+                  '<span>👍' + t.upvotes + ' 👎' + t.downvotes + '</span>' +
+                  '<strong>' + scoreLabel + '</strong>' +
+                '</div>' +
+                '<div class="bar-bg"><div class="bar-fill" style="width:' + barPct + '%;background:' + (t.score > 0 ? "var(--accent)" : "#ef4444") + '"></div></div>' +
+              '</div>' +
+            '</div>';
+          }).join("") +
+        '</div>' +
+      '</div>';
+  const sugSummaryHtml =
+    '<div class="grid" style="margin-bottom:8px">' +
+      '<div class="card" style="margin:0;padding:12px"><div class="kpi-label">総投稿数</div><div class="kpi">' + sugStats.total + '</div><div class="muted" style="font-size:0.78rem">👍 ' + sugStats.totalUpvotes + ' / 👎 ' + sugStats.totalDownvotes + '</div></div>' +
+      '<div class="card" style="margin:0;padding:12px"><div class="kpi-label">対応待ち</div><div class="kpi" style="color:' + (sugStats.pendingCount > 0 ? "#f59e0b" : "inherit") + '">' + sugStats.pendingCount + '</div><div class="muted" style="font-size:0.78rem">受付中 ' + sugStats.openCount + ' / 検討中 ' + sugStats.reviewingCount + '</div></div>' +
+      '<div class="card" style="margin:0;padding:12px"><div class="kpi-label">採用率（判定済み）</div><div class="kpi" style="color:#22c55e">' + (sugStats.acceptanceRate != null ? sugStats.acceptanceRate + "%" : "-") + '</div><div class="bar-bg" style="margin-top:4px"><div class="bar-fill" style="width:' + sugAccRatePct + '%;background:#22c55e"></div></div><div class="muted" style="font-size:0.76rem;margin-top:3px">判定済み ' + sugStats.decidedCount + '件中 ' + sugStats.acceptedCount + '件採用</div></div>' +
+      '<div class="card" style="margin:0;padding:12px"><div class="kpi-label">採用 / 見送り</div><div class="kpi" style="font-size:1.35rem">✅ ' + sugStats.acceptedCount + ' / ❌ ' + sugStats.declinedCount + '</div><div class="muted" style="font-size:0.78rem">全体採用率 ' + sugStats.overallAcceptanceRate + '%</div></div>' +
+    '</div>' +
+    sugDistBarHtml +
+    sugTopHtml;
+  const filteredSuggestions = g.suggestions
+    .filter((s) => {
+      if (sugStatusFilter === "pending") return s.status === "open" || s.status === "reviewing";
+      if (sugStatusFilter !== "all") return s.status === sugStatusFilter;
+      return true;
+    })
+    .slice()
+    .sort((a, b) => {
+      if (sugSortOrder === "score") {
+        const sa = (a.upvotes || 0) - (a.downvotes || 0);
+        const sb = (b.upvotes || 0) - (b.downvotes || 0);
+        if (sb !== sa) return sb - sa;
+        if ((b.upvotes || 0) !== (a.upvotes || 0)) return (b.upvotes || 0) - (a.upvotes || 0);
+      }
+      return b.createdAt - a.createdAt;
+    });
+  const sugFilterBarHtml =
+    '<div class="row" style="margin-bottom:8px;justify-content:space-between;align-items:center">' +
+      '<div class="row" style="gap:6px">' +
+        [
+          { key: "all", label: "すべて (" + sugStats.total + ")" },
+          { key: "pending", label: "⏳ 対応待ち (" + sugStats.pendingCount + ")" },
+          { key: "open", label: "💡 受付中 (" + sugStats.openCount + ")" },
+          { key: "reviewing", label: "🔎 検討中 (" + sugStats.reviewingCount + ")" },
+          { key: "accepted", label: "✅ 採用 (" + sugStats.acceptedCount + ")" },
+          { key: "declined", label: "❌ 見送り (" + sugStats.declinedCount + ")" },
+        ].map((f) => '<button type="button" class="' + (sugStatusFilter === f.key ? "active" : "") + '" onclick="sugStatusFilter=\\'' + f.key + '\\';render()">' + esc(f.label) + '</button>').join("") +
+      '</div>' +
+      '<select onchange="sugSortOrder=this.value;render()">' +
+        '<option value="newest"' + (sugSortOrder === "newest" ? " selected" : "") + '>並び替え: 新着順</option>' +
+        '<option value="score"' + (sugSortOrder === "score" ? " selected" : "") + '>並び替え: 高評価順</option>' +
+      '</select>' +
+    '</div>';
+  const sugRows = filteredSuggestions.length === 0
+    ? '<tr><td colspan="4" class="muted">' + (g.suggestions.length === 0 ? "意見箱の投稿はありません" : "該当するステータスの投稿はありません") + '</td></tr>'
+    : filteredSuggestions.slice(0, 30).map((s) => {
+        const meta = sugStatusMeta[s.status] || { label: s.status, badge: "ok" };
+        const score = (s.upvotes || 0) - (s.downvotes || 0);
+        return '<tr>' +
+          '<td style="white-space:nowrap">#' + s.number + '<div class="muted">' + esc(s.guildName) + '</div></td>' +
+          '<td>' + esc(s.content) +
+            '<div class="muted">' + esc(s.authorName) + ' / 👍' + s.upvotes + ' 👎' + s.downvotes + ' (スコア ' + (score > 0 ? "+" : "") + score + ')</div>' +
+            (s.reviewNote ? '<div style="margin-top:4px;font-size:0.8rem">💬 <strong>管理コメント:</strong> ' + esc(s.reviewNote) + '</div>' : '') +
+          '</td>' +
+          '<td><span class="badge ' + meta.badge + '">' + esc(meta.label) + '</span></td>' +
+          '<td>' +
+            '<div class="row" style="margin-bottom:6px">' +
+              '<select id="sug-st-' + esc(s.id) + '">' +
+                '<option value="open"' + (s.status === "open" ? " selected" : "") + '>💡 受付中</option>' +
+                '<option value="reviewing"' + (s.status === "reviewing" ? " selected" : "") + '>🔎 検討中</option>' +
+                '<option value="accepted"' + (s.status === "accepted" ? " selected" : "") + '>✅ 採用</option>' +
+                '<option value="declined"' + (s.status === "declined" ? " selected" : "") + '>❌ 見送り</option>' +
+              '</select>' +
+              '<label style="font-size:0.78rem"><input id="sug-notify-' + esc(s.id) + '" type="checkbox" checked /> Discord通知</label>' +
+              '<button onclick="submitSuggestionReview(\\'' + esc(s.id) + '\\')">💾 反映</button>' +
+            '</div>' +
+            '<input id="sug-note-' + esc(s.id) + '" value="' + esc(s.reviewNote || "") + '" placeholder="採用・見送り理由や返信コメント（任意）" style="width:100%;min-width:220px" />' +
+          '</td>' +
+        '</tr>';
+      }).join("");
   const qRows = g.quotes.length === 0
     ? '<tr><td colspan="4" class="muted">名言クリップはありません</td></tr>'
     : g.quotes.slice(0, 30).map((q) => '<tr><td>' + esc(q.authorName) + '<div class="muted">' + esc(q.guildName) + '</div></td><td>' + esc(q.content) + '</td><td>⭐' + q.stars + '</td><td><button class="danger" onclick="removeQuote(\\'' + esc(q.scopeId) + '\\',\\'' + esc(q.id) + '\\')">削除</button></td></tr>').join("");
@@ -3639,7 +3762,7 @@ function renderGuildAdmin() {
       '</div>' +
       vpPreviewHtml +
     '</div>' +
-    '<div class="card"><h2>📮 意見箱 (/suggest)</h2><table><thead><tr><th>No.</th><th>内容</th><th>状態</th><th>ステータス変更</th></tr></thead><tbody>' + sugRows + '</tbody></table></div>' +
+    '<div class="card"><h2>📮 意見箱 (/suggest) 集計＆管理</h2>' + sugSummaryHtml + sugFilterBarHtml + '<table><thead><tr><th>No.</th><th>内容</th><th>状態</th><th>ステータス変更</th></tr></thead><tbody>' + sugRows + '</tbody></table></div>' +
     '<div class="card"><h2>⭐ 名言集 (/quote)</h2><table><thead><tr><th>発言者</th><th>本文</th><th>星</th><th>操作</th></tr></thead><tbody>' + qRows + '</tbody></table></div>' +
     '<div class="card"><h2>📅 イベント登録＆管理 (' + g.events.length + '件)</h2>' +
       '<div class="row" style="margin-bottom:8px">' +

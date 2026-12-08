@@ -1452,6 +1452,111 @@ function buildGamesResponse(guildNames: Record<string, string>) {
   };
 }
 
+export interface DashboardSuggestionSummaryItem {
+  id: string;
+  guildId: string;
+  guildName: string;
+  number: number;
+  content: string;
+  authorName: string;
+  status: GuildSuggestStatus;
+  upvotes: number;
+  downvotes: number;
+  score: number;
+  createdAt: number;
+}
+
+export interface DashboardSuggestionStats {
+  total: number;
+  openCount: number;
+  reviewingCount: number;
+  pendingCount: number;
+  acceptedCount: number;
+  declinedCount: number;
+  decidedCount: number;
+  acceptanceRate: number | null;
+  overallAcceptanceRate: number;
+  totalUpvotes: number;
+  totalDownvotes: number;
+  topRated: Array<{
+    id: string;
+    guildId: string;
+    guildName: string;
+    number: number;
+    content: string;
+    authorName: string;
+    status: GuildSuggestStatus;
+    upvotes: number;
+    downvotes: number;
+    score: number;
+    createdAt: number;
+  }>;
+}
+
+export function buildSuggestionStats(
+  suggestions: DashboardSuggestionSummaryItem[],
+): DashboardSuggestionStats {
+  let openCount = 0;
+  let reviewingCount = 0;
+  let acceptedCount = 0;
+  let declinedCount = 0;
+  let totalUpvotes = 0;
+  let totalDownvotes = 0;
+
+  for (const s of suggestions) {
+    if (s.status === "open") openCount += 1;
+    else if (s.status === "reviewing") reviewingCount += 1;
+    else if (s.status === "accepted") acceptedCount += 1;
+    else if (s.status === "declined") declinedCount += 1;
+    totalUpvotes += s.upvotes;
+    totalDownvotes += s.downvotes;
+  }
+
+  const total = suggestions.length;
+  const pendingCount = openCount + reviewingCount;
+  const decidedCount = acceptedCount + declinedCount;
+  const acceptanceRate =
+    decidedCount > 0 ? Math.round((acceptedCount / decidedCount) * 1000) / 10 : null;
+  const overallAcceptanceRate =
+    total > 0 ? Math.round((acceptedCount / total) * 1000) / 10 : 0;
+
+  const topRated = [...suggestions]
+    .sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      if (b.upvotes !== a.upvotes) return b.upvotes - a.upvotes;
+      return b.createdAt - a.createdAt;
+    })
+    .slice(0, 5)
+    .map((s) => ({
+      id: s.id,
+      guildId: s.guildId,
+      guildName: s.guildName,
+      number: s.number,
+      content: s.content,
+      authorName: s.authorName,
+      status: s.status,
+      upvotes: s.upvotes,
+      downvotes: s.downvotes,
+      score: s.score,
+      createdAt: s.createdAt,
+    }));
+
+  return {
+    total,
+    openCount,
+    reviewingCount,
+    pendingCount,
+    acceptedCount,
+    declinedCount,
+    decidedCount,
+    acceptanceRate,
+    overallAcceptanceRate,
+    totalUpvotes,
+    totalDownvotes,
+    topRated,
+  };
+}
+
 function buildGuildAdminResponse(guildNames: Record<string, string>) {
   const chat = getDashboardChatSettingsSnapshot();
   const mod = getDashboardModerationSnapshot();
@@ -1504,8 +1609,11 @@ function buildGuildAdminResponse(guildNames: Record<string, string>) {
       reviewedBy: s.reviewedBy ?? null,
       upvotes: s.upvotes.length,
       downvotes: s.downvotes.length,
+      score: s.upvotes.length - s.downvotes.length,
       createdAt: s.createdAt,
     }));
+
+  const suggestionStats = buildSuggestionStats(suggestions);
 
   const quotes = Object.entries(posts.quotes)
     .flatMap(([scopeId, list]) =>
@@ -1626,6 +1734,7 @@ function buildGuildAdminResponse(guildNames: Record<string, string>) {
   return {
     guilds,
     suggestions,
+    suggestionStats,
     quotes,
     events,
     birthdays,

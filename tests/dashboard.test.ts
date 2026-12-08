@@ -36,7 +36,7 @@ import {
   upsertGuildQuote,
   upsertGuildSuggestion,
 } from "../src/state.js";
-import { startDashboardServer } from "../src/web/dashboard.js";
+import { buildSuggestionStats, startDashboardServer } from "../src/web/dashboard.js";
 import { DASHBOARD_HTML } from "../src/web/dashboardHtml.js";
 
 describe("local web dashboard", () => {
@@ -921,8 +921,10 @@ describe("local web dashboard", () => {
         ),
       );
 
-      // 12) サーバー管理・意見箱ステータス更新・名言削除
+      // 12) サーバー管理・意見箱ステータス更新・集計・名言削除
       const sugId = `sug-dash-${Date.now()}`;
+      const sugId2 = `sug-dash-2-${Date.now()}`;
+      const sugId3 = `sug-dash-3-${Date.now()}`;
       upsertGuildSuggestion({
         id: sugId,
         guildId,
@@ -935,9 +937,41 @@ describe("local web dashboard", () => {
         authorName: "Alice",
         anonymous: false,
         status: "open",
-        upvotes: [],
+        upvotes: ["u1", "u2", "u3"],
         downvotes: [],
         createdAt: Date.now(),
+      });
+      upsertGuildSuggestion({
+        id: sugId2,
+        guildId,
+        channelId: "ch-sug",
+        messageId: "msg-sug-2",
+        number: 2,
+        title: "検討中の要望",
+        body: "投票多め",
+        authorId: "u2",
+        authorName: "Bob",
+        anonymous: false,
+        status: "reviewing",
+        upvotes: ["u1", "u2", "u3", "u4", "u5"],
+        downvotes: ["u6"],
+        createdAt: Date.now() - 1000,
+      });
+      upsertGuildSuggestion({
+        id: sugId3,
+        guildId,
+        channelId: "ch-sug",
+        messageId: "msg-sug-3",
+        number: 3,
+        title: "見送り要望",
+        body: "今回は見送り",
+        authorId: "u3",
+        authorName: "Carol",
+        anonymous: false,
+        status: "declined",
+        upvotes: ["u1"],
+        downvotes: ["u2", "u3"],
+        createdAt: Date.now() - 2000,
       });
       const quoteEntry = upsertGuildQuote(guildId, {
         id: `q-dash-${Date.now()}`,
@@ -954,10 +988,25 @@ describe("local web dashboard", () => {
         headers: authHeaders,
       });
       const gaData = (await gaRes.json()) as {
-        suggestions: Array<{ id: string }>;
+        suggestions: Array<{ id: string; score: number }>;
+        suggestionStats: {
+          total: number;
+          openCount: number;
+          reviewingCount: number;
+          pendingCount: number;
+          acceptedCount: number;
+          declinedCount: number;
+          decidedCount: number;
+          acceptanceRate: number | null;
+          topRated: Array<{ id: string; score: number }>;
+        };
         quotes: Array<{ id: string }>;
       };
       assert.ok(gaData.suggestions.some((s) => s.id === sugId));
+      assert.ok(gaData.suggestionStats.total >= 3);
+      assert.ok(gaData.suggestionStats.pendingCount >= 2);
+      assert.equal(gaData.suggestionStats.topRated[0]?.id, sugId2);
+      assert.equal(gaData.suggestionStats.topRated[0]?.score, 4);
       assert.ok(gaData.quotes.some((q) => q.id === quoteEntry.entry.id));
 
       const sugUpdRes = await fetch(
@@ -992,12 +1041,29 @@ describe("local web dashboard", () => {
         suggestionSyncCalls[0]?.reviewNote,
         "素晴らしいアイデアなので次回アップデートで採用します！",
       );
+
+      // 採用後に acceptanceRate が更新されることを確認
+      const gaAfterAccept = (await (
+        await fetch(`${running.url}/api/guild-admin`, { headers: authHeaders })
+      ).json()) as {
+        suggestionStats: {
+          acceptedCount: number;
+          declinedCount: number;
+          acceptanceRate: number | null;
+        };
+      };
+      assert.ok(gaAfterAccept.suggestionStats.acceptedCount >= 1);
+      assert.ok(gaAfterAccept.suggestionStats.declinedCount >= 1);
+      assert.notEqual(gaAfterAccept.suggestionStats.acceptanceRate, null);
+
       const delQuoteRes = await fetch(
         `${running.url}/api/quotes/${encodeURIComponent(guildId)}/${encodeURIComponent(quoteEntry.entry.id)}`,
         { method: "DELETE", headers: authHeaders },
       );
       assert.equal(delQuoteRes.status, 200);
       removeGuildSuggestion(sugId);
+      removeGuildSuggestion(sugId2);
+      removeGuildSuggestion(sugId3);
 
       // 12b) サーバー別機能 ON/OFF マトリクス一括トグル
       for (const reqBody of [
@@ -2064,6 +2130,40 @@ describe("local web dashboard", () => {
       setGeminiBillingConfig({ enabled: true, autoStopOnBudget100: false });
       externalApiBreaker.reset();
     }
+  });
+
+  it("buildSuggestionStats が採用率・対応待ち件数・高評価 Top 5 を集計できる", () => {
+    const empty = buildSuggestionStats([]);
+    assert.equal(empty.total, 0);
+    assert.equal(empty.pendingCount, 0);
+    assert.equal(empty.acceptanceRate, null);
+    assert.equal(empty.overallAcceptanceRate, 0);
+    assert.deepEqual(empty.topRated, []);
+
+    const stats = buildSuggestionStats([
+      { id: "s1", guildId: "g1", guildName: "G", number: 1, content: "A", authorName: "U1", status: "accepted", upvotes: 5, downvotes: 1, score: 4, createdAt: 100 },
+      { id: "s2", guildId: "g1", guildName: "G", number: 2, content: "B", authorName: "U2", status: "accepted", upvotes: 8, downvotes: 0, score: 8, createdAt: 200 },
+      { id: "s3", guildId: "g1", guildName: "G", number: 3, content: "C", authorName: "U3", status: "declined", upvotes: 1, downvotes: 3, score: -2, createdAt: 300 },
+      { id: "s4", guildId: "g1", guildName: "G", number: 4, content: "D", authorName: "U4", status: "open", upvotes: 6, downvotes: 2, score: 4, createdAt: 400 },
+      { id: "s5", guildId: "g1", guildName: "G", number: 5, content: "E", authorName: "U5", status: "reviewing", upvotes: 3, downvotes: 0, score: 3, createdAt: 500 },
+      { id: "s6", guildId: "g1", guildName: "G", number: 6, content: "F", authorName: "U6", status: "open", upvotes: 0, downvotes: 0, score: 0, createdAt: 600 },
+    ]);
+    assert.equal(stats.total, 6);
+    assert.equal(stats.openCount, 2);
+    assert.equal(stats.reviewingCount, 1);
+    assert.equal(stats.pendingCount, 3);
+    assert.equal(stats.acceptedCount, 2);
+    assert.equal(stats.declinedCount, 1);
+    assert.equal(stats.decidedCount, 3);
+    assert.equal(stats.acceptanceRate, 66.7);
+    assert.equal(stats.overallAcceptanceRate, 33.3);
+    assert.equal(stats.totalUpvotes, 23);
+    assert.equal(stats.totalDownvotes, 6);
+    assert.equal(stats.topRated.length, 5);
+    assert.deepEqual(
+      stats.topRated.map((t) => t.id),
+      ["s2", "s4", "s1", "s5", "s6"],
+    );
   });
 
   it("DASHBOARD_HTML 内のインライン <script> に JavaScript 構文エラーがない", () => {

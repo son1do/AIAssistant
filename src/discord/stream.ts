@@ -58,6 +58,15 @@ function formatDurationJa(totalSeconds: number): string {
 }
 
 export function formatErrorMessage(error: unknown): string {
+  if (error instanceof Error && error.name === "GeminiApiDisabledError") {
+    const reason =
+      "reason" in error && typeof (error as { reason?: unknown }).reason === "string"
+        ? (error as { reason: string }).reason.trim()
+        : "";
+    const reasonText = reason ? `（理由: ${reason}）` : "";
+    return `⏸️ 現在 Gemini API（課金が発生する AI 機能）は管理者によって停止されています${reasonText}。再開するには管理者が \`/gemini on\` を実行してください。`;
+  }
+
   if (error instanceof Error && error.name === "AbortError") {
     return "Gemini API の応答がタイムアウトしました。少し時間を置いてもう一度お試しください。";
   }

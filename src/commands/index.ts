@@ -29,6 +29,7 @@ import { digestCommand } from "./digest.js";
 import { eventCommand } from "./event.js";
 import { fortuneCommand } from "./fortune.js";
 import { gachaCommand } from "./gacha.js";
+import { geminiCommand } from "./gemini.js";
 import { helpCommand } from "./help.js";
 import { insiderCommand } from "./insider.js";
 import { introCommand } from "./intro.js";
@@ -151,6 +152,7 @@ const commandList: SlashCommand[] = [
   statsCommand,
   statusCommand,
   usageCommand,
+  geminiCommand,
   adminCommand,
   helpCommand,
 ];

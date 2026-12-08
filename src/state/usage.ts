@@ -1,6 +1,7 @@
 import { getCurrentUsageUser } from "../usageContext.js";
 import { persistState, registerStateSlice } from "./persistence.js";
 import type {
+  GeminiBillingConfig,
   UsageBucket,
   UsageBudgetConfig,
   UsageCounter,
@@ -15,6 +16,7 @@ const usageDailyStore = new Map<string, UsageBucket>();
 const usageMonthlyStore = new Map<string, UsageBucket>();
 const usageNotifyStore = new Map<string, UsageNotifyConfig>();
 let usageBudgetConfig: UsageBudgetConfig | undefined;
+let geminiBillingConfig: GeminiBillingConfig = { enabled: true };
 const MAX_DAILY_USAGE_DAYS = 90;
 const MAX_LATENCY_SAMPLES = 200;
 
@@ -395,6 +397,28 @@ export function getAllCommandUsageDaily(): Array<[string, Record<string, number>
     .map(([dateKey, counts]) => [dateKey, { ...counts }]);
 }
 
+export function getGeminiBillingConfig(): GeminiBillingConfig {
+  return { ...geminiBillingConfig };
+}
+
+export function isGeminiBillingEnabled(): boolean {
+  return geminiBillingConfig.enabled;
+}
+
+export function setGeminiBillingConfig(
+  next: GeminiBillingConfig,
+): GeminiBillingConfig {
+  const trimmedReason = next.reason?.trim() || undefined;
+  geminiBillingConfig = {
+    enabled: Boolean(next.enabled),
+    ...(trimmedReason ? { reason: trimmedReason } : {}),
+    ...(typeof next.updatedAt === "number" ? { updatedAt: next.updatedAt } : {}),
+    ...(next.updatedBy ? { updatedBy: next.updatedBy } : {}),
+  };
+  persistState();
+  return { ...geminiBillingConfig };
+}
+
 registerStateSlice({
   serialize: () => ({
     usageDaily: Object.fromEntries(usageDailyStore),
@@ -402,6 +426,7 @@ registerStateSlice({
     commandUsageDaily: Object.fromEntries(commandUsageDailyStore),
     usageNotifies: Object.fromEntries(usageNotifyStore),
     ...(usageBudgetConfig ? { usageBudget: usageBudgetConfig } : {}),
+    geminiBilling: geminiBillingConfig,
   }),
   hydrate: (parsed) => {
     const parseUsageBucket = (raw: unknown): UsageBucket | null => {
@@ -649,6 +674,27 @@ registerStateSlice({
           typeof parsed.usageBudget.alertedMonth100 === "string"
             ? parsed.usageBudget.alertedMonth100
             : undefined,
+      };
+    }
+
+    if (
+      parsed.geminiBilling &&
+      typeof parsed.geminiBilling === "object" &&
+      typeof parsed.geminiBilling.enabled === "boolean"
+    ) {
+      const trimmedReason =
+        typeof parsed.geminiBilling.reason === "string"
+          ? parsed.geminiBilling.reason.trim() || undefined
+          : undefined;
+      geminiBillingConfig = {
+        enabled: parsed.geminiBilling.enabled,
+        ...(trimmedReason ? { reason: trimmedReason } : {}),
+        ...(typeof parsed.geminiBilling.updatedAt === "number"
+          ? { updatedAt: parsed.geminiBilling.updatedAt }
+          : {}),
+        ...(typeof parsed.geminiBilling.updatedBy === "string"
+          ? { updatedBy: parsed.geminiBilling.updatedBy }
+          : {}),
       };
     }
   },

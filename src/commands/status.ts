@@ -18,6 +18,7 @@ import {
   getChannelPersona,
   getChannelThinkingLevelKey,
   getDailyUsage,
+  getGeminiBillingConfig,
   getMonthlyUsage,
   getStateStats,
 } from "../state.js";
@@ -65,6 +66,10 @@ export const statusCommand: SlashCommand = {
     const todayUsage = getDailyUsage(todayKey);
     const monthUsage = getMonthlyUsage(monthKey);
     const monthCostUsd = estimateUsageCostUsd(monthUsage);
+    const geminiBilling = getGeminiBillingConfig();
+    const geminiBillingLabel = geminiBilling.enabled
+      ? "🟢 有効"
+      : `⏸️ 停止中${geminiBilling.reason ? `（${geminiBilling.reason}）` : ""}`;
 
     const embed = new EmbedBuilder()
       .setColor(0x34a853)
@@ -88,6 +93,7 @@ export const statusCommand: SlashCommand = {
         {
           name: "🤖 このチャンネルの設定",
           value: [
+            `• **Gemini API 課金機能**: ${geminiBillingLabel}`,
             `• **モデル**: \`${model}\`（予備: ${fallbacks}）`,
             `• **キャラ**: ${persona.label}`,
             `• **思考レベル**: ${THINKING_LEVEL_LABELS[thinkingKey]}`,

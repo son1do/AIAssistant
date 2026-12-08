@@ -13,6 +13,7 @@ import {
   getChannelPersona,
   getChannelThinkingLevel,
   getChannelThinkingLevelKey,
+  getGeminiBillingConfig,
   getHistory,
   recordGeminiError,
   recordGeminiUsage,
@@ -21,6 +22,27 @@ import {
   type FortuneRank,
   type UsageErrorKind,
 } from "../state.js";
+
+export class GeminiApiDisabledError extends Error {
+  readonly reason?: string;
+
+  constructor(reason?: string) {
+    super(
+      reason
+        ? `Gemini API is currently disabled (${reason})`
+        : "Gemini API is currently disabled",
+    );
+    this.name = "GeminiApiDisabledError";
+    this.reason = reason;
+  }
+}
+
+export function assertGeminiBillingEnabled(): void {
+  const billing = getGeminiBillingConfig();
+  if (!billing.enabled) {
+    throw new GeminiApiDisabledError(billing.reason);
+  }
+}
 
 const ai = new GoogleGenAI({ apiKey: config.geminiApiKey });
 
@@ -118,6 +140,7 @@ export async function generateWithRetry(
   contents: Content[],
   options: GenerateOptions,
 ): Promise<{ text: string; usedModel: string }> {
+  assertGeminiBillingEnabled();
   const models = getCandidateModels(options.model);
   const startedAt = Date.now();
   let lastError: unknown;
@@ -200,6 +223,7 @@ export async function streamWithRetry(
   options: GenerateOptions,
   onText?: (accumulatedText: string) => void,
 ): Promise<{ text: string; usedModel: string; sources: SearchSource[] }> {
+  assertGeminiBillingEnabled();
   const models = getCandidateModels(options.model);
   const startedAt = Date.now();
   let lastError: unknown;

@@ -153,6 +153,13 @@ export interface UsageBudgetConfig {
   alertedMonth100?: string;
 }
 
+export interface GeminiBillingConfig {
+  enabled: boolean;
+  reason?: string;
+  updatedAt?: number;
+  updatedBy?: string;
+}
+
 export type FortuneRank =
   | "超大吉"
   | "大吉"
@@ -749,6 +756,7 @@ export interface PersistedState {
   commandUsageDaily?: Record<string, Record<string, number>>;
   usageNotifies?: Record<string, UsageNotifyConfig>;
   usageBudget?: UsageBudgetConfig;
+  geminiBilling?: GeminiBillingConfig;
   mutedChannels?: string[];
   adminGuardGuilds?: string[];
   dailyFortunes?: Record<string, DailyFortuneEntry>;

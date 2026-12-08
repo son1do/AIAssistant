@@ -954,11 +954,39 @@ describe("local web dashboard", () => {
       assert.equal(schedRes.status, 200);
       const schedData = (await schedRes.json()) as { scheduled: boolean; id: string };
       assert.equal(schedData.scheduled, true);
+
+      // 予約投稿の本文・Embed・時刻を編集して即時送信
+      const editSchedRes = await fetch(
+        `${running.url}/api/tasks/scheduled/${encodeURIComponent(schedData.id)}`,
+        {
+          method: "POST",
+          headers: { ...authHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            content: "編集後の本文",
+            embedTitle: "編集後タイトル",
+            embedDescription: "編集後説明",
+            sendAt: Date.now() + 120 * 60_000,
+          }),
+        },
+      );
+      assert.equal(editSchedRes.status, 200);
+
+      const sendNowRes = await fetch(
+        `${running.url}/api/tasks/scheduled/${encodeURIComponent(schedData.id)}/send-now`,
+        { method: "POST", headers: authHeaders },
+      );
+      assert.equal(sendNowRes.status, 200);
+      assert.deepEqual(announced[announced.length - 1], {
+        channelId: "ch-ann",
+        content: "編集後の本文",
+        embedTitle: "編集後タイトル",
+      });
+      // 即時送信後は予約一覧から消えているため DELETE は 404
       const delSchedRes = await fetch(
         `${running.url}/api/tasks/scheduled/${encodeURIComponent(schedData.id)}`,
         { method: "DELETE", headers: authHeaders },
       );
-      assert.equal(delSchedRes.status, 200);
+      assert.equal(delSchedRes.status, 404);
 
       const resyncRes = await fetch(`${running.url}/api/ops/resync-commands`, {
         method: "POST",

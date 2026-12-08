@@ -140,6 +140,7 @@ let cmdQuery = "";
 let monitorCreateKind = "watch";
 let watchCreatePlatform = "youtube";
 let editingWatchId = "";
+let editingSchedId = "";
 let matrixOnlyIncomplete = false;
 let matrixPendingEnable = null;
 let gifCacheBust = Date.now();
@@ -416,6 +417,49 @@ async function saveDigestDirect() {
     await refreshAll();
   } catch (err) {
     alert("ダイジェスト登録エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+function toLocalDateTimeInput(ts) {
+  if (!ts) return "";
+  const d = new Date(ts);
+  const pad = (n) => String(n).padStart(2, "0");
+  return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + "T" + pad(d.getHours()) + ":" + pad(d.getMinutes());
+}
+
+async function saveScheduledEdit(id) {
+  const sendAtRaw = document.getElementById("sched-edit-at")?.value?.trim() || "";
+  const content = document.getElementById("sched-edit-content")?.value || "";
+  const embedTitle = document.getElementById("sched-edit-title")?.value;
+  const embedDescription = document.getElementById("sched-edit-desc")?.value;
+  const payload = { content };
+  if (sendAtRaw) payload.sendAt = new Date(sendAtRaw).toISOString();
+  if (embedTitle !== undefined) payload.embedTitle = embedTitle;
+  if (embedDescription !== undefined) payload.embedDescription = embedDescription;
+  try {
+    await api("/api/tasks/scheduled/" + encodeURIComponent(id), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    editingSchedId = "";
+    await refreshAll();
+  } catch (err) {
+    alert("予約投稿の更新エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function sendScheduledNow(id) {
+  if (!confirm("この予約投稿を今すぐ Discord へ繰り上げ送信しますか？")) return;
+  try {
+    await api("/api/tasks/scheduled/" + encodeURIComponent(id) + "/send-now", {
+      method: "POST",
+    });
+    if (editingSchedId === id) editingSchedId = "";
+    alert("予約投稿を即時送信しました！");
+    await refreshAll();
+  } catch (err) {
+    alert("即時送信エラー: " + (err instanceof Error ? err.message : String(err)));
   }
 }
 
@@ -1642,7 +1686,39 @@ function renderTasks() {
   const schedList = t.scheduledAnnouncements || [];
   const schedRows = schedList.length === 0
     ? '<tr><td colspan="4" class="muted">予約投稿はありません</td></tr>'
-    : schedList.map((s) => '<tr><td>' + esc(s.title ? "[" + s.title + "] " : "") + esc(s.content.slice(0, 80)) + '</td><td class="muted">' + new Date(s.sendAt).toLocaleString() + '</td><td class="muted">' + esc(getChannelLabel(s.channelId)) + '</td><td><button class="danger" onclick="removeTask(\\'scheduled\\',\\'' + esc(s.id) + '\\')">取消</button></td></tr>').join("");
+    : schedList.map((s) => {
+        const mainRow =
+          '<tr>' +
+            '<td>' + esc(s.title ? "[" + s.title + "] " : "") + esc(s.content.slice(0, 80)) + '</td>' +
+            '<td class="muted">' + new Date(s.sendAt).toLocaleString() + '</td>' +
+            '<td class="muted">' + esc(getChannelLabel(s.channelId)) + '</td>' +
+            '<td><div class="row">' +
+              '<button class="' + (editingSchedId === s.id ? "active" : "") + '" onclick="editingSchedId=editingSchedId===\\'' + esc(s.id) + '\\'?\\'\\':\\'' + esc(s.id) + '\\';render()">✏️ 編集</button>' +
+              '<button onclick="sendScheduledNow(\\'' + esc(s.id) + '\\')">🚀 今すぐ送信</button>' +
+              '<button class="danger" onclick="removeTask(\\'scheduled\\',\\'' + esc(s.id) + '\\')">取消</button>' +
+            '</div></td>' +
+          '</tr>';
+        if (editingSchedId === s.id) {
+          const editRow =
+            '<tr style="background:var(--card2)"><td colspan="4">' +
+              '<div class="row" style="margin-bottom:6px">' +
+                '<span class="muted">送信予定:</span>' +
+                '<input id="sched-edit-at" type="datetime-local" value="' + esc(toLocalDateTimeInput(s.sendAt)) + '" />' +
+                (s.hasEmbed ? '<span class="muted">Embedタイトル:</span><input id="sched-edit-title" value="' + esc(s.embedTitle || "") + '" style="min-width:180px" />' : '') +
+              '</div>' +
+              '<div class="row" style="margin-bottom:6px">' +
+                '<textarea id="sched-edit-content" rows="2" style="flex:1;min-width:240px" placeholder="通常本文">' + esc(s.rawContent || "") + '</textarea>' +
+                (s.hasEmbed ? '<textarea id="sched-edit-desc" rows="2" style="flex:1;min-width:240px" placeholder="Embed 説明文">' + esc(s.embedDescription || "") + '</textarea>' : '') +
+              '</div>' +
+              '<div class="row">' +
+                '<button onclick="saveScheduledEdit(\\'' + esc(s.id) + '\\')">💾 変更を保存</button>' +
+                '<button onclick="editingSchedId=\\'\\';render()">閉じる</button>' +
+              '</div>' +
+            '</td></tr>';
+          return mainRow + editRow;
+        }
+        return mainRow;
+      }).join("");
 
   return (
     '<div class="card"><h2>📢 予約投稿 (' + schedList.length + '件)</h2><table><thead><tr><th>内容</th><th>送信予定</th><th>チャンネル</th><th>操作</th></tr></thead><tbody>' + schedRows + '</tbody></table></div>' +
@@ -2121,7 +2197,7 @@ refreshAll();
 let sseConnected = false;
 let pendingRefreshAfterEdit = false;
 
-const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "bd-uid", "bd-name", "bd-m", "bd-d", "cd-title", "cd-date", "cd-hour", "rem-msg", "rem-at", "dig-time", "dig-topic", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
+const EDIT_INPUT_IDS = new Set(["budget-input", "mem-ch", "mem-text", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "bd-uid", "bd-name", "bd-m", "bd-d", "cd-title", "cd-date", "cd-hour", "rem-msg", "rem-at", "dig-time", "dig-topic", "sched-edit-at", "sched-edit-content", "sched-edit-title", "sched-edit-desc", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
 
 function isEditingInput(el) {
   if (!el || !el.id) return false;

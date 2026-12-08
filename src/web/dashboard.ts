@@ -779,6 +779,10 @@ function buildTasksResponse() {
       sendAt: s.sendAt,
       title: s.embed?.title || null,
       content: s.content || s.embed?.description || "",
+      rawContent: s.content || "",
+      embedTitle: s.embed?.title || "",
+      embedDescription: s.embed?.description || "",
+      hasEmbed: Boolean(s.embed),
     })),
     mutedChannels: getMutedChannels(),
   };
@@ -1996,6 +2000,107 @@ export function createDashboardServer(
           topic: topic.slice(0, 200),
         });
         sendJson(res, 200, { ok: true, channelId, time, topic: topic.slice(0, 200) });
+        return;
+      }
+
+      if (
+        method === "POST" &&
+        url.pathname.startsWith("/api/tasks/scheduled/") &&
+        url.pathname.endsWith("/send-now")
+      ) {
+        if (!options.onSendAnnouncement) {
+          sendJson(res, 501, { error: "Announcement sender not configured" });
+          return;
+        }
+        const id = decodeURIComponent(
+          url.pathname.slice(
+            "/api/tasks/scheduled/".length,
+            -"/send-now".length,
+          ),
+        );
+        const existing = getAllScheduledAnnouncements().find((s) => s.id === id);
+        if (!existing) {
+          sendJson(res, 404, { error: "Scheduled announcement not found" });
+          return;
+        }
+        await options.onSendAnnouncement({
+          channelId: existing.channelId,
+          content: existing.content,
+          embed: existing.embed,
+        });
+        removeScheduledAnnouncement(id);
+        sendJson(res, 200, { ok: true, id, sent: true });
+        return;
+      }
+
+      if (
+        method === "POST" &&
+        url.pathname.startsWith("/api/tasks/scheduled/")
+      ) {
+        const id = decodeURIComponent(
+          url.pathname.slice("/api/tasks/scheduled/".length),
+        );
+        const existing = getAllScheduledAnnouncements().find((s) => s.id === id);
+        if (!existing) {
+          sendJson(res, 404, { error: "Scheduled announcement not found" });
+          return;
+        }
+        const body = (await readJsonBody(req)) as {
+          content?: string;
+          sendAt?: string | number;
+          embedTitle?: string;
+          embedDescription?: string;
+        };
+        let nextSendAt = existing.sendAt;
+        if (body.sendAt !== undefined && String(body.sendAt).trim() !== "") {
+          const ts =
+            typeof body.sendAt === "number"
+              ? body.sendAt
+              : Date.parse(String(body.sendAt));
+          if (!Number.isFinite(ts) || ts <= Date.now()) {
+            sendJson(res, 400, {
+              error: "sendAt must be a valid future date/time",
+            });
+            return;
+          }
+          nextSendAt = ts;
+        }
+        const nextContent =
+          body.content !== undefined
+            ? body.content.trim().slice(0, 1900) || undefined
+            : existing.content;
+        let nextEmbed = existing.embed ? { ...existing.embed } : undefined;
+        if (
+          body.embedTitle !== undefined ||
+          body.embedDescription !== undefined
+        ) {
+          const t =
+            body.embedTitle !== undefined
+              ? body.embedTitle.trim().slice(0, 250) || undefined
+              : nextEmbed?.title;
+          const d =
+            body.embedDescription !== undefined
+              ? body.embedDescription.trim().slice(0, 2000) || undefined
+              : nextEmbed?.description;
+          if (t || d || nextEmbed?.footer || nextEmbed?.imageUrl) {
+            nextEmbed = { ...nextEmbed, title: t, description: d };
+          } else {
+            nextEmbed = undefined;
+          }
+        }
+        if (!nextContent && !nextEmbed) {
+          sendJson(res, 400, {
+            error: "content or embed content is required",
+          });
+          return;
+        }
+        saveScheduledAnnouncement({
+          ...existing,
+          sendAt: nextSendAt,
+          content: nextContent,
+          embed: nextEmbed,
+        });
+        sendJson(res, 200, { ok: true, id, sendAt: nextSendAt });
         return;
       }
 

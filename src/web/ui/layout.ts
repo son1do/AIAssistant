@@ -3,7 +3,8 @@ export const DASHBOARD_LAYOUT = `</head>
 <header>
   <div class="row" style="gap:8px;flex-wrap:nowrap">
     <button id="drawer-toggle-btn" class="drawer-btn" type="button" onclick="toggleDrawer()" aria-label="メニューを開く">☰</button>
-    <h1>🤖 Discord Gemini Bot 管理ダッシュボード</h1>
+    <img src="/icon.svg?v=2" alt="" width="24" height="24" style="border-radius:6px;flex-shrink:0" />
+    <h1>Discord Gemini Bot 管理ダッシュボード</h1>
   </div>
   <div class="row">
     <select id="global-guild-select" onchange="onGlobalGuildFilterChange(this.value)" title="全タブの表示を特定サーバーだけに絞り込み" style="max-width:210px">

@@ -9,23 +9,23 @@ export const DASHBOARD_MANIFEST_JSON = JSON.stringify(
     scope: "/",
     display: "standalone",
     orientation: "any",
-    background_color: "#0f1117",
-    theme_color: "#0f1117",
+    background_color: "#0b1120",
+    theme_color: "#0b1120",
     icons: [
       {
-        src: "/icon-192.png",
+        src: "/icon-192.png?v=2",
         sizes: "192x192",
         type: "image/png",
         purpose: "any maskable",
       },
       {
-        src: "/icon-512.png",
+        src: "/icon-512.png?v=2",
         sizes: "512x512",
         type: "image/png",
         purpose: "any maskable",
       },
       {
-        src: "/icon.svg",
+        src: "/icon.svg?v=2",
         sizes: "any",
         type: "image/svg+xml",
         purpose: "any",
@@ -37,19 +37,26 @@ export const DASHBOARD_MANIFEST_JSON = JSON.stringify(
 );
 
 export const DASHBOARD_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#0f1117"/>
-  <rect x="40" y="40" width="432" height="432" rx="88" fill="#181c26" stroke="#58a6ff" stroke-width="14"/>
-  <circle cx="256" cy="110" r="22" fill="#58a6ff"/>
-  <rect x="248" y="128" width="16" height="42" rx="8" fill="#58a6ff"/>
-  <rect x="128" y="170" width="256" height="200" rx="52" fill="#58a6ff"/>
-  <circle cx="204" cy="256" r="28" fill="#0f1117"/>
-  <circle cx="308" cy="256" r="28" fill="#0f1117"/>
-  <circle cx="212" cy="248" r="9" fill="#e6edf3"/>
-  <circle cx="316" cy="248" r="9" fill="#e6edf3"/>
-  <rect x="196" y="312" width="120" height="22" rx="11" fill="#0f1117"/>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1120"/>
+      <stop offset="100%" stop-color="#172554"/>
+    </linearGradient>
+    <linearGradient id="star" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#60a5fa"/>
+      <stop offset="50%" stop-color="#a78bfa"/>
+      <stop offset="100%" stop-color="#f472b6"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <path d="M256 72 C264 168 296 200 392 208 C296 216 264 248 256 344 C248 248 216 216 120 208 C216 200 248 168 256 72 Z" fill="url(#star)"/>
+  <rect x="112" y="384" width="48" height="56" rx="16" fill="#38bdf8" opacity="0.72"/>
+  <rect x="184" y="352" width="48" height="88" rx="16" fill="#60a5fa"/>
+  <rect x="256" y="368" width="48" height="72" rx="16" fill="#818cf8"/>
+  <rect x="328" y="328" width="48" height="112" rx="16" fill="#34d399"/>
 </svg>`;
 
-export const DASHBOARD_SERVICE_WORKER_JS = `const SW_VERSION = "dashboard-pwa-v1";
+export const DASHBOARD_SERVICE_WORKER_JS = `const SW_VERSION = "dashboard-pwa-v2";
 self.addEventListener("install", (event) => {
   event.waitUntil(self.skipWaiting());
 });
@@ -96,79 +103,119 @@ function pngChunk(type: string, data: Buffer): Buffer {
   return Buffer.concat([lenBuf, typeBuf, data, crcBuf]);
 }
 
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * Math.max(0, Math.min(1, t));
+}
+
+function inRoundedRect(
+  px: number,
+  py: number,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+): boolean {
+  if (px < x || px > x + w || py < y || py > y + h) return false;
+  const cx = Math.max(x + r, Math.min(px, x + w - r));
+  const cy = Math.max(y + r, Math.min(py, y + h - r));
+  return Math.hypot(px - cx, py - cy) <= r;
+}
+
 function buildDashboardIconPng(size: number): Buffer {
   const raw = Buffer.alloc((size * 4 + 1) * size);
-  const setPixel = (x: number, y: number, r: number, g: number, b: number) => {
-    const idx = y * (size * 4 + 1) + 1 + x * 4;
-    raw[idx] = r;
-    raw[idx + 1] = g;
-    raw[idx + 2] = b;
-    raw[idx + 3] = 255;
-  };
+  const bars: Array<{
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    rgb: [number, number, number];
+    alpha: number;
+  }> = [
+    {
+      x: 0.21875,
+      y: 0.75,
+      w: 0.09375,
+      h: 0.109375,
+      rgb: [56, 189, 248],
+      alpha: 0.72,
+    },
+    {
+      x: 0.359375,
+      y: 0.6875,
+      w: 0.09375,
+      h: 0.171875,
+      rgb: [96, 165, 250],
+      alpha: 1,
+    },
+    {
+      x: 0.5,
+      y: 0.71875,
+      w: 0.09375,
+      h: 0.140625,
+      rgb: [129, 140, 248],
+      alpha: 1,
+    },
+    {
+      x: 0.640625,
+      y: 0.640625,
+      w: 0.09375,
+      h: 0.21875,
+      rgb: [52, 211, 153],
+      alpha: 1,
+    },
+  ];
 
   for (let y = 0; y < size; y++) {
     raw[y * (size * 4 + 1)] = 0; // filter type 0 (None)
-    const ny = y / size;
+    const ny = (y + 0.5) / size;
     for (let x = 0; x < size; x++) {
-      const nx = x / size;
-      // Background (#0f1117)
-      let r = 15;
-      let g = 17;
-      let b = 23;
+      const nx = (x + 0.5) / size;
 
-      // Inner rounded panel (#181c26 with #58a6ff border)
-      const inPanel = nx >= 0.08 && nx <= 0.92 && ny >= 0.08 && ny <= 0.92;
-      const inBorder =
-        inPanel && (nx <= 0.11 || nx >= 0.89 || ny <= 0.11 || ny >= 0.89);
-      if (inBorder) {
-        r = 88;
-        g = 166;
-        b = 255;
-      } else if (inPanel) {
-        r = 24;
-        g = 28;
-        b = 38;
-      }
+      // Diagonal dark gradient background (#0b1120 -> #172554)
+      const bgT = (nx + ny) * 0.5;
+      let r = lerp(11, 23, bgT);
+      let g = lerp(17, 37, bgT);
+      let b = lerp(32, 84, bgT);
 
-      // Antenna dot & stem (#58a6ff)
-      const antDist = Math.hypot(nx - 0.5, ny - 0.215);
-      const inStem = nx >= 0.484 && nx <= 0.516 && ny >= 0.24 && ny <= 0.34;
-      if (antDist <= 0.045 || inStem) {
-        r = 88;
-        g = 166;
-        b = 255;
-      }
-
-      // Robot head (#58a6ff)
-      const inHead = nx >= 0.25 && nx <= 0.75 && ny >= 0.33 && ny <= 0.72;
-      if (inHead) {
-        r = 88;
-        g = 166;
-        b = 255;
-        // Eyes (#0f1117 with #e6edf3 highlight)
-        const leftEye = Math.hypot(nx - 0.4, ny - 0.5);
-        const rightEye = Math.hypot(nx - 0.6, ny - 0.5);
-        if (leftEye <= 0.055 || rightEye <= 0.055) {
-          r = 15;
-          g = 17;
-          b = 23;
-          const lh = Math.hypot(nx - 0.415, ny - 0.485);
-          const rh = Math.hypot(nx - 0.615, ny - 0.485);
-          if (lh <= 0.018 || rh <= 0.018) {
-            r = 230;
-            g = 237;
-            b = 243;
-          }
-        }
-        // Mouth (#0f1117)
-        if (nx >= 0.38 && nx <= 0.62 && ny >= 0.61 && ny <= 0.655) {
-          r = 15;
-          g = 17;
-          b = 23;
+      // 4-point Gemini sparkle centered at (0.5, 0.40625), radius 0.265625
+      // Astroid-like superellipse: |dx/R|^0.55 + |dy/R|^0.55 <= 1
+      const sdx = Math.abs(nx - 0.5) / 0.265625;
+      const sdy = Math.abs(ny - 0.40625) / 0.265625;
+      const starVal = sdx ** 0.52 + sdy ** 0.52;
+      if (starVal <= 1.0) {
+        const starT = Math.max(
+          0,
+          Math.min(1, (nx - 0.234 + (ny - 0.14)) / 1.06),
+        );
+        if (starT <= 0.5) {
+          const u = starT * 2;
+          r = lerp(96, 167, u);
+          g = lerp(165, 139, u);
+          b = lerp(250, 250, u);
+        } else {
+          const u = (starT - 0.5) * 2;
+          r = lerp(167, 244, u);
+          g = lerp(139, 114, u);
+          b = lerp(250, 182, u);
         }
       }
 
-      setPixel(x, y, r, g, b);
+      // Dashboard bar graph at bottom
+      for (const bar of bars) {
+        if (inRoundedRect(nx, ny, bar.x, bar.y, bar.w, bar.h, 0.03125)) {
+          r = lerp(r, bar.rgb[0], bar.alpha);
+          g = lerp(g, bar.rgb[1], bar.alpha);
+          b = lerp(b, bar.rgb[2], bar.alpha);
+          break;
+        }
+      }
+
+      const idx = y * (size * 4 + 1) + 1 + x * 4;
+      raw[idx] = Math.round(r);
+      raw[idx + 1] = Math.round(g);
+      raw[idx + 2] = Math.round(b);
+      raw[idx + 3] = 255;
     }
   }
 

@@ -826,6 +826,22 @@ export interface GuildQaEntry {
   createdAt: number;
 }
 
+export type GuildTriggerMatchMode = "contains" | "exact" | "startsWith";
+
+export interface GuildKeywordTriggerEntry {
+  id: string;
+  guildId: string;
+  keyword: string;
+  matchMode: GuildTriggerMatchMode;
+  reaction?: string;
+  reply?: string;
+  cooldownSec: number;
+  enabled: boolean;
+  hitCount: number;
+  createdBy: string;
+  createdAt: number;
+}
+
 export interface PersistedState {
   personas?: Record<string, PersonaConfig>;
   thinkingLevels?: Record<string, ThinkingLevelKey>;
@@ -890,5 +906,6 @@ export interface PersistedState {
   guildEmojiUsage?: Record<string, Record<string, GuildEmojiUsageEntry>>;
   guildQaConfigs?: Record<string, GuildQaConfig>;
   guildQaEntries?: Record<string, GuildQaEntry>;
+  guildKeywordTriggers?: Record<string, GuildKeywordTriggerEntry[]>;
   scheduledAnnouncements?: ScheduledAnnouncementEntry[];
 }

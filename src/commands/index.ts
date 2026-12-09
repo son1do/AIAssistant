@@ -74,6 +74,7 @@ import { thinkingCommand } from "./thinking.js";
 import { threadCommand } from "./thread.js";
 import { ticketCommand } from "./ticket.js";
 import { translateBridgeCommand } from "./translateBridge.js";
+import { triggerCommand } from "./trigger.js";
 import { tripCommand } from "./trip.js";
 import { turingCommand } from "./turing.js";
 import { turtleCommand } from "./turtle.js";
@@ -106,6 +107,7 @@ const commandList: SlashCommand[] = [
   tempvcCommand,
   ticketCommand,
   stickyCommand,
+  triggerCommand,
   welcomeCommand,
   verifyCommand,
   suggestCommand,

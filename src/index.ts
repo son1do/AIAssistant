@@ -51,6 +51,7 @@ import {
   dispatchModalInteraction,
   dispatchSelectMenuInteraction,
 } from "./discord/interactionRouter.js";
+import { handleKeywordTriggerMessage } from "./discord/keywordTrigger.js";
 import { startMemoryCleanupScheduler } from "./discord/memoryCleanup.js";
 import { handleMessageLinkExpansion } from "./discord/messageLinkExpander.js";
 import {
@@ -845,6 +846,7 @@ client.on(Events.MessageCreate, async (message) => {
   void awardMessageXp(message);
   awardMessageCoins(message);
   void handleMessageLinkExpansion(message);
+  void handleKeywordTriggerMessage(message);
   handleStickyOnMessage(message);
   const usageUser = {
     userId: message.author.id,

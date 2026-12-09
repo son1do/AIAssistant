@@ -5,6 +5,7 @@ import type {
   GuildDailyActivityBucket,
   GuildEmojiUsageEntry,
   GuildEventEntry,
+  GuildKeywordTriggerEntry,
   GuildQaConfig,
   GuildQaEntry,
   GuildQaStatus,
@@ -15,6 +16,7 @@ import type {
   GuildSuggestConfig,
   GuildSuggestionEntry,
   GuildSuggestStatus,
+  GuildTriggerMatchMode,
   SchedulePollEntry,
 } from "../types.js";
 
@@ -337,6 +339,7 @@ const guildRecruitStore = new Map<string, GuildRecruitEntry>();
 const guildEmojiUsageStore = new Map<string, Map<string, GuildEmojiUsageEntry>>();
 const guildQaConfigStore = new Map<string, GuildQaConfig>();
 const guildQaEntryStore = new Map<string, GuildQaEntry>();
+const guildKeywordTriggerStore = new Map<string, GuildKeywordTriggerEntry[]>();
 
 export function getGuildSuggestConfig(
   guildId: string,
@@ -561,6 +564,49 @@ export function removeGuildQaEntry(id: string): boolean {
   return deleted;
 }
 
+export function getGuildKeywordTriggers(
+  guildId: string,
+): GuildKeywordTriggerEntry[] {
+  return (guildKeywordTriggerStore.get(guildId) ?? []).map((t) => ({ ...t }));
+}
+
+export function upsertGuildKeywordTrigger(
+  entry: GuildKeywordTriggerEntry,
+): void {
+  const list = guildKeywordTriggerStore.get(entry.guildId) ?? [];
+  const idx = list.findIndex((t) => t.id === entry.id);
+  if (idx >= 0) list[idx] = { ...entry };
+  else list.push({ ...entry });
+  guildKeywordTriggerStore.set(entry.guildId, list);
+  persistState();
+}
+
+export function removeGuildKeywordTrigger(
+  guildId: string,
+  id: string,
+): boolean {
+  const list = guildKeywordTriggerStore.get(guildId);
+  if (!list) return false;
+  const next = list.filter((t) => t.id !== id);
+  if (next.length === list.length) return false;
+  if (next.length === 0) guildKeywordTriggerStore.delete(guildId);
+  else guildKeywordTriggerStore.set(guildId, next);
+  persistState();
+  return true;
+}
+
+export function incrementGuildKeywordTriggerHit(
+  guildId: string,
+  id: string,
+): void {
+  const list = guildKeywordTriggerStore.get(guildId);
+  if (!list) return;
+  const target = list.find((t) => t.id === id);
+  if (!target) return;
+  target.hitCount += 1;
+  persistState();
+}
+
 export function getDashboardCommunityPostsSnapshot() {
   return {
     quotes: Object.fromEntries(
@@ -601,6 +647,7 @@ registerStateSlice({
     ),
     guildQaConfigs: Object.fromEntries(guildQaConfigStore),
     guildQaEntries: Object.fromEntries(guildQaEntryStore),
+    guildKeywordTriggers: Object.fromEntries(guildKeywordTriggerStore),
   }),
   hydrate: (parsed) => {
     if (parsed.guildQuotes && typeof parsed.guildQuotes === "object") {
@@ -1036,6 +1083,51 @@ registerStateSlice({
               typeof q.createdAt === "number" ? q.createdAt : Date.now(),
           });
         }
+      }
+    }
+
+    if (
+      parsed.guildKeywordTriggers &&
+      typeof parsed.guildKeywordTriggers === "object"
+    ) {
+      const validModes = new Set<GuildTriggerMatchMode>([
+        "contains",
+        "exact",
+        "startsWith",
+      ]);
+      for (const [gid, list] of Object.entries(parsed.guildKeywordTriggers)) {
+        if (!Array.isArray(list)) continue;
+        const cleaned: GuildKeywordTriggerEntry[] = [];
+        for (const t of list) {
+          if (t && typeof t.id === "string" && typeof t.keyword === "string") {
+            cleaned.push({
+              id: t.id,
+              guildId: gid,
+              keyword: t.keyword,
+              matchMode:
+                typeof t.matchMode === "string" &&
+                validModes.has(t.matchMode as GuildTriggerMatchMode)
+                  ? (t.matchMode as GuildTriggerMatchMode)
+                  : "contains",
+              reaction: typeof t.reaction === "string" ? t.reaction : undefined,
+              reply: typeof t.reply === "string" ? t.reply : undefined,
+              cooldownSec:
+                typeof t.cooldownSec === "number" && t.cooldownSec >= 0
+                  ? Math.min(3600, Math.floor(t.cooldownSec))
+                  : 15,
+              enabled: typeof t.enabled === "boolean" ? t.enabled : true,
+              hitCount:
+                typeof t.hitCount === "number" && t.hitCount >= 0
+                  ? Math.floor(t.hitCount)
+                  : 0,
+              createdBy:
+                typeof t.createdBy === "string" ? t.createdBy : "admin",
+              createdAt:
+                typeof t.createdAt === "number" ? t.createdAt : Date.now(),
+            });
+          }
+        }
+        if (cleaned.length > 0) guildKeywordTriggerStore.set(gid, cleaned);
       }
     }
 

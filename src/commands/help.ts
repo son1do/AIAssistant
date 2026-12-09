@@ -308,6 +308,7 @@ export function buildHelpEmbed(
           "• **`/verify panel`**: ルール同意ボタン（計算クイズ認証対応）で認証ロールを付与",
           "• **`/suggest post|setup|list|status|off`**: 匿名対応の意見箱＆👍/👎投票＋管理者ステータス更新",
           "• **`/qa ask|setup|panel|list`**: 匿名質問箱・マシュマロ（匿名送信＆ボタン回答で綺麗な Q&A カード公開）",
+          "• **`/trigger add|list|toggle|remove`**: 「おはよう」「草」等のキーワード自動リアクション＆自動一言応答（クールダウン付き）",
         ].join("\n"),
       },
       {

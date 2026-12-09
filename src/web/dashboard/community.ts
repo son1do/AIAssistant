@@ -7,8 +7,10 @@ import { GACHA_ITEMS } from "../../discord/coinManager.js";
 import {
   applyPetDecay,
   determinePetPersonality,
+  getNextEvolutionLevel,
   getPetLevelFromXp,
   getPetStageInfo,
+  getXpForPetLevel,
   PET_PERSONALITY_INFO,
   PET_SPECIES_LABELS,
   PET_WEATHER_INFO,
@@ -82,6 +84,14 @@ export function buildPetsResponse(guildNames: Record<string, string>) {
           : 0,
     }));
     const st = pet.actionStats ?? {};
+    const curLevelXpFloor = getXpForPetLevel(level);
+    const nextLevelXpFloor = getXpForPetLevel(level + 1);
+    const levelSpan = Math.max(1, nextLevelXpFloor - curLevelXpFloor);
+    const xpInLevel = Math.max(0, pet.xp - curLevelXpFloor);
+    const xpProgressPercent = Math.min(
+      100,
+      Math.round((xpInLevel / levelSpan) * 100),
+    );
     return {
       guildId: pet.guildId,
       guildName: guildNames[pet.guildId] ?? null,
@@ -91,6 +101,11 @@ export function buildPetsResponse(guildNames: Record<string, string>) {
       shiny: Boolean(pet.isShiny),
       level,
       xp: pet.xp,
+      xpInLevel,
+      xpNeededForNext: levelSpan,
+      xpProgressPercent,
+      stage: stage.stage,
+      nextEvoLevel: getNextEvolutionLevel(pet.species, level),
       stageTitle: `${stage.emoji} ${stage.title}`,
       hunger: pet.hunger,
       happiness: pet.happiness,

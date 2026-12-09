@@ -59,6 +59,28 @@ function buildDeltaBadge(current, previous, invertGood) {
   return '<span class="kpi-delta ' + cls + '">' + (isUp ? "▲ +" : "▼ ") + pct + '%</span>';
 }
 
+function buildRingGaugeSvg(percent, label, valueText, subText, tipText) {
+  const pct = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
+  const r = 25;
+  const circ = 2 * Math.PI * r;
+  const dash = (pct / 100) * circ;
+  const color = pct >= 85 ? "var(--err)" : pct >= 70 ? "var(--warn)" : "var(--ok)";
+  return (
+    '<div class="mem-ring-card" data-tip="' + esc(tipText || (label + ": " + pct + "%")) + '">' +
+      '<svg class="mem-ring-svg" viewBox="0 0 64 64">' +
+        '<circle cx="32" cy="32" r="' + r + '" fill="none" stroke="var(--border)" stroke-width="6.5" opacity="0.4" />' +
+        '<circle cx="32" cy="32" r="' + r + '" fill="none" stroke="' + color + '" stroke-width="6.5" stroke-linecap="round" stroke-dasharray="' + dash.toFixed(1) + ' ' + circ.toFixed(1) + '" transform="rotate(-90 32 32)" />' +
+        '<text x="32" y="36" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="800">' + pct + '%</text>' +
+      '</svg>' +
+      '<div style="min-width:0">' +
+        '<div class="muted" style="font-size:0.76rem">' + esc(label) + '</div>' +
+        '<div style="font-size:1rem;font-weight:800;font-variant-numeric:tabular-nums">' + esc(valueText) + '</div>' +
+        '<div class="muted" style="font-size:0.73rem">' + esc(subText) + '</div>' +
+      '</div>' +
+    '</div>'
+  );
+}
+
 function buildGithubStyleHeatmap(hmDays) {
   const days = Array.isArray(hmDays) ? hmDays : [];
   if (days.length === 0) return "";
@@ -532,17 +554,40 @@ function renderHealthScoreCard(o) {
   const pingDelta = pingSeries.length >= 2 ? buildDeltaBadge(pingSeries[pingSeries.length - 1], pingSeries[0], true) : "";
   const schOkCnt = (o.schedulers || []).filter((s) => s.status !== "error").length;
 
+  const heapTotalMb = Math.max(Number(o.memoryMb.heapTotal || 0), Number(o.memoryMb.heapUsed || 1));
+  const heapPct = Math.round((Number(o.memoryMb.heapUsed || 0) / heapTotalMb) * 100);
+  const rssRefMb = 512;
+  const rssPct = Math.min(100, Math.round((Number(o.memoryMb.rss || 0) / rssRefMb) * 100));
+  const memRingsHtml =
+    '<div class="mem-rings">' +
+      buildRingGaugeSvg(
+        heapPct,
+        "V8 Heap 使用率",
+        o.memoryMb.heapUsed + " / " + heapTotalMb.toFixed(1) + " MB",
+        heapPct >= 85 ? "🔴 高負荷（掃除推奨）" : heapPct >= 70 ? "🟡 やや高め" : "🟢 余裕あり",
+        "Heap Used: " + o.memoryMb.heapUsed + " MB / Heap Total: " + heapTotalMb.toFixed(1) + " MB (" + heapPct + "%)",
+      ) +
+      buildRingGaugeSvg(
+        rssPct,
+        "RSS メモリ（512MB 基準）",
+        o.memoryMb.rss + " MB",
+        rssPct >= 85 ? "🔴 メモリ使用量多め" : rssPct >= 70 ? "🟡 注意ライン" : "🟢 安定稼働",
+        "プロセス常駐メモリ (RSS): " + o.memoryMb.rss + " MB（512MB 目安に対して " + rssPct + "%）",
+      ) +
+    '</div>';
+
   return (
     renderOverviewHero(o) +
     renderHealthScoreCard(o) +
     renderGeminiBillingCard("ov") +
     '<div class="grid">' +
-      '<div class="card"><div class="kpi-head"><div class="muted">稼働時間</div><span class="badge ok">LIVE</span></div><div class="kpi" data-countup="' + Math.floor(o.uptimeSec / 60) + '" data-suffix=" 分">' + Math.floor(o.uptimeSec / 60).toLocaleString() + ' 分</div><div class="muted" style="margin-top:4px">' + esc(formatUptimeHuman(o.uptimeSec)) + '</div></div>' +
-      '<div class="card"><div class="kpi-head"><div class="muted">メモリ (RSS / Heap)</div>' + rssDelta + '</div><div class="kpi"><span data-countup="' + o.memoryMb.rss + '">' + o.memoryMb.rss + '</span> / ' + o.memoryMb.heapUsed + ' MB</div>' + buildMiniSparklineSvg(rssSeries, "var(--accent)") + '</div>' +
-      '<div class="card"><div class="kpi-head"><div class="muted">参加サーバー / Ping</div>' + pingDelta + '</div><div class="kpi">' + o.client.guilds + ' / <span data-countup="' + o.client.pingMs + '" data-suffix=" ms">' + o.client.pingMs + ' ms</span></div>' + buildMiniSparklineSvg(pingSeries, "var(--warn)") + '</div>' +
-      '<div class="card"><div class="kpi-head"><div class="muted">稼働スケジューラ</div><span class="badge ok">正常 ' + schOkCnt + '/' + o.schedulers.length + '</span></div><div class="kpi" data-countup="' + o.schedulers.length + '" data-suffix=" 件">' + o.schedulers.length + ' 件</div><div class="muted" style="margin-top:4px">全定期ジョブを監視中</div></div>' +
+      '<div class="card kpi-drill" onclick="showTab(\\'ops\\')" title="クリックしてバックアップ・操作タブへ"><div class="kpi-head"><div class="muted">稼働時間</div><span class="kpi-drill-hint">操作タブ →</span></div><div class="kpi" data-countup="' + Math.floor(o.uptimeSec / 60) + '" data-suffix=" 分">' + Math.floor(o.uptimeSec / 60).toLocaleString() + ' 分</div><div class="muted" style="margin-top:4px">' + esc(formatUptimeHuman(o.uptimeSec)) + '</div></div>' +
+      '<div class="card kpi-drill" onclick="document.getElementById(\\'ov-resources-card\\')?.scrollIntoView({behavior:\\'smooth\\'})" title="クリックしてリソース推移へ"><div class="kpi-head"><div class="muted">メモリ (RSS / Heap)</div>' + (rssDelta || '<span class="kpi-drill-hint">推移 →</span>') + '</div><div class="kpi"><span data-countup="' + o.memoryMb.rss + '">' + o.memoryMb.rss + '</span> / ' + o.memoryMb.heapUsed + ' MB</div>' + buildMiniSparklineSvg(rssSeries, "var(--accent)") + '</div>' +
+      '<div class="card kpi-drill" onclick="showTab(\\'guildadmin\\')" title="クリックしてサーバー管理タブへ"><div class="kpi-head"><div class="muted">参加サーバー / Ping</div>' + (pingDelta || '<span class="kpi-drill-hint">管理 →</span>') + '</div><div class="kpi">' + o.client.guilds + ' / <span data-countup="' + o.client.pingMs + '" data-suffix=" ms">' + o.client.pingMs + ' ms</span></div>' + buildMiniSparklineSvg(pingSeries, "var(--warn)") + '</div>' +
+      '<div class="card kpi-drill" onclick="showTab(\\'logs\\')" title="クリックしてログビューアへ"><div class="kpi-head"><div class="muted">稼働スケジューラ</div><span class="badge ok">正常 ' + schOkCnt + '/' + o.schedulers.length + '</span></div><div class="kpi" data-countup="' + o.schedulers.length + '" data-suffix=" 件">' + o.schedulers.length + ' 件</div><div class="muted" style="margin-top:4px">全定期ジョブを監視中 <span class="kpi-drill-hint">ログ →</span></div></div>' +
     '</div>' +
-    '<div class="card"><div class="row" style="justify-content:space-between"><h2>📈 リソース推移（30秒サンプリング・直近60点）</h2><button onclick="runMemoryCleanup()">🧹 今すぐインメモリ掃除</button></div>' +
+    '<div id="ov-resources-card" class="card"><div class="row" style="justify-content:space-between"><h2>📈 リソース推移（30秒サンプリング・直近60点）</h2><button onclick="runMemoryCleanup()">🧹 今すぐインメモリ掃除</button></div>' +
+      memRingsHtml +
       '<div class="grid">' +
         '<div><div class="muted">RSS メモリ</div>' + rssSvg + '</div>' +
         '<div><div class="muted">Heap 使用量</div>' + heapSvg + '</div>' +
@@ -834,10 +879,10 @@ function renderUsage() {
       '<div class="row"><strong>月間予算 (JPY):</strong><input id="budget-input" type="number" min="0" value="' + (u.budgetJpy ?? "") + '" placeholder="未設定" /><button onclick="saveBudget()">保存</button></div>' +
     '</div>' +
     '<div class="grid">' +
-      '<div class="card"><div class="kpi-head"><div class="muted">リクエスト数</div>' + (prevMonthTrend ? buildDeltaBadge(u.total.requests, prevMonthTrend.requests, false) : '') + '</div><div class="kpi" data-countup="' + u.total.requests + '">' + u.total.requests.toLocaleString() + '</div>' + buildMiniSparklineSvg(dailyReqSeries, "var(--accent)") + '</div>' +
-      '<div class="card"><div class="kpi-head"><div class="muted">総トークン</div>' + (prevMonthTrend ? buildDeltaBadge(u.total.totalTokens, prevMonthTrend.totalTokens, false) : '') + '</div><div class="kpi" data-countup="' + u.total.totalTokens + '">' + u.total.totalTokens.toLocaleString() + '</div>' + buildMiniSparklineSvg(dailyTokSeries, "var(--accent2)") + '</div>' +
-      '<div class="card"><div class="kpi-head"><div class="muted">概算コスト</div>' + (prevMonthTrend ? buildDeltaBadge(u.costJpy, prevMonthTrend.costJpy, true) : '') + '</div><div class="kpi"><span data-countup="' + u.costJpy + '" data-prefix="¥">¥' + u.costJpy.toLocaleString() + '</span> <span class="muted">($' + u.costUsd.toFixed(4) + ')</span></div>' + buildMiniSparklineSvg(dailyCostSeries, "var(--ok)") + '</div>' +
-      '<div class="card"><div class="kpi-head"><div class="muted">💡 Flash 節約試算</div>' + (saveRatePct > 0 ? '<span class="kpi-delta up">-' + saveRatePct + '%</span>' : '') + '</div><div class="kpi" data-countup="' + savedJpyVal + '" data-prefix="¥">¥' + savedJpyVal.toLocaleString() + '</div><div class="muted">全件Flashなら ¥' + (u.flashSavings?.flashEstJpy ?? 0).toLocaleString() + '</div></div>' +
+      '<div class="card kpi-drill" onclick="showTab(\\'commands\\')" title="クリックしてコマンド利用ランキングへ"><div class="kpi-head"><div class="muted">リクエスト数</div>' + (prevMonthTrend ? buildDeltaBadge(u.total.requests, prevMonthTrend.requests, false) : '<span class="kpi-drill-hint">詳細 →</span>') + '</div><div class="kpi" data-countup="' + u.total.requests + '">' + u.total.requests.toLocaleString() + '</div>' + buildMiniSparklineSvg(dailyReqSeries, "var(--accent)") + '</div>' +
+      '<div class="card kpi-drill" onclick="document.getElementById(\\'us-models-grid\\')?.scrollIntoView({behavior:\\'smooth\\'})" title="クリックしてモデル別内訳へ"><div class="kpi-head"><div class="muted">総トークン</div>' + (prevMonthTrend ? buildDeltaBadge(u.total.totalTokens, prevMonthTrend.totalTokens, false) : '<span class="kpi-drill-hint">内訳 →</span>') + '</div><div class="kpi" data-countup="' + u.total.totalTokens + '">' + u.total.totalTokens.toLocaleString() + '</div>' + buildMiniSparklineSvg(dailyTokSeries, "var(--accent2)") + '</div>' +
+      '<div class="card kpi-drill" onclick="document.getElementById(\\'us-trend-card\\')?.scrollIntoView({behavior:\\'smooth\\'})" title="クリックして6ヶ月トレンドへ"><div class="kpi-head"><div class="muted">概算コスト</div>' + (prevMonthTrend ? buildDeltaBadge(u.costJpy, prevMonthTrend.costJpy, true) : '<span class="kpi-drill-hint">推移 →</span>') + '</div><div class="kpi"><span data-countup="' + u.costJpy + '" data-prefix="¥">¥' + u.costJpy.toLocaleString() + '</span> <span class="muted">($' + u.costUsd.toFixed(4) + ')</span></div>' + buildMiniSparklineSvg(dailyCostSeries, "var(--ok)") + '</div>' +
+      '<div class="card kpi-drill" onclick="showTab(\\'ai\\')" title="クリックしてAIモデル設定へ"><div class="kpi-head"><div class="muted">💡 Flash 節約試算</div>' + (saveRatePct > 0 ? '<span class="kpi-delta up">-' + saveRatePct + '%</span>' : '<span class="kpi-drill-hint">モデル設定 →</span>') + '</div><div class="kpi" data-countup="' + savedJpyVal + '" data-prefix="¥">¥' + savedJpyVal.toLocaleString() + '</div><div class="muted">全件Flashなら ¥' + (u.flashSavings?.flashEstJpy ?? 0).toLocaleString() + '</div></div>' +
     '</div>' +
     (u.budgetJpy ? '<div class="card"><div class="muted">月間予算進捗: ¥' + u.costJpy.toLocaleString() + ' / ¥' + u.budgetJpy.toLocaleString() + ' (' + u.budgetPercent + '%)</div><div class="bar-bg"><div class="bar-fill ' + budgetClass + '" style="width:' + pct + '%"></div></div></div>' : '') +
     renderGeminiBillingCard("us") +
@@ -846,7 +891,7 @@ function renderUsage() {
     '<div class="card"><div class="row" style="justify-content:space-between"><h2>🟩 アクティビティ・ヒートマップ ＆ 日別コストカレンダー（' + esc(u.monthKey) + '）</h2>' + hmLegend + '</div>' + ghHeatmapHtml + '<div class="cal-grid">' + hmHeads + hmEmptyCells + hmCells + '</div></div>' +
     '<div class="card"><h3>⚖️ 入力 / 出力トークン比率</h3><div class="muted">入力 ' + inPct + '% (' + u.total.promptTokens.toLocaleString() + ') / 出力 ' + outPct + '% (' + u.total.candidatesTokens.toLocaleString() + ')</div><div class="split-bar"><div class="split-in" style="width:' + inPct + '%"></div><div class="split-out" style="width:' + outPct + '%"></div></div></div>' +
     '<div class="card"><h2>🩺 API 健全性レポート</h2>' + healthHtml + '</div>' +
-    '<div class="grid-2">' +
+    '<div id="us-models-grid" class="grid-2">' +
       '<div class="card"><h2>🧠 モデル別内訳</h2>' + modelDonutHtml + '<table><thead><tr><th>モデル</th><th>回数</th><th>トークン</th><th>コスト</th></tr></thead><tbody>' + modelRows + '</tbody></table></div>' +
       '<div class="card"><h2>🔥 1回あたり重い機能 Top 5</h2>' + featureDonutHtml + '<table><thead><tr><th>機能</th><th>回数</th><th>平均</th><th>合計</th></tr></thead><tbody>' + featureRows + '</tbody></table></div>' +
     '</div>' +
@@ -855,7 +900,7 @@ function renderUsage() {
       '<div class="card"><h2>👤 ヘビーユーザー Top 10</h2><table><thead><tr><th>ユーザー</th><th>回数</th><th>総トークン</th></tr></thead><tbody>' + userRows + '</tbody></table></div>' +
       '<div class="card"><h2>🏠 サーバー別内訳</h2>' + guildDonutHtml + '<table><thead><tr><th>サーバー</th><th>回数</th><th>総トークン</th></tr></thead><tbody>' + guildRows + '</tbody></table></div>' +
     '</div>' +
-    '<div class="card"><h2>📈 直近 6 ヶ月トレンド</h2>' + trendComboHtml + '<table><thead><tr><th>月</th><th>回数</th><th>総トークン</th><th>概算コスト</th></tr></thead><tbody>' + trendRows + '</tbody></table></div>'
+    '<div id="us-trend-card" class="card"><h2>📈 直近 6 ヶ月トレンド</h2>' + trendComboHtml + '<table><thead><tr><th>月</th><th>回数</th><th>総トークン</th><th>概算コスト</th></tr></thead><tbody>' + trendRows + '</tbody></table></div>'
   );
 }
 `;

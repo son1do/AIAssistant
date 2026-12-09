@@ -844,6 +844,7 @@ export async function handleOpsRoutes(
       memoryMb: {
         rss: Number((mem.rss / 1024 / 1024).toFixed(1)),
         heapUsed: Number((mem.heapUsed / 1024 / 1024).toFixed(1)),
+        heapTotal: Number((mem.heapTotal / 1024 / 1024).toFixed(1)),
       },
       client: {
         guilds: clientStats.guilds,

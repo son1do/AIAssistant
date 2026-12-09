@@ -87,24 +87,47 @@ async function sendAnnouncement() {
   await refreshAll();
 }
 
+function formatDiscordMiniMd(raw) {
+  return esc(raw || "")
+    .replace(/\\*\\*([^*]+)\\*\\*/g, "<strong>$1</strong>")
+    .replace(/\\x60([^\\x60]+)\\x60/g, '<code style="background:#1e1f22;padding:1px 4px;border-radius:3px">$1</code>');
+}
+
 function updateEmbedPreview() {
   const box = document.getElementById("ann-preview-box");
   if (!box) return;
+  const msg = document.getElementById("ann-msg")?.value?.trim() || "";
+  const sendAt = document.getElementById("ann-send-at")?.value?.trim() || "";
   const title = document.getElementById("ann-emb-title")?.value?.trim() || "";
   const desc = document.getElementById("ann-emb-desc")?.value?.trim() || "";
   const color = document.getElementById("ann-emb-color")?.value || "#58a6ff";
   const footer = document.getElementById("ann-emb-footer")?.value?.trim() || "";
   const img = document.getElementById("ann-emb-img")?.value?.trim() || "";
-  box.style.borderLeftColor = color;
-  if (!title && !desc && !footer && !img) {
-    box.innerHTML = '<div class="muted">Embed タイトルや説明を入力するとここに Discord 風プレビューが表示されます</div>';
+  box.style.borderLeftColor = "transparent";
+  if (!msg && !title && !desc && !footer && !img) {
+    box.innerHTML = '<div class="muted">通常メッセージや Embed の内容を入力するとここに Discord 風ライブプレビューが表示されます</div>';
     return;
   }
+  const botName = state.overview?.client?.botTag?.split("#")[0] || "Discord Gemini Bot";
+  const timeText = sendAt ? "⏰ 予約: " + sendAt.replace("T", " ") : "今日 " + new Date().toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" });
+  const hasEmbed = Boolean(title || desc || footer || img);
+  const embedHtml = hasEmbed
+    ? '<div class="dc-embed" style="border-left-color:' + esc(color) + '">' +
+        (title ? '<div class="dc-embed-title">' + formatDiscordMiniMd(title) + '</div>' : '') +
+        (desc ? '<div class="dc-embed-desc">' + formatDiscordMiniMd(desc) + '</div>' : '') +
+        (img && /^https?:\\/\\//i.test(img) ? '<img src="' + esc(img) + '" style="max-width:100%;max-height:180px;border-radius:6px;margin-top:8px" />' : '') +
+        (footer ? '<div class="dc-embed-footer">' + esc(footer) + '</div>' : '') +
+      '</div>'
+    : '';
   box.innerHTML =
-    (title ? '<div class="embed-preview-title">' + esc(title) + '</div>' : '') +
-    (desc ? '<div class="embed-preview-desc">' + esc(desc) + '</div>' : '') +
-    (img && /^https?:\\/\\//i.test(img) ? '<img src="' + esc(img) + '" style="max-width:100%;max-height:180px;border-radius:6px;margin-top:8px" />' : '') +
-    (footer ? '<div class="embed-preview-footer">' + esc(footer) + '</div>' : '');
+    '<div class="dc-preview">' +
+      '<div class="dc-av">🤖</div>' +
+      '<div class="dc-body">' +
+        '<div class="dc-head"><span class="dc-name">' + esc(botName) + '</span><span class="dc-bot-tag">APP</span><span class="dc-time">' + esc(timeText) + '</span></div>' +
+        (msg ? '<div class="dc-msg">' + formatDiscordMiniMd(msg) + '</div>' : '') +
+        embedHtml +
+      '</div>' +
+    '</div>';
 }
 
 async function resyncCommands() {

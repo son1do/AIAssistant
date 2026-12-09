@@ -32,13 +32,35 @@ export const DASHBOARD_SCRIPT_RENDER_COMMUNITY = `function renderPets() {
               (p.lastActionAt ? ' (' + new Date(p.lastActionAt).toLocaleString("ja-JP") + ')' : '') +
             '</div>'
           : '';
+        const stageIdx = Number(p.stage ?? 0);
+        const xpPct = Number(p.xpProgressPercent ?? 0);
+        const xpIn = Number(p.xpInLevel ?? 0);
+        const xpNeed = Number(p.xpNeededForNext ?? 100);
+        const evoSteps = [
+          { idx: 0, label: "🥚 タマゴ", lv: "Lv.1" },
+          { idx: 1, label: "🐣 幼年期", lv: "Lv.3" },
+          { idx: 2, label: "🌱 成長期", lv: "Lv.7" },
+          { idx: 3, label: "👑 最終進化", lv: "Lv.15" },
+        ];
+        const roadmapHtml =
+          '<div class="pet-roadmap">' +
+            evoSteps.map((s) => {
+              const cls = stageIdx > s.idx ? "done" : stageIdx === s.idx ? "current" : "";
+              return '<div class="pet-step ' + cls + '" data-tip="' + esc(s.label + " (" + s.lv + ")") + '">' +
+                '<div>' + s.label + '</div><div style="font-size:0.65rem;opacity:.85">' + s.lv + (stageIdx > s.idx ? " ✓" : "") + '</div>' +
+              '</div>';
+            }).join("") +
+          '</div>';
         return (
           '<div class="pet-card">' +
             '<img class="pet-gif" src="' + gifUrl + '" alt="' + esc(p.name) + '" />' +
             '<div>' +
               '<div class="row" style="justify-content:space-between"><strong>' + esc(p.name) + (p.shiny ? ' ✨色違い' : '') + ' — Lv.' + p.level + ' (' + esc(p.stageTitle) + ')</strong><span class="muted">' + esc(p.guildName || p.guildId) + '</span></div>' +
               '<div class="muted" style="margin:4px 0 8px">' + esc(p.speciesLabel) + ' / ' + esc(p.personality) + ' / 天気: ' + esc(p.weather) + ' / ' + (p.inAdventure ? '🎒 冒険中' : '🏠 在宅') + (p.isSick ? ' / 🤒 かぜ中' : '') + '</div>' +
-              '<div class="muted">🍖 おなか ' + p.hunger + '%</div><div class="bar-bg"><div class="bar-fill ' + (p.hunger < 30 ? 'err' : 'ok') + '" style="width:' + p.hunger + '%"></div></div>' +
+              '<div class="row" style="justify-content:space-between;font-size:0.78rem"><span class="muted">⭐ 次レベル (Lv.' + (p.level + 1) + ') まで</span><span class="muted">' + xpIn.toLocaleString() + ' / ' + xpNeed.toLocaleString() + ' XP (' + xpPct + '%)' + (p.nextEvoLevel ? ' ・次進化 Lv.' + p.nextEvoLevel : ' ・最終形態達成✨') + '</span></div>' +
+              '<div class="bar-bg"><div class="bar-fill" style="width:' + xpPct + '%"></div></div>' +
+              roadmapHtml +
+              '<div class="muted" style="margin-top:8px">🍖 おなか ' + p.hunger + '%</div><div class="bar-bg"><div class="bar-fill ' + (p.hunger < 30 ? 'err' : 'ok') + '" style="width:' + p.hunger + '%"></div></div>' +
               '<div class="muted">💖 ごきげん ' + p.happiness + '%</div><div class="bar-bg"><div class="bar-fill ' + (p.happiness < 30 ? 'warn' : '') + '" style="width:' + p.happiness + '%"></div></div>' +
               '<div class="muted">✨ せいけつ ' + p.cleanliness + '%</div><div class="bar-bg"><div class="bar-fill ok" style="width:' + p.cleanliness + '%"></div></div>' +
               '<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border)">' +

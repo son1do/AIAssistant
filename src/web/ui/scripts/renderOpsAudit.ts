@@ -102,8 +102,8 @@ export const DASHBOARD_SCRIPT_RENDER_OPS_AUDIT = `function renderOps() {
     '<div class="card"><h2>📢 リッチ Embed アナウンス＆予約投稿ビルダー</h2>' +
       '<div class="row" style="margin-bottom:8px">' +
         buildChannelPicker("ann-ch", "送信先チャンネルID") +
-        '<input id="ann-msg" style="flex:1;min-width:200px" placeholder="通常メッセージ本文 (任意)" />' +
-        '<input id="ann-send-at" type="datetime-local" title="予約送信日時（空なら即時送信）" />' +
+        '<input id="ann-msg" style="flex:1;min-width:200px" placeholder="通常メッセージ本文 (任意)" oninput="updateEmbedPreview()" />' +
+        '<input id="ann-send-at" type="datetime-local" title="予約送信日時（空なら即時送信）" oninput="updateEmbedPreview()" />' +
       '</div>' +
       '<div class="row" style="margin-bottom:8px">' +
         '<input id="ann-emb-title" style="flex:1;min-width:180px" placeholder="Embed タイトル" oninput="updateEmbedPreview()" />' +

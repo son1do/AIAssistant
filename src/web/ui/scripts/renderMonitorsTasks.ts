@@ -342,6 +342,41 @@ function renderCommands() {
     ? '<tr><td colspan="3" class="muted">直近7日で減少した機能はありません</td></tr>'
     : tr.fallingTop.map((t) => '<tr><td><code>' + esc(t.feature) + '</code></td><td>' + t.previous7d + ' → <strong>' + t.current7d + '</strong>回</td><td>' + formatTrendBadge(t) + '</td></tr>').join("");
   const maxRankCount = Math.max(1, ...currentRanking.map((r) => r.count));
+  const top10ChartHtml = currentRanking.length === 0
+    ? ""
+    : '<div class="hbar-list">' + currentRanking.slice(0, 10).map((r, i) => {
+        const wPct = Math.max(4, Math.round((r.count / maxRankCount) * 100));
+        const tip = "#" + (i + 1) + " " + r.feature + "\\n" + r.count.toLocaleString() + "回 (" + r.sharePercent + "%) / 最終利用: " + r.lastUsedDate;
+        return '<div class="hbar-row" data-tip="' + esc(tip) + '">' +
+          '<div class="hbar-lbl">' + (i < 3 ? ["🥇", "🥈", "🥉"][i] + " " : "#" + (i + 1) + " ") + esc(r.feature) + '</div>' +
+          '<div class="hbar-track"><div class="hbar-fill" style="width:' + wPct + '%"></div></div>' +
+          '<div class="hbar-val">' + r.count.toLocaleString() + '</div>' +
+        '</div>';
+      }).join("") + '</div>';
+  const classifyCmdCategory = (feat) => {
+    const s = String(feat || "").toLowerCase();
+    if (/ask|image|summarize|translate|trip|recipe|chat|memory|persona|model|thinking|url|search/.test(s)) return "🤖 AI・会話";
+    if (/pet|coin|gacha|fortune|rank|leaderboard|birthday|quote|suggest|event|schedule|profile/.test(s)) return "🐾 コミュニティ";
+    if (/ogiri|quiz|debate|akinator|battle|bluff|codenames|insider|intro|ito|justone|lovestory|nazo|ranking|rpg|survival|synchro|turing|turtle|wordwolf|anison|dice|appraise/.test(s)) return "🎮 ゲーム";
+    if (/monitor|watch|weather|quake|price|github|rss|steam|train|yt/.test(s)) return "📡 監視・通知";
+    if (/admin|mod|audit|automod|guard|mute|purge|welcome|verify|rolepanel|ticket|tempvc|sticky|remind|digest|recap|countdown|usage/.test(s)) return "🛡️ 管理・運用";
+    return "📦 その他";
+  };
+  const catTotals = new Map();
+  for (const r of currentRanking) {
+    const cat = classifyCmdCategory(r.feature);
+    catTotals.set(cat, (catTotals.get(cat) || 0) + Number(r.count || 0));
+  }
+  const cmdCatDonutHtml = typeof buildDonutChartSvg === "function" && catTotals.size > 0
+    ? buildDonutChartSvg(
+        [...catTotals.entries()].map(([label, value]) => ({ label, value })),
+        {
+          unit: "回",
+          centerValue: currentRanking.reduce((s, r) => s + Number(r.count || 0), 0).toLocaleString(),
+          centerLabel: "カテゴリ比",
+        },
+      )
+    : "";
   const rankRows = currentRanking.length === 0
     ? '<tr><td colspan="4" class="muted">' + scopeLabel + 'のコマンド実行データはまだありません</td></tr>'
     : currentRanking.map((r, i) => {
@@ -407,6 +442,8 @@ function renderCommands() {
             '<button type="button" class="' + (isAll ? "active" : "") + '" onclick="cmdRankScope=\\'all\\';render()">🏅 累計</button>' +
           '</div>' +
         '</div>' +
+        cmdCatDonutHtml +
+        top10ChartHtml +
         '<table><thead><tr><th>順位</th><th>コマンド / 機能</th><th>回数</th><th>最終利用</th></tr></thead><tbody>' + rankRows + '</tbody></table>' +
       '</div>' +
       '<div class="card">' +
@@ -440,12 +477,52 @@ function renderLogs() {
     })).join("");
   const q = logQuery.trim().toLowerCase();
   const visibleLines = !q ? l.lines : l.lines.filter((line) => line.toLowerCase().includes(q));
+  const highlightLogSearch = (safeHtml) => {
+    if (!q) return safeHtml;
+    const escapedQ = esc(logQuery.trim()).replace(/[.*+?^$()|[\\]\\\\]/g, "\\\\$&");
+    if (!escapedQ) return safeHtml;
+    try {
+      return safeHtml.replace(new RegExp("(" + escapedQ + ")", "gi"), '<mark class="log-hl">$1</mark>');
+    } catch {
+      return safeHtml;
+    }
+  };
+  const formatRichLogLine = (line) => {
+    const raw = String(line || "");
+    const m = raw.match(/^(\\[?\\d{4}-\\d{2}-\\d{2}[T\\s]\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?Z?\\]?)\\s*(\\[(ERROR|WARN|INFO|DEBUG)\\])?\\s*(.*)$/i);
+    if (!m) {
+      const cls = raw.includes("[ERROR]") ? "log-line log-err" : raw.includes("[WARN]") ? "log-line log-warn" : "log-line";
+      return '<div class="' + cls + '">' + highlightLogSearch(esc(raw)) + '</div>';
+    }
+    const ts = m[1] || "";
+    const lv = (m[3] || "").toUpperCase();
+    let rest = esc(m[4] || "");
+    rest = rest.replace(/^(\\[[^\\]]{1,36}\\])/, '<span class="log-tag">$1</span>');
+    rest = highlightLogSearch(rest);
+    const lvBadge = lv === "ERROR"
+      ? '<span class="log-lv log-lv-err">ERROR</span>'
+      : lv === "WARN"
+        ? '<span class="log-lv log-lv-warn">WARN</span>'
+        : lv
+          ? '<span class="log-lv log-lv-info">' + esc(lv) + '</span>'
+          : '';
+    const lineCls = lv === "ERROR" ? "log-line log-err" : lv === "WARN" ? "log-line log-warn" : "log-line";
+    return '<div class="' + lineCls + '"><span class="log-ts">' + esc(ts.replace(/^\\[|\\]$/g, "")) + '</span>' + lvBadge + rest + '</div>';
+  };
+  const errCntVis = visibleLines.filter((x) => x.includes("[ERROR]")).length;
+  const warnCntVis = visibleLines.filter((x) => x.includes("[WARN]")).length;
+  const infoCntVis = Math.max(0, visibleLines.length - errCntVis - warnCntVis);
+  const ratioTotal = Math.max(1, visibleLines.length);
+  const logRatioHtml = visibleLines.length > 0
+    ? '<div style="width:100%"><div class="log-ratio-bar" data-tip="表示中ログ内訳: ERROR ' + errCntVis + ' / WARN ' + warnCntVis + ' / INFO・他 ' + infoCntVis + '">' +
+        '<div class="log-ratio-err" style="width:' + ((errCntVis / ratioTotal) * 100).toFixed(1) + '%"></div>' +
+        '<div class="log-ratio-warn" style="width:' + ((warnCntVis / ratioTotal) * 100).toFixed(1) + '%"></div>' +
+        '<div class="log-ratio-info" style="width:' + ((infoCntVis / ratioTotal) * 100).toFixed(1) + '%"></div>' +
+      '</div></div>'
+    : '';
   const formatted = visibleLines.length === 0
     ? '<span class="muted">該当するログ行はありません。</span>'
-    : visibleLines.map((line) => {
-        const cls = line.includes("[ERROR]") ? "log-err" : line.includes("[WARN]") ? "log-warn" : "";
-        return '<div class="' + cls + '">' + esc(line) + '</div>';
-      }).join("");
+    : visibleLines.map(formatRichLogLine).join("");
   const es = l.errorSummary || { scannedFiles: 0, totalErrors: 0, topErrors: [], resetAt: null };
   const resetHint = es.resetAt
     ? '<span class="muted" style="font-size:0.78rem">集計開始: ' + new Date(es.resetAt).toLocaleString("ja-JP") + ' 以降</span>'
@@ -483,6 +560,7 @@ function renderLogs() {
         '<button class="' + (logNotify ? "active" : "") + '" onclick="toggleLogNotify()">' + (logNotify ? "🔔 通知 ON" : "🔕 通知 OFF") + '</button>' +
       '</div>' +
       '<div class="muted">' + esc(l.fileName || "ログなし") + ' (表示 ' + visibleLines.length + '行 / ERROR ' + l.errorCount + ' / WARN ' + l.warnCount + ')</div>' +
+      logRatioHtml +
     '</div>' +
     '<div id="log-stream-box" class="log-box">' + formatted + '</div>'
   );

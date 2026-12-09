@@ -2,18 +2,26 @@ import crypto from "node:crypto";
 import {
   ActionRowBuilder,
   ButtonBuilder,
+  type ButtonInteraction,
   ButtonStyle,
+  ContainerBuilder,
   EmbedBuilder,
+  type Guild,
+  type MessageActionRowComponentBuilder,
   MessageFlags,
   PermissionFlagsBits,
-  type ButtonInteraction,
+  SectionBuilder,
+  SeparatorBuilder,
+  SeparatorSpacingSize,
+  TextDisplayBuilder,
 } from "discord.js";
 import {
   getSchedulePoll,
-  saveSchedulePoll,
   type ScheduleMark,
   type SchedulePollEntry,
+  saveSchedulePoll,
 } from "../state.js";
+import { resolveGuildUiEmojis } from "./uiHelpers.js";
 
 const pollMessageIdMap = new Map<string, string>();
 
@@ -92,11 +100,15 @@ export function evaluateScheduleCandidates(
   });
 
   if (respondentCount > 0) {
-    const eligible = list.filter((c) => c.okUsers.length + c.maybeUsers.length > 0);
+    const eligible = list.filter(
+      (c) => c.okUsers.length + c.maybeUsers.length > 0,
+    );
     if (eligible.length > 0) {
       const maxScore = Math.max(...eligible.map((c) => c.score));
       const maxOk = Math.max(
-        ...eligible.filter((c) => c.score === maxScore).map((c) => c.okUsers.length),
+        ...eligible
+          .filter((c) => c.score === maxScore)
+          .map((c) => c.okUsers.length),
       );
       for (const c of eligible) {
         if (c.score === maxScore && c.okUsers.length === maxOk) {
@@ -154,7 +166,13 @@ export function buildSchedulePollEmbed(poll: SchedulePollEntry): EmbedBuilder {
   ].filter(Boolean);
 
   const embed = new EmbedBuilder()
-    .setColor(poll.closed ? 0x9e9e9e : bestList.some((b) => b.isAllOk) ? 0x34a853 : 0x4285f4)
+    .setColor(
+      poll.closed
+        ? 0x9e9e9e
+        : bestList.some((b) => b.isAllOk)
+          ? 0x34a853
+          : 0x4285f4,
+    )
     .setTitle(`🗓️ 日程調整：${poll.title}`)
     .setDescription(descriptionLines.join("\n"))
     .setFooter({
@@ -165,21 +183,20 @@ export function buildSchedulePollEmbed(poll: SchedulePollEntry): EmbedBuilder {
     .setTimestamp(poll.createdAt);
 
   for (const s of scores) {
-    const badge = s.isAllOk
-      ? " ✨ 全員OK！"
-      : s.isBest
-        ? " 👑 おすすめ"
-        : "";
+    const badge = s.isAllOk ? " ✨ 全員OK！" : s.isBest ? " 👑 おすすめ" : "";
     const detailParts: string[] = [];
     if (s.okUsers.length > 0) detailParts.push(`⭕ ${s.okUsers.join(", ")}`);
-    if (s.maybeUsers.length > 0) detailParts.push(`🔺 ${s.maybeUsers.join(", ")}`);
+    if (s.maybeUsers.length > 0)
+      detailParts.push(`🔺 ${s.maybeUsers.join(", ")}`);
     if (s.ngUsers.length > 0) detailParts.push(`❌ ${s.ngUsers.join(", ")}`);
 
     embed.addFields({
       name: `${s.index + 1}. ${s.label}${badge}`,
       value: [
         `⭕ **${s.okUsers.length}**　🔺 **${s.maybeUsers.length}**　❌ **${s.ngUsers.length}**`,
-        detailParts.length > 0 ? detailParts.join(" / ").slice(0, 900) : "_（回答なし）_",
+        detailParts.length > 0
+          ? detailParts.join(" / ").slice(0, 900)
+          : "_（回答なし）_",
       ].join("\n"),
     });
   }
@@ -212,6 +229,123 @@ export function buildSchedulePollComponents(
   return [row];
 }
 
+/**
+ * Components V2 による日程調整カード（右上にメインの「出欠を入力・変更」、下部は重複なしの「更新」「締切」のみ）
+ */
+export function buildSchedulePollV2Payload(
+  poll: SchedulePollEntry,
+  guild?: Pick<Guild, "emojis"> | null,
+) {
+  const emojis = resolveGuildUiEmojis(guild);
+  const scores = evaluateScheduleCandidates(poll);
+  const respondents = Object.values(poll.responses);
+  const bestList = scores.filter((s) => s.isBest);
+
+  const summaryHeader =
+    respondents.length === 0
+      ? "まだ回答はありません。右の **「出欠を入力・変更」** ボタンから ○△× を選んでください！"
+      : bestList.length > 0
+        ? bestList.some((b) => b.isAllOk)
+          ? `✨ **全員 OK の最適日**: ${bestList.map((b) => `**${b.label}**`).join(" / ")}（回答者 ${respondents.length}人）`
+          : `👑 **現在のおすすめ候補**: ${bestList.map((b) => `**${b.label}**`).join(" / ")}（回答者 ${respondents.length}人）`
+        : `回答者: **${respondents.length}人**`;
+
+  const headerLines = [
+    `### 🗓️ 日程調整：${poll.title}${poll.closed ? " 【🔒 締切】" : ""}`,
+    poll.note ? `> ${poll.note}` : "",
+    summaryHeader,
+  ].filter(Boolean);
+
+  const candidateLines = scores.map((s) => {
+    const badge = s.isAllOk ? " ✨ 全員OK！" : s.isBest ? " 👑 おすすめ" : "";
+    const detailParts: string[] = [];
+    if (s.okUsers.length > 0) detailParts.push(`⭕ ${s.okUsers.join(", ")}`);
+    if (s.maybeUsers.length > 0)
+      detailParts.push(`🔺 ${s.maybeUsers.join(", ")}`);
+    if (s.ngUsers.length > 0) detailParts.push(`❌ ${s.ngUsers.join(", ")}`);
+    const voters =
+      detailParts.length > 0
+        ? `\n　${detailParts.join(" / ").slice(0, 260)}`
+        : "";
+    return `**${s.index + 1}. ${s.label}**${badge} — ⭕**${s.okUsers.length}** 🔺**${s.maybeUsers.length}** ❌**${s.ngUsers.length}**${voters}`;
+  });
+
+  const accentColor = poll.closed
+    ? 0x6b7280
+    : bestList.some((b) => b.isAllOk)
+      ? 0x22c55e
+      : 0x5865f2;
+
+  const container = new ContainerBuilder()
+    .setAccentColor(accentColor)
+    .addSectionComponents(
+      new SectionBuilder()
+        .addTextDisplayComponents(
+          new TextDisplayBuilder().setContent(headerLines.join("\n")),
+        )
+        .setButtonAccessory(
+          new ButtonBuilder()
+            .setCustomId(`sched_open_${poll.id}`)
+            .setLabel(poll.closed ? "締切済" : "出欠を入力・変更")
+            .setEmoji(poll.closed ? emojis.lock : emojis.quick)
+            .setStyle(poll.closed ? ButtonStyle.Secondary : ButtonStyle.Primary)
+            .setDisabled(poll.closed),
+        ),
+    )
+    .addSeparatorComponents(
+      new SeparatorBuilder()
+        .setDivider(true)
+        .setSpacing(SeparatorSpacingSize.Small),
+    )
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        candidateLines.join("\n").slice(0, 3800) || "候補日なし",
+      ),
+    );
+
+  // 下部操作行（右上の「出欠を入力・変更」と重複させない）
+  const subBtns: ButtonBuilder[] = [
+    new ButtonBuilder()
+      .setCustomId(`sched_refresh_${poll.id}`)
+      .setLabel("最新に更新")
+      .setEmoji(emojis.wait)
+      .setStyle(ButtonStyle.Secondary),
+  ];
+  if (!poll.closed) {
+    subBtns.push(
+      new ButtonBuilder()
+        .setCustomId(`sched_close_${poll.id}`)
+        .setLabel("締切・確定")
+        .setEmoji(emojis.lock)
+        .setStyle(ButtonStyle.Danger),
+    );
+  }
+
+  container
+    .addSeparatorComponents(
+      new SeparatorBuilder()
+        .setDivider(true)
+        .setSpacing(SeparatorSpacingSize.Small),
+    )
+    .addActionRowComponents(
+      new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
+        ...subBtns,
+      ),
+    )
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        poll.closed
+          ? `-# ID: \`${poll.id}\` ・ 締切済み`
+          : `-# ID: \`${poll.id}\` ・ 右上ボタンでいつでも回答・変更できます`,
+      ),
+    );
+
+  return {
+    flags: MessageFlags.IsComponentsV2 as const,
+    components: [container],
+  };
+}
+
 function buildUserVotePanel(
   poll: SchedulePollEntry,
   userId: string,
@@ -229,7 +363,13 @@ function buildUserVotePanel(
       const idx = i + j;
       const mark = marks[String(idx)];
       const emoji =
-        mark === "ok" ? "⭕" : mark === "maybe" ? "🔺" : mark === "ng" ? "❌" : "⬜";
+        mark === "ok"
+          ? "⭕"
+          : mark === "maybe"
+            ? "🔺"
+            : mark === "ng"
+              ? "❌"
+              : "⬜";
       const style =
         mark === "ok"
           ? ButtonStyle.Success
@@ -254,7 +394,13 @@ function buildUserVotePanel(
   const lines = poll.candidates.map((c, idx) => {
     const m = marks[String(idx)];
     const tag =
-      m === "ok" ? "⭕ OK" : m === "maybe" ? "🔺 調整可" : m === "ng" ? "❌ NG" : "⬜ 未回答";
+      m === "ok"
+        ? "⭕ OK"
+        : m === "maybe"
+          ? "🔺 調整可"
+          : m === "ng"
+            ? "❌ NG"
+            : "⬜ 未回答";
     return `• **${idx + 1}. ${c}**: ${tag}`;
   });
 
@@ -277,9 +423,10 @@ async function syncMainPollMessage(
   if (!messageId || !interaction.channel) return;
   try {
     const msg = await interaction.channel.messages.fetch(messageId);
+    const payload = buildSchedulePollV2Payload(poll, interaction.guild);
     await msg.edit({
-      embeds: [buildSchedulePollEmbed(poll)],
-      components: buildSchedulePollComponents(poll),
+      embeds: [],
+      components: payload.components,
     });
   } catch {
     // 取得・更新できない場合は「最新に更新」ボタンで反映可能
@@ -372,9 +519,10 @@ export async function handleScheduleButton(
       return true;
     }
     registerSchedulePollMessageId(poll.id, interaction.message.id);
+    const payload = buildSchedulePollV2Payload(poll, interaction.guild);
     await interaction.update({
-      embeds: [buildSchedulePollEmbed(poll)],
-      components: buildSchedulePollComponents(poll),
+      embeds: [],
+      components: payload.components,
     });
     return true;
   }
@@ -405,9 +553,10 @@ export async function handleScheduleButton(
 
     poll.closed = true;
     saveSchedulePoll(poll);
+    const payload = buildSchedulePollV2Payload(poll, interaction.guild);
     await interaction.update({
-      embeds: [buildSchedulePollEmbed(poll)],
-      components: buildSchedulePollComponents(poll),
+      embeds: [],
+      components: payload.components,
     });
     return true;
   }

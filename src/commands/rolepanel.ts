@@ -1,13 +1,12 @@
 import {
+  type ChatInputCommandInteraction,
   MessageFlags,
   PermissionFlagsBits,
   SlashCommandBuilder,
-  type ChatInputCommandInteraction,
 } from "discord.js";
 import { resolveManageableRoleForCommand } from "../discord/roleGuard.js";
 import {
-  buildRolePanelComponents,
-  buildRolePanelEmbed,
+  buildRolePanelV2Payload,
   deduplicateRoleItems,
 } from "../discord/rolePanel.js";
 import type { SlashCommand } from "./index.js";
@@ -95,9 +94,15 @@ export const rolepanelCommand: SlashCommand = {
     const title = interaction.options.getString("title", true).trim();
     const description = interaction.options.getString("description")?.trim();
 
+    const payload = buildRolePanelV2Payload(
+      title,
+      uniqueRoles,
+      description,
+      interaction.guild,
+    );
     await interaction.reply({
-      embeds: [buildRolePanelEmbed(title, uniqueRoles, description)],
-      components: buildRolePanelComponents(uniqueRoles),
+      flags: payload.flags,
+      components: payload.components,
     });
   },
 };

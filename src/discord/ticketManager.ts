@@ -2,23 +2,28 @@ import {
   ActionRowBuilder,
   AttachmentBuilder,
   ButtonBuilder,
+  type ButtonInteraction,
   ButtonStyle,
   ChannelType,
+  ContainerBuilder,
   EmbedBuilder,
+  type Guild,
   MessageFlags,
   ModalBuilder,
+  type ModalSubmitInteraction,
   PermissionFlagsBits,
+  SectionBuilder,
+  type TextChannel,
+  TextDisplayBuilder,
   TextInputBuilder,
   TextInputStyle,
-  type ButtonInteraction,
-  type ModalSubmitInteraction,
-  type TextChannel,
 } from "discord.js";
 import {
   getGuildAuditLogConfig,
   getGuildTicketConfig,
   incrementGuildTicketCounter,
 } from "../state.js";
+import { resolveGuildUiEmojis } from "./uiHelpers.js";
 
 export const TICKET_OPEN_BUTTON_ID = "ticket_open";
 export const TICKET_CLOSE_BUTTON_PREFIX = "ticket_close_";
@@ -94,6 +99,46 @@ export function buildTicketPanelComponents(): ActionRowBuilder<ButtonBuilder>[] 
   ];
 }
 
+/**
+ * Components V2 による問い合わせチケットパネル（重複ゼロ・右横アクセサリボタン1つ）
+ */
+export function buildTicketPanelV2Payload(
+  title: string,
+  description?: string,
+  guild?: Pick<Guild, "emojis"> | null,
+) {
+  const emojis = resolveGuildUiEmojis(guild);
+  const desc =
+    description?.trim() ||
+    "運営への問い合わせ・相談・目安箱はこちらから送信できます。\n右のボタンを押すと、**本人と管理者だけが見える専用プライベートスレッド**が自動作成されます。";
+
+  const container = new ContainerBuilder()
+    .setAccentColor(0x4285f4)
+    .addSectionComponents(
+      new SectionBuilder()
+        .addTextDisplayComponents(
+          new TextDisplayBuilder().setContent(`### 🎫 ${title}\n${desc}`),
+        )
+        .setButtonAccessory(
+          new ButtonBuilder()
+            .setCustomId(TICKET_OPEN_BUTTON_ID)
+            .setLabel("問い合わせを開く")
+            .setEmoji(emojis.quick)
+            .setStyle(ButtonStyle.Primary),
+        ),
+    )
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        "-# 問い合わせ・目安箱チケット (/ticket)",
+      ),
+    );
+
+  return {
+    flags: MessageFlags.IsComponentsV2 as const,
+    components: [container],
+  };
+}
+
 export function buildTicketCloseComponents(
   creatorId: string,
   disabled = false,
@@ -140,7 +185,9 @@ export async function handleTicketButton(
             .setLabel("詳細・相談内容")
             .setStyle(TextInputStyle.Paragraph)
             .setMaxLength(1000)
-            .setPlaceholder("具体的な内容をご記入ください（本人と管理者のみ閲覧できます）")
+            .setPlaceholder(
+              "具体的な内容をご記入ください（本人と管理者のみ閲覧できます）",
+            )
             .setRequired(true),
         ),
       );
@@ -161,7 +208,9 @@ export async function handleTicketButton(
     return true;
   }
 
-  const creatorId = interaction.customId.slice(TICKET_CLOSE_BUTTON_PREFIX.length);
+  const creatorId = interaction.customId.slice(
+    TICKET_CLOSE_BUTTON_PREFIX.length,
+  );
   const cfg = getGuildTicketConfig(interaction.guild.id);
   const isCreator = interaction.user.id === creatorId;
   const isAdmin =
@@ -214,11 +263,13 @@ export async function handleTicketButton(
 
     // ログ保存先チャンネル（/ticket 設定 → 未指定なら /audit チャンネル）へ送信
     const targetLogChannelId =
-      cfg?.logChannelId ?? getGuildAuditLogConfig(interaction.guild.id)?.logChannelId;
+      cfg?.logChannelId ??
+      getGuildAuditLogConfig(interaction.guild.id)?.logChannelId;
     let savedLogNotice = "";
     if (targetLogChannelId) {
       try {
-        const logCh = await interaction.client.channels.fetch(targetLogChannelId);
+        const logCh =
+          await interaction.client.channels.fetch(targetLogChannelId);
         if (logCh && logCh.isTextBased() && "send" in logCh) {
           const logEmbed = new EmbedBuilder()
             .setColor(0x5f6368)
@@ -264,8 +315,12 @@ export async function handleTicketButton(
       files: [fileAttachment],
     });
 
-    await thread.setLocked(true, `Ticket closed by ${interaction.user.tag}`).catch(() => {});
-    await thread.setArchived(true, `Ticket closed by ${interaction.user.tag}`).catch(() => {});
+    await thread
+      .setLocked(true, `Ticket closed by ${interaction.user.tag}`)
+      .catch(() => {});
+    await thread
+      .setArchived(true, `Ticket closed by ${interaction.user.tag}`)
+      .catch(() => {});
   } catch (error) {
     console.error("[Ticket] クローズ処理エラー:", error);
     await interaction.editReply(
@@ -320,7 +375,9 @@ export async function handleTicketModal(
 
     const welcomeEmbed = new EmbedBuilder()
       .setColor(0x4285f4)
-      .setTitle(`🎫 チケット #${String(ticketNumber).padStart(4, "0")}：${subject}`)
+      .setTitle(
+        `🎫 チケット #${String(ticketNumber).padStart(4, "0")}：${subject}`,
+      )
       .setDescription(detail)
       .addFields(
         {
@@ -330,7 +387,9 @@ export async function handleTicketModal(
         },
         {
           name: "担当ロール",
-          value: cfg?.supportRoleId ? `<@&${cfg.supportRoleId}>` : "サーバー管理者",
+          value: cfg?.supportRoleId
+            ? `<@&${cfg.supportRoleId}>`
+            : "サーバー管理者",
           inline: true,
         },
       )

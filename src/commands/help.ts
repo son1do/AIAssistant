@@ -1,19 +1,24 @@
 import {
   ActionRowBuilder,
+  type ChatInputCommandInteraction,
+  ContainerBuilder,
   EmbedBuilder,
+  type MessageActionRowComponentBuilder,
   MessageFlags,
+  SeparatorBuilder,
+  SeparatorSpacingSize,
   SlashCommandBuilder,
   StringSelectMenuBuilder,
-  StringSelectMenuOptionBuilder,
-  type ChatInputCommandInteraction,
   type StringSelectMenuInteraction,
+  StringSelectMenuOptionBuilder,
+  TextDisplayBuilder,
 } from "discord.js";
 import {
-  THINKING_LEVEL_LABELS,
   getChannelModel,
   getChannelPersona,
   getChannelThinkingLevelKey,
   getGeminiBillingConfig,
+  THINKING_LEVEL_LABELS,
 } from "../state.js";
 import type { SlashCommand } from "./index.js";
 
@@ -54,7 +59,8 @@ const HELP_CATEGORY_OPTIONS: Array<{
   {
     value: "admin",
     label: "設定・使用量・管理",
-    description: "キャラ/モデル切替・記憶・ミュート・権限ガード・/usage・/admin",
+    description:
+      "キャラ/モデル切替・記憶・ミュート・権限ガード・/usage・/admin",
     emoji: "⚙️",
   },
 ];
@@ -395,6 +401,67 @@ export function buildHelpEmbed(
     .setFooter({ text: "下のドロップダウンでカテゴリを切り替えられます" });
 }
 
+export function buildHelpV2Payload(
+  category: HelpCategory,
+  channelId: string,
+  guildId?: string | null,
+) {
+  const embedJson = buildHelpEmbed(category, channelId, guildId).toJSON();
+  const container = new ContainerBuilder().setAccentColor(
+    embedJson.color ?? 0x5865f2,
+  );
+
+  const headLines = [
+    embedJson.title ? `### ${embedJson.title}` : "",
+    embedJson.description ?? "",
+  ].filter(Boolean);
+  if (headLines.length > 0) {
+    container.addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        headLines.join("\n\n").slice(0, 3800),
+      ),
+    );
+  }
+
+  const fields = embedJson.fields ?? [];
+  if (fields.length > 0) {
+    container.addSeparatorComponents(
+      new SeparatorBuilder()
+        .setDivider(true)
+        .setSpacing(SeparatorSpacingSize.Small),
+    );
+    for (const f of fields) {
+      container.addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(
+          `**${f.name}**\n${f.value}`.slice(0, 3800),
+        ),
+      );
+    }
+  }
+
+  const selectRows = buildHelpSelectMenu(category);
+  container
+    .addSeparatorComponents(
+      new SeparatorBuilder()
+        .setDivider(true)
+        .setSpacing(SeparatorSpacingSize.Small),
+    )
+    .addActionRowComponents(
+      ...(selectRows as unknown as ActionRowBuilder<MessageActionRowComponentBuilder>[]),
+    );
+
+  if (embedJson.footer?.text) {
+    container.addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(`-# ${embedJson.footer.text}`),
+    );
+  }
+
+  return {
+    flags: MessageFlags.IsComponentsV2 as const,
+    components: [container],
+  };
+}
+
 export async function handleHelpSelectMenu(
   interaction: StringSelectMenuInteraction,
 ): Promise<boolean> {
@@ -404,11 +471,14 @@ export async function handleHelpSelectMenu(
     ? selected
     : "overview";
 
+  const payload = buildHelpV2Payload(
+    category,
+    interaction.channelId,
+    interaction.guildId,
+  );
   await interaction.update({
-    embeds: [
-      buildHelpEmbed(category, interaction.channelId, interaction.guildId),
-    ],
-    components: buildHelpSelectMenu(category),
+    embeds: [],
+    components: payload.components,
   });
   return true;
 }
@@ -433,7 +503,9 @@ export const helpCommand: SlashCommand = {
     .addBooleanOption((option) =>
       option
         .setName("public")
-        .setDescription("チャンネル全員に見えるように表示する（省略時は自分のみ表示）")
+        .setDescription(
+          "チャンネル全員に見えるように表示する（省略時は自分のみ表示）",
+        )
         .setRequired(false),
     ),
 
@@ -442,12 +514,14 @@ export const helpCommand: SlashCommand = {
     const rawCat = interaction.options.getString("category") ?? "overview";
     const category: HelpCategory = isHelpCategory(rawCat) ? rawCat : "overview";
 
+    const payload = buildHelpV2Payload(
+      category,
+      interaction.channelId,
+      interaction.guildId,
+    );
     await interaction.reply({
-      embeds: [
-        buildHelpEmbed(category, interaction.channelId, interaction.guildId),
-      ],
-      components: buildHelpSelectMenu(category),
-      flags: isPublic ? undefined : MessageFlags.Ephemeral,
+      components: payload.components,
+      flags: isPublic ? payload.flags : payload.flags | MessageFlags.Ephemeral,
     });
   },
 };

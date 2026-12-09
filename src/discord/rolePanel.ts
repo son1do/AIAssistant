@@ -1,14 +1,21 @@
 import {
   ActionRowBuilder,
   ButtonBuilder,
+  type ButtonInteraction,
   ButtonStyle,
+  ContainerBuilder,
   EmbedBuilder,
+  type Guild,
+  type GuildMember,
   MessageFlags,
   PermissionFlagsBits,
-  type ButtonInteraction,
-  type GuildMember,
   type Role,
+  SectionBuilder,
+  SeparatorBuilder,
+  SeparatorSpacingSize,
+  TextDisplayBuilder,
 } from "discord.js";
+import { resolveGuildUiEmojis } from "./uiHelpers.js";
 
 export const ROLE_PANEL_BUTTON_PREFIX = "rolepanel_toggle_";
 
@@ -33,7 +40,10 @@ export function validateRoleForPanel(
   isGuildOwner: boolean,
 ): { ok: true } | { ok: false; reason: string } {
   if (role.id === role.guildId) {
-    return { ok: false, reason: "`@everyone` ロールはパネルに設定できません。" };
+    return {
+      ok: false,
+      reason: "`@everyone` ロールはパネルに設定できません。",
+    };
   }
   if (role.managed) {
     return {
@@ -88,7 +98,8 @@ export function buildRolePanelEmbed(
 ): EmbedBuilder {
   const roleLines = roles.map((r) => `• <@&${r.id}>`).join("\n");
   const descParts = [
-    description?.trim() || "下のボタンを押すとロールを付け外しできます（もう一度押すと解除）。",
+    description?.trim() ||
+      "下のボタンを押すとロールを付け外しできます（もう一度押すと解除）。",
     "",
     "**対象ロール**",
     roleLines,
@@ -104,13 +115,68 @@ export function buildRolePanelEmbed(
 export function buildRolePanelComponents(
   roles: RolePanelItem[],
 ): ActionRowBuilder<ButtonBuilder>[] {
-  const buttons = roles.slice(0, 5).map((r) =>
-    new ButtonBuilder()
-      .setCustomId(`${ROLE_PANEL_BUTTON_PREFIX}${r.id}`)
-      .setLabel(r.name.slice(0, 80))
-      .setStyle(ButtonStyle.Secondary),
-  );
+  const buttons = roles
+    .slice(0, 5)
+    .map((r) =>
+      new ButtonBuilder()
+        .setCustomId(`${ROLE_PANEL_BUTTON_PREFIX}${r.id}`)
+        .setLabel(r.name.slice(0, 80))
+        .setStyle(ButtonStyle.Secondary),
+    );
   return [new ActionRowBuilder<ButtonBuilder>().addComponents(...buttons)];
+}
+
+/**
+ * Components V2 によるロールパネル（各ロール行の右横に付け外しボタンを 1 つずつ配置・重複ゼロ）
+ */
+export function buildRolePanelV2Payload(
+  title: string,
+  roles: RolePanelItem[],
+  description?: string,
+  guild?: Pick<Guild, "emojis"> | null,
+) {
+  const emojis = resolveGuildUiEmojis(guild);
+  const desc =
+    description?.trim() ||
+    "各ロールの右にあるボタンを押すとロールを付け外しできます（もう一度押すと解除）。";
+
+  const container = new ContainerBuilder()
+    .setAccentColor(0x5865f2)
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(`### 🎭 ${title}\n${desc}`),
+    )
+    .addSeparatorComponents(
+      new SeparatorBuilder()
+        .setDivider(true)
+        .setSpacing(SeparatorSpacingSize.Small),
+    );
+
+  for (const r of roles.slice(0, 5)) {
+    container.addSectionComponents(
+      new SectionBuilder()
+        .addTextDisplayComponents(
+          new TextDisplayBuilder().setContent(`• <@&${r.id}>`),
+        )
+        .setButtonAccessory(
+          new ButtonBuilder()
+            .setCustomId(`${ROLE_PANEL_BUTTON_PREFIX}${r.id}`)
+            .setLabel(r.name.slice(0, 80))
+            .setEmoji(emojis.ok)
+            .setStyle(ButtonStyle.Secondary),
+        ),
+    );
+  }
+
+  container.addTextDisplayComponents(
+    new TextDisplayBuilder().setContent(
+      "-# ボタン式ロール付与パネル (/rolepanel)",
+    ),
+  );
+
+  return {
+    flags: MessageFlags.IsComponentsV2 as const,
+    components: [container],
+  };
 }
 
 export async function handleRolePanelButton(
@@ -174,9 +240,13 @@ export async function handleRolePanelButton(
   }
 
   const member = (
-    interaction.member && "roles" in interaction.member && "add" in interaction.member.roles
+    interaction.member &&
+    "roles" in interaction.member &&
+    "add" in interaction.member.roles
       ? interaction.member
-      : await interaction.guild.members.fetch(interaction.user.id).catch(() => null)
+      : await interaction.guild.members
+          .fetch(interaction.user.id)
+          .catch(() => null)
   ) as GuildMember | null;
 
   if (!member) {

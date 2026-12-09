@@ -1,14 +1,11 @@
 import {
   ChannelType,
+  type ChatInputCommandInteraction,
   MessageFlags,
   PermissionFlagsBits,
   SlashCommandBuilder,
-  type ChatInputCommandInteraction,
 } from "discord.js";
-import {
-  buildTicketPanelComponents,
-  buildTicketPanelEmbed,
-} from "../discord/ticketManager.js";
+import { buildTicketPanelV2Payload } from "../discord/ticketManager.js";
 import {
   getGuildAuditLogConfig,
   getGuildTicketConfig,
@@ -46,7 +43,9 @@ export const ticketCommand: SlashCommand = {
         .addChannelOption((opt) =>
           opt
             .setName("log_channel")
-            .setDescription("クローズ時の会話ログ(.txt)を保存する管理チャンネル（任意）")
+            .setDescription(
+              "クローズ時の会話ログ(.txt)を保存する管理チャンネル（任意）",
+            )
             .addChannelTypes(
               ChannelType.GuildText,
               ChannelType.GuildAnnouncement,
@@ -124,9 +123,14 @@ export const ticketCommand: SlashCommand = {
     const description =
       interaction.options.getString("description")?.trim() || undefined;
 
+    const payload = buildTicketPanelV2Payload(
+      title,
+      description,
+      interaction.guild,
+    );
     await interaction.reply({
-      embeds: [buildTicketPanelEmbed(title, description)],
-      components: buildTicketPanelComponents(),
+      flags: payload.flags,
+      components: payload.components,
     });
   },
 };

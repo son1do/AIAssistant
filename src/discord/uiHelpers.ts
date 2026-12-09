@@ -45,7 +45,7 @@ export function resolveGuildUiEmojis(
     quick:
       pick([/^(join|go|ready|fire|party|apex|game)/i]) ??
       DEFAULT_GUILD_UI_EMOJIS.quick,
-    ok: pick([/^(ok|yes|check|join|good|nice)/i]) ?? DEFAULT_GUILD_UI_EMOJIS.ok,
+    ok: pick([/^(ok|yes|check|good|nice)/i]) ?? DEFAULT_GUILD_UI_EMOJIS.ok,
     wait:
       pick([/^(wait|clock|time|think|hold)/i]) ?? DEFAULT_GUILD_UI_EMOJIS.wait,
     cancel:

@@ -1,14 +1,11 @@
 import {
+  type ChatInputCommandInteraction,
   MessageFlags,
   PermissionFlagsBits,
   SlashCommandBuilder,
-  type ChatInputCommandInteraction,
 } from "discord.js";
 import { resolveManageableRoleForCommand } from "../discord/roleGuard.js";
-import {
-  buildVerifyPanelComponents,
-  buildVerifyPanelEmbed,
-} from "../discord/verifyPanel.js";
+import { buildVerifyPanelV2Payload } from "../discord/verifyPanel.js";
 import type { SlashCommand } from "./index.js";
 
 export const verifyCommand: SlashCommand = {
@@ -42,7 +39,9 @@ export const verifyCommand: SlashCommand = {
         .addBooleanOption((opt) =>
           opt
             .setName("challenge")
-            .setDescription("スパム Bot 対策のかんたん足し算クイズ認証を挟むか（既定: OFF）"),
+            .setDescription(
+              "スパム Bot 対策のかんたん足し算クイズ認証を挟むか（既定: OFF）",
+            ),
         ),
     ),
 
@@ -80,20 +79,24 @@ export const verifyCommand: SlashCommand = {
 
     const title = interaction.options.getString("title")?.trim() || undefined;
     const description =
-      interaction.options.getString("description")?.replace(/\\n/g, "\n").trim() ||
-      undefined;
+      interaction.options
+        .getString("description")
+        ?.replace(/\\n/g, "\n")
+        .trim() || undefined;
     const challenge = interaction.options.getBoolean("challenge") ?? false;
 
+    const payload = buildVerifyPanelV2Payload(
+      {
+        title,
+        description,
+        roleId: fullRole.id,
+        challenge,
+      },
+      interaction.guild,
+    );
     await interaction.reply({
-      embeds: [
-        buildVerifyPanelEmbed({
-          title,
-          description,
-          roleId: fullRole.id,
-          challenge,
-        }),
-      ],
-      components: buildVerifyPanelComponents(fullRole.id, challenge),
+      flags: payload.flags,
+      components: payload.components,
     });
   },
 };

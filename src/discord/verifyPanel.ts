@@ -1,18 +1,23 @@
 import {
   ActionRowBuilder,
   ButtonBuilder,
+  type ButtonInteraction,
   ButtonStyle,
+  ContainerBuilder,
   EmbedBuilder,
+  type Guild,
+  type GuildMember,
   MessageFlags,
   ModalBuilder,
+  type ModalSubmitInteraction,
   PermissionFlagsBits,
+  SectionBuilder,
+  TextDisplayBuilder,
   TextInputBuilder,
   TextInputStyle,
-  type ButtonInteraction,
-  type GuildMember,
-  type ModalSubmitInteraction,
 } from "discord.js";
 import { hasDangerousRolePermissions } from "./rolePanel.js";
+import { resolveGuildUiEmojis } from "./uiHelpers.js";
 
 export const VERIFY_GRANT_PREFIX = "verify_grant_";
 export const VERIFY_CHALLENGE_PREFIX = "verify_challenge_";
@@ -72,6 +77,57 @@ export function buildVerifyPanelComponents(
   ];
 }
 
+/**
+ * Components V2 によるルール同意・認証パネル（重複ゼロ・右横アクセサリボタン1つ）
+ */
+export function buildVerifyPanelV2Payload(
+  options: {
+    title?: string;
+    description?: string;
+    roleId: string;
+    challenge: boolean;
+  },
+  guild?: Pick<Guild, "emojis"> | null,
+) {
+  const emojis = resolveGuildUiEmojis(guild);
+  const customId = `${options.challenge ? VERIFY_CHALLENGE_PREFIX : VERIFY_GRANT_PREFIX}${options.roleId}`;
+  const desc =
+    options.description?.trim() ||
+    "上記のサーバールールを確認し、同意いただける方は右のボタンを押してください。\n認証が完了するとサーバー内のチャンネルへアクセスできるようになります。";
+
+  const container = new ContainerBuilder()
+    .setAccentColor(0x34a853)
+    .addSectionComponents(
+      new SectionBuilder()
+        .addTextDisplayComponents(
+          new TextDisplayBuilder().setContent(
+            [
+              `### ⚖️ ${options.title?.trim() || "ルール同意・メンバー認証"}`,
+              desc,
+              `🎯 付与ロール: <@&${options.roleId}>${options.challenge ? "（🧮 計算クイズ認証付き）" : ""}`,
+            ].join("\n\n"),
+          ),
+        )
+        .setButtonAccessory(
+          new ButtonBuilder()
+            .setCustomId(customId)
+            .setLabel("ルールに同意して参加")
+            .setEmoji(emojis.ok)
+            .setStyle(ButtonStyle.Success),
+        ),
+    )
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        "-# ルール同意・認証パネル (/verify)",
+      ),
+    );
+
+  return {
+    flags: MessageFlags.IsComponentsV2 as const,
+    components: [container],
+  };
+}
+
 async function grantVerifyRole(
   interaction: ButtonInteraction | ModalSubmitInteraction,
   roleId: string,
@@ -101,7 +157,8 @@ async function grantVerifyRole(
     (await interaction.guild.roles.fetch(roleId).catch(() => null));
   if (!role) {
     await interaction.reply({
-      content: "認証ロールが見つかりませんでした（削除済みの可能性があります）。",
+      content:
+        "認証ロールが見つかりませんでした（削除済みの可能性があります）。",
       flags: MessageFlags.Ephemeral,
     });
     return;
@@ -197,7 +254,9 @@ export async function handleVerifyButton(
         new ActionRowBuilder<TextInputBuilder>().addComponents(
           new TextInputBuilder()
             .setCustomId("verify_answer")
-            .setLabel(`次の計算の答えを半角数字で入力してください: ${challenge.question} = ?`)
+            .setLabel(
+              `次の計算の答えを半角数字で入力してください: ${challenge.question} = ?`,
+            )
             .setStyle(TextInputStyle.Short)
             .setMaxLength(10)
             .setPlaceholder("例: 12")

@@ -1,11 +1,10 @@
 import {
+  type ChatInputCommandInteraction,
   MessageFlags,
   SlashCommandBuilder,
-  type ChatInputCommandInteraction,
 } from "discord.js";
 import {
-  buildSchedulePollComponents,
-  buildSchedulePollEmbed,
+  buildSchedulePollV2Payload,
   createSchedulePoll,
   parseScheduleCandidates,
   registerSchedulePollMessageId,
@@ -66,9 +65,10 @@ export const scheduleCommand: SlashCommand = {
       candidates,
     });
 
+    const payload = buildSchedulePollV2Payload(poll, interaction.guild);
     const response = await interaction.reply({
-      embeds: [buildSchedulePollEmbed(poll)],
-      components: buildSchedulePollComponents(poll),
+      flags: payload.flags,
+      components: payload.components,
       withResponse: true,
     });
     const sentId = response.resource?.message?.id;

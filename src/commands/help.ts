@@ -313,6 +313,7 @@ export function buildHelpEmbed(
         name: "📊 統計・使用量・システム診断",
         value: [
           "• **`/stats [period] [public]`**: 過去 7日/30日 のチャンネル別発言数・アクティブ時間帯・盛り上がり推移グラフ",
+          "• **`/emojistats ranking|unused|reset [type]`**: カスタム絵文字・スタンプ利用ランキング＆未使用一覧（枠整理用）",
           "• **`/status`**: 稼働状況・Ping・メモリ・今日/今月の使用量を表示",
           "• **`/usage now|export|notify`**: 使用量レポート・CSV 出力・定期通知を管理",
           "• **`/gemini on|off|status`**: Gemini API（課金が発生する AI 機能）を一括で有効化／無効化・状態確認",

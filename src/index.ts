@@ -35,6 +35,10 @@ import {
 } from "./discord/coinManager.js";
 import { startCountdownScheduler } from "./discord/countdownManager.js";
 import { startDigestScheduler } from "./discord/digests.js";
+import {
+  recordMessageEmojiAndStickerUsage,
+  recordReactionEmojiUsage,
+} from "./discord/emojiStats.js";
 import { attachEphemeralAutoDelete } from "./discord/ephemeralAutoDelete.js";
 import { installGlobalErrorHandlers } from "./discord/errorHandler.js";
 import { startEventReminderScheduler } from "./discord/eventManager.js";
@@ -837,6 +841,7 @@ client.on(Events.MessageCreate, async (message) => {
   if (!client.user) return;
   if (await handleAutoModMessage(message)) return;
   recordMessageForStats(message);
+  recordMessageEmojiAndStickerUsage(message);
   void awardMessageXp(message);
   awardMessageCoins(message);
   void handleMessageLinkExpansion(message);
@@ -858,6 +863,7 @@ client.on(Events.MessageCreate, async (message) => {
 });
 
 client.on(Events.MessageReactionAdd, async (reaction, user) => {
+  recordReactionEmojiUsage(reaction, user);
   const usageUser = {
     userId: user.id,
     userName: ("displayName" in user && user.displayName) || user.username || user.id,

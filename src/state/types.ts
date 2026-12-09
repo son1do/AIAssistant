@@ -790,6 +790,16 @@ export interface GuildRecruitEntry {
   closedAt?: number;
 }
 
+export interface GuildEmojiUsageEntry {
+  id: string;
+  name: string;
+  kind: "emoji" | "sticker";
+  animated?: boolean;
+  messageCount: number;
+  reactionCount: number;
+  lastUsedAt: number;
+}
+
 export interface PersistedState {
   personas?: Record<string, PersonaConfig>;
   thinkingLevels?: Record<string, ThinkingLevelKey>;
@@ -851,5 +861,6 @@ export interface PersistedState {
   guildSuggestConfigs?: Record<string, GuildSuggestConfig>;
   guildSuggestions?: Record<string, GuildSuggestionEntry>;
   guildRecruits?: Record<string, GuildRecruitEntry>;
+  guildEmojiUsage?: Record<string, Record<string, GuildEmojiUsageEntry>>;
   scheduledAnnouncements?: ScheduledAnnouncementEntry[];
 }

@@ -3,6 +3,7 @@ import type {
   GuildBirthdayConfig,
   GuildBirthdayEntry,
   GuildDailyActivityBucket,
+  GuildEmojiUsageEntry,
   GuildEventEntry,
   GuildQuoteConfig,
   GuildQuoteEntry,
@@ -330,6 +331,7 @@ export function getAllActivityGuildIds(): string[] {
 const guildSuggestConfigStore = new Map<string, GuildSuggestConfig>();
 const guildSuggestionStore = new Map<string, GuildSuggestionEntry>();
 const guildRecruitStore = new Map<string, GuildRecruitEntry>();
+const guildEmojiUsageStore = new Map<string, Map<string, GuildEmojiUsageEntry>>();
 
 export function getGuildSuggestConfig(
   guildId: string,
@@ -436,6 +438,64 @@ export function removeGuildRecruit(id: string): boolean {
   return deleted;
 }
 
+export function recordGuildEmojiUsage(
+  guildId: string,
+  items: Array<{
+    id: string;
+    name: string;
+    kind: "emoji" | "sticker";
+    animated?: boolean;
+    source: "message" | "reaction";
+    delta?: number;
+  }>,
+  now = Date.now(),
+): void {
+  if (!guildId || items.length === 0) return;
+  let guildMap = guildEmojiUsageStore.get(guildId);
+  if (!guildMap) {
+    guildMap = new Map<string, GuildEmojiUsageEntry>();
+    guildEmojiUsageStore.set(guildId, guildMap);
+  }
+  let changed = false;
+  for (const item of items) {
+    if (!item.id) continue;
+    const delta = Math.max(1, Math.floor(item.delta ?? 1));
+    const key = `${item.kind}:${item.id}`;
+    const existing = guildMap.get(key);
+    if (existing) {
+      existing.name = item.name || existing.name;
+      if (item.animated !== undefined) existing.animated = item.animated;
+      if (item.source === "reaction") existing.reactionCount += delta;
+      else existing.messageCount += delta;
+      existing.lastUsedAt = Math.max(existing.lastUsedAt, now);
+    } else {
+      guildMap.set(key, {
+        id: item.id,
+        name: item.name || item.id,
+        kind: item.kind,
+        animated: item.animated,
+        messageCount: item.source === "message" ? delta : 0,
+        reactionCount: item.source === "reaction" ? delta : 0,
+        lastUsedAt: now,
+      });
+    }
+    changed = true;
+  }
+  if (changed) persistState();
+}
+
+export function getGuildEmojiUsage(guildId: string): GuildEmojiUsageEntry[] {
+  const guildMap = guildEmojiUsageStore.get(guildId);
+  if (!guildMap) return [];
+  return [...guildMap.values()].map((e) => ({ ...e }));
+}
+
+export function clearGuildEmojiUsage(guildId: string): boolean {
+  const deleted = guildEmojiUsageStore.delete(guildId);
+  if (deleted) persistState();
+  return deleted;
+}
+
 export function getDashboardCommunityPostsSnapshot() {
   return {
     quotes: Object.fromEntries(
@@ -468,6 +528,12 @@ registerStateSlice({
     guildSuggestConfigs: Object.fromEntries(guildSuggestConfigStore),
     guildSuggestions: Object.fromEntries(guildSuggestionStore),
     guildRecruits: Object.fromEntries(guildRecruitStore),
+    guildEmojiUsage: Object.fromEntries(
+      [...guildEmojiUsageStore.entries()].map(([gid, map]) => [
+        gid,
+        Object.fromEntries(map),
+      ]),
+    ),
   }),
   hydrate: (parsed) => {
     if (parsed.guildQuotes && typeof parsed.guildQuotes === "object") {
@@ -803,6 +869,39 @@ registerStateSlice({
             closedAt: typeof r.closedAt === "number" ? r.closedAt : undefined,
           });
         }
+      }
+    }
+
+    if (parsed.guildEmojiUsage && typeof parsed.guildEmojiUsage === "object") {
+      for (const [gid, entries] of Object.entries(parsed.guildEmojiUsage)) {
+        if (!entries || typeof entries !== "object") continue;
+        const map = new Map<string, GuildEmojiUsageEntry>();
+        for (const [key, e] of Object.entries(entries)) {
+          if (
+            e &&
+            typeof e.id === "string" &&
+            typeof e.name === "string" &&
+            (e.kind === "emoji" || e.kind === "sticker")
+          ) {
+            map.set(key, {
+              id: e.id,
+              name: e.name,
+              kind: e.kind,
+              animated: Boolean(e.animated),
+              messageCount:
+                typeof e.messageCount === "number" && e.messageCount >= 0
+                  ? Math.floor(e.messageCount)
+                  : 0,
+              reactionCount:
+                typeof e.reactionCount === "number" && e.reactionCount >= 0
+                  ? Math.floor(e.reactionCount)
+                  : 0,
+              lastUsedAt:
+                typeof e.lastUsedAt === "number" ? e.lastUsedAt : Date.now(),
+            });
+          }
+        }
+        if (map.size > 0) guildEmojiUsageStore.set(gid, map);
       }
     }
 

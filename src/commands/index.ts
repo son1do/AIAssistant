@@ -27,6 +27,7 @@ import {
 } from "./contextMenus.js";
 import { diceCommand } from "./dice.js";
 import { digestCommand } from "./digest.js";
+import { emojistatsCommand } from "./emojistats.js";
 import { eventCommand } from "./event.js";
 import { fortuneCommand } from "./fortune.js";
 import { gachaCommand } from "./gacha.js";
@@ -153,6 +154,7 @@ const commandList: SlashCommand[] = [
   monitorCommand,
   resetCommand,
   statsCommand,
+  emojistatsCommand,
   statusCommand,
   usageCommand,
   geminiCommand,

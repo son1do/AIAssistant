@@ -1,11 +1,6 @@
 import {
-  ActionRowBuilder,
   MessageFlags,
-  ModalBuilder,
-  TextInputBuilder,
-  TextInputStyle,
   type ButtonInteraction,
-  type ModalSubmitInteraction,
   type StringSelectMenuInteraction,
 } from "discord.js";
 import { getGuildPet, setGuildPet } from "../../state.js";
@@ -19,7 +14,6 @@ import type {
   GuildPetSeason,
   GuildPetState,
 } from "../../state/types.js";
-import { formatErrorMessage } from "../stream.js";
 import {
   claimPetAdventure,
   startPetAdventure,
@@ -44,7 +38,6 @@ import {
   PET_ROOM_LABELS,
   PET_SEASON_LABELS,
   PET_SELECT_PREFIX,
-  PET_TALK_MODAL_ID,
   type PetActionType,
 } from "./constants.js";
 import {
@@ -59,7 +52,6 @@ import {
   playPetRpsGame,
   playPetTreasureGame,
   type RpsHand,
-  talkToGuildPet,
 } from "./minigame.js";
 import type { PetEffectKind } from "./renderer/index.js";
 
@@ -288,24 +280,6 @@ export async function handlePetButton(
     return true;
   }
 
-  if (action === "talk_modal") {
-    const modal = new ModalBuilder()
-      .setCustomId(PET_TALK_MODAL_ID)
-      .setTitle(`💬 ${current.name} に話しかける`);
-    const input = new TextInputBuilder()
-      .setCustomId("pet_talk_message")
-      .setLabel("話しかける言葉")
-      .setStyle(TextInputStyle.Short)
-      .setPlaceholder("例: 今日も元気？おいしいもの食べたい？")
-      .setMaxLength(300)
-      .setRequired(true);
-    modal.addComponents(
-      new ActionRowBuilder<TextInputBuilder>().addComponents(input),
-    );
-    await interaction.showModal(modal);
-    return true;
-  }
-
   if (action === "achievements") {
     const decayed = applyPetDecay(current);
     setGuildPet(decayed);
@@ -432,51 +406,6 @@ export async function handlePetButton(
   await updatePetButtonMessage(interaction, finalPet, combinedNotice, effect);
   return true;
 }
-
-export async function handlePetModal(
-  interaction: ModalSubmitInteraction,
-): Promise<boolean> {
-  if (interaction.customId !== PET_TALK_MODAL_ID) return false;
-  if (!interaction.guildId) return true;
-
-  const current = getGuildPet(interaction.guildId);
-  if (!current) {
-    await interaction.reply({
-      content: "🐾 まだペットがいません。`/pet adopt` でお迎えしましょう！",
-      flags: MessageFlags.Ephemeral,
-    });
-    return true;
-  }
-
-  const userMessage = interaction.fields
-    .getTextInputValue("pet_talk_message")
-    .trim();
-  const userName =
-    interaction.member && "displayName" in interaction.member
-      ? interaction.member.displayName
-      : interaction.user.displayName || interaction.user.username;
-
-  await interaction.deferReply();
-  try {
-    const res = await talkToGuildPet(
-      current,
-      interaction.user.id,
-      userName,
-      userMessage,
-    );
-    const xpNote = res.gainedXp > 0 ? ` *(+${res.gainedXp} XP / ご機嫌+4)*` : "";
-    const notice = [
-      `🗣️ **${userName}**: 「${userMessage.slice(0, 120)}」`,
-      `💬 **${res.pet.name}**: ${res.replyText}${xpNote}`,
-    ].join("\n");
-    await interaction.editReply(buildPetMessagePayload(res.pet, notice));
-  } catch (error) {
-    console.error("Gemini API error (pet talk modal):", error);
-    await interaction.editReply(formatErrorMessage(error));
-  }
-  return true;
-}
-
 
 export async function handlePetSelectMenu(
   interaction: StringSelectMenuInteraction,

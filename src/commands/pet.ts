@@ -34,11 +34,9 @@ import {
   replyOrUpdatePetPanel,
   startPetAdventure,
   syncGuildPetWeather,
-  talkToGuildPet,
   type PetGameMode,
   type PetTreatId,
 } from "../discord/petManager.js";
-import { formatErrorMessage } from "../discord/stream.js";
 import { WEATHER_AREAS } from "../discord/weatherAlert.js";
 import {
   getGuildPet,
@@ -265,18 +263,6 @@ export const petCommand: SlashCommand = {
               { name: "🎁 3つの宝箱から宝探し（大当たり +55 XP / +90C）", value: "treasure" },
             )
             .setRequired(false),
-        ),
-    )
-    .addSubcommand((sub) =>
-      sub
-        .setName("talk")
-        .setDescription("ペットに話しかけます（種族・状態・お部屋を踏まえてペットの口調で返事）")
-        .addStringOption((opt) =>
-          opt
-            .setName("message")
-            .setDescription("ペットに話しかける言葉（最大 300 文字）")
-            .setMaxLength(300)
-            .setRequired(true),
         ),
     )
     .addSubcommand((sub) =>
@@ -611,36 +597,6 @@ export const petCommand: SlashCommand = {
         undefined,
         buildPetGameComponents(mode, interaction.user.id),
       );
-      return;
-    }
-
-    if (sub === "talk") {
-      const userMessage = interaction.options.getString("message", true).trim();
-      const userName =
-        interaction.member && "displayName" in interaction.member
-          ? interaction.member.displayName
-          : interaction.user.displayName || interaction.user.username;
-
-      await interaction.deferReply();
-      try {
-        const res = await talkToGuildPet(
-          current,
-          interaction.user.id,
-          userName,
-          userMessage,
-        );
-        const xpNote = res.gainedXp > 0 ? ` *(+${res.gainedXp} XP / ご機嫌+4)*` : "";
-        const notice = [
-          `🗣️ **${userName}**: 「${userMessage.slice(0, 120)}」`,
-          `💬 **${res.pet.name}**: ${res.replyText}${xpNote}`,
-        ].join("\n");
-        await interaction.editReply(
-          buildPetMessagePayload(res.pet, notice),
-        );
-      } catch (error) {
-        console.error("Gemini API error (/pet talk):", error);
-        await interaction.editReply(formatErrorMessage(error));
-      }
       return;
     }
 

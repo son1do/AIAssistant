@@ -386,7 +386,6 @@ export function buildPetPersonalityEmbed(pet: GuildPetState): EmbedBuilder {
     .setDescription(
       [
         `• **得意ボーナス**: ${meta.bonusSummary}`,
-        `• **AIおしゃべり口調**: ${meta.talkStyle}`,
         `• **なりやすい育て方**: ${meta.triggerHint}`,
         "",
         "お世話や遊びの傾向（3pt 以上で最大項目）に応じて性格が自動で変化します！",
@@ -400,7 +399,7 @@ export function buildPetPersonalityEmbed(pet: GuildPetState): EmbedBuilder {
         `🎾 やんちゃ　　 (遊ぶ/ゲーム): ${bar(scores.playful)}`,
         `✨ きれい好き　 (掃除/看病) : ${bar(scores.neat)}`,
         `🧭 ぼうけんか　 (冒険)　　　: ${bar(scores.adventurer)}`,
-        `💕 あまえんぼう (ギフト/会話): ${bar(scores.affectionate)}`,
+        `💕 あまえんぼう (毎日ギフト): ${bar(scores.affectionate)}`,
         "```",
       ].join("\n"),
     })
@@ -537,10 +536,6 @@ export function buildPetComponents(
       .setStyle(ButtonStyle.Primary)
       .setDisabled(onAdventure),
     advButton,
-    new ButtonBuilder()
-      .setCustomId(`${PET_BUTTON_PREFIX}talk_modal`)
-      .setLabel("💬 おしゃべり")
-      .setStyle(ButtonStyle.Secondary),
     new ButtonBuilder()
       .setCustomId(`${PET_BUTTON_PREFIX}achievements`)
       .setLabel("🏅 実績")

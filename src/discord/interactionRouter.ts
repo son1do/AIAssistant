@@ -22,9 +22,7 @@ import { handleOgiriButton, handleOgiriModal } from "./ogiriGame.js";
 import {
   PET_BUTTON_PREFIX,
   PET_SELECT_PREFIX,
-  PET_TALK_MODAL_ID,
   handlePetButton,
-  handlePetModal,
   handlePetSelectMenu,
 } from "./petManager.js";
 import {
@@ -187,7 +185,6 @@ export const modalRouter = createPrefixRouter<ModalSubmitInteraction>([
   [LAUNCHER_MODAL_ASK, handleQuickLauncherModal],
   [TICKET_CREATE_MODAL_ID, handleTicketModal],
   [VERIFY_MODAL_PREFIX, handleVerifyModal],
-  [PET_TALK_MODAL_ID, handlePetModal],
   ["bluff_modal", handleBluffModal],
 ]);
 

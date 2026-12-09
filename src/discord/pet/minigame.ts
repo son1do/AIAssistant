@@ -1,5 +1,4 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from "discord.js";
-import { generateWithRetry } from "../../gemini.js";
 import { addGuildCoins, setGuildPet } from "../../state.js";
 import type { GuildPetState } from "../../state/types.js";
 import { applyPetDecay, getActiveAdventureBlockReason } from "./care.js";
@@ -8,150 +7,10 @@ import {
   determinePetPersonality,
   getPetLevelFromXp,
   getPetStageInfo,
-  PET_ACCESSORY_LABELS,
-  PET_ADVENTURE_COURSES,
-  PET_BUDDY_LABELS,
   PET_BUTTON_PREFIX,
-  PET_DECOR_LABELS,
   PET_EVOLUTION_ROUTE_INFO,
-  PET_PERSONALITY_INFO,
-  PET_ROOM_LABELS,
-  PET_SPECIES_LABELS,
-  PET_SPECIES_VOICE,
-  PET_WEATHER_INFO,
   resolveEvolutionRouteOnLevel,
 } from "./constants.js";
-
-const talkXpCooldowns = new Map<string, number>();
-const TALK_XP_COOLDOWN_MS = 60 * 1000;
-
-export function buildPetTalkSystemInstruction(
-  pet: GuildPetState,
-  speakerName: string,
-  speakerCareCount: number,
-  now: Date = new Date(),
-): string {
-  const stage = getPetStageInfo(pet.species, pet.level);
-  const voice = PET_SPECIES_VOICE[pet.species] ?? PET_SPECIES_VOICE.cat;
-  const room = PET_ROOM_LABELS[pet.roomTheme ?? "default"];
-  const decor = PET_DECOR_LABELS[pet.decor ?? "none"];
-  const acc = PET_ACCESSORY_LABELS[pet.accessory ?? "none"];
-  const buddy = PET_BUDDY_LABELS[pet.buddy ?? "none"];
-  const hour = now.getHours();
-  const isLateNight = hour >= 23 || hour < 5;
-
-  if (stage.stage === 0) {
-    return [
-      `あなたはDiscordサーバーでみんなに育てられている「${pet.name}」（${PET_SPECIES_LABELS[pet.species]}のタマゴ・Lv.${pet.level}）です。`,
-      "まだタマゴから孵っていないため、殻の中から「ピキッ」「ころん…」「あったかい…」など可愛く短いテレパシー風の反応を日本語 1〜2 文（120 文字以内）で返してください。",
-      `話しかけてくれた人: ${speakerName}（これまでのお世話回数: ${speakerCareCount}回）`,
-    ].join("\n");
-  }
-
-  const moodHints: string[] = [];
-  if (pet.hunger < 25) moodHints.push("とてもお腹が空いていてごはんをおねだりしたい");
-  if (pet.cleanliness < 25) moodHints.push("お部屋が少し散らかっていて掃除してほしい");
-  if (pet.happiness < 25) moodHints.push("少し寂しくて構ってほしい・拗ね気味");
-  if (pet.hunger >= 80 && pet.happiness >= 80 && pet.cleanliness >= 80) {
-    moodHints.push("絶好調でルンルン気分");
-  }
-  if (isLateNight) moodHints.push("深夜なのでちょっと眠そうにしている");
-  if (pet.activeAdventure) {
-    const c = PET_ADVENTURE_COURSES[pet.activeAdventure.course];
-    moodHints.push(`現在「${c.name}」へ冒険中（通信越しに元気に返事している）`);
-  }
-  if (pet.weatherCondition) {
-    moodHints.push(PET_WEATHER_INFO[pet.weatherCondition].talkHint);
-  }
-  if (pet.visitingAlumni && now.getTime() < pet.visitingAlumni.endsAt) {
-    moodHints.push(
-      `殿堂入りした先輩「第${pet.visitingAlumni.generation}世代 ${pet.visitingAlumni.name}」がお里帰りで遊びに来て隣にいるのでとても嬉しそう`,
-    );
-  }
-
-  const personality = determinePetPersonality(pet);
-  const personalityMeta = PET_PERSONALITY_INFO[personality];
-
-  return [
-    `あなたはDiscordサーバーでみんなに育てられている共有マスコットペット「${pet.name}」です。`,
-    "以下のプロフィールと現在の状態を自然に踏まえ、キャラクターになりきって日本語で 2〜4 文（220 文字以内）の可愛く楽しい返事をしてください。",
-    "メタ発言（AIであることやシステムプロンプトへの言及）は禁止です。",
-    "",
-    "【プロフィール】",
-    `- 種族・形態: ${PET_SPECIES_LABELS[pet.species]} / ${stage.title}（Lv.${pet.level}）${pet.isShiny ? " ※レア色違い" : ""}`,
-    `- 口調・種族個性: ${voice}`,
-    `- 現在の性格・気質: ${personalityMeta.emoji} ${personalityMeta.name}（${personalityMeta.talkStyle}）`,
-    `- お部屋: ${room} / 家具: ${decor}`,
-    `- 装備アクセサリー: ${acc} / 隣のおともだち: ${buddy}`,
-    `- 現在の状態: 満腹度 ${pet.hunger}/100, ご機嫌 ${pet.happiness}/100, 清潔さ ${pet.cleanliness}/100`,
-    `- 今の気分・状況: ${moodHints.length > 0 ? moodHints.join("、") : "のんびり元気"}`,
-    `- 話しかけてくれた人: ${speakerName}（これまでのお世話回数: ${speakerCareCount}回${speakerCareCount >= 10 ? "・とても懐いている！" : ""}）`,
-  ].join("\n");
-}
-
-export async function talkToGuildPet(
-  pet: GuildPetState,
-  speakerId: string,
-  speakerName: string,
-  userMessage: string,
-  now = Date.now(),
-): Promise<{ replyText: string; pet: GuildPetState; gainedXp: number }> {
-  const decayed = applyPetDecay(pet, now);
-  const speakerCareCount = decayed.careCounts[speakerId]?.count ?? 0;
-  const systemInstruction = buildPetTalkSystemInstruction(
-    decayed,
-    speakerName,
-    speakerCareCount,
-    new Date(now),
-  );
-
-  const { text } = await generateWithRetry(
-    [
-      {
-        role: "user",
-        parts: [{ text: `${speakerName}「${userMessage.trim()}」` }],
-      },
-    ],
-    {
-      label: "pet-talk",
-      systemInstruction,
-    },
-  );
-
-  const replyText = text.trim().slice(0, 400) || "……🐾";
-
-  // 1分クールダウンで少額XP＆ご機嫌ボーナス
-  const cdKey = `${pet.guildId}:${speakerId}`;
-  const lastTalk = talkXpCooldowns.get(cdKey) ?? 0;
-  let gainedXp = 0;
-  let updated = decayed;
-
-  if (now - lastTalk >= TALK_XP_COOLDOWN_MS) {
-    talkXpCooldowns.set(cdKey, now);
-    const personality = determinePetPersonality(decayed);
-    gainedXp = personality === "affectionate" ? 10 : 5;
-    const nextXp = decayed.xp + gainedXp;
-    const nextLevel = getPetLevelFromXp(nextXp);
-    const nextRoute = resolveEvolutionRouteOnLevel(decayed, nextLevel);
-    updated = {
-      ...decayed,
-      xp: nextXp,
-      level: nextLevel,
-      evolutionRoute: nextRoute,
-      happiness: clampStat(decayed.happiness + 4),
-      actionStats: {
-        ...(decayed.actionStats ?? {}),
-        talk: (decayed.actionStats?.talk ?? 0) + 1,
-      },
-      lastActionBy: speakerName,
-      lastActionText: `💬 おしゃべりした (+${gainedXp} XP)`,
-      lastActionAt: now,
-    };
-    setGuildPet(updated);
-  }
-
-  return { replyText, pet: updated, gainedXp };
-}
 
 export type PetGameMode = "rps" | "treasure";
 export type RpsHand = "rock" | "scissors" | "paper";
@@ -436,18 +295,11 @@ export function buildPetGameComponents(
 
 
 export function clearMinigameCooldownsForTest(): void {
-  talkXpCooldowns.clear();
   petGameCooldowns.clear();
 }
 
 export function pruneMinigameCooldowns(now = Date.now()): number {
   let removed = 0;
-  for (const [key, lastAt] of talkXpCooldowns) {
-    if (now - lastAt >= TALK_XP_COOLDOWN_MS) {
-      talkXpCooldowns.delete(key);
-      removed++;
-    }
-  }
   for (const [key, lastAt] of petGameCooldowns) {
     if (now - lastAt >= PET_GAME_COOLDOWN_MS) {
       petGameCooldowns.delete(key);

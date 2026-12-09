@@ -9,7 +9,6 @@ import {
   buildPetGalleryEmbed,
   buildPetGameComponents,
   buildPetPersonalityEmbed,
-  buildPetTalkSystemInstruction,
   checkAndCelebratePetAnniversary,
   checkPetHomecomingVisit,
   claimDailyPetGift,
@@ -150,7 +149,7 @@ describe("petManager", () => {
       const rows = buildPetComponents(evoRes.pet);
       assert.equal(rows.length, 3);
       assert.equal(rows[0].components.length, 4);
-      assert.equal(rows[1].components.length, 5);
+      assert.equal(rows[1].components.length, 4);
       assert.equal(rows[2].components.length, 2);
 
       assert.equal(removeGuildPet(guildId), true);
@@ -460,34 +459,6 @@ describe("petManager", () => {
     for (const f of embed.fields ?? []) {
       assert.ok(f.value.length <= 1024, `field ${f.name} exceeded 1024 chars`);
     }
-  });
-
-  it("ペットとおしゃべり(/pet talk)のシステムプロンプトがタマゴ期・種族口調・状態・お部屋を反映する", () => {
-    const egg = createInitialGuildPet("g-talk", "たまごん", "cat", Date.now(), () => 0.9);
-    const eggPrompt = buildPetTalkSystemInstruction(egg, "Alice", 2);
-    assert.ok(eggPrompt.includes("たまごん"));
-    assert.ok(eggPrompt.includes("タマゴ"));
-
-    const grown = {
-      ...egg,
-      species: "robot" as GuildPetSpecies,
-      level: 8,
-      hunger: 15,
-      roomTheme: "space" as GuildPetRoomTheme,
-      buddy: "drone" as GuildPetBuddy,
-    };
-    const robotPrompt = buildPetTalkSystemInstruction(
-      grown,
-      "Alice",
-      15,
-      new Date(2026, 11, 7, 23, 30),
-    );
-    assert.ok(robotPrompt.includes("ピピッ"));
-    assert.ok(robotPrompt.includes("お腹が空いて"));
-    assert.ok(robotPrompt.includes("宇宙ステーション"));
-    assert.ok(robotPrompt.includes("ミニドローン"));
-    assert.ok(robotPrompt.includes("眠そう"));
-    assert.ok(robotPrompt.includes("とても懐いている"));
   });
 
   it("ミニゲーム(/pet game じゃんけん・宝探し)で勝敗判定・XP/コイン付与・クールダウンが正しく動く", () => {
@@ -1082,14 +1053,11 @@ describe("petManager", () => {
       const advPet = { ...base, adventureCount: 3 };
       assert.equal(determinePetPersonality(advPet), "adventurer");
 
-      // ギフト・おしゃべり多め -> affectionate（あまえんぼう）
-      const affPet = { ...base, actionStats: { gift: 2, talk: 2 } };
+      // ギフト多め -> affectionate（あまえんぼう）
+      const affPet = { ...base, actionStats: { gift: 4 } };
       assert.equal(determinePetPersonality(affPet), "affectionate");
 
-      // AIおしゃべりシステムプロンプトと /pet personality Embed に性格が反映される
-      const sysPrompt = buildPetTalkSystemInstruction(gourmetPet, "Alice", 5);
-      assert.match(sysPrompt, /くいしんぼう/);
-
+      // /pet personality Embed に性格が反映される
       const personalityEmbed = buildPetPersonalityEmbed(gourmetPet).toJSON();
       assert.match(personalityEmbed.title ?? "", /くいしんぼう/);
       assert.ok((personalityEmbed.fields?.length ?? 0) >= 1);
@@ -1170,7 +1138,7 @@ describe("petManager", () => {
       assert.equal(advClaim.ok, true);
       assert.equal(advClaim.greatSuccess, true);
 
-      // 3) 雪の日 -> 雪だるま付き GIF 描画 & Embed・AI口調反映
+      // 3) 雪の日 -> 雪だるま付き GIF 描画 & Embed 反映
       const snowPet = { ...base, weatherCondition: "snow" as const, weatherAreaKey: "sapporo" };
       for (const wp of [rainSynced.pet, sunnyPet, snowPet]) {
         const gif = renderPetCardGif(wp);
@@ -1179,15 +1147,13 @@ describe("petManager", () => {
       }
       const snowEmbed = buildPetEmbed(snowPet).toJSON();
       assert.match(snowEmbed.description ?? "", /雪だるま/);
-      const rainTalk = buildPetTalkSystemInstruction(rainSynced.pet, "Alice", 5);
-      assert.match(rainTalk, /カッパ/);
     } finally {
       removeGuildPet(guildId);
       clearGuildCoins(guildId);
     }
   });
 
-  it("殿堂入り卒業生のお里帰りサプライズ訪問・2匹並びGIF・AI口調反映・2時間後の帰宅クリアが正しく動く", () => {
+  it("殿堂入り卒業生のお里帰りサプライズ訪問・2匹並びGIF・2時間後の帰宅クリアが正しく動く", () => {
     const guildId = `guild-pet-homecoming-${Date.now()}`;
     const t0 = 1_700_000_000_000;
     try {
@@ -1229,17 +1195,10 @@ describe("petManager", () => {
       assert.equal(hit.pet.xp, getXpForPetLevel(4) + 25);
       assert.match(hit.eventMessage ?? "", /お里帰りサプライズ/);
 
-      // 2匹並び GIF 生成 & AI口調反映
+      // 2匹並び GIF 生成
       const gif = renderPetCardGif(hit.pet);
       assert.equal(gif.subarray(0, 6).toString("ascii"), "GIF89a");
       assert.equal(gif[gif.length - 1], 0x3b);
-      const talk = buildPetTalkSystemInstruction(
-        hit.pet,
-        "Alice",
-        3,
-        new Date(tVisit + 1000),
-      );
-      assert.match(talk, /しょだいまる/);
 
       // 2時間経過後に帰宅クリアされる
       const afterStay = checkPetHomecomingVisit(

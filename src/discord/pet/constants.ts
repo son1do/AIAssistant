@@ -16,7 +16,6 @@ import type {
 
 export const PET_BUTTON_PREFIX = "pet:";
 export const PET_SELECT_PREFIX = "pet:select:";
-export const PET_TALK_MODAL_ID = "pet:talk_modal_submit";
 export type PetActionType =
   | "feed"
   | "play"
@@ -26,7 +25,6 @@ export type PetActionType =
   | "game"
   | "adv_quick"
   | "claim_adv"
-  | "talk_modal"
   | "achievements"
   | "gallery"
   | "customize"
@@ -503,9 +501,9 @@ export const PET_PERSONALITY_INFO: Record<
   affectionate: {
     emoji: "💕",
     name: "あまえんぼう",
-    bonusSummary: "毎日ギフト コイン+20%＆XP+5 / おしゃべりXP 2倍",
+    bonusSummary: "毎日ギフト コイン+20%＆XP+5",
     talkStyle: "みんなにべったり甘えて「なでなでして〜」とデレデレな甘えん坊口調",
-    triggerHint: "毎日ギフト・おしゃべりが多め",
+    triggerHint: "毎日ギフトが多め",
     color: 0xe91e63,
   },
 };

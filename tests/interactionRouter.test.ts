@@ -96,7 +96,6 @@ describe("interactionRouter", () => {
       "launcher_ask_modal",
       "ticket_modal_create",
       "verify_modal_123_42",
-      "pet:talk_modal_submit",
       "bluff_modal",
     ];
     for (const id of sampleModals) {

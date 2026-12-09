@@ -2980,6 +2980,52 @@ describe("local web dashboard", () => {
       assert.equal(body.found, true);
       assert.equal(body.name, "Kenji");
       assert.equal(body.summary.totalCoins, 1200);
+
+      // /api/guild-admin/birthday-config/channel が既存時刻・ロールを維持してチャンネル変更できること
+      const setCfgRes = await fetch(
+        `${running.url}/api/guild-admin/birthday-config`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            guildId,
+            enabled: true,
+            channelId: "ch-bd-1",
+            hour: 10,
+            mentionRoleId: "role-bd-1",
+          }),
+        },
+      );
+      assert.equal(setCfgRes.status, 200);
+
+      const moveChRes = await fetch(
+        `${running.url}/api/guild-admin/birthday-config/channel`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ guildId, channelId: "ch-bd-2" }),
+        },
+      );
+      assert.equal(moveChRes.status, 200);
+      const moveChData = (await moveChRes.json()) as {
+        ok: boolean;
+        previousChannelId: string | null;
+        channelId: string;
+        hour: number;
+        mentionRoleId: string | null;
+      };
+      assert.equal(moveChData.ok, true);
+      assert.equal(moveChData.previousChannelId, "ch-bd-1");
+      assert.equal(moveChData.channelId, "ch-bd-2");
+      assert.equal(moveChData.hour, 10);
+      assert.equal(moveChData.mentionRoleId, "role-bd-1");
+
+      // OFF でクリーンアップ
+      await fetch(`${running.url}/api/guild-admin/birthday-config`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ guildId, enabled: false }),
+      });
     } finally {
       await running.close();
       clearGuildCoins(guildId);
@@ -3005,6 +3051,7 @@ describe("local web dashboard", () => {
     assert.match(match[1], /function toggleAlertCenter\(\)/);
     assert.match(match[1], /function renderUserLink\(/);
     assert.match(match[1], /async function openUserDetailModal\(/);
+    assert.match(match[1], /async function updateBirthdayChannelDirect\(/);
     assert.doesNotThrow(() => {
       new vm.Script(match[1], { filename: "dashboard-inline.js" });
     });

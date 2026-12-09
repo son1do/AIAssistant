@@ -375,9 +375,25 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
         '</div></td>' +
       '</tr>').join("");
   const bdCfgList = g.birthdayConfigs || [];
+  const defaultBdGuildId =
+    (globalGuildId && isInGlobalGuild(globalGuildId) ? globalGuildId : "") ||
+    (g.guilds[0]?.guildId || "");
+  const defaultBdCfg = bdCfgList.find((c) => c.guildId === defaultBdGuildId);
   const bdCfgSummary = bdCfgList.length === 0
     ? '<span class="muted">自動お祝い設定: なし（下のフォームから設定可能）</span>'
-    : bdCfgList.map((c) => '<span class="badge ok">' + esc(c.guildName) + ': ' + esc(getChannelLabel(c.channelId)) + ' / 毎日 ' + c.hour + ':00' + (c.mentionRoleId ? ' / ' + esc(getRoleLabel(c.mentionRoleId)) : '') + '</span>').join(" ");
+    : '<div style="display:flex;flex-direction:column;gap:6px;width:100%">' + bdCfgList.map((c) =>
+        '<div class="row" style="justify-content:space-between;background:var(--card);border:1px solid var(--border);border-radius:6px;padding:6px 8px">' +
+          '<div><span class="badge ok">' + esc(c.guildName) + '</span> ' +
+            '<span class="muted">現在:</span> <strong>' + esc(getChannelLabel(c.channelId)) + '</strong>' +
+            ' <span class="muted">/ 毎日 ' + c.hour + ':00' + (c.mentionRoleId ? ' / ' + esc(getRoleLabel(c.mentionRoleId)) : '') + '</span>' +
+          '</div>' +
+          '<div class="row" style="gap:6px">' +
+            buildChannelPicker("bdc-row-ch-" + c.guildId, "投稿チャンネル変更", c.channelId) +
+            '<button type="button" onclick="updateBirthdayChannelDirect(\\'' + esc(c.guildId) + '\\')">📌 チャンネル変更</button>' +
+            '<button type="button" class="danger" onclick="disableBirthdayConfigForGuild(\\'' + esc(c.guildId) + '\\')">OFF</button>' +
+          '</div>' +
+        '</div>'
+      ).join("") + '</div>';
   const recapList = g.recapConfigs || [];
   const recapSummary = recapList.length === 0
     ? '<span class="muted">設定済みサーバーなし</span>'
@@ -718,13 +734,13 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
     '<div class="grid-2">' +
       '<div class="card"><h2>🎂 誕生日登録＆管理 (' + g.birthdays.length + '件)</h2>' +
         '<div style="background:var(--card2);border:1px solid var(--border);border-radius:8px;padding:10px;margin-bottom:10px">' +
-          '<div style="font-size:0.84rem;font-weight:600;margin-bottom:6px">⚙️ 自動お祝い設定 (/birthday config)</div>' +
-          '<div class="row" style="margin-bottom:6px">' + bdCfgSummary + '</div>' +
+          '<div style="font-size:0.84rem;font-weight:600;margin-bottom:6px">⚙️ 自動お祝い設定 (/birthday config / channel)</div>' +
+          '<div class="row" style="margin-bottom:8px">' + bdCfgSummary + '</div>' +
           '<div class="row">' +
             '<select id="bdc-guild" onchange="loadBirthdayConfigFormForGuild()">' + guildOpts + '</select>' +
-            buildChannelPicker("bdc-ch", "お祝い投稿チャンネル") +
-            '<input id="bdc-hour" type="number" min="0" max="23" value="8" style="width:68px" title="お祝い時刻 (0〜23時)" />' +
-            buildRolePicker("bdc-role") +
+            buildChannelPicker("bdc-ch", "お祝い投稿チャンネル", defaultBdCfg?.channelId || "") +
+            '<input id="bdc-hour" type="number" min="0" max="23" value="' + (defaultBdCfg ? defaultBdCfg.hour : 8) + '" style="width:68px" title="お祝い時刻 (0〜23時)" />' +
+            buildRolePicker("bdc-role", defaultBdCfg?.mentionRoleId || "") +
             '<button onclick="saveBirthdayConfigDirect(true)">💾 設定保存</button>' +
             '<button class="danger" onclick="saveBirthdayConfigDirect(false)">OFF</button>' +
           '</div>' +

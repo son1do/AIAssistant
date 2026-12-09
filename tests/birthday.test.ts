@@ -314,4 +314,96 @@ describe("birthdayManager", () => {
       removeGuildBirthday(guildId, "custom:期間限定キャラ");
     }
   });
+
+  it("/birthday channel で既存時刻・ロールを維持したまま投稿チャンネルを変更でき、/birthday config も省略項目を維持する", async () => {
+    const json = birthdayCommand.data.toJSON() as {
+      options?: Array<{
+        name: string;
+        options?: Array<{ name: string; required?: boolean }>;
+      }>;
+    };
+    const channelSub = json.options?.find((o) => o.name === "channel");
+    assert.ok(channelSub);
+    assert.equal(channelSub.options?.find((o) => o.name === "channel")?.required, true);
+
+    const guildId = `__test_bday_ch_${Date.now()}__`;
+    const replies: string[] = [];
+    const makeAdminInteraction = (opts: {
+      sub: "config" | "channel";
+      channelId?: string | null;
+      hour?: number | null;
+      roleId?: string | null;
+      clearRole?: boolean | null;
+    }) => ({
+      guildId,
+      guild: {},
+      channel: { id: "ch-fallback" },
+      memberPermissions: { has: () => true },
+      options: {
+        getSubcommand: () => opts.sub,
+        getChannel: () => (opts.channelId ? { id: opts.channelId } : null),
+        getInteger: () => opts.hour ?? null,
+        getRole: () => (opts.roleId ? { id: opts.roleId } : null),
+        getBoolean: () => opts.clearRole ?? null,
+      },
+      reply: async (payload: { content?: string }) => {
+        if (payload.content) replies.push(payload.content);
+      },
+    });
+
+    try {
+      // 1. 初期設定（ch-old, 9時, role-1）
+      await birthdayCommand.execute(
+        makeAdminInteraction({
+          sub: "config",
+          channelId: "ch-old",
+          hour: 9,
+          roleId: "role-1",
+        }) as never,
+      );
+      let cfg = getGuildBirthdayConfig(guildId);
+      assert.equal(cfg?.channelId, "ch-old");
+      assert.equal(cfg?.hour, 9);
+      assert.equal(cfg?.mentionRoleId, "role-1");
+
+      // 2. /birthday channel で ch-new へ変更 → hour=9 と role-1 が維持される
+      await birthdayCommand.execute(
+        makeAdminInteraction({
+          sub: "channel",
+          channelId: "ch-new",
+        }) as never,
+      );
+      cfg = getGuildBirthdayConfig(guildId);
+      assert.equal(cfg?.channelId, "ch-new");
+      assert.equal(cfg?.hour, 9);
+      assert.equal(cfg?.mentionRoleId, "role-1");
+      assert.match(replies[1] ?? "", /<#ch-old> → <#ch-new>/);
+
+      // 3. /birthday config で channel のみ変更しても既存 hour / role は維持される
+      await birthdayCommand.execute(
+        makeAdminInteraction({
+          sub: "config",
+          channelId: "ch-third",
+        }) as never,
+      );
+      cfg = getGuildBirthdayConfig(guildId);
+      assert.equal(cfg?.channelId, "ch-third");
+      assert.equal(cfg?.hour, 9);
+      assert.equal(cfg?.mentionRoleId, "role-1");
+
+      // 4. clear_role: true でロールのみ解除できる
+      await birthdayCommand.execute(
+        makeAdminInteraction({
+          sub: "config",
+          clearRole: true,
+        }) as never,
+      );
+      cfg = getGuildBirthdayConfig(guildId);
+      assert.equal(cfg?.channelId, "ch-third");
+      assert.equal(cfg?.hour, 9);
+      assert.equal(cfg?.mentionRoleId, undefined);
+    } finally {
+      removeGuildBirthdayConfig(guildId);
+    }
+  });
 });

@@ -123,7 +123,29 @@ export const birthdayCommand: SlashCommand = {
         .addRoleOption((opt) =>
           opt
             .setName("role")
-            .setDescription("お祝い時にメンションするロール（任意）"),
+            .setDescription("お祝い時にメンションするロール（省略時は既存設定を維持）"),
+        )
+        .addBooleanOption((opt) =>
+          opt
+            .setName("clear_role")
+            .setDescription("設定済みの通知ロールを解除する"),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("channel")
+        .setDescription(
+          "お祝いメッセージの投稿先チャンネルだけを変更します（時刻・ロールは維持・管理者向け）",
+        )
+        .addChannelOption((opt) =>
+          opt
+            .setName("channel")
+            .setDescription("新しい投稿先チャンネル")
+            .addChannelTypes(
+              ChannelType.GuildText,
+              ChannelType.GuildAnnouncement,
+            )
+            .setRequired(true),
         ),
     )
     .addSubcommand((sub) =>
@@ -277,14 +299,14 @@ export const birthdayCommand: SlashCommand = {
       return;
     }
 
-    // config / off は管理権限が必要
+    // config / channel / off は管理権限が必要
     const hasPerm =
       interaction.memberPermissions?.has(PermissionFlagsBits.ManageChannels) ||
       interaction.memberPermissions?.has(PermissionFlagsBits.Administrator);
     if (!hasPerm) {
       await interaction.reply({
         content:
-          "自動お祝いチャンネルの設定・停止は **チャンネルの管理（Manage Channels）** または管理者権限を持つメンバーのみ実行できます。",
+          "自動お祝いチャンネルの設定・変更・停止は **チャンネルの管理（Manage Channels）** または管理者権限を持つメンバーのみ実行できます。",
         flags: MessageFlags.Ephemeral,
       });
       return;
@@ -301,9 +323,44 @@ export const birthdayCommand: SlashCommand = {
       return;
     }
 
+    if (sub === "channel") {
+      const channel = interaction.options.getChannel("channel", true);
+      const existing = getGuildBirthdayConfig(interaction.guildId);
+      const hour = existing?.hour ?? 8;
+      const mentionRoleId = existing?.mentionRoleId;
+
+      setGuildBirthdayConfig({
+        guildId: interaction.guildId,
+        channelId: channel.id,
+        hour,
+        mentionRoleId,
+        updatedAt: Date.now(),
+      });
+
+      const changeLine =
+        existing && existing.channelId !== channel.id
+          ? `• **投稿先チャンネル**: <#${existing.channelId}> → <#${channel.id}>`
+          : `• **投稿先チャンネル**: <#${channel.id}>`;
+
+      await interaction.reply({
+        content: [
+          existing
+            ? "🎂 **誕生日お祝いの投稿先チャンネルを変更しました！**"
+            : "🎂 **誕生日お祝いの投稿先チャンネルを設定しました！**",
+          changeLine,
+          `• **お祝い時刻**: 毎日 **${hour}:00 頃**${existing ? "（維持）" : "（既定）"}`,
+          `• **通知ロール**: ${mentionRoleId ? `<@&${mentionRoleId}>` : "なし"}${existing ? "（維持）" : ""}`,
+        ].join("\n"),
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
     // sub === "config"
+    const existing = getGuildBirthdayConfig(interaction.guildId);
     const channel =
-      interaction.options.getChannel("channel") ?? interaction.channel;
+      interaction.options.getChannel("channel") ??
+      (existing ? { id: existing.channelId } : interaction.channel);
     if (!channel) {
       await interaction.reply({
         content: "投稿先チャンネルを特定できませんでした。",
@@ -311,14 +368,19 @@ export const birthdayCommand: SlashCommand = {
       });
       return;
     }
-    const hour = interaction.options.getInteger("hour") ?? 8;
+    const hourOption = interaction.options.getInteger("hour");
+    const hour = hourOption ?? existing?.hour ?? 8;
+    const clearRole = interaction.options.getBoolean("clear_role") ?? false;
     const role = interaction.options.getRole("role");
+    const mentionRoleId = clearRole
+      ? undefined
+      : (role?.id ?? existing?.mentionRoleId);
 
     setGuildBirthdayConfig({
       guildId: interaction.guildId,
       channelId: channel.id,
       hour,
-      mentionRoleId: role?.id,
+      mentionRoleId,
       updatedAt: Date.now(),
     });
 
@@ -327,8 +389,8 @@ export const birthdayCommand: SlashCommand = {
         "🎂 **誕生日自動お祝い設定を保存しました！**",
         `• **投稿先チャンネル**: <#${channel.id}>`,
         `• **お祝い時刻**: 毎日 **${hour}:00 頃**`,
-        `• **通知ロール**: ${role ? `<@&${role.id}>` : "なし"}`,
-        "• メンバーは `/birthday set` で自分の誕生日を登録できます。",
+        `• **通知ロール**: ${mentionRoleId ? `<@&${mentionRoleId}>` : "なし"}`,
+        "• 投稿先チャンネルだけ変えたい場合は `/birthday channel` でも変更できます。",
       ].join("\n"),
       flags: MessageFlags.Ephemeral,
     });

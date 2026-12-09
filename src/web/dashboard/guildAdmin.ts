@@ -1512,6 +1512,41 @@ export async function handleGuildAdminRoutes(
   }
 
   if (
+    (method === "POST" || method === "PATCH") &&
+    url.pathname === "/api/guild-admin/birthday-config/channel"
+  ) {
+    const body = (await readJsonBody(req)) as {
+      guildId?: string;
+      channelId?: string;
+    };
+    const guildId = body.guildId?.trim();
+    const channelId = body.channelId?.trim();
+    if (!guildId || !channelId) {
+      sendJson(res, 400, { error: "guildId and channelId are required" });
+      return true;
+    }
+    const existing = getGuildBirthdayConfig(guildId);
+    const hour = existing?.hour ?? 8;
+    const mentionRoleId = existing?.mentionRoleId;
+    setGuildBirthdayConfig({
+      guildId,
+      channelId,
+      hour,
+      mentionRoleId,
+      updatedAt: Date.now(),
+    });
+    sendJson(res, 200, {
+      ok: true,
+      guildId,
+      previousChannelId: existing?.channelId ?? null,
+      channelId,
+      hour,
+      mentionRoleId: mentionRoleId ?? null,
+    });
+    return true;
+  }
+
+  if (
     method === "POST" &&
     url.pathname === "/api/guild-admin/birthday-config"
   ) {
@@ -1532,18 +1567,24 @@ export async function handleGuildAdminRoutes(
       sendJson(res, 200, { ok: true, guildId, enabled: false, removed });
       return true;
     }
-    const channelId = body.channelId?.trim();
+    const existing = getGuildBirthdayConfig(guildId);
+    const channelId = body.channelId?.trim() || existing?.channelId;
     if (!channelId) {
       sendJson(res, 400, {
         error: "channelId is required when enabling birthday config",
       });
       return true;
     }
+    const hasHour = body.hour !== undefined && body.hour !== null;
     const rawHour = Number(body.hour);
-    const hour = Number.isFinite(rawHour)
-      ? Math.max(0, Math.min(23, Math.trunc(rawHour)))
-      : 8;
-    const mentionRoleId = body.mentionRoleId?.trim() || undefined;
+    const hour =
+      hasHour && Number.isFinite(rawHour)
+        ? Math.max(0, Math.min(23, Math.trunc(rawHour)))
+        : (existing?.hour ?? 8);
+    const mentionRoleId =
+      body.mentionRoleId === undefined
+        ? existing?.mentionRoleId
+        : body.mentionRoleId?.trim() || undefined;
     setGuildBirthdayConfig({
       guildId,
       channelId,

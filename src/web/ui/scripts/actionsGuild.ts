@@ -304,6 +304,30 @@ function loadBirthdayConfigFormForGuild() {
   if (roleEl) roleEl.value = cfg?.mentionRoleId || "";
 }
 
+async function updateBirthdayChannelDirect(guildId) {
+  const chEl = document.getElementById("bdc-row-ch-" + guildId);
+  const channelId = chEl?.value?.trim() || "";
+  if (!channelId) {
+    alert("変更先の投稿チャンネルを選択してください");
+    return;
+  }
+  await api("/api/guild-admin/birthday-config/channel", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ guildId, channelId }),
+  });
+  await refreshAll();
+}
+
+async function disableBirthdayConfigForGuild(guildId) {
+  await api("/api/guild-admin/birthday-config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ guildId, enabled: false }),
+  });
+  await refreshAll();
+}
+
 async function saveBirthdayConfigDirect(enabled) {
   const guildId = document.getElementById("bdc-guild")?.value?.trim() || "";
   if (!guildId) {

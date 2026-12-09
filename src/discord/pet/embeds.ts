@@ -138,7 +138,7 @@ export function buildPetEmbed(
     stage.stage === 3 && routeMeta
       ? `• **進化ルート**: ${routeMeta.emoji} **${routeMeta.name}**（${routeMeta.description}）`
       : predictedRoute
-        ? `• **Lv.15 進化傾向**: 🔮 ${predictedRoute.emoji} **${predictedRoute.name}** 寄り（お世話＝☀️太陽 / ミニゲーム＝🌙月 / 冒険・万能＝🌟伝説）`
+        ? `• **Lv.15 進化傾向**: 🔮 ${predictedRoute.emoji} **${predictedRoute.name}** 寄り（お世話＝☀️太陽 / 遊ぶ＝🌙月 / 冒険・万能＝🌟伝説）`
         : "";
   const personalityLine = `• **性格**: ${personalityMeta.emoji} **${personalityMeta.name}**（${personalityMeta.bonusSummary}・\`/pet personality\`）`;
   const weatherLine = pet.weatherCondition
@@ -396,7 +396,7 @@ export function buildPetPersonalityEmbed(pet: GuildPetState): EmbedBuilder {
       value: [
         "```text",
         `🍖 くいしんぼう (餌/おやつ) : ${bar(scores.gourmet)}`,
-        `🎾 やんちゃ　　 (遊ぶ/ゲーム): ${bar(scores.playful)}`,
+        `🎾 やんちゃ　　 (遊ぶ)　　　: ${bar(scores.playful)}`,
         `✨ きれい好き　 (掃除/看病) : ${bar(scores.neat)}`,
         `🧭 ぼうけんか　 (冒険)　　　: ${bar(scores.adventurer)}`,
         `💕 あまえんぼう (毎日ギフト): ${bar(scores.affectionate)}`,
@@ -528,11 +528,6 @@ export function buildPetComponents(
     new ButtonBuilder()
       .setCustomId(`${PET_BUTTON_PREFIX}gift`)
       .setLabel("🎁 毎日ギフト")
-      .setStyle(ButtonStyle.Primary)
-      .setDisabled(onAdventure),
-    new ButtonBuilder()
-      .setCustomId(`${PET_BUTTON_PREFIX}game`)
-      .setLabel("🎲 ミニゲーム")
       .setStyle(ButtonStyle.Primary)
       .setDisabled(onAdventure),
     advButton,

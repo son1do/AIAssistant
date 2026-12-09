@@ -22,7 +22,6 @@ export type PetActionType =
   | "clean"
   | "refresh"
   | "gift"
-  | "game"
   | "adv_quick"
   | "claim_adv"
   | "achievements"
@@ -386,7 +385,7 @@ export const PET_EVOLUTION_ROUTE_INFO: Record<
     emoji: "🌙",
     name: "月ルート",
     titlePrefix: "蒼月の",
-    description: "ミニゲームと遊び心で開花",
+    description: "たっぷりの遊び心で開花",
     color: 0x5865f2,
   },
   legend: {
@@ -477,9 +476,9 @@ export const PET_PERSONALITY_INFO: Record<
   playful: {
     emoji: "🎾",
     name: "やんちゃ",
-    bonusSummary: "遊ぶご機嫌+8＆XP+25% / ミニゲームXP+25%",
+    bonusSummary: "遊ぶご機嫌+8＆XP+25%",
     talkStyle: "元気いっぱいでテンション高め、すぐ遊びや勝負に誘ってくるやんちゃな口調",
-    triggerHint: "遊ぶ・ミニゲームが多め",
+    triggerHint: "遊ぶが多め",
     color: 0x3498db,
   },
   neat: {

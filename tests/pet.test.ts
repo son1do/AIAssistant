@@ -7,7 +7,6 @@ import {
   buildPetCustomizeComponents,
   buildPetEmbed,
   buildPetGalleryEmbed,
-  buildPetGameComponents,
   buildPetPersonalityEmbed,
   checkAndCelebratePetAnniversary,
   checkPetHomecomingVisit,
@@ -15,7 +14,6 @@ import {
   claimPetAdventure,
   classifyPetWeatherFromCode,
   clearPetCooldownsForTest,
-  clearPetGameCooldownsForTest,
   createInitialGuildPet,
   determinePetEvolutionRoute,
   determinePetPersonality,
@@ -30,8 +28,6 @@ import {
   handlePetSelectMenu,
   healGuildPet,
   performPetCareAction,
-  playPetRpsGame,
-  playPetTreasureGame,
   rememberPetPanelMessage,
   replyOrUpdatePetPanel,
   startPetAdventure,
@@ -149,7 +145,7 @@ describe("petManager", () => {
       const rows = buildPetComponents(evoRes.pet);
       assert.equal(rows.length, 3);
       assert.equal(rows[0].components.length, 4);
-      assert.equal(rows[1].components.length, 4);
+      assert.equal(rows[1].components.length, 3);
       assert.equal(rows[2].components.length, 2);
 
       assert.equal(removeGuildPet(guildId), true);
@@ -461,47 +457,6 @@ describe("petManager", () => {
     }
   });
 
-  it("ミニゲーム(/pet game じゃんけん・宝探し)で勝敗判定・XP/コイン付与・クールダウンが正しく動く", () => {
-    const guildId = `guild-pet-game-${Date.now()}`;
-    const t0 = 1_700_000_000_000;
-    clearPetGameCooldownsForTest();
-
-    try {
-      removeGuildPet(guildId);
-      clearGuildCoins(guildId);
-
-      const pet = createInitialGuildPet(guildId, "あそぼ", "penguin", t0, () => 0.9);
-      setGuildPet(pet);
-
-      // じゃんけん: rng=0.4 -> petHand="scissors", user="rock" => 勝ち (+35 XP, +50C)
-      const rps = playPetRpsGame(pet, "rock", "u1", "Alice", t0, () => 0.4);
-      assert.equal(rps.ok, true);
-      assert.equal(rps.outcome, "win");
-      assert.equal(rps.gainedXp, 35);
-      assert.equal(rps.gainedCoins, 50);
-      assert.equal(getGuildCoinUser(guildId, "u1")?.balance, 50);
-
-      // クールダウン中の連打は拒否
-      const blocked = playPetTreasureGame(rps.pet!, 0, "u1", "Alice", t0 + 10_000, () => 0);
-      assert.equal(blocked.ok, false);
-
-      // 60秒経過後に宝探し: rng=0 -> winningIndex=0, chosen=0 => 大当たり (+55 XP, +90C)
-      const tr = playPetTreasureGame(rps.pet!, 0, "u1", "Alice", t0 + 61_000, () => 0);
-      assert.equal(tr.ok, true);
-      assert.equal(tr.outcome, "jackpot");
-      assert.equal(tr.gainedXp, 55);
-      assert.equal(tr.gainedCoins, 90);
-      assert.equal(getGuildCoinUser(guildId, "u1")?.balance, 140);
-
-      assert.equal(buildPetGameComponents("rps", "u1")[0].components.length, 3);
-      assert.equal(buildPetGameComponents("treasure", "u1")[0].components.length, 3);
-    } finally {
-      removeGuildPet(guildId);
-      clearGuildCoins(guildId);
-      clearPetGameCooldownsForTest();
-    }
-  });
-
   it("殿堂入り(/pet graduate)と歴代ギャラリー(/pet gallery)が世代連番で正しく動く", () => {
     const guildId = `guild-pet-grad-${Date.now()}`;
     const t0 = 1_700_000_000_000;
@@ -723,12 +678,11 @@ describe("petManager", () => {
     }
   });
 
-  it("冒険中は餌やり・遊ぶ・お掃除・おやつ・毎日ギフト・ミニゲーム・お薬がブロックされボタンも無効化される", () => {
+  it("冒険中は餌やり・遊ぶ・お掃除・おやつ・毎日ギフト・お薬がブロックされボタンも無効化される", () => {
     const guildId = `guild-pet-adv-block-${Date.now()}`;
     const t0 = 1_700_000_000_000;
     try {
       clearPetCooldownsForTest();
-      clearPetGameCooldownsForTest();
       removeGuildPet(guildId);
       clearGuildCoins(guildId);
       addGuildCoins(guildId, "u1", "Alice", 500, t0);
@@ -763,14 +717,6 @@ describe("petManager", () => {
       assert.equal(giftRes.ok, false);
       assert.match(giftRes.reason ?? "", /冒険中/);
 
-      const rpsRes = playPetRpsGame(advPet, "rock", "u1", "Alice", t0 + 1000);
-      assert.equal(rpsRes.ok, false);
-      assert.match(rpsRes.reason ?? "", /冒険中/);
-
-      const treasureRes = playPetTreasureGame(advPet, 0, "u1", "Alice", t0 + 1000);
-      assert.equal(treasureRes.ok, false);
-      assert.match(treasureRes.reason ?? "", /冒険中/);
-
       const healRes = healGuildPet(advPet, "u1", "Alice", t0 + 1000);
       assert.equal(healRes.ok, false);
       assert.match(healRes.reason ?? "", /冒険中/);
@@ -790,7 +736,6 @@ describe("petManager", () => {
       assert.equal(byId("play")?.disabled, true);
       assert.equal(byId("clean")?.disabled, true);
       assert.equal(byId("gift")?.disabled, true);
-      assert.equal(byId("game")?.disabled, true);
       assert.equal(byId("heal")?.disabled, true);
       assert.equal(Boolean(byId("refresh")?.disabled), false);
 
@@ -919,7 +864,6 @@ describe("petManager", () => {
     const t0 = 1_700_000_000_000;
     try {
       clearPetCooldownsForTest();
-      clearPetGameCooldownsForTest();
       removeGuildPet(guildId);
       clearGuildCoins(guildId);
       clearGuildPetHallOfFame(guildId);
@@ -942,8 +886,8 @@ describe("petManager", () => {
       assert.match(sunEvo.eventMessage ?? "", /太陽ルート/);
       assert.match(getPetStageInfo("cat", 15, "sun").title, /^陽光の/);
 
-      // 2) ミニゲーム中心 -> 月ルート (moon)
-      clearPetGameCooldownsForTest();
+      // 2) 遊び心特化 -> 月ルート (moon)
+      clearPetCooldownsForTest();
       const moonCandidate = {
         ...base,
         xp: nearLv15Xp,
@@ -952,10 +896,9 @@ describe("petManager", () => {
         miniGameCount: 5,
       };
       assert.equal(determinePetEvolutionRoute(moonCandidate), "moon");
-      const moonEvo = playPetRpsGame(moonCandidate, "rock", "u1", "Alice", t0, () => 0.5);
+      const moonEvo = performPetCareAction(moonCandidate, "play", "u1", "Alice", t0);
       assert.equal(moonEvo.ok, true);
-      assert.equal(moonEvo.pet?.evolutionRoute, "moon");
-      assert.equal(moonEvo.pet?.miniGameCount, 6);
+      assert.equal(moonEvo.pet.evolutionRoute, "moon");
       assert.match(moonEvo.eventMessage ?? "", /月ルート/);
       assert.match(getPetStageInfo("cat", 15, "moon").title, /^蒼月の/);
 
@@ -1015,7 +958,6 @@ describe("petManager", () => {
     const t0 = 1_700_000_000_000;
     try {
       clearPetCooldownsForTest();
-      clearPetGameCooldownsForTest();
       removeGuildPet(guildId);
       clearGuildCoins(guildId);
 
@@ -1038,12 +980,13 @@ describe("petManager", () => {
       assert.equal(feedRes.pet.xp, Math.round(15 * 1.25));
       assert.match(feedRes.eventMessage ?? "", /くいしんぼうボーナス/);
 
-      // 遊び・ミニゲーム多め -> playful（やんちゃ）＆ ミニゲーム XP+25%
-      const playfulPet = { ...base, actionStats: { play: 2 }, miniGameCount: 3 };
+      // 遊び多め -> playful（やんちゃ）＆ 遊ぶ XP+25%
+      clearPetCooldownsForTest();
+      const playfulPet = { ...base, actionStats: { play: 4 } };
       assert.equal(determinePetPersonality(playfulPet), "playful");
-      const rpsRes = playPetRpsGame(playfulPet, "rock", "u1", "Alice", t0, () => 0.5); // win (rock vs scissors): base 35 -> 44
-      assert.equal(rpsRes.ok, true);
-      assert.equal(rpsRes.gainedXp, Math.round(35 * 1.25));
+      const playRes = performPetCareAction(playfulPet, "play", "u1", "Alice", t0);
+      assert.equal(playRes.ok, true);
+      assert.equal(playRes.pet.xp, Math.round(18 * 1.25));
 
       // お掃除多め -> neat（きれい好き）
       const neatPet = { ...base, actionStats: { clean: 4 } };
@@ -1409,39 +1352,6 @@ describe("petManager", () => {
       );
       assert.equal(getGuildPet(guildId)?.frame, "handheld");
       assert.equal(panelEdited, 2);
-    } finally {
-      removeGuildPet(guildId);
-    }
-  });
-
-  it("pet:game ボタン押下時は新規投稿せず既存パネルを interaction.update() でインプレース更新する", async () => {
-    const guildId = `g-pet-game-inplace-${Date.now()}`;
-    const baseNow = Date.now();
-    const pet = createInitialGuildPet(guildId, "cat", "ミケ", baseNow);
-    setGuildPet(pet);
-    try {
-      let replied = 0;
-      let updatedPayload: Record<string, unknown> | null = null;
-      const handled = await handlePetButton({
-        customId: "pet:game",
-        guildId,
-        channelId: "ch-game",
-        message: { id: "msg-game-panel" },
-        user: { id: "u1", displayName: "Alice", username: "alice" },
-        member: { displayName: "Alice" },
-        reply: async () => {
-          replied += 1;
-        },
-        update: async (p: Record<string, unknown>) => {
-          updatedPayload = p;
-        },
-      } as unknown as Parameters<typeof handlePetButton>[0]);
-
-      assert.equal(handled, true);
-      assert.equal(replied, 0);
-      assert.ok(updatedPayload);
-      assert.ok(Array.isArray((updatedPayload as { components?: unknown[] }).components));
-      assert.equal(getGuildPet(guildId)?.panelMessageId, "msg-game-panel");
     } finally {
       removeGuildPet(guildId);
     }

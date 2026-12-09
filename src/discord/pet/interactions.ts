@@ -47,12 +47,6 @@ import {
   buildPetMessagePayload,
   rememberPetPanelMessage,
 } from "./embeds.js";
-import {
-  buildPetGameComponents,
-  playPetRpsGame,
-  playPetTreasureGame,
-  type RpsHand,
-} from "./minigame.js";
 import type { PetEffectKind } from "./renderer/index.js";
 
 async function updatePetButtonMessage(
@@ -136,58 +130,6 @@ export async function handlePetButton(
         )
       : loadedPet;
 
-  // ミニゲームボタン (pet:rps:<hand>:<ownerId> / pet:treasure:<idx>:<ownerId>)
-  if (rawAction.startsWith("rps:") || rawAction.startsWith("treasure:")) {
-    const parts = rawAction.split(":");
-    const gameMode = parts[0];
-    const choice = parts[1];
-    const ownerId = parts[2];
-    if (ownerId && ownerId !== interaction.user.id) {
-      await interaction.reply({
-        content:
-          "🔐 このミニゲームはコマンドを実行した本人のみ操作できます。自分の勝負は `/pet game` で始めてね！",
-        flags: MessageFlags.Ephemeral,
-      });
-      return true;
-    }
-
-    const userName =
-      interaction.member && "displayName" in interaction.member
-        ? interaction.member.displayName
-        : interaction.user.displayName || interaction.user.username;
-
-    const gameRes =
-      gameMode === "rps"
-        ? playPetRpsGame(
-            current,
-            choice as RpsHand,
-            interaction.user.id,
-            userName,
-          )
-        : playPetTreasureGame(
-            current,
-            Number(choice) || 0,
-            interaction.user.id,
-            userName,
-          );
-
-    if (!gameRes.ok || !gameRes.pet) {
-      await interaction.reply({
-        content: `⏳ ${gameRes.reason}`,
-        flags: MessageFlags.Ephemeral,
-      });
-      return true;
-    }
-
-    await updatePetButtonMessage(
-      interaction,
-      gameRes.pet,
-      gameRes.eventMessage,
-      gameRes.evolved ? "evolve" : "play",
-    );
-    return true;
-  }
-
   const action = rawAction as PetActionType;
 
   if (action === "gift") {
@@ -209,34 +151,6 @@ export async function handlePetButton(
       res.eventMessage,
       res.evolved ? "evolve" : "feed",
     );
-    return true;
-  }
-
-  if (action === "game") {
-    const advBlock = getActiveAdventureBlockReason(current);
-    if (advBlock) {
-      await interaction.reply({
-        content: advBlock,
-        flags: MessageFlags.Ephemeral,
-      });
-      return true;
-    }
-    const decayed = applyPetDecay(current);
-    const tracked = rememberPetPanelMessage(
-      decayed,
-      interaction.channelId,
-      interaction.message.id,
-    );
-    const payload = buildPetMessagePayload(
-      tracked,
-      `🎲 **${tracked.name}** とじゃんけん勝負！出す手を下のボタンから選んでね！（宝探しは \`/pet game mode:treasure\`）`,
-    );
-    await interaction.update({
-      embeds: payload.embeds,
-      files: payload.files,
-      attachments: [],
-      components: buildPetGameComponents("rps", interaction.user.id),
-    });
     return true;
   }
 

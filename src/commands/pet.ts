@@ -8,7 +8,6 @@ import {
   applyPetDecay,
   buildPetAchievementsEmbed,
   buildPetGalleryEmbed,
-  buildPetGameComponents,
   buildPetMessagePayload,
   buildPetPersonalityEmbed,
   checkAndCelebratePetAnniversary,
@@ -34,7 +33,6 @@ import {
   replyOrUpdatePetPanel,
   startPetAdventure,
   syncGuildPetWeather,
-  type PetGameMode,
   type PetTreatId,
 } from "../discord/petManager.js";
 import { WEATHER_AREAS } from "../discord/weatherAlert.js";
@@ -249,21 +247,6 @@ export const petCommand: SlashCommand = {
       sub
         .setName("gift")
         .setDescription("1日1回ペットをなでなでして感謝のお返し（コイン・お土産）をもらいます"),
-    )
-    .addSubcommand((sub) =>
-      sub
-        .setName("game")
-        .setDescription("ペットとボタン式ミニゲーム（じゃんけん／宝探し）で遊んでXP＆コイン獲得")
-        .addStringOption((opt) =>
-          opt
-            .setName("mode")
-            .setDescription("遊ぶミニゲーム（省略時はじゃんけん）")
-            .addChoices(
-              { name: "✊✌️🖐️ じゃんけん勝負（勝ち +35 XP / +50C）", value: "rps" },
-              { name: "🎁 3つの宝箱から宝探し（大当たり +55 XP / +90C）", value: "treasure" },
-            )
-            .setRequired(false),
-        ),
     )
     .addSubcommand((sub) =>
       sub
@@ -569,33 +552,6 @@ export const petCommand: SlashCommand = {
         res.pet,
         res.eventMessage,
         res.evolved ? "evolve" : "feed",
-      );
-      return;
-    }
-
-    if (sub === "game") {
-      const advBlock = getActiveAdventureBlockReason(current);
-      if (advBlock) {
-        await interaction.reply({
-          content: advBlock,
-          flags: MessageFlags.Ephemeral,
-        });
-        return;
-      }
-      const mode = (interaction.options.getString("mode") ??
-        "rps") as PetGameMode;
-      const decayed = applyPetDecay(current);
-      setGuildPet(decayed);
-      const promptMsg =
-        mode === "treasure"
-          ? `🎁 **${decayed.name}** が 3 つの宝箱を隠したよ！大当たりの宝箱を当ててみよう！（1分クールダウン）`
-          : `🎲 **${decayed.name}** とじゃんけん勝負！出す手を下のボタンから選んでね！（1分クールダウン）`;
-      await replyOrUpdatePetPanel(
-        interaction,
-        decayed,
-        promptMsg,
-        undefined,
-        buildPetGameComponents(mode, interaction.user.id),
       );
       return;
     }

@@ -410,12 +410,12 @@ export function buildRecruitV2Payload(
     : isFull
       ? new ButtonBuilder()
           .setCustomId(`${RECRUIT_BUTTON_PREFIX}wait:${entry.id}:acc`)
-          .setLabel("補欠登録")
+          .setLabel("補欠に入る")
           .setEmoji(emojis.wait)
           .setStyle(ButtonStyle.Primary)
       : new ButtonBuilder()
           .setCustomId(`${RECRUIT_BUTTON_PREFIX}join:${entry.id}:acc`)
-          .setLabel(`今すぐ参加 (@${remaining})`)
+          .setLabel(`参加 (@${remaining})`)
           .setEmoji(emojis.quick)
           .setStyle(ButtonStyle.Success);
 
@@ -425,7 +425,7 @@ export function buildRecruitV2Payload(
     )
     .setButtonAccessory(accessoryBtn);
 
-  // 2) アプリ風タブ切替行（選択中のみ Primary 青）
+  // 2) アプリ風タブ切替行（閲覧切替のみ・アクションと被らないラベル）
   const tabRow =
     new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
       new ButtonBuilder()
@@ -437,14 +437,14 @@ export function buildRecruitV2Payload(
         ),
       new ButtonBuilder()
         .setCustomId(`${RECRUIT_BUTTON_PREFIX}tab:waitlist:${entry.id}`)
-        .setLabel(`補欠 (${entry.waitlist.length})`)
-        .setEmoji("🕒")
+        .setLabel(`補欠リスト (${entry.waitlist.length})`)
+        .setEmoji("📋")
         .setStyle(
           tab === "waitlist" ? ButtonStyle.Primary : ButtonStyle.Secondary,
         ),
       new ButtonBuilder()
         .setCustomId(`${RECRUIT_BUTTON_PREFIX}tab:manage:${entry.id}`)
-        .setLabel("管理・詳細")
+        .setLabel("主催者管理")
         .setEmoji("⚙️")
         .setStyle(
           tab === "manage" ? ButtonStyle.Primary : ButtonStyle.Secondary,
@@ -462,7 +462,7 @@ export function buildRecruitV2Payload(
                 `${i + 1}. <@${id}>${id === entry.hostId ? " *(主催)*" : ""}`,
             )
             .join("\n")
-        : "*まだ参加者はいません。右上の「今すぐ参加」からどうぞ！*";
+        : "*まだ参加者はいません。右上の「参加」ボタンからどうぞ！*";
     const statusNote = entry.closed
       ? "🔒 この募集は締め切られました。"
       : isFull
@@ -474,48 +474,39 @@ export function buildRecruitV2Payload(
       entry.waitlist.length > 0
         ? entry.waitlist.map((id, i) => `${i + 1}番目: <@${id}>`).join("\n")
         : "*現在キャンセル待ちはいません。*";
-    tabBodyText = `**🕒 補欠・キャンセル待ちリスト**\n${waitLines}\n\n-# 参加メンバーがキャンセルすると、1番目から自動で参加確定へ繰り上がりメンション通知されます。`;
+    tabBodyText = `**📋 補欠・キャンセル待ちリスト**\n${waitLines}\n\n-# 参加メンバーがキャンセルすると、1番目から自動で参加確定へ繰り上がりメンション通知されます。`;
   } else {
     const createdUnix = Math.floor(entry.createdAt / 1000);
     tabBodyText = [
-      "**⚙️ 募集の詳細・主催者メニュー**",
-      `• 主催者: <@${entry.hostId}> (${entry.hostName})`,
-      `• 募集 ID: \`${entry.id}\` / 作成: <t:${createdUnix}:R>`,
+      "**⚙️ 主催者・管理者メニュー**",
+      `• 主催者: <@${entry.hostId}> (${entry.hostName}) ・ 作成: <t:${createdUnix}:R>`,
       `• 定員枠: **${entry.slots} 人**（参加 ${entry.members.length} / 補欠 ${entry.waitlist.length}）`,
       entry.closed
         ? "• 状態: 🔒 〆切済み"
-        : "• 下のメニューからタイトル編集・定員変更・集合メンションができます（主催者／管理者専用）。",
+        : "• 下のメニューから編集・定員変更・集合メンション・〆切を行えます。",
     ].join("\n");
   }
 
-  // 4) メイン操作ボタン行（動的ラベル＋カスタム絵文字アイコン）
-  const actionRow =
-    new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
-      new ButtonBuilder()
-        .setCustomId(`${RECRUIT_BUTTON_PREFIX}join:${entry.id}`)
-        .setLabel(isFull ? "満員" : `参加 (@${remaining})`)
-        .setEmoji(emojis.join)
-        .setStyle(ButtonStyle.Success)
-        .setDisabled(entry.closed || isFull),
-      new ButtonBuilder()
-        .setCustomId(`${RECRUIT_BUTTON_PREFIX}wait:${entry.id}`)
-        .setLabel(`補欠 (${entry.waitlist.length})`)
-        .setEmoji(emojis.wait)
-        .setStyle(ButtonStyle.Primary)
-        .setDisabled(entry.closed),
+  // 4) サブ操作ボタン行（右上アクセサリ・主催者管理メニューと重複させない）
+  const subActionButtons: ButtonBuilder[] = [];
+  if (!entry.closed) {
+    if (!isFull) {
+      subActionButtons.push(
+        new ButtonBuilder()
+          .setCustomId(`${RECRUIT_BUTTON_PREFIX}wait:${entry.id}`)
+          .setLabel("補欠で待機")
+          .setEmoji(emojis.wait)
+          .setStyle(ButtonStyle.Secondary),
+      );
+    }
+    subActionButtons.push(
       new ButtonBuilder()
         .setCustomId(`${RECRUIT_BUTTON_PREFIX}leave:${entry.id}`)
-        .setLabel("キャンセル")
+        .setLabel("参加キャンセル")
         .setEmoji(emojis.leave)
-        .setStyle(ButtonStyle.Secondary)
-        .setDisabled(entry.closed),
-      new ButtonBuilder()
-        .setCustomId(`${RECRUIT_BUTTON_PREFIX}close:${entry.id}`)
-        .setLabel("〆切")
-        .setEmoji(emojis.close)
-        .setStyle(ButtonStyle.Danger)
-        .setDisabled(entry.closed),
+        .setStyle(ButtonStyle.Secondary),
     );
+  }
 
   // 5) コンテナ組み立て
   const container = new ContainerBuilder()
@@ -529,16 +520,16 @@ export function buildRecruitV2Payload(
     .addActionRowComponents(tabRow)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(tabBodyText));
 
-  // 管理タブ表示中＆募集中ならセレクトメニューを追加（ボタン＋セレクト＋モーダル複合UI）
+  // 主催者管理タブ表示中＆募集中ならセレクトメニューを追加（編集・定員変更・集合通知・〆切を一本化）
   if (tab === "manage" && !entry.closed) {
     const manageMenu =
       new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
         new StringSelectMenuBuilder()
           .setCustomId(`${RECRUIT_SELECT_PREFIX}${entry.id}`)
-          .setPlaceholder("⚙️ 主催者・管理者メニューを選択...")
+          .setPlaceholder("⚙️ 主催者・管理者操作を選択...")
           .addOptions(
             {
-              label: "タイトル・メモを編集（モーダル）",
+              label: "タイトル・メモを編集",
               value: "edit",
               emoji: "✏️",
               description: "募集タイトルや開始時刻メモをその場で変更",
@@ -565,25 +556,32 @@ export function buildRecruitV2Payload(
               label: "この募集を締め切る",
               value: "close",
               emoji: "🔒",
-              description: "受付を終了してすべてのボタンを無効化",
+              description: "受付を終了してすべての操作をロック",
             },
           ),
       );
     container.addActionRowComponents(manageMenu);
   }
 
-  container
-    .addSeparatorComponents(
-      new SeparatorBuilder()
-        .setDivider(true)
-        .setSpacing(SeparatorSpacingSize.Small),
-    )
-    .addActionRowComponents(actionRow)
-    .addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(
-        `-# 主催: ${entry.hostName} ・ ID: \`${entry.id}\` ・ 満員時に自動で全員へメンション通知`,
-      ),
-    );
+  if (subActionButtons.length > 0) {
+    container
+      .addSeparatorComponents(
+        new SeparatorBuilder()
+          .setDivider(true)
+          .setSpacing(SeparatorSpacingSize.Small),
+      )
+      .addActionRowComponents(
+        new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
+          ...subActionButtons,
+        ),
+      );
+  }
+
+  container.addTextDisplayComponents(
+    new TextDisplayBuilder().setContent(
+      `-# 主催: ${entry.hostName} ・ ID: \`${entry.id}\` ・ 満員時に自動で全員へメンション通知`,
+    ),
+  );
 
   const components: Array<TextDisplayBuilder | ContainerBuilder> = [];
   if (options?.mentionText) {

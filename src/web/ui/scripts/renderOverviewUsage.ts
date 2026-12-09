@@ -53,21 +53,90 @@ function buildSparklineSvg(points, color, unit) {
   ).join("");
 
   const polylinePoints = xy.map((p) => p.x.toFixed(1) + "," + p.y.toFixed(1)).join(" ");
-  const dotsHtml = xy.map((p) =>
-    '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="2.6" fill="' + color + '"><title>' + esc(formatAxisTime(p.ts)) + ' — ' + p.v + unit + '</title></circle>'
-  ).join("");
+  const areaPoints = xy.length >= 2
+    ? (xy[0].x.toFixed(1) + "," + (padT + plotH).toFixed(1) + " " + polylinePoints + " " + xy[xy.length - 1].x.toFixed(1) + "," + (padT + plotH).toFixed(1))
+    : "";
+  const gradId = "sg-" + Math.abs(String(color + unit).split("").reduce((a, c) => ((a * 31) + c.charCodeAt(0)) | 0, 7));
+  const dotsHtml = xy.map((p) => {
+    const tip = formatAxisTime(p.ts) + " — " + p.v + unit;
+    return '<g class="spark-pt">' +
+      '<circle class="spark-hit" cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="8" fill="transparent" data-tip="' + esc(tip) + '" />' +
+      '<circle class="spark-dot" cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="2.8" fill="' + color + '" opacity="0.92" />' +
+    '</g>';
+  }).join("");
 
   const latest = vals[vals.length - 1];
   return (
     '<svg viewBox="0 0 ' + w + ' ' + h + '" style="width:100%;height:136px;display:block">' +
+      '<defs><linearGradient id="' + gradId + '" x1="0" y1="0" x2="0" y2="1">' +
+        '<stop offset="0%" stop-color="' + color + '" stop-opacity="0.28" />' +
+        '<stop offset="100%" stop-color="' + color + '" stop-opacity="0.02" />' +
+      '</linearGradient></defs>' +
       gridHtml +
       '<line x1="' + padL + '" y1="' + padT + '" x2="' + padL + '" y2="' + (padT + plotH) + '" stroke="var(--border)" stroke-width="1" />' +
       '<line x1="' + padL + '" y1="' + (padT + plotH) + '" x2="' + (w - padR) + '" y2="' + (padT + plotH) + '" stroke="var(--border)" stroke-width="1" />' +
-      '<polyline fill="none" stroke="' + color + '" stroke-width="2" points="' + polylinePoints + '" />' +
+      (areaPoints ? '<polygon fill="url(#' + gradId + ')" points="' + areaPoints + '" />' : '') +
+      '<polyline fill="none" stroke="' + color + '" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" points="' + polylinePoints + '" />' +
       dotsHtml +
       xAxisHtml +
     '</svg>' +
     '<div class="muted">最新: ' + latest + unit + ' / 最小: ' + rawMin + unit + ' / 最大: ' + rawMax + unit + ' (' + points.length + '点)</div>'
+  );
+}
+
+const DONUT_COLORS = ["#60a5fa", "#a78bfa", "#34d399", "#fbbf24", "#f472b6", "#38bdf8", "#fb923c"];
+
+function buildDonutChartSvg(items, opts) {
+  const valid = (items || []).filter((x) => Number(x.value) > 0);
+  const total = valid.reduce((s, x) => s + Number(x.value), 0);
+  if (valid.length === 0 || total <= 0) {
+    return '<div class="muted" style="margin-bottom:8px">グラフ表示対象のデータがありません</div>';
+  }
+  const sorted = [...valid].sort((a, b) => Number(b.value) - Number(a.value));
+  const top = sorted.slice(0, 6);
+  const rest = sorted.slice(6);
+  if (rest.length > 0) {
+    const restVal = rest.reduce((s, x) => s + Number(x.value), 0);
+    top.push({
+      label: "その他 (" + rest.length + "件)",
+      value: restVal,
+      tip: "その他 (" + rest.length + "件): " + restVal.toLocaleString() + " " + (opts?.unit || ""),
+    });
+  }
+
+  const r = 52;
+  const circ = 2 * Math.PI * r;
+  let offset = 0;
+  const slices = top.map((it, idx) => {
+    const val = Number(it.value);
+    const pct = (val / total) * 100;
+    const len = (val / total) * circ;
+    const color = DONUT_COLORS[idx % DONUT_COLORS.length];
+    const tipText = it.tip || (it.label + ": " + val.toLocaleString() + " " + (opts?.unit || "") + " (" + pct.toFixed(1) + "%)");
+    const el = '<circle class="donut-slice" cx="74" cy="74" r="' + r + '" fill="none" stroke="' + color + '" stroke-width="20" stroke-dasharray="' + len.toFixed(2) + ' ' + circ.toFixed(2) + '" stroke-dashoffset="' + (-offset).toFixed(2) + '" transform="rotate(-90 74 74)" data-tip="' + esc(tipText) + '" />';
+    offset += len;
+    return { el, color, label: it.label, pct, val, tipText };
+  });
+
+  const centerVal = opts?.centerValue != null ? String(opts.centerValue) : total.toLocaleString();
+  const centerSub = opts?.centerLabel || "合計";
+  const legendHtml = slices.map((s) =>
+    '<div class="donut-legend-item" data-tip="' + esc(s.tipText) + '">' +
+      '<span class="donut-legend-name"><span class="donut-dot" style="background:' + s.color + '"></span><span>' + esc(s.label) + '</span></span>' +
+      '<span class="muted" style="white-space:nowrap">' + s.pct.toFixed(1) + '%</span>' +
+    '</div>'
+  ).join("");
+
+  return (
+    '<div class="donut-wrap">' +
+      '<svg class="donut-svg" viewBox="0 0 148 148">' +
+        '<circle cx="74" cy="74" r="' + r + '" fill="none" stroke="var(--border)" stroke-width="20" opacity="0.35" />' +
+        slices.map((s) => s.el).join("") +
+        '<text x="74" y="70" text-anchor="middle" fill="var(--text)" font-size="14" font-weight="700">' + esc(centerVal) + '</text>' +
+        '<text x="74" y="88" text-anchor="middle" fill="var(--muted)" font-size="10">' + esc(centerSub) + '</text>' +
+      '</svg>' +
+      '<div class="donut-legend">' + legendHtml + '</div>' +
+    '</div>'
   );
 }
 
@@ -222,8 +291,33 @@ function renderUsage() {
   const maxHour = Math.max(1, ...(u.hourBuckets || []).map((b) => b.count));
   const hourBars = (u.hourBuckets || []).map((b) => {
     const hPct = Math.round((b.count / maxHour) * 100);
-    return '<div class="mini-bar-col" title="' + esc(b.label) + '時: ' + b.count + '回"><div class="mini-bar" style="height:' + Math.max(3, hPct) + '%"></div><div class="mini-bar-lbl">' + esc(b.label) + '</div></div>';
+    const tip = b.label + "時台: " + b.count.toLocaleString() + " 回";
+    return '<div class="mini-bar-col" data-tip="' + esc(tip) + '"><div class="mini-bar" style="height:' + Math.max(3, hPct) + '%"></div><div class="mini-bar-lbl">' + esc(b.label) + '</div></div>';
   }).join("");
+  const modelDonutHtml = buildDonutChartSvg(
+    (u.models || []).map((m) => ({
+      label: m.model,
+      value: m.totalTokens,
+      tip: m.model + "\\n" + m.requests.toLocaleString() + "回 / " + m.totalTokens.toLocaleString() + " tok / ¥" + m.costJpy.toLocaleString(),
+    })),
+    {
+      unit: "tok",
+      centerValue: (u.models || []).length + " 種",
+      centerLabel: "モデル構成",
+    },
+  );
+  const featureDonutHtml = buildDonutChartSvg(
+    (u.heavyFeatures || []).map((f) => ({
+      label: f.feature,
+      value: f.totalTokens,
+      tip: f.feature + "\\n" + f.requests.toLocaleString() + "回 / 平均 " + f.avgTokens.toLocaleString() + " tok / 計 " + f.totalTokens.toLocaleString() + " tok",
+    })),
+    {
+      unit: "tok",
+      centerValue: (u.heavyFeatures || []).length + " 機能",
+      centerLabel: "トークン比",
+    },
+  );
   const userRows = (u.topUsers || []).length === 0
     ? '<tr><td colspan="3" class="muted">データなし</td></tr>'
     : u.topUsers.map((x, i) => '<tr><td>#' + (i + 1) + ' ' + renderUserLink(x.userId, x.name) + '</td><td>' + x.requests + '回</td><td>' + x.totalTokens.toLocaleString() + '</td></tr>').join("");
@@ -251,7 +345,7 @@ function renderUsage() {
   const hmCells = hmDays.map((d) => {
     const tip = d.date + ": " + d.requests + "回 / " + d.totalTokens.toLocaleString() + " tokens / ¥" + d.costJpy.toLocaleString() + " ($" + d.costUsd.toFixed(4) + ")";
     const meta = d.requests > 0 ? ("¥" + d.costJpy.toLocaleString() + " / " + d.requests + "回") : "-";
-    return '<div class="cal-cell cal-lv' + d.intensity + '" title="' + esc(tip) + '">' +
+    return '<div class="cal-cell cal-lv' + d.intensity + '" data-tip="' + esc(tip) + '">' +
       '<div class="cal-day">' + d.day + '</div>' +
       '<div class="cal-meta">' + esc(meta) + '</div>' +
     '</div>';
@@ -373,8 +467,8 @@ function renderUsage() {
     '<div class="card"><h3>⚖️ 入力 / 出力トークン比率</h3><div class="muted">入力 ' + inPct + '% (' + u.total.promptTokens.toLocaleString() + ') / 出力 ' + outPct + '% (' + u.total.candidatesTokens.toLocaleString() + ')</div><div class="split-bar"><div class="split-in" style="width:' + inPct + '%"></div><div class="split-out" style="width:' + outPct + '%"></div></div></div>' +
     '<div class="card"><h2>🩺 API 健全性レポート</h2>' + healthHtml + '</div>' +
     '<div class="grid-2">' +
-      '<div class="card"><h2>🧠 モデル別内訳</h2><table><thead><tr><th>モデル</th><th>回数</th><th>トークン</th><th>コスト</th></tr></thead><tbody>' + modelRows + '</tbody></table></div>' +
-      '<div class="card"><h2>🔥 1回あたり重い機能 Top 5</h2><table><thead><tr><th>機能</th><th>回数</th><th>平均</th><th>合計</th></tr></thead><tbody>' + featureRows + '</tbody></table></div>' +
+      '<div class="card"><h2>🧠 モデル別内訳</h2>' + modelDonutHtml + '<table><thead><tr><th>モデル</th><th>回数</th><th>トークン</th><th>コスト</th></tr></thead><tbody>' + modelRows + '</tbody></table></div>' +
+      '<div class="card"><h2>🔥 1回あたり重い機能 Top 5</h2>' + featureDonutHtml + '<table><thead><tr><th>機能</th><th>回数</th><th>平均</th><th>合計</th></tr></thead><tbody>' + featureRows + '</tbody></table></div>' +
     '</div>' +
     '<div class="card"><h2>🕒 時間帯別アクティビティ（3時間ごと）</h2><div class="mini-bars">' + hourBars + '</div></div>' +
     '<div class="grid-2">' +

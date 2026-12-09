@@ -76,4 +76,5 @@ export const DASHBOARD_LAYOUT = `</head>
     </div>
     <div id="user-detail-body"><div class="muted">読み込み中...</div></div>
   </div>
-</div>`;
+</div>
+<div id="chart-tooltip" class="chart-tooltip" role="tooltip"></div>`;

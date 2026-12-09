@@ -9,6 +9,35 @@ if (token && typeof history !== "undefined" && typeof history.replaceState === "
 if (typeof navigator !== "undefined" && navigator.serviceWorker && typeof navigator.serviceWorker.register === "function") {
   navigator.serviceWorker.register("/sw.js").catch(() => {});
 }
+if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+  document.addEventListener("mousemove", (ev) => {
+    const tipEl = document.getElementById("chart-tooltip");
+    if (!tipEl) return;
+    const target = ev.target && typeof ev.target.closest === "function"
+      ? ev.target.closest("[data-tip]")
+      : null;
+    const tip = target ? target.getAttribute("data-tip") : "";
+    if (!tip) {
+      tipEl.classList.remove("show");
+      return;
+    }
+    tipEl.textContent = tip;
+    tipEl.classList.add("show");
+    const pad = 14;
+    const vw = typeof window !== "undefined" ? window.innerWidth : 1200;
+    const vh = typeof window !== "undefined" ? window.innerHeight : 800;
+    const rect = typeof tipEl.getBoundingClientRect === "function" ? tipEl.getBoundingClientRect() : { width: 180, height: 48 };
+    let left = ev.clientX + pad;
+    let top = ev.clientY + pad;
+    if (left + rect.width + 8 > vw) left = Math.max(8, ev.clientX - rect.width - pad);
+    if (top + rect.height + 8 > vh) top = Math.max(8, ev.clientY - rect.height - pad);
+    tipEl.style.left = left + "px";
+    tipEl.style.top = top + "px";
+  });
+  document.addEventListener("mouseleave", () => {
+    document.getElementById("chart-tooltip")?.classList.remove("show");
+  });
+}
 let activeTab = "overview";
 let guildAdminSubTab = (() => {
   try {

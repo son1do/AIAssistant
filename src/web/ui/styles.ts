@@ -176,4 +176,20 @@ export const DASHBOARD_STYLES = `<style>
   .empty-state-title { font-size: 0.86rem; font-weight: 600; color: var(--text); opacity: .82; }
   .empty-state-hint { font-size: 0.76rem; color: var(--muted); }
   tbody tr.empty-row, tbody tr.empty-row:nth-child(even), tbody tr.empty-row:hover { background: transparent !important; }
+  .chart-tooltip { position: fixed; z-index: 1200; pointer-events: none; opacity: 0; transition: opacity .12s ease; max-width: 280px; padding: 7px 10px; border-radius: 8px; background: var(--glass-bg); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid var(--accent); color: var(--text); font-size: 0.78rem; line-height: 1.45; box-shadow: var(--shadow-md); white-space: pre-line; font-variant-numeric: tabular-nums; }
+  .chart-tooltip.show { opacity: 1; }
+  .donut-wrap { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin: 6px 0 12px; padding: 8px 4px; }
+  .donut-svg { width: 148px; height: 148px; flex-shrink: 0; overflow: visible; }
+  .donut-slice { transition: stroke-width .16s ease, opacity .16s ease; cursor: pointer; }
+  .donut-slice:hover { stroke-width: 24 !important; opacity: 1; }
+  .donut-legend { flex: 1; min-width: 150px; display: flex; flex-direction: column; gap: 5px; }
+  .donut-legend-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 6px; border-radius: 6px; font-size: 0.79rem; cursor: default; transition: background .12s; }
+  .donut-legend-item:hover { background: var(--hover-bg); }
+  .donut-legend-name { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .donut-dot { width: 9px; height: 9px; border-radius: 999px; flex-shrink: 0; }
+  .spark-hit { cursor: pointer; }
+  .spark-dot { transition: r .12s ease, opacity .12s ease; pointer-events: none; }
+  .spark-pt:hover .spark-dot { r: 4.8; opacity: 1; }
+  .mini-bar-col { cursor: pointer; }
+  .mini-bar-col:hover .mini-bar { filter: brightness(1.22); }
 </style>`;

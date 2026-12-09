@@ -65,6 +65,23 @@ export function buildPetsResponse(guildNames: Record<string, string>) {
     const weatherMeta = pet.weatherCondition
       ? PET_WEATHER_INFO[pet.weatherCondition]
       : null;
+    const caregiverEntries = Object.entries(pet.careCounts ?? {})
+      .filter(([, v]) => (v?.count ?? 0) > 0)
+      .sort((a, b) => b[1].count - a[1].count);
+    const totalCareCount = caregiverEntries.reduce(
+      (sum, [, v]) => sum + v.count,
+      0,
+    );
+    const caregivers = caregiverEntries.map(([userId, v]) => ({
+      userId,
+      name: v.name || userId,
+      count: v.count,
+      sharePercent:
+        totalCareCount > 0
+          ? Math.round((v.count / totalCareCount) * 1000) / 10
+          : 0,
+    }));
+    const st = pet.actionStats ?? {};
     return {
       guildId: pet.guildId,
       guildName: guildNames[pet.guildId] ?? null,
@@ -85,6 +102,19 @@ export function buildPetsResponse(guildNames: Record<string, string>) {
         : "未設定",
       inAdventure: Boolean(pet.activeAdventure),
       adventureEndsAt: pet.activeAdventure?.endsAt ?? null,
+      totalCareCount,
+      caregivers,
+      actionStats: {
+        feed: st.feed ?? 0,
+        play: st.play ?? 0,
+        clean: st.clean ?? 0,
+        treat: pet.treatCount ?? 0,
+        heal: st.heal ?? 0,
+        gift: st.gift ?? 0,
+      },
+      lastActionBy: pet.lastActionBy ?? null,
+      lastActionText: pet.lastActionText ?? null,
+      lastActionAt: pet.lastActionAt ?? null,
     };
   });
 
@@ -100,6 +130,9 @@ export function buildPetsResponse(guildNames: Record<string, string>) {
         speciesLabel: PET_SPECIES_LABELS[h.species],
         isShiny: Boolean(h.isShiny),
         finalLevel: h.level,
+        totalCare: h.totalCare ?? 0,
+        mvpCarerName: h.mvpCarerName ?? null,
+        mvpCarerCount: h.mvpCarerCount ?? 0,
         graduatedAt: h.graduatedAt,
       })),
     )

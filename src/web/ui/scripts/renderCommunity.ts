@@ -5,10 +5,33 @@ export const DASHBOARD_SCRIPT_RENDER_COMMUNITY = `function renderPets() {
     active: (rawPets.active || []).filter((p) => isInGlobalGuild(p.guildId)),
     hallOfFame: (rawPets.hallOfFame || []).filter((h) => isInGlobalGuild(h.guildId)),
   };
+  const medals = ["🥇", "🥈", "🥉"];
   const activeHtml = data.active.length === 0
     ? '<div class="card muted">育成中のペットはいません</div>'
     : data.active.map((p) => {
         const gifUrl = withToken("/api/pets/" + encodeURIComponent(p.guildId) + "/gif?t=" + gifCacheBust);
+        const caregivers = Array.isArray(p.caregivers) ? p.caregivers : [];
+        const totalCare = Number(p.totalCareCount || 0);
+        const top3Html = caregivers.length === 0
+          ? '<span class="muted">まだお世話履歴がありません</span>'
+          : caregivers.slice(0, 3).map((c, idx) =>
+              '<span class="badge ' + (idx === 0 ? 'ok' : '') + '">' + (medals[idx] || '#' + (idx + 1)) + ' ' + renderUserLink(c.userId, c.name) + ' ' + c.count + '回 (' + c.sharePercent + '%)</span>'
+            ).join(" ");
+        const st = p.actionStats || {};
+        const actionChips = [
+          st.feed ? '🍖 餌 ' + st.feed : '',
+          st.play ? '🎾 遊ぶ ' + st.play : '',
+          st.clean ? '✨ 掃除 ' + st.clean : '',
+          st.treat ? '🍰 おやつ ' + st.treat : '',
+          st.heal ? '💊 看病 ' + st.heal : '',
+          st.gift ? '🎁 ギフト ' + st.gift : '',
+        ].filter(Boolean);
+        const lastActionHtml = p.lastActionBy
+          ? '<div class="muted" style="font-size:0.78rem;margin-top:6px">🕒 最後のお世話: <strong>' + esc(p.lastActionBy) + '</strong>' +
+              (p.lastActionText ? ' — ' + esc(p.lastActionText) : '') +
+              (p.lastActionAt ? ' (' + new Date(p.lastActionAt).toLocaleString("ja-JP") + ')' : '') +
+            '</div>'
+          : '';
         return (
           '<div class="pet-card">' +
             '<img class="pet-gif" src="' + gifUrl + '" alt="' + esc(p.name) + '" />' +
@@ -18,18 +41,92 @@ export const DASHBOARD_SCRIPT_RENDER_COMMUNITY = `function renderPets() {
               '<div class="muted">🍖 おなか ' + p.hunger + '%</div><div class="bar-bg"><div class="bar-fill ' + (p.hunger < 30 ? 'err' : 'ok') + '" style="width:' + p.hunger + '%"></div></div>' +
               '<div class="muted">💖 ごきげん ' + p.happiness + '%</div><div class="bar-bg"><div class="bar-fill ' + (p.happiness < 30 ? 'warn' : '') + '" style="width:' + p.happiness + '%"></div></div>' +
               '<div class="muted">✨ せいけつ ' + p.cleanliness + '%</div><div class="bar-bg"><div class="bar-fill ok" style="width:' + p.cleanliness + '%"></div></div>' +
+              '<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border)">' +
+                '<div class="row" style="gap:6px;flex-wrap:wrap;align-items:center"><span class="muted" style="font-size:0.78rem">🫶 お世話累計 ' + totalCare.toLocaleString() + '回 (' + caregivers.length + '人):</span>' + top3Html + '</div>' +
+                (actionChips.length > 0 ? '<div class="muted" style="font-size:0.75rem;margin-top:4px">' + esc(actionChips.join(" / ")) + '</div>' : '') +
+                lastActionHtml +
+              '</div>' +
             '</div>' +
           '</div>'
         );
       }).join("");
 
+  // 全育成中ペット横断の飼育員ランキング＆貢献度集計
+  const careAggMap = new Map();
+  const careDetailRows = [];
+  let grandTotalCare = 0;
+  for (const p of data.active) {
+    const gLabel = p.guildName || p.guildId;
+    const list = Array.isArray(p.caregivers) ? p.caregivers : [];
+    for (const c of list) {
+      grandTotalCare += Number(c.count || 0);
+      careDetailRows.push({
+        userId: c.userId,
+        name: c.name,
+        petName: p.name,
+        guildName: gLabel,
+        count: Number(c.count || 0),
+        sharePercent: Number(c.sharePercent || 0),
+      });
+      const prev = careAggMap.get(c.userId) || { userId: c.userId, name: c.name, count: 0, pets: [] };
+      prev.count += Number(c.count || 0);
+      if (!prev.pets.includes(p.name)) prev.pets.push(p.name);
+      careAggMap.set(c.userId, prev);
+    }
+  }
+  const aggList = [...careAggMap.values()].sort((a, b) => b.count - a.count);
+  careDetailRows.sort((a, b) => b.count - a.count);
+  const mvpCaregiver = aggList[0] || null;
+  const careDonutHtml = typeof buildDonutChartSvg === "function"
+    ? buildDonutChartSvg(
+        aggList.map((c) => {
+          const pct = grandTotalCare > 0 ? ((c.count / grandTotalCare) * 100).toFixed(1) : "0.0";
+          return {
+            label: c.name,
+            value: c.count,
+            tip: c.name + "\\nお世話回数: " + c.count.toLocaleString() + "回 (" + pct + "%)\\n担当ペット: " + c.pets.join(", "),
+          };
+        }),
+        {
+          unit: "回",
+          centerValue: grandTotalCare.toLocaleString() + "回",
+          centerLabel: "総お世話",
+        },
+      )
+    : "";
+  const caregiverTableRows = careDetailRows.length === 0
+    ? '<tr><td colspan="5" class="muted">お世話履歴はまだありません</td></tr>'
+    : careDetailRows.map((r, idx) => {
+        const pct = Math.min(100, Math.max(0, Math.round(r.sharePercent)));
+        const rankText = medals[idx] || ("#" + (idx + 1));
+        return '<tr>' +
+          '<td><strong>' + rankText + '</strong></td>' +
+          '<td>' + renderUserLink(r.userId, r.name) + '</td>' +
+          '<td><strong>' + esc(r.petName) + '</strong> <span class="muted">(' + esc(r.guildName) + ')</span></td>' +
+          '<td><strong>' + r.count.toLocaleString() + ' 回</strong></td>' +
+          '<td style="min-width:150px"><div class="row" style="justify-content:space-between;font-size:0.78rem"><span>' + r.sharePercent + '%</span></div><div class="bar-bg"><div class="bar-fill ' + (idx === 0 ? 'ok' : '') + '" style="width:' + pct + '%"></div></div></td>' +
+        '</tr>';
+      }).join("");
+  const caregiverCardHtml =
+    '<div class="card">' +
+      '<h2>🫶 飼育員お世話ランキング＆貢献度 (' + aggList.length + '人 / 計 ' + grandTotalCare.toLocaleString() + '回)</h2>' +
+      '<div class="grid" style="margin-bottom:10px">' +
+        '<div class="card"><div class="muted">総お世話回数</div><div class="kpi" data-countup="' + grandTotalCare + '" data-suffix=" 回">' + grandTotalCare.toLocaleString() + ' 回</div></div>' +
+        '<div class="card"><div class="muted">参加飼育員</div><div class="kpi" data-countup="' + aggList.length + '" data-suffix=" 人">' + aggList.length + ' 人</div></div>' +
+        '<div class="card"><div class="muted">🥇 MVP 飼育員</div><div class="kpi" style="font-size:1.12rem">' + (mvpCaregiver ? renderUserLink(mvpCaregiver.userId, mvpCaregiver.name) : '-') + '</div><div class="muted">' + (mvpCaregiver ? mvpCaregiver.count.toLocaleString() + '回 (' + (grandTotalCare > 0 ? Math.round((mvpCaregiver.count / grandTotalCare) * 100) : 0) + '%)' : '記録なし') + '</div></div>' +
+      '</div>' +
+      (aggList.length > 0 ? '<div style="margin-bottom:10px">' + careDonutHtml + '</div>' : '') +
+      '<table><thead><tr><th>順位</th><th>飼育員</th><th>ペット (サーバー)</th><th>お世話回数</th><th>サーバー内貢献度</th></tr></thead><tbody>' + caregiverTableRows + '</tbody></table>' +
+    '</div>';
+
   const hofRows = data.hallOfFame.length === 0
-    ? '<tr><td colspan="5" class="muted">殿堂入りペットはまだいません</td></tr>'
-    : data.hallOfFame.map((h) => '<tr><td>第' + h.generation + '代 ' + esc(h.name) + (h.isShiny ? ' ✨' : '') + '</td><td>' + esc(h.guildName || h.guildId) + '</td><td>' + esc(h.speciesLabel) + '</td><td>Lv.' + h.finalLevel + '</td><td class="muted">' + new Date(h.graduatedAt).toLocaleDateString() + '</td></tr>').join("");
+    ? '<tr><td colspan="6" class="muted">殿堂入りペットはまだいません</td></tr>'
+    : data.hallOfFame.map((h) => '<tr><td>第' + h.generation + '代 ' + esc(h.name) + (h.isShiny ? ' ✨' : '') + '</td><td>' + esc(h.guildName || h.guildId) + '</td><td>' + esc(h.speciesLabel) + '</td><td>Lv.' + h.finalLevel + '</td><td>' + (h.totalCare ? h.totalCare.toLocaleString() + '回' : '-') + (h.mvpCarerName ? '<div class="muted" style="font-size:0.74rem">🥇 ' + esc(h.mvpCarerName) + ' (' + (h.mvpCarerCount || 0) + '回)</div>' : '') + '</td><td class="muted">' + new Date(h.graduatedAt).toLocaleDateString() + '</td></tr>').join("");
 
   return (
     '<div class="card"><h2>🐾 育成中のペット (' + data.active.length + '匹)</h2>' + activeHtml + '</div>' +
-    '<div class="card"><h2>🏛️ 殿堂入りギャラリー (' + data.hallOfFame.length + '匹)</h2><table><thead><tr><th>世代・名前</th><th>サーバー</th><th>種族</th><th>最終Lv</th><th>卒業日</th></tr></thead><tbody>' + hofRows + '</tbody></table></div>'
+    caregiverCardHtml +
+    '<div class="card"><h2>🏛️ 殿堂入りギャラリー (' + data.hallOfFame.length + '匹)</h2><table><thead><tr><th>世代・名前</th><th>サーバー</th><th>種族</th><th>最終Lv</th><th>総お世話 / MVP</th><th>卒業日</th></tr></thead><tbody>' + hofRows + '</tbody></table></div>'
   );
 }
 

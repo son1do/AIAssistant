@@ -1,15 +1,22 @@
 import crypto from "node:crypto";
 import { getEventRsvpGroups } from "../../discord/eventManager.js";
+import { addGuildKeywordTrigger } from "../../discord/keywordTrigger.js";
+import { dismissQaEntry } from "../../discord/qaManager.js";
 import {
   collectMonthlyRecapData,
   formatMonthKey as formatRecapMonthKey,
   formatMonthLabel as formatRecapMonthLabel,
 } from "../../discord/recapGenerator.js";
+import {
+  applyRecruitAction,
+  getRecruitRemainingSlots,
+} from "../../discord/recruitManager.js";
 import { evaluateScheduleCandidates } from "../../discord/schedulePoll.js";
 import type { ActiveTempVcSnapshot } from "../../discord/tempVc.js";
 import type {
   GuildSuggestionEntry,
   GuildSuggestStatus,
+  GuildTriggerMatchMode,
 } from "../../state/types.js";
 import {
   addChannelMemory,
@@ -27,8 +34,11 @@ import {
   getGuildBirthdayConfig,
   getGuildBirthdays,
   getGuildEvent,
+  getGuildKeywordTriggers,
+  getGuildQaEntry,
   getGuildQuoteThreshold,
   getGuildRankConfig,
+  getGuildRecruit,
   getGuildSuggestion,
   getGuildTicketConfig,
   getSchedulePoll,
@@ -39,8 +49,11 @@ import {
   removeGuildBirthday,
   removeGuildBirthdayConfig,
   removeGuildEvent,
+  removeGuildKeywordTrigger,
+  removeGuildQaEntry,
   removeGuildQuote,
   removeGuildRecapConfig,
+  removeGuildRecruit,
   removeGuildTempVcConfig,
   removeGuildTicketConfig,
   removeGuildWelcomeConfig,
@@ -62,6 +75,7 @@ import {
   setGuildTempVcConfig,
   setGuildTicketConfig,
   setGuildWelcomeConfig,
+  upsertGuildKeywordTrigger,
   upsertGuildSuggestion,
 } from "../../state.js";
 import { readJsonBody, sendJson } from "./http.js";
@@ -506,6 +520,78 @@ function buildGuildAdminResponse(
         };
       });
 
+  const recruits = (posts.recruits ?? [])
+    .sort(
+      (a, b) =>
+        Number(a.closed) - Number(b.closed) || b.createdAt - a.createdAt,
+    )
+    .map((r) => ({
+      id: r.id,
+      guildId: r.guildId,
+      guildName: guildNames[r.guildId] ?? r.guildId,
+      channelId: r.channelId,
+      title: r.title,
+      note: r.note ?? null,
+      hostName: r.hostName,
+      slots: r.slots,
+      memberCount: r.members.length,
+      remaining: getRecruitRemainingSlots(r),
+      waitlistCount: r.waitlist.length,
+      closed: r.closed,
+      createdAt: r.createdAt,
+    }));
+
+  const qaEntries = (posts.qaEntries ?? [])
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .map((q) => ({
+      id: q.id,
+      number: q.number,
+      guildId: q.guildId,
+      guildName: guildNames[q.guildId] ?? q.guildId,
+      question: q.question,
+      status: q.status,
+      answer: q.answer ?? null,
+      answeredBy: q.answeredBy ?? null,
+      targetUserName: q.targetUserName ?? null,
+      createdAt: q.createdAt,
+    }));
+
+  const keywordTriggers = Object.entries(posts.keywordTriggers ?? {})
+    .flatMap(([gid, list]) =>
+      list.map((t) => ({
+        id: t.id,
+        guildId: gid,
+        guildName: guildNames[gid] ?? gid,
+        keyword: t.keyword,
+        matchMode: t.matchMode,
+        reaction: t.reaction ?? null,
+        reply: t.reply ?? null,
+        cooldownSec: t.cooldownSec,
+        enabled: t.enabled,
+        hitCount: t.hitCount,
+        createdAt: t.createdAt,
+      })),
+    )
+    .sort((a, b) => b.hitCount - a.hitCount || b.createdAt - a.createdAt);
+
+  const emojiUsage = Object.entries(posts.emojiUsage ?? {})
+    .flatMap(([gid, list]) =>
+      list.map((e) => ({
+        guildId: gid,
+        guildName: guildNames[gid] ?? gid,
+        id: e.id,
+        name: e.name,
+        kind: e.kind,
+        animated: Boolean(e.animated),
+        messageCount: e.messageCount,
+        reactionCount: e.reactionCount,
+        total: e.messageCount + e.reactionCount,
+        lastUsedAt: e.lastUsedAt,
+      })),
+    )
+    .filter((e) => e.total > 0)
+    .sort((a, b) => b.total - a.total || b.lastUsedAt - a.lastUsedAt);
+
   return {
     guilds,
     activeTempVcs,
@@ -520,6 +606,10 @@ function buildGuildAdminResponse(
     trainAlerts,
     countdowns,
     schedulePolls,
+    recruits,
+    qaEntries,
+    keywordTriggers,
+    emojiUsage,
   };
 }
 
@@ -1830,6 +1920,149 @@ export async function handleGuildAdminRoutes(
       updatedAt: Date.now(),
     });
     sendJson(res, 200, { ok: true, guildId, enabled: true });
+    return true;
+  }
+
+  // --- /recruit 募集パネル管理 ---
+  if (
+    method === "POST" &&
+    url.pathname.startsWith("/api/guild-admin/recruits/") &&
+    url.pathname.endsWith("/close")
+  ) {
+    const id = decodeURIComponent(
+      url.pathname.slice(
+        "/api/guild-admin/recruits/".length,
+        -"/close".length,
+      ),
+    );
+    const current = getGuildRecruit(id);
+    if (!current) {
+      sendJson(res, 404, { error: "Recruit not found" });
+      return true;
+    }
+    const outcome = applyRecruitAction(current, "close", "dashboard", {
+      isAdmin: true,
+    });
+    if (!outcome.ok) {
+      sendJson(res, 400, { error: outcome.ephemeralNotice });
+      return true;
+    }
+    sendJson(res, 200, { ok: true, id });
+    return true;
+  }
+
+  if (
+    method === "DELETE" &&
+    url.pathname.startsWith("/api/guild-admin/recruits/")
+  ) {
+    const id = decodeURIComponent(
+      url.pathname.slice("/api/guild-admin/recruits/".length),
+    );
+    const removed = removeGuildRecruit(id);
+    sendJson(res, removed ? 200 : 404, { ok: removed, id });
+    return true;
+  }
+
+  // --- /qa 匿名質問箱管理 ---
+  if (
+    method === "POST" &&
+    url.pathname.startsWith("/api/guild-admin/qa/") &&
+    url.pathname.endsWith("/dismiss")
+  ) {
+    const id = decodeURIComponent(
+      url.pathname.slice("/api/guild-admin/qa/".length, -"/dismiss".length),
+    );
+    const current = getGuildQaEntry(id);
+    if (!current) {
+      sendJson(res, 404, { error: "QA entry not found" });
+      return true;
+    }
+    dismissQaEntry(current, "Dashboard");
+    sendJson(res, 200, { ok: true, id });
+    return true;
+  }
+
+  if (method === "DELETE" && url.pathname.startsWith("/api/guild-admin/qa/")) {
+    const id = decodeURIComponent(
+      url.pathname.slice("/api/guild-admin/qa/".length),
+    );
+    const removed = removeGuildQaEntry(id);
+    sendJson(res, removed ? 200 : 404, { ok: removed, id });
+    return true;
+  }
+
+  // --- /trigger キーワード自動反応管理 ---
+  if (method === "POST" && url.pathname === "/api/guild-admin/triggers") {
+    const body = (await readJsonBody(req)) as {
+      guildId?: string;
+      keyword?: string;
+      matchMode?: GuildTriggerMatchMode;
+      reaction?: string;
+      reply?: string;
+      cooldownSec?: number;
+    };
+    const guildId = body.guildId?.trim();
+    if (!guildId) {
+      sendJson(res, 400, { error: "guildId is required" });
+      return true;
+    }
+    const resAdd = addGuildKeywordTrigger({
+      guildId,
+      keyword: body.keyword ?? "",
+      matchMode:
+        body.matchMode === "exact" || body.matchMode === "startsWith"
+          ? body.matchMode
+          : "contains",
+      reaction: body.reaction,
+      reply: body.reply,
+      cooldownSec:
+        typeof body.cooldownSec === "number" ? body.cooldownSec : undefined,
+      createdBy: "Dashboard",
+    });
+    if (!resAdd.ok) {
+      sendJson(res, 400, { error: resAdd.reason });
+      return true;
+    }
+    sendJson(res, 200, { ok: true, entry: resAdd.entry });
+    return true;
+  }
+
+  if (
+    method === "POST" &&
+    url.pathname === "/api/guild-admin/triggers/toggle"
+  ) {
+    const body = (await readJsonBody(req)) as {
+      guildId?: string;
+      id?: string;
+    };
+    const guildId = body.guildId?.trim();
+    const id = body.id?.trim();
+    if (!guildId || !id) {
+      sendJson(res, 400, { error: "guildId and id are required" });
+      return true;
+    }
+    const target = getGuildKeywordTriggers(guildId).find((t) => t.id === id);
+    if (!target) {
+      sendJson(res, 404, { error: "Trigger not found" });
+      return true;
+    }
+    const next = { ...target, enabled: !target.enabled };
+    upsertGuildKeywordTrigger(next);
+    sendJson(res, 200, { ok: true, id, enabled: next.enabled });
+    return true;
+  }
+
+  if (
+    method === "DELETE" &&
+    url.pathname.startsWith("/api/guild-admin/triggers/")
+  ) {
+    const parts = url.pathname
+      .slice("/api/guild-admin/triggers/".length)
+      .split("/");
+    const guildId = decodeURIComponent(parts[0] ?? "");
+    const id = decodeURIComponent(parts[1] ?? "");
+    const removed = removeGuildKeywordTrigger(guildId, id);
+    sendJson(res, removed ? 200 : 404, { ok: removed, guildId, id });
     return true;
   }
 

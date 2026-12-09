@@ -622,6 +622,20 @@ export function getDashboardCommunityPostsSnapshot() {
       ]),
     ),
     suggestions: [...guildSuggestionStore.values()].map((s) => ({ ...s })),
+    recruits: [...guildRecruitStore.values()].map(cloneRecruit),
+    qaEntries: [...guildQaEntryStore.values()].map((q) => ({ ...q })),
+    keywordTriggers: Object.fromEntries(
+      [...guildKeywordTriggerStore.entries()].map(([gid, list]) => [
+        gid,
+        list.map((t) => ({ ...t })),
+      ]),
+    ),
+    emojiUsage: Object.fromEntries(
+      [...guildEmojiUsageStore.entries()].map(([gid, map]) => [
+        gid,
+        [...map.values()].map((e) => ({ ...e })),
+      ]),
+    ),
   };
 }
 

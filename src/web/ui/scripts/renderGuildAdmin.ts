@@ -35,6 +35,10 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
           trainAlerts: (rawGa.trainAlerts || []).filter((x) => isChannelInGlobalGuild(x.channelId)),
           countdowns: (rawGa.countdowns || []).filter((x) => isChannelInGlobalGuild(x.channelId)),
           schedulePolls: (rawGa.schedulePolls || []).filter((x) => isChannelInGlobalGuild(x.channelId)),
+          recruits: (rawGa.recruits || []).filter((x) => isInGlobalGuild(x.guildId)),
+          qaEntries: (rawGa.qaEntries || []).filter((x) => isInGlobalGuild(x.guildId)),
+          keywordTriggers: (rawGa.keywordTriggers || []).filter((x) => isInGlobalGuild(x.guildId)),
+          emojiUsage: (rawGa.emojiUsage || []).filter((x) => isInGlobalGuild(x.guildId)),
         };
       })()
     : rawGa;
@@ -684,9 +688,136 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
       '</div>' +
       '<div class="muted" style="font-size:0.8rem">' + g.guilds.map((x) => esc(x.guildName) + ': ⭐' + (x.quoteThreshold ?? 2)).join(" / ") + '</div>' +
     '</div>' +
-    '<div class="card"><h2>⭐ 名言集 (/quote)</h2><table><thead><tr><th>発言者</th><th>本文</th><th>星</th><th>操作</th></tr></thead><tbody>' + qRows + '</tbody></table></div>';
+    '<div class="card"><h2>⭐ 名言集 (/quote)</h2><table><thead><tr><th>発言者</th><th>本文</th><th>星</th><th>操作</th></tr></thead><tbody>' + qRows + '</tbody></table></div>' +
+    (() => {
+      const qaList = g.qaEntries || [];
+      const openQaCount = qaList.filter((q) => q.status === "open").length;
+      const qaStatusBadge = (s) =>
+        s === "answered"
+          ? '<span class="badge ok">✅ 回答済</span>'
+          : s === "dismissed"
+            ? '<span class="badge">🗑️ 非表示</span>'
+            : '<span class="badge warn">🕒 回答待ち</span>';
+      const qaRows = qaList.length === 0
+        ? '<tr><td colspan="5" class="muted">まだ匿名マシュマロは届いていません</td></tr>'
+        : qaList.slice(0, 30).map((q) =>
+            '<tr>' +
+              '<td><strong>#' + q.number + '</strong> <span class="muted">(' + esc(q.guildName) + ')</span></td>' +
+              '<td>' + qaStatusBadge(q.status) + '</td>' +
+              '<td><div>' + esc(q.question.slice(0, 120)) + '</div>' + (q.answer ? '<div class="muted" style="font-size:0.78rem;margin-top:3px">💬 ' + esc(q.answeredBy || "回答者") + ': ' + esc(q.answer.slice(0, 100)) + '</div>' : '') + '</td>' +
+              '<td class="muted" style="white-space:nowrap">' + new Date(q.createdAt).toLocaleString("ja-JP") + '</td>' +
+              '<td><div class="row">' +
+                (q.status === "open" ? '<button type="button" onclick="dismissQaDirect(\\'' + esc(q.id) + '\\')">非表示</button>' : '') +
+                '<button type="button" class="danger" onclick="removeQaDirect(\\'' + esc(q.id) + '\\')">削除</button>' +
+              '</div></td>' +
+            '</tr>'
+          ).join("");
+      return '<div class="card">' +
+        '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
+          '<h2 style="margin:0">🍡 匿名質問箱・マシュマロ (/qa) (' + qaList.length + '件)</h2>' +
+          '<span class="badge ' + (openQaCount > 0 ? "warn" : "ok") + '">回答待ち ' + openQaCount + ' 件</span>' +
+        '</div>' +
+        '<table><thead><tr><th>番号 / サーバー</th><th>状態</th><th>質問 / 回答</th><th>受信日時</th><th>操作</th></tr></thead><tbody>' + qaRows + '</tbody></table>' +
+      '</div>';
+    })() +
+    (() => {
+      const trigs = g.keywordTriggers || [];
+      const matchLabels = { contains: "部分一致", exact: "完全一致", startsWith: "前方一致" };
+      const trigRows = trigs.length === 0
+        ? '<tr><td colspan="6" class="muted">登録されているキーワードトリガーはありません</td></tr>'
+        : trigs.map((t) =>
+            '<tr>' +
+              '<td><strong>「' + esc(t.keyword) + '」</strong> <span class="muted">(' + esc(t.guildName) + ' / ' + esc(matchLabels[t.matchMode] || t.matchMode) + ')</span></td>' +
+              '<td>' + (t.reaction ? '<span class="badge">' + esc(t.reaction) + '</span>' : '<span class="muted">-</span>') + '</td>' +
+              '<td>' + (t.reply ? esc(t.reply.slice(0, 80)) : '<span class="muted">-</span>') + '</td>' +
+              '<td class="muted">CD ' + t.cooldownSec + '秒 / <strong>' + t.hitCount + '回</strong></td>' +
+              '<td><span class="badge ' + (t.enabled ? "ok" : "warn") + '">' + (t.enabled ? "🟢 ON" : "⏸️ OFF") + '</span></td>' +
+              '<td><div class="row">' +
+                '<button type="button" onclick="toggleKeywordTriggerDirect(\\'' + esc(t.guildId) + '\\', \\'' + esc(t.id) + '\\')">' + (t.enabled ? "OFF" : "ON") + '</button>' +
+                '<button type="button" class="danger" onclick="removeKeywordTriggerDirect(\\'' + esc(t.guildId) + '\\', \\'' + esc(t.id) + '\\')">削除</button>' +
+              '</div></td>' +
+            '</tr>'
+          ).join("");
+      return '<div class="card">' +
+        '<h2>⚡ キーワード自動反応トリガー (/trigger) (' + trigs.length + '件)</h2>' +
+        '<div class="row" style="margin-bottom:8px;flex-wrap:wrap">' +
+          '<select id="trig-guild">' + guildOpts + '</select>' +
+          '<input id="trig-kw" placeholder="キーワード (例: おはよう)" style="min-width:140px" />' +
+          '<select id="trig-match"><option value="contains">部分一致</option><option value="exact">完全一致</option><option value="startsWith">前方一致</option></select>' +
+          '<input id="trig-react" placeholder="絵文字 (例: ☀️)" style="width:110px" />' +
+          '<input id="trig-reply" placeholder="一言返信 ({user}対応・任意)" style="flex:1;min-width:170px" />' +
+          '<input id="trig-cd" type="number" min="0" max="3600" value="15" style="width:72px" title="クールダウン秒" />' +
+          '<button type="button" onclick="addKeywordTriggerDirect()">＋ トリガー追加</button>' +
+        '</div>' +
+        '<table><thead><tr><th>キーワード / 条件</th><th>リアクション</th><th>自動返信</th><th>CD / 発動数</th><th>状態</th><th>操作</th></tr></thead><tbody>' + trigRows + '</tbody></table>' +
+      '</div>';
+    })() +
+    (() => {
+      const emojis = g.emojiUsage || [];
+      const top10 = emojis.slice(0, 10);
+      const maxEmoji = Math.max(1, ...top10.map((e) => e.total || 0));
+      const medals = ["🥇", "🥈", "🥉"];
+      const barHtml = top10.length === 0
+        ? ''
+        : '<div class="hbar-list">' + top10.map((e, i) => {
+            const wPct = Math.max(4, Math.round((e.total / maxEmoji) * 100));
+            const label = (e.kind === "sticker" ? "🏷️ " : ":") + e.name + (e.kind === "sticker" ? "" : ":");
+            const tip = label + " (" + e.guildName + ")\\n合計: " + e.total.toLocaleString() + "回 (送信 " + e.messageCount + " / リアクション " + e.reactionCount + ")";
+            return '<div class="hbar-row" data-tip="' + esc(tip) + '">' +
+              '<div class="hbar-lbl">' + (medals[i] || "#" + (i + 1)) + ' ' + esc(label) + '</div>' +
+              '<div class="hbar-track"><div class="hbar-fill" style="width:' + wPct + '%"></div></div>' +
+              '<div class="hbar-val">' + e.total.toLocaleString() + '</div>' +
+            '</div>';
+          }).join("") + '</div>';
+      const eRows = emojis.length === 0
+        ? '<tr><td colspan="5" class="muted">カスタム絵文字・スタンプの利用データはまだありません</td></tr>'
+        : emojis.slice(0, 20).map((e, i) =>
+            '<tr>' +
+              '<td>' + (medals[i] || "#" + (i + 1)) + '</td>' +
+              '<td><strong>' + (e.kind === "sticker" ? "🏷️ " + esc(e.name) : ":" + esc(e.name) + ":") + '</strong> <span class="badge">' + (e.kind === "sticker" ? "スタンプ" : e.animated ? "アニメ絵文字" : "絵文字") + '</span></td>' +
+              '<td class="muted">' + esc(e.guildName) + '</td>' +
+              '<td><strong>' + e.total.toLocaleString() + ' 回</strong> <span class="muted">(💬' + e.messageCount + ' / 👆' + e.reactionCount + ')</span></td>' +
+              '<td class="muted">' + new Date(e.lastUsedAt).toLocaleDateString("ja-JP") + '</td>' +
+            '</tr>'
+          ).join("");
+      return '<div class="card">' +
+        '<h2>📊 カスタム絵文字・スタンプ利用 Top 10 (/emojistats) (' + emojis.length + '種)</h2>' +
+        barHtml +
+        '<table><thead><tr><th>順位</th><th>絵文字 / スタンプ</th><th>サーバー</th><th>利用回数 (内訳)</th><th>最終利用</th></tr></thead><tbody>' + eRows + '</tbody></table>' +
+      '</div>';
+    })();
+
+  const recruitList = g.recruits || [];
+  const openRecruitCount = recruitList.filter((r) => !r.closed).length;
+  const recruitRows = recruitList.length === 0
+    ? '<tr><td colspan="6" class="muted">募集パネルはまだありません（Discord で /recruit create から作成できます）</td></tr>'
+    : recruitList.slice(0, 25).map((r) => {
+        const badge = r.closed
+          ? '<span class="badge">🔒 〆切</span>'
+          : r.remaining === 0
+            ? '<span class="badge ok">✅ 満員</span>'
+            : '<span class="badge warn">📢 @' + r.remaining + '</span>';
+        return '<tr>' +
+          '<td><strong>' + esc(r.title) + '</strong>' + (r.note ? '<div class="muted" style="font-size:0.76rem">' + esc(r.note) + '</div>' : '') + '</td>' +
+          '<td class="muted">' + esc(r.guildName) + '</td>' +
+          '<td>' + badge + '</td>' +
+          '<td><strong>' + r.memberCount + ' / ' + r.slots + '人</strong>' + (r.waitlistCount > 0 ? ' <span class="muted">(補欠 ' + r.waitlistCount + ')</span>' : '') + '</td>' +
+          '<td class="muted">' + esc(r.hostName) + '</td>' +
+          '<td><div class="row">' +
+            (!r.closed ? '<button type="button" onclick="closeRecruitDirect(\\'' + esc(r.id) + '\\')">🔒 〆切</button>' : '') +
+            '<button type="button" class="danger" onclick="removeRecruitDirect(\\'' + esc(r.id) + '\\')">削除</button>' +
+          '</div></td>' +
+        '</tr>';
+      }).join("");
 
   const eventsSectionHtml =
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
+        '<h2 style="margin:0">🎮 ゲーム・作業募集パネル (/recruit) (募集中 ' + openRecruitCount + ' / 全 ' + recruitList.length + '件)</h2>' +
+        '<span class="muted" style="font-size:0.78rem">Discord で /recruit create するとここにリアルタイム反映</span>' +
+      '</div>' +
+      '<table><thead><tr><th>タイトル / メモ</th><th>サーバー</th><th>状態</th><th>人数 / 補欠</th><th>主催</th><th>操作</th></tr></thead><tbody>' + recruitRows + '</tbody></table>' +
+    '</div>' +
     '<div class="card"><h2>📰 月間ハイライト新聞 (/recap)</h2>' +
       '<div class="row" style="margin-bottom:6px">' + recapSummary + '</div>' +
       '<div class="row" style="margin-bottom:8px">' +

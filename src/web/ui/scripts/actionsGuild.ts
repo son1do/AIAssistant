@@ -699,4 +699,64 @@ async function saveTempVcDirect(enabled) {
   });
   await refreshAll();
 }
+
+async function closeRecruitDirect(id) {
+  await api("/api/guild-admin/recruits/" + encodeURIComponent(id) + "/close", { method: "POST" });
+  await refreshAll();
+}
+
+async function removeRecruitDirect(id) {
+  if (!confirm("この募集データを削除しますか？")) return;
+  await api("/api/guild-admin/recruits/" + encodeURIComponent(id), { method: "DELETE" });
+  await refreshAll();
+}
+
+async function dismissQaDirect(id) {
+  await api("/api/guild-admin/qa/" + encodeURIComponent(id) + "/dismiss", { method: "POST" });
+  await refreshAll();
+}
+
+async function removeQaDirect(id) {
+  if (!confirm("このマシュマロデータを削除しますか？")) return;
+  await api("/api/guild-admin/qa/" + encodeURIComponent(id), { method: "DELETE" });
+  await refreshAll();
+}
+
+async function addKeywordTriggerDirect() {
+  const guildId = document.getElementById("trig-guild")?.value?.trim() || "";
+  const keyword = document.getElementById("trig-kw")?.value?.trim() || "";
+  const matchMode = document.getElementById("trig-match")?.value || "contains";
+  const reaction = document.getElementById("trig-react")?.value?.trim() || "";
+  const reply = document.getElementById("trig-reply")?.value?.trim() || "";
+  const cooldownRaw = document.getElementById("trig-cd")?.value?.trim() || "";
+  const cooldownSec = cooldownRaw !== "" ? Number(cooldownRaw) : 15;
+  if (!guildId) { alert("対象サーバーを選択してください"); return; }
+  if (!keyword) { alert("キーワードを入力してください"); return; }
+  if (!reaction && !reply) { alert("絵文字リアクションか一言返信のどちらか1つ以上を入力してください"); return; }
+  await api("/api/guild-admin/triggers", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ guildId, keyword, matchMode, reaction, reply, cooldownSec }),
+  });
+  ["trig-kw", "trig-react", "trig-reply"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.value = "";
+  });
+  await refreshAll();
+}
+
+async function toggleKeywordTriggerDirect(guildId, id) {
+  await api("/api/guild-admin/triggers/toggle", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ guildId, id }),
+  });
+  await refreshAll();
+}
+
+async function removeKeywordTriggerDirect(guildId, id) {
+  if (!confirm("このキーワードトリガーを削除しますか？")) return;
+  await api("/api/guild-admin/triggers/" + encodeURIComponent(guildId) + "/" + encodeURIComponent(id), { method: "DELETE" });
+  await refreshAll();
+}
 `;

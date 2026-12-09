@@ -229,7 +229,7 @@ export function buildHelpEmbed(
           ].join("\n"),
         },
         {
-          name: "🛡️ 管理・使用量・診断",
+          name: "🛡️ モデレーション・サーバー運営",
           value: [
             "• **`/mute on|off|list`**: お知らせチャンネル等での Bot 反応をミュート／解除",
             "• **`/guard on|off|status`**: 設定系コマンドをサーバー管理者・オーナー限定に切替",
@@ -243,6 +243,11 @@ export function buildHelpEmbed(
             "• **`/welcome set|test|status|off`**: 新規参加時の自動挨拶・初期ロール自動付与・退出メッセージ",
             "• **`/verify panel`**: ルール同意ボタン（計算クイズ認証対応）で認証ロールを付与",
             "• **`/suggest post|setup|list|status|off`**: 匿名対応の意見箱＆👍/👎投票＋管理者ステータス更新",
+          ].join("\n"),
+        },
+        {
+          name: "📊 統計・使用量・システム診断",
+          value: [
             "• **`/stats [period] [public]`**: 過去 7日/30日 のチャンネル別発言数・アクティブ時間帯・盛り上がり推移グラフ",
             "• **`/status`**: 稼働状況・Ping・メモリ・今日/今月の使用量を表示",
             "• **`/usage now|export|notify`**: 使用量レポート・CSV 出力・定期通知を管理",

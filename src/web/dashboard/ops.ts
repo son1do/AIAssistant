@@ -41,9 +41,11 @@ import {
   getAllDailyUsage,
   getAllMonthlyUsage,
   getBotPresenceConfig,
+  getEphemeralAutoDeleteSeconds,
   getGeminiBillingConfig,
   saveScheduledAnnouncement,
   setBotPresenceConfig,
+  setEphemeralAutoDeleteSeconds,
 } from "../../state.js";
 import { listStateBackups } from "../../statePersistence.js";
 import {
@@ -791,6 +793,7 @@ function buildOpsResponse() {
     backups,
     storage,
     presence: getBotPresenceConfig(),
+    ephemeralAutoDeleteSec: getEphemeralAutoDeleteSeconds(),
     networkAccess: {
       host,
       port,
@@ -1315,6 +1318,13 @@ export async function handleOpsRoutes(
       messageId: result.messageId,
       roleName: result.roleName,
     });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/ephemeral") {
+    const body = (await readJsonBody(req)) as { seconds?: number };
+    const saved = setEphemeralAutoDeleteSeconds(Number(body.seconds ?? 0));
+    sendJson(res, 200, { ok: true, ephemeralAutoDeleteSec: saved });
     return true;
   }
 

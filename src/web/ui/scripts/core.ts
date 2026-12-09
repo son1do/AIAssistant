@@ -1223,7 +1223,178 @@ function animateKpiCountups() {
     requestAnimationFrame(tick);
   });
 }
+const OVERVIEW_WIDGETS_KEY = "dashboard-overview-widgets";
+const OVERVIEW_WIDGET_DEFS = [
+  { key: "hero", label: "🚀 ライブヒーロー" },
+  { key: "health", label: "🩺 ヘルススコア" },
+  { key: "billing", label: "💳 課金コントロール" },
+  { key: "kpi", label: "📊 主要 KPI" },
+  { key: "resources", label: "📈 リソース推移" },
+  { key: "breakers", label: "🔌 ブレーカー" },
+  { key: "timeline", label: "⚡ タイムライン" },
+  { key: "schedulers", label: "⏱️ スケジューラー" },
+];
+let overviewWidgetPrefs = (() => {
+  try {
+    const raw = localStorage.getItem(OVERVIEW_WIDGETS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") return parsed;
+    }
+  } catch {}
+  return {};
+})();
+function isOverviewWidgetVisible(key) {
+  return overviewWidgetPrefs[key] !== false;
+}
+function toggleOverviewWidget(key, visible) {
+  overviewWidgetPrefs[key] = Boolean(visible);
+  try { localStorage.setItem(OVERVIEW_WIDGETS_KEY, JSON.stringify(overviewWidgetPrefs)); } catch {}
+  if (activeTab === "overview") render();
+}
+
+const ALERT_PREFS_KEY = "dashboard-alert-prefs";
+const ALERT_PREF_DEFS = [
+  { key: "soundCritical", label: "🔊 重大アラートで警告音" },
+  { key: "notifyBudget", label: "🔔 予算超過を通知" },
+  { key: "notifyBreaker", label: "🔔 ブレーカーOpenを通知" },
+  { key: "notifyError", label: "🔔 ERROR増加を通知" },
+];
+let alertPrefs = (() => {
+  try {
+    const raw = localStorage.getItem(ALERT_PREFS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") return parsed;
+    }
+  } catch {}
+  return { soundCritical: false, notifyBudget: false, notifyBreaker: false, notifyError: false };
+})();
+const alreadyNotifiedAlertKeys = new Set();
+function toggleAlertPref(key, checked) {
+  alertPrefs[key] = Boolean(checked);
+  try { localStorage.setItem(ALERT_PREFS_KEY, JSON.stringify(alertPrefs)); } catch {}
+  if (checked && key.startsWith("notify") && typeof Notification !== "undefined" && Notification.permission === "default") {
+    Notification.requestPermission().catch(() => {});
+  }
+}
+function notifyAlertByPrefs(alerts) {
+  if (!Array.isArray(alerts) || alerts.length === 0) return;
+  let shouldBeep = false;
+  for (const a of alerts) {
+    if (!a || !a.key || alreadyNotifiedAlertKeys.has(a.key)) continue;
+    alreadyNotifiedAlertKeys.add(a.key);
+    if (a.level === "critical" && alertPrefs.soundCritical) shouldBeep = true;
+    const wantNotify =
+      (a.key.startsWith("budget-") && alertPrefs.notifyBudget) ||
+      (a.key.startsWith("cb-open-") && alertPrefs.notifyBreaker) ||
+      (a.key.startsWith("log-errors-") && alertPrefs.notifyError);
+    if (wantNotify && typeof Notification !== "undefined" && Notification.permission === "granted") {
+      try { new Notification(a.title, { body: a.detail || "" }); } catch {}
+    }
+  }
+  if (shouldBeep && typeof playErrorBeep === "function") {
+    try { playErrorBeep(); } catch {}
+  }
+}
+
+function renderSettingsModalDynamic() {
+  const wBox = document.getElementById("settings-widgets-box");
+  if (wBox) {
+    wBox.innerHTML = OVERVIEW_WIDGET_DEFS.map((w) =>
+      '<label><input type="checkbox" ' + (isOverviewWidgetVisible(w.key) ? "checked" : "") + ' onchange="toggleOverviewWidget(\\'' + w.key + '\\', this.checked)" /><span>' + esc(w.label) + '</span></label>'
+    ).join("");
+  }
+  const aBox = document.getElementById("settings-alerts-box");
+  if (aBox) {
+    aBox.innerHTML = ALERT_PREF_DEFS.map((p) =>
+      '<label><input type="checkbox" ' + (alertPrefs[p.key] ? "checked" : "") + ' onchange="toggleAlertPref(\\'' + p.key + '\\', this.checked)" /><span>' + esc(p.label) + '</span></label>'
+    ).join("");
+  }
+}
+
+function updateHeaderHud() {
+  const hud = document.getElementById("header-hud-pill");
+  const o = state.overview;
+  if (!hud || !o) return;
+  const ping = o.client?.pingMs ?? 0;
+  const rss = o.memoryMb?.rss ?? 0;
+  const dot = ping > 300 ? "🟠" : "🟢";
+  hud.textContent = dot + " " + ping + "ms · 🧠 " + rss + "MB";
+}
+
+function jumpToOverviewResources() {
+  if (activeTab !== "overview") showTab("overview");
+  setTimeout(() => {
+    document.getElementById("ov-resources-card")?.scrollIntoView({ behavior: "smooth" });
+  }, 40);
+}
+
+function buildMonthlyReportMarkdown() {
+  const o = state.overview || {};
+  const u = state.usage || {};
+  const an = state.commandAnalytics || {};
+  const hs = typeof calcBotHealthScore === "function" ? calcBotHealthScore(o) : { score: 100, grade: { label: "良好" } };
+  const month = u.monthKey || new Date().toISOString().slice(0, 7);
+  const bt = String.fromCharCode(96);
+  const topModels = (u.models || []).slice(0, 5).map((m) => "- " + bt + m.model + bt + ": " + m.requests + "回 / " + m.totalTokens.toLocaleString() + " tok / ¥" + m.costJpy.toLocaleString());
+  const topCmds = (an.ranking || []).slice(0, 5).map((r, i) => (i + 1) + ". " + bt + r.feature + bt + " — " + r.count.toLocaleString() + "回 (" + r.sharePercent + "%)");
+  return [
+    "# 🤖 Discord Gemini Bot 月次運用レポート (" + month + ")",
+    "",
+    "- 出力日時: " + new Date().toLocaleString("ja-JP"),
+    "- Bot: " + (o.client?.botTag || "Discord Gemini Bot") + " (" + (o.client?.guilds ?? 0) + " サーバー / Ping " + (o.client?.pingMs ?? 0) + "ms)",
+    "- 総合ヘルススコア: **" + hs.score + " / 100** (" + (hs.grade?.label || "") + ")",
+    "- メモリ (RSS / Heap): " + (o.memoryMb?.rss ?? 0) + " MB / " + (o.memoryMb?.heapUsed ?? 0) + " MB",
+    "",
+    "## 📊 API 使用量サマリー (" + month + ")",
+    "- 総リクエスト数: **" + (u.total?.requests ?? 0).toLocaleString() + " 回**",
+    "- 総トークン数: **" + (u.total?.totalTokens ?? 0).toLocaleString() + " tok**",
+    "- 概算コスト: **¥" + (u.costJpy ?? 0).toLocaleString() + "** ($" + Number(u.costUsd || 0).toFixed(4) + ")" + (u.budgetJpy ? " / 予算 ¥" + u.budgetJpy.toLocaleString() + " (" + u.budgetPercent + "%)" : ""),
+    "",
+    "### モデル別内訳",
+    ...(topModels.length > 0 ? topModels : ["- データなし"]),
+    "",
+    "## 🏆 人気コマンド Top 5 (直近30日)",
+    ...(topCmds.length > 0 ? topCmds : ["- データなし"]),
+    "",
+  ].join("\\n");
+}
+
+function exportMonthlyReportMarkdown(mode) {
+  const md = buildMonthlyReportMarkdown();
+  if (mode === "copy") {
+    copyTextWithToast(md);
+    return;
+  }
+  if (typeof Blob === "undefined" || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") {
+    copyTextWithToast(md);
+    return;
+  }
+  const month = state.usage?.monthKey || new Date().toISOString().slice(0, 7);
+  const blob = new Blob([md], { type: "text/markdown;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "bot-report-" + month + ".md";
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { try { a.remove(); URL.revokeObjectURL(url); } catch {} }, 100);
+  showToast("📄 月次レポート (" + month + ".md) をダウンロードしました", "ok");
+}
+
+async function saveEphemeralAutoDelete(seconds) {
+  const sec = Number(seconds);
+  await api("/api/ops/ephemeral", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ seconds: Number.isFinite(sec) ? sec : 0 }),
+  });
+  await refreshAll();
+}
+
 function openSettingsModal() {
+  renderSettingsModalDynamic();
   document.getElementById("settings-backdrop")?.classList.add("open");
 }
 function closeSettingsModal() {
@@ -1237,9 +1408,13 @@ function resetDashboardUiPrefs() {
     localStorage.removeItem("dashboard-sidebar-mini");
     localStorage.removeItem("dashboard-collapsed-cards");
     localStorage.removeItem("dashboard-guildadmin-subtab");
+    localStorage.removeItem(OVERVIEW_WIDGETS_KEY);
+    localStorage.removeItem(ALERT_PREFS_KEY);
   } catch {}
   collapsedCardsMap = {};
   guildAdminSubTab = "settings";
+  overviewWidgetPrefs = {};
+  alertPrefs = { soundCritical: false, notifyBudget: false, notifyBreaker: false, notifyError: false };
   applyTheme("dark");
   applyAccentTheme("ocean");
   applyDensity("normal");
@@ -1338,6 +1513,7 @@ async function refreshAll() {
     state.audit = audit;
     updateSidebarBadges();
     updateHeaderBillingButton();
+    updateHeaderHud();
     updateAlertBell();
     syncGlobalGuildSelect();
     if (globalGuildFilter) {

@@ -81,8 +81,27 @@ export const DASHBOARD_SCRIPT_RENDER_OPS_AUDIT = `function renderOps() {
       '<div class="muted" style="font-size:0.78rem">HTTPS 公開コマンド例: <code>' + esc(net.tailscaleServeCmd || "tailscale serve --bg http://127.0.0.1:3456") + '</code></div>' +
     '</div>';
 
+  const ephSec = Number(o.ephemeralAutoDeleteSec || 0);
+  const ephCardHtml =
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
+        '<h2 style="margin:0">⏱️ Ephemeral 応答 自動削除タイマー (/admin ephemeral)</h2>' +
+        '<span class="badge ' + (ephSec > 0 ? "ok" : "") + '">' + (ephSec > 0 ? "🟢 ON (" + ephSec + " 秒後)" : "⚪ OFF (無効)") + '</span>' +
+      '</div>' +
+      '<div class="muted" style="margin-bottom:8px">「これはあなただけに表示されています」応答を一律で自動削除する秒数をプリセットまたは任意値で設定できます。</div>' +
+      '<div class="row" style="flex-wrap:wrap">' +
+        '<button type="button" class="' + (ephSec === 0 ? "active" : "") + '" onclick="saveEphemeralAutoDelete(0)">🛑 OFF</button>' +
+        '<button type="button" class="' + (ephSec === 15 ? "active" : "") + '" onclick="saveEphemeralAutoDelete(15)">15秒</button>' +
+        '<button type="button" class="' + (ephSec === 30 ? "active" : "") + '" onclick="saveEphemeralAutoDelete(30)">30秒</button>' +
+        '<button type="button" class="' + (ephSec === 60 ? "active" : "") + '" onclick="saveEphemeralAutoDelete(60)">60秒</button>' +
+        '<input id="eph-custom-sec" type="number" min="5" max="600" value="' + (ephSec || 30) + '" style="width:82px" title="任意の秒数 (5〜600)" />' +
+        '<button type="button" onclick="saveEphemeralAutoDelete(document.getElementById(\\'eph-custom-sec\\')?.value)">💾 任意秒数を保存</button>' +
+      '</div>' +
+    '</div>';
+
   return (
     tsCardHtml +
+    ephCardHtml +
     '<div class="card"><h2>🎮 Bot ステータス表示 (/admin presence)</h2>' +
       '<div class="muted" style="margin-bottom:8px">現在: ' + (p.mode === "manual" ? '🔒 手動固定 (' + esc(p.kind || "playing") + ': ' + esc(p.text || "") + ')' : '🔄 5分おき自動ローテーション') + '</div>' +
       '<div class="row">' +
@@ -746,6 +765,7 @@ function updateAlertBell() {
   const badge = document.getElementById("alert-bell-badge");
   if (!badge) return;
   lastAlertList = collectDashboardAlerts();
+  if (typeof notifyAlertByPrefs === "function") notifyAlertByPrefs(lastAlertList);
   const unread = lastAlertList.filter((a) => !acknowledgedAlertKeys.has(a.key));
   const important = unread.filter((a) => a.level !== "info");
   const count = important.length > 0 ? important.length : unread.length;
@@ -767,6 +787,7 @@ function renderAlertCenterList() {
   const box = document.getElementById("alert-center-list");
   if (!box) return;
   lastAlertList = collectDashboardAlerts();
+  if (typeof notifyAlertByPrefs === "function") notifyAlertByPrefs(lastAlertList);
   if (lastAlertList.length === 0) {
     box.innerHTML = '<div class="muted" style="padding:18px;text-align:center">🎉 現在、要対応のアラートはありません（すべて正常稼働中）</div>';
     return;

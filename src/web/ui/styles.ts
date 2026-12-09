@@ -360,4 +360,10 @@ export const DASHBOARD_STYLES = `<style>
   .dc-embed-title { font-weight: 700; color: #f2f3f5; margin-bottom: 4px; font-size: 0.92rem; }
   .dc-embed-desc { color: #dbdee1; white-space: pre-wrap; word-break: break-word; line-height: 1.48; font-size: 0.84rem; }
   .dc-embed-footer { margin-top: 8px; font-size: 0.74rem; color: #949ba4; }
+  .hud-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; font-size: 0.76rem; font-weight: 600; border-radius: 999px; background: var(--card2); border: 1px solid var(--border); color: var(--text); font-variant-numeric: tabular-nums; }
+  .hud-pill:hover { border-color: var(--accent); background: var(--hover-bg); }
+  @media (max-width: 900px) { .hud-pill { display: none; } }
+  .settings-section-title { font-size: 0.78rem; font-weight: 700; color: var(--muted); margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+  .settings-checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 6px; padding: 6px 0; }
+  .settings-checks label { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; padding: 5px 8px; border-radius: 7px; background: var(--card2); border: 1px solid var(--border); cursor: pointer; }
 </style>`;

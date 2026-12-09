@@ -463,6 +463,7 @@ function renderOverviewHero(o) {
           '<button type="button" style="padding:3px 9px;font-size:0.76rem" onclick="toggleAlertCenter()">' +
             (criticalCount > 0 ? '🔴 要対応 ' + alertCount + ' 件' : alertCount > 0 ? '🟡 アラート ' + alertCount + ' 件' : '✅ 異常なし') +
           '</button>' +
+          '<button type="button" style="padding:3px 9px;font-size:0.76rem" onclick="exportMonthlyReportMarkdown(\\'download\\')" title="月次運用レポートを Markdown ダウンロード">📄 レポート</button>' +
           '<button type="button" style="padding:3px 9px;font-size:0.76rem" onclick="openShortcutsModal()" title="キーボードショートカット (?)">⌨️ ?</button>' +
         '</div>' +
       '</div>' +
@@ -577,15 +578,18 @@ function renderHealthScoreCard(o) {
     '</div>';
 
   return (
-    renderOverviewHero(o) +
-    renderHealthScoreCard(o) +
-    renderGeminiBillingCard("ov") +
+    (isOverviewWidgetVisible("hero") ? renderOverviewHero(o) : "") +
+    (isOverviewWidgetVisible("health") ? renderHealthScoreCard(o) : "") +
+    (isOverviewWidgetVisible("billing") ? renderGeminiBillingCard("ov") : "") +
+    (isOverviewWidgetVisible("kpi") ? (
     '<div class="grid">' +
       '<div class="card kpi-drill" onclick="showTab(\\'ops\\')" title="クリックしてバックアップ・操作タブへ"><div class="kpi-head"><div class="muted">稼働時間</div><span class="kpi-drill-hint">操作タブ →</span></div><div class="kpi" data-countup="' + Math.floor(o.uptimeSec / 60) + '" data-suffix=" 分">' + Math.floor(o.uptimeSec / 60).toLocaleString() + ' 分</div><div class="muted" style="margin-top:4px">' + esc(formatUptimeHuman(o.uptimeSec)) + '</div></div>' +
       '<div class="card kpi-drill" onclick="document.getElementById(\\'ov-resources-card\\')?.scrollIntoView({behavior:\\'smooth\\'})" title="クリックしてリソース推移へ"><div class="kpi-head"><div class="muted">メモリ (RSS / Heap)</div>' + (rssDelta || '<span class="kpi-drill-hint">推移 →</span>') + '</div><div class="kpi"><span data-countup="' + o.memoryMb.rss + '">' + o.memoryMb.rss + '</span> / ' + o.memoryMb.heapUsed + ' MB</div>' + buildMiniSparklineSvg(rssSeries, "var(--accent)") + '</div>' +
       '<div class="card kpi-drill" onclick="showTab(\\'guildadmin\\')" title="クリックしてサーバー管理タブへ"><div class="kpi-head"><div class="muted">参加サーバー / Ping</div>' + (pingDelta || '<span class="kpi-drill-hint">管理 →</span>') + '</div><div class="kpi">' + o.client.guilds + ' / <span data-countup="' + o.client.pingMs + '" data-suffix=" ms">' + o.client.pingMs + ' ms</span></div>' + buildMiniSparklineSvg(pingSeries, "var(--warn)") + '</div>' +
       '<div class="card kpi-drill" onclick="showTab(\\'logs\\')" title="クリックしてログビューアへ"><div class="kpi-head"><div class="muted">稼働スケジューラ</div><span class="badge ok">正常 ' + schOkCnt + '/' + o.schedulers.length + '</span></div><div class="kpi" data-countup="' + o.schedulers.length + '" data-suffix=" 件">' + o.schedulers.length + ' 件</div><div class="muted" style="margin-top:4px">全定期ジョブを監視中 <span class="kpi-drill-hint">ログ →</span></div></div>' +
-    '</div>' +
+    '</div>'
+    ) : "") +
+    (isOverviewWidgetVisible("resources") ? (
     '<div id="ov-resources-card" class="card"><div class="row" style="justify-content:space-between"><h2>📈 リソース推移（30秒サンプリング・直近60点）</h2><button onclick="runMemoryCleanup()">🧹 今すぐインメモリ掃除</button></div>' +
       memRingsHtml +
       '<div class="grid">' +
@@ -593,9 +597,12 @@ function renderHealthScoreCard(o) {
         '<div><div class="muted">Heap 使用量</div>' + heapSvg + '</div>' +
         '<div><div class="muted">Discord Ping</div>' + pingSvg + '</div>' +
       '</div>' +
-    '</div>' +
+    '</div>'
+    ) : "") +
+    (isOverviewWidgetVisible("breakers") ? (
     '<div class="card"><div class="row" style="justify-content:space-between"><h2>🔌 外部 API サーキットブレーカー</h2><button onclick="resetBreaker()">全リセット</button></div>' +
-    '<table><thead><tr><th>キー</th><th>状態</th><th>失敗 / スキップ</th><th>直近エラー</th><th>操作</th></tr></thead><tbody>' + cbRows + '</tbody></table></div>' +
+    '<table><thead><tr><th>キー</th><th>状態</th><th>失敗 / スキップ</th><th>直近エラー</th><th>操作</th></tr></thead><tbody>' + cbRows + '</tbody></table></div>'
+    ) : "") +
     '<div class="grid-2">' +
       '<div class="card"><h2>🔍 サーバー権限セルフチェック</h2><table><thead><tr><th>サーバー</th><th>権限状態</th></tr></thead><tbody>' + permRows + '</tbody></table></div>' +
       '<div class="card"><h2>⚙️ モデル・永続化環境</h2>' +
@@ -604,13 +611,15 @@ function renderHealthScoreCard(o) {
         '<div style="margin-top:6px"><strong>永続化モード:</strong> ' + (env.splitByGuild ? '<span class="badge ok">ギルド別分離 (data/guilds/*.json)</span>' : '<span class="badge">単一ファイル (data/state.json)</span>') + '</div>' +
       '</div>' +
     '</div>' +
+    (isOverviewWidgetVisible("timeline") ? (
     '<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:10px"><h2>⚡ リアルタイム・アクティビティタイムライン (' + filteredActs.length + ' / ' + acts.length + '件)</h2><div class="row"><button type="button" class="' + (actViewMode === "timeline" ? "active" : "") + '" onclick="actViewMode=\\'timeline\\';render()">🕒 タイムライン</button><button type="button" class="' + (actViewMode === "table" ? "active" : "") + '" onclick="actViewMode=\\'table\\';render()">📋 テーブル</button><select onchange="actKindFilter=this.value;render()">' + actKindOpts + '</select><select onchange="actGuildFilter=this.value;render()">' + actGuildOpts + '</select></div></div>' +
       (actViewMode === "timeline"
         ? actTimelineHtml
         : '<table><thead><tr><th>時刻</th><th>種別</th><th>場所・ユーザー</th><th>内容</th></tr></thead><tbody>' + actRows + '</tbody></table>') +
-    '</div>' +
+    '</div>'
+    ) : "") +
     '<div class="card"><h2>🔐 環境変数・設定チェックリスト（設定済み ' + envConfiguredCount + ' / ' + envChecklist.length + '・秘密値マスク表示）</h2><table><thead><tr><th>環境変数</th><th>状態</th><th>現在値</th><th>用途・ヒント</th></tr></thead><tbody>' + envRows + '</tbody></table></div>' +
-    (() => {
+    (!isOverviewWidgetVisible("schedulers") ? "" : (() => {
       const schList = o.schedulers || [];
       const schErrCount = schList.filter((s) => s.status === "error" || (s.consecutiveErrors || 0) > 0).length;
       const schOkCount = schList.filter((s) => s.status === "ok").length;
@@ -659,7 +668,7 @@ function renderHealthScoreCard(o) {
         '</div>' +
         '<table><thead><tr><th>ジョブ名</th><th>間隔</th><th>状態</th><th>実行 / 誤</th><th>最終実行 / 次回</th><th>直近エラー</th><th>操作</th></tr></thead><tbody>' + schRows + '</tbody></table>' +
       '</div>';
-    })()
+    })())
   );
 }
 
@@ -875,6 +884,8 @@ function renderUsage() {
         '<a href="' + withToken("/api/usage/csv?type=daily&month=" + encodeURIComponent(u.monthKey)) + '"><button type="button">📥 日別CSV</button></a>' +
         '<a href="' + withToken("/api/usage/csv?type=feature&month=" + encodeURIComponent(u.monthKey)) + '"><button type="button">📥 機能別CSV</button></a>' +
         '<a href="' + withToken("/api/usage/csv?type=monthly") + '"><button type="button">📥 月別CSV</button></a>' +
+        '<button type="button" onclick="exportMonthlyReportMarkdown(\\'download\\')">📄 レポートDL (MD)</button>' +
+        '<button type="button" onclick="exportMonthlyReportMarkdown(\\'copy\\')">📋 レポートコピー</button>' +
       '</div>' +
       '<div class="row"><strong>月間予算 (JPY):</strong><input id="budget-input" type="number" min="0" value="' + (u.budgetJpy ?? "") + '" placeholder="未設定" /><button onclick="saveBudget()">保存</button></div>' +
     '</div>' +

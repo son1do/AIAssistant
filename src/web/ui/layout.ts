@@ -14,6 +14,7 @@ export const DASHBOARD_LAYOUT = `</head>
     <button id="alert-bell-btn" class="bell-btn" type="button" onclick="toggleAlertCenter()" title="アラートセンター（要対応事項）">🔔<span id="alert-bell-badge" class="bell-badge zero">0</span></button>
     <button id="cmd-palette-btn" onclick="openCommandPalette()" title="クイックジャンプ検索 (Ctrl+K)">🔍 検索 (Ctrl+K)</button>
     <button id="gemini-billing-btn" onclick="toggleGeminiBillingQuick()" title="Gemini API 課金機能の ON/OFF を即切替">🟢 Gemini API: ON</button>
+    <button id="header-hud-pill" class="hud-pill" type="button" onclick="jumpToOverviewResources()" title="Bot 稼働メトリクス（クリックで概要のリソース推移へ）">📡 --ms · 🧠 --MB</button>
     <span id="live-badge" class="badge ok">🟢 自動更新 接続中...</span>
     <span id="status-line" class="muted">読み込み中...</span>
     <button id="theme-btn" onclick="toggleTheme()">☀️ ライト</button>
@@ -142,6 +143,10 @@ export const DASHBOARD_LAYOUT = `</head>
         <span>🔊 エラー通知音テスト</span>
         <button type="button" onclick="if(typeof playErrorBeep==='function'){playErrorBeep();showToast('🔔 通知音を再生しました','ok');}">テスト再生</button>
       </div>
+      <div class="settings-section-title">📊 概要タブの表示ウィジェット</div>
+      <div id="settings-widgets-box" class="settings-checks"></div>
+      <div class="settings-section-title">🔔 アラート種別ごとの通知＆サウンド設定</div>
+      <div id="settings-alerts-box" class="settings-checks"></div>
       <div class="shortcut-row">
         <span>🗂️ カード折りたたみ状態</span>
         <button type="button" onclick="setAllVisibleCardsCollapsed(false);collapsedCardsMap={};persistCollapsedCards();showToast('カード開閉状態をリセットしました','ok')">すべて展開＆初期化</button>

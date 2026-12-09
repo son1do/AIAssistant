@@ -6,6 +6,9 @@ if (token && typeof history !== "undefined" && typeof history.replaceState === "
     history.replaceState(null, "", cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
   } catch {}
 }
+if (typeof navigator !== "undefined" && navigator.serviceWorker && typeof navigator.serviceWorker.register === "function") {
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+}
 let activeTab = "overview";
 let guildAdminSubTab = (() => {
   try {

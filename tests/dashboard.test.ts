@@ -3084,6 +3084,47 @@ describe("local web dashboard", () => {
         headers: { Cookie: cookiePair },
       });
       assert.equal(cookieAuthed.status, 200);
+
+      // PWA マニフェスト・Service Worker・アイコンが認証なしで配信されること
+      const manifestRes = await fetch(`${running.url}/manifest.webmanifest`);
+      assert.equal(manifestRes.status, 200);
+      assert.match(
+        manifestRes.headers.get("content-type") ?? "",
+        /application\/manifest\+json/,
+      );
+      const manifest = (await manifestRes.json()) as {
+        display: string;
+        icons: Array<{ src: string; sizes: string; type: string }>;
+      };
+      assert.equal(manifest.display, "standalone");
+      assert.ok(manifest.icons.some((i) => i.sizes === "192x192"));
+      assert.ok(manifest.icons.some((i) => i.sizes === "512x512"));
+
+      const swRes = await fetch(`${running.url}/sw.js`);
+      assert.equal(swRes.status, 200);
+      assert.match(
+        swRes.headers.get("content-type") ?? "",
+        /application\/javascript/,
+      );
+      assert.match(await swRes.text(), /addEventListener\("fetch"/);
+
+      const icon192Res = await fetch(`${running.url}/icon-192.png`);
+      assert.equal(icon192Res.status, 200);
+      assert.equal(icon192Res.headers.get("content-type"), "image/png");
+      const pngBytes = new Uint8Array(await icon192Res.arrayBuffer());
+      // PNG magic header: 89 50 4E 47 0D 0A 1A 0A
+      assert.deepEqual(
+        Array.from(pngBytes.slice(0, 8)),
+        [137, 80, 78, 71, 13, 10, 26, 10],
+      );
+
+      const icon512Res = await fetch(`${running.url}/icon-512.png`);
+      assert.equal(icon512Res.status, 200);
+      assert.equal(icon512Res.headers.get("content-type"), "image/png");
+
+      const svgRes = await fetch(`${running.url}/icon.svg`);
+      assert.equal(svgRes.status, 200);
+      assert.match(svgRes.headers.get("content-type") ?? "", /image\/svg\+xml/);
     } finally {
       await running.close();
     }
@@ -3121,6 +3162,8 @@ describe("local web dashboard", () => {
     assert.match(match[1], /function enhanceEmptyStates\(/);
     assert.match(DASHBOARD_HTML, /\.table-wrap\.table-tall thead th/);
     assert.match(DASHBOARD_HTML, /\.empty-state-icon/);
+    assert.match(DASHBOARD_HTML, /rel="manifest" href="\/manifest\.webmanifest"/);
+    assert.match(match[1], /serviceWorker\.register\("\/sw\.js"\)/);
     assert.doesNotThrow(() => {
       new vm.Script(match[1], { filename: "dashboard-inline.js" });
     });

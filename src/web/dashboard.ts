@@ -15,6 +15,12 @@ import {
 } from "./dashboard/http.js";
 import { handleMonitorsTasksRoutes } from "./dashboard/monitorsTasks.js";
 import { handleOpsRoutes } from "./dashboard/ops.js";
+import {
+  DASHBOARD_ICON_SVG,
+  DASHBOARD_MANIFEST_JSON,
+  DASHBOARD_SERVICE_WORKER_JS,
+  getDashboardIconPng,
+} from "./dashboard/pwa.js";
 import type {
   AdjustmentLogEntry,
   DashboardAuditLogEntry,
@@ -211,6 +217,47 @@ export function createDashboardServer(
         req.on("close", () => {
           sseClients.delete(res);
         });
+        return;
+      }
+
+      if (method === "GET" && url.pathname === "/manifest.webmanifest") {
+        res.writeHead(200, {
+          "Content-Type": "application/manifest+json; charset=utf-8",
+          "Cache-Control": "no-cache",
+        });
+        res.end(DASHBOARD_MANIFEST_JSON);
+        return;
+      }
+
+      if (method === "GET" && url.pathname === "/sw.js") {
+        res.writeHead(200, {
+          "Content-Type": "application/javascript; charset=utf-8",
+          "Cache-Control": "no-cache",
+          "Service-Worker-Allowed": "/",
+        });
+        res.end(DASHBOARD_SERVICE_WORKER_JS);
+        return;
+      }
+
+      if (method === "GET" && url.pathname === "/icon.svg") {
+        res.writeHead(200, {
+          "Content-Type": "image/svg+xml; charset=utf-8",
+          "Cache-Control": "public, max-age=86400",
+        });
+        res.end(DASHBOARD_ICON_SVG);
+        return;
+      }
+
+      if (
+        method === "GET" &&
+        (url.pathname === "/icon-192.png" || url.pathname === "/icon-512.png")
+      ) {
+        const size = url.pathname === "/icon-512.png" ? 512 : 192;
+        res.writeHead(200, {
+          "Content-Type": "image/png",
+          "Cache-Control": "public, max-age=86400",
+        });
+        res.end(getDashboardIconPng(size));
         return;
       }
 

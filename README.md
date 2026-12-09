@@ -190,6 +190,26 @@ npx pm2 save
 docker compose up -d --build
 ```
 
+## 外出先からダッシュボードへ安全にアクセスする（Tailscale 推奨）
+
+ルーターのポート開放を行わず、[Tailscale](https://tailscale.com/) を使って暗号化 VPN 経由でスマホ・外出先 PC から管理ダッシュボードへアクセスできます。
+
+1. **Bot 稼働サーバーとスマホ／外出先 PC の両方に Tailscale をインストールし、同じアカウントでログインする**
+2. **`.env` を設定して Bot を再起動する**
+   ```env
+   DASHBOARD_PORT=3456
+   DASHBOARD_HOST=0.0.0.0
+   DASHBOARD_TOKEN=（32文字以上のランダムな秘密文字列）
+   ```
+   起動ログに `[Dashboard] Tailscale 経由アクセス: http://100.x.x.x:3456` が自動表示されます（管理画面の `🧰 バックアップ・操作` タブでも確認可能）。
+3. **スマホ／外出先 PC のブラウザで `http://<TailscaleのIP>:3456/?token=<DASHBOARD_TOKEN>` を開く**
+   - 初回アクセス時に `HttpOnly` Cookie へ認証情報が保存され、URL バーから `?token=...` は自動で消去されます。
+4. **（任意）HTTPS 化したい場合（Tailscale Serve）**
+   - `DASHBOARD_HOST=127.0.0.1` のまま、Bot サーバー側で以下を実行すると Tailscale 内の自動 HTTPS URL でアクセスできます：
+     ```bash
+     tailscale serve --bg http://127.0.0.1:3456
+     ```
+
 ## CI（自動検証）
 
 `.github/workflows/ci.yml` により、`main` ブランチへの `push` および Pull Request ごとに GitHub Actions で以下を自動実行します：

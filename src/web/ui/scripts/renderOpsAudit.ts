@@ -62,7 +62,27 @@ export const DASHBOARD_SCRIPT_RENDER_OPS_AUDIT = `function renderOps() {
         '</tr>';
       }).join("");
 
+  const net = o.networkAccess || {};
+  const tsUrls = net.tailscaleUrls || [];
+  const isBindAll = net.host === "0.0.0.0" || net.host === "::";
+  const tsCardHtml =
+    '<div class="card"><h2>🌐 外部アクセス（Tailscale）</h2>' +
+      '<div class="row" style="margin-bottom:8px;gap:8px">' +
+        '<span class="badge ' + (tsUrls.length > 0 ? "ok" : "warn") + '">Tailscale: ' + (tsUrls.length > 0 ? "検出済み (" + tsUrls.length + "件)" : "未検出") + '</span>' +
+        '<span class="badge ' + (isBindAll ? "ok" : "") + '">Listen: ' + esc((net.host || "127.0.0.1") + ":" + (net.port || 3456)) + '</span>' +
+        '<span class="badge ' + (net.tokenEnabled ? "ok" : "warn") + '">トークン認証: ' + (net.tokenEnabled ? "ON (Cookie対応)" : "OFF（外部利用時は設定推奨）") + '</span>' +
+      '</div>' +
+      (tsUrls.length > 0
+        ? '<div class="row" style="margin-bottom:8px;flex-wrap:wrap">' +
+            tsUrls.map((u) => '<code>' + esc(u) + '</code>').join(" ") +
+            (!isBindAll ? '<span class="muted">※ DASHBOARD_HOST=0.0.0.0 または下の tailscale serve で外部端末から開けます</span>' : '') +
+          '</div>'
+        : '<div class="muted" style="margin-bottom:8px">このサーバーで Tailscale IP (100.64.0.0/10) が見つかりませんでした。サーバーとスマホ/PC に Tailscale を導入すると外出先から安全にアクセスできます。</div>') +
+      '<div class="muted" style="font-size:0.78rem">HTTPS 公開コマンド例: <code>' + esc(net.tailscaleServeCmd || "tailscale serve --bg http://127.0.0.1:3456") + '</code></div>' +
+    '</div>';
+
   return (
+    tsCardHtml +
     '<div class="card"><h2>🎮 Bot ステータス表示 (/admin presence)</h2>' +
       '<div class="muted" style="margin-bottom:8px">現在: ' + (p.mode === "manual" ? '🔒 手動固定 (' + esc(p.kind || "playing") + ': ' + esc(p.text || "") + ')' : '🔄 5分おき自動ローテーション') + '</div>' +
       '<div class="row">' +

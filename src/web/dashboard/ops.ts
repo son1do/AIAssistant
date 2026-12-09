@@ -46,7 +46,12 @@ import {
   setBotPresenceConfig,
 } from "../../state.js";
 import { listStateBackups } from "../../statePersistence.js";
-import { formatLocalDateKey, readJsonBody, sendJson } from "./http.js";
+import {
+  detectTailscaleIpv4s,
+  formatLocalDateKey,
+  readJsonBody,
+  sendJson,
+} from "./http.js";
 import { monitorLastCheckMap } from "./monitorsTasks.js";
 import type { DashboardRouteContext } from "./types.js";
 
@@ -775,12 +780,25 @@ function buildOpsResponse() {
   const storage = buildStateStorageBreakdown(backupsTotalKb);
   const stateSizeKb = storage.totalKb;
 
+  const tailscaleIps = detectTailscaleIpv4s();
+  const port = config.dashboardPort ?? 3456;
+  const host = config.dashboardHost;
+  const tailscaleUrls = tailscaleIps.map((ip) => `http://${ip}:${port}`);
+
   return {
     stateSizeKb,
     backupMaxGenerations: getBackupMaxGenerations(),
     backups,
     storage,
     presence: getBotPresenceConfig(),
+    networkAccess: {
+      host,
+      port,
+      tokenEnabled: Boolean(config.dashboardToken),
+      tailscaleIps,
+      tailscaleUrls,
+      tailscaleServeCmd: `tailscale serve --bg http://127.0.0.1:${port}`,
+    },
   };
 }
 

@@ -1,7 +1,68 @@
+import crypto from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import os from "node:os";
 
 export const USD_TO_JPY = 150;
 const MAX_BODY_BYTES = 64 * 1024;
+export const DASHBOARD_AUTH_COOKIE = "dashboard_token";
+
+export function isTailscaleIpv4(ip: string): boolean {
+  const parts = ip.split(".");
+  if (parts.length !== 4) return false;
+  const nums = parts.map((p) => Number(p));
+  if (nums.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+  // Tailscale CGNAT range: 100.64.0.0/10 (100.64.0.0 - 100.127.255.255)
+  return nums[0] === 100 && nums[1] >= 64 && nums[1] <= 127;
+}
+
+export function detectTailscaleIpv4s(): string[] {
+  const found = new Set<string>();
+  const ifaces = os.networkInterfaces();
+  for (const entries of Object.values(ifaces)) {
+    if (!entries) continue;
+    for (const info of entries) {
+      if (
+        info.family === "IPv4" &&
+        !info.internal &&
+        isTailscaleIpv4(info.address)
+      ) {
+        found.add(info.address);
+      }
+    }
+  }
+  return [...found];
+}
+
+function safeTokenEquals(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+export function parseCookieHeader(
+  header: string | undefined,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!header) return out;
+  for (const part of header.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (!key) continue;
+    try {
+      out[key] = decodeURIComponent(val);
+    } catch {
+      out[key] = val;
+    }
+  }
+  return out;
+}
+
+export function buildAuthCookieHeader(token: string): string {
+  return `${DASHBOARD_AUTH_COOKIE}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000`;
+}
 
 export function sendJson(
   res: ServerResponse,
@@ -39,8 +100,17 @@ export function checkAuth(
 ): boolean {
   if (!token) return true;
   const authHeader = req.headers.authorization;
-  if (authHeader === `Bearer ${token}`) return true;
-  if (url.searchParams.get("token") === token) return true;
+  if (
+    authHeader?.startsWith("Bearer ") &&
+    safeTokenEquals(authHeader.slice("Bearer ".length), token)
+  ) {
+    return true;
+  }
+  const queryToken = url.searchParams.get("token");
+  if (queryToken && safeTokenEquals(queryToken, token)) return true;
+  const cookies = parseCookieHeader(req.headers.cookie);
+  const cookieToken = cookies[DASHBOARD_AUTH_COOKIE];
+  if (cookieToken && safeTokenEquals(cookieToken, token)) return true;
   return false;
 }
 

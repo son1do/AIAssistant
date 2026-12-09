@@ -124,6 +124,7 @@ export interface RunningDashboardServer {
   server: http.Server;
   url: string;
   port: number;
+  tailscaleUrls: string[];
   close(): Promise<void>;
 }
 

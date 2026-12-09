@@ -7,8 +7,10 @@ import { handleAiRoutes } from "./dashboard/ai.js";
 import { handleCommunityRoutes } from "./dashboard/community.js";
 import { handleGuildAdminRoutes } from "./dashboard/guildAdmin.js";
 import {
+  buildAuthCookieHeader,
   checkAuth,
   describeDashboardAuditAction,
+  detectTailscaleIpv4s,
   sendJson,
 } from "./dashboard/http.js";
 import { handleMonitorsTasksRoutes } from "./dashboard/monitorsTasks.js";
@@ -44,6 +46,10 @@ export {
   type DashboardSuggestionStats,
   type DashboardSuggestionSummaryItem,
 } from "./dashboard/guildAdmin.js";
+export {
+  detectTailscaleIpv4s,
+  isTailscaleIpv4,
+} from "./dashboard/http.js";
 export {
   buildCommandTrends,
   type CommandTrendItem,
@@ -212,10 +218,14 @@ export function createDashboardServer(
         method === "GET" &&
         (url.pathname === "/" || url.pathname === "/index.html")
       ) {
-        res.writeHead(200, {
+        const headers: Record<string, string> = {
           "Content-Type": "text/html; charset=utf-8",
           "Cache-Control": "no-store",
-        });
+        };
+        if (options.token && url.searchParams.get("token") === options.token) {
+          headers["Set-Cookie"] = buildAuthCookieHeader(options.token);
+        }
+        res.writeHead(200, headers);
         res.end(DASHBOARD_HTML);
         return;
       }
@@ -316,11 +326,14 @@ export async function startDashboardServer(
   const addr = server.address();
   const boundPort = addr && typeof addr === "object" ? addr.port : options.port;
   const url = `http://${host}:${boundPort}`;
+  const tailscaleIps = detectTailscaleIpv4s();
+  const tailscaleUrls = tailscaleIps.map((ip) => `http://${ip}:${boundPort}`);
 
   return {
     server,
     url,
     port: boundPort,
+    tailscaleUrls,
     close: () =>
       new Promise<void>((resolve) => {
         dispose();

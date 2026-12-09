@@ -57,6 +57,7 @@ import {
   buildUserDetailResponse,
   computeStateBackupDiff,
   evaluateUsageTokenAlerts,
+  isTailscaleIpv4,
   startDashboardServer,
 } from "../src/web/dashboard.js";
 import { DASHBOARD_HTML } from "../src/web/dashboardHtml.js";
@@ -2982,6 +2983,21 @@ describe("local web dashboard", () => {
       assert.equal(body.name, "Kenji");
       assert.equal(body.summary.totalCoins, 1200);
 
+      // /api/ops に Tailscale ネットワークアクセス情報が含まれること
+      const opsNetRes = await fetch(`${running.url}/api/ops`);
+      assert.equal(opsNetRes.status, 200);
+      const opsNetData = (await opsNetRes.json()) as {
+        networkAccess?: {
+          tailscaleUrls: string[];
+          tailscaleServeCmd: string;
+        };
+      };
+      assert.ok(Array.isArray(opsNetData.networkAccess?.tailscaleUrls));
+      assert.match(
+        opsNetData.networkAccess?.tailscaleServeCmd ?? "",
+        /tailscale serve --bg/,
+      );
+
       // /api/guild-admin/birthday-config/channel が既存時刻・ロールを維持してチャンネル変更できること
       const setCfgRes = await fetch(
         `${running.url}/api/guild-admin/birthday-config`,
@@ -3031,6 +3047,45 @@ describe("local web dashboard", () => {
       await running.close();
       clearGuildCoins(guildId);
       clearGuildUserXpForTest(guildId);
+    }
+  });
+
+  it("isTailscaleIpv4 とダッシュボードの Cookie 認証が正しく動作する", async () => {
+    assert.equal(isTailscaleIpv4("100.64.0.1"), true);
+    assert.equal(isTailscaleIpv4("100.100.42.7"), true);
+    assert.equal(isTailscaleIpv4("100.127.255.254"), true);
+    assert.equal(isTailscaleIpv4("100.63.255.255"), false);
+    assert.equal(isTailscaleIpv4("100.128.0.1"), false);
+    assert.equal(isTailscaleIpv4("192.168.11.22"), false);
+    assert.equal(isTailscaleIpv4("not-an-ip"), false);
+
+    const secret = "tailscale-test-token-12345";
+    const running = await startDashboardServer({
+      port: 0,
+      token: secret,
+    });
+    try {
+      // 未認証は 401
+      const unauth = await fetch(`${running.url}/api/overview`);
+      assert.equal(unauth.status, 401);
+
+      // /?token=... で Set-Cookie (HttpOnly) が返る
+      const htmlRes = await fetch(
+        `${running.url}/?token=${encodeURIComponent(secret)}`,
+      );
+      assert.equal(htmlRes.status, 200);
+      const setCookie = htmlRes.headers.get("set-cookie") ?? "";
+      assert.match(setCookie, /dashboard_token=/);
+      assert.match(setCookie, /HttpOnly/i);
+
+      // Cookie だけで /api/overview に認証できる
+      const cookiePair = setCookie.split(";")[0] ?? "";
+      const cookieAuthed = await fetch(`${running.url}/api/overview`, {
+        headers: { Cookie: cookiePair },
+      });
+      assert.equal(cookieAuthed.status, 200);
+    } finally {
+      await running.close();
     }
   });
 

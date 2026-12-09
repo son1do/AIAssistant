@@ -627,6 +627,17 @@ client.once(Events.ClientReady, async (readyClient) => {
         console.log(
           `[Dashboard] ローカル管理画面を起動しました: ${running.url}${config.dashboardToken ? " (トークン認証有効)" : ""}`,
         );
+        if (running.tailscaleUrls.length > 0) {
+          if (config.dashboardHost === "0.0.0.0" || config.dashboardHost === "::") {
+            console.log(
+              `[Dashboard] Tailscale 経由アクセス: ${running.tailscaleUrls.join(", ")}`,
+            );
+          } else {
+            console.log(
+              `[Dashboard] Tailscale IP を検出しました (${running.tailscaleUrls.join(", ")})。外部端末から開くには DASHBOARD_HOST=0.0.0.0 に設定するか、\`tailscale serve --bg http://127.0.0.1:${running.port}\` を実行してください。`,
+            );
+          }
+        }
       })
       .catch((error) => {
         console.error("[Dashboard] 起動エラー:", error);

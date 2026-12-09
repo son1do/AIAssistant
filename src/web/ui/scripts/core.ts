@@ -1,4 +1,11 @@
 export const DASHBOARD_SCRIPT_CORE = `const token = new URLSearchParams(location.search).get("token") || "";
+if (token && typeof history !== "undefined" && typeof history.replaceState === "function") {
+  try {
+    const cleanUrl = new URL(location.href);
+    cleanUrl.searchParams.delete("token");
+    history.replaceState(null, "", cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+  } catch {}
+}
 let activeTab = "overview";
 let guildAdminSubTab = (() => {
   try {

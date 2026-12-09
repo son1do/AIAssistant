@@ -266,6 +266,86 @@ function enhanceTables(rootEl) {
     wrap.classList.toggle("table-tall", rowCount >= 10);
   }
 }
+function resolveEmptyStateMeta(rawText) {
+  const t = String(rawText || "").trim();
+  if (t.includes("誕生日")) return { icon: "🎂", hint: "/birthday set または上の「＋ 登録」フォームから登録できます" };
+  if (t.includes("イベント")) return { icon: "📅", hint: "/event または上の「＋ イベント追加」フォームから作成できます" };
+  if (t.includes("日程調整") || t.includes("投票")) return { icon: "📆", hint: "Discord で /schedule を実行すると集計が表示されます" };
+  if (t.includes("電車")) return { icon: "🚃", hint: "/train または上の「＋ 路線追加」フォームから登録できます" };
+  if (t.includes("意見") || t.includes("提案")) return { icon: "📮", hint: "Discord で /suggest が投稿されるとここに集計されます" };
+  if (t.includes("名言")) return { icon: "⭐", hint: "メッセージに ⭐ リアクションが集まると自動保存されます" };
+  if (t.includes("ペット")) return { icon: "🐾", hint: "Discord で /pet を実行すると育成が始まります" };
+  if (t.includes("リマインダー")) return { icon: "⏰", hint: "/remind または上の追加フォームから登録できます" };
+  if (t.includes("記憶メモ") || t.includes("メモ")) return { icon: "🧠", hint: "/memory または上の追加フォームから登録できます" };
+  if (t.includes("ログ") || t.includes("エラー")) return { icon: "🪵", hint: "対象の記録が発生すると自動で表示されます" };
+  if (t.includes("監査")) return { icon: "🕵️", hint: "ダッシュボードから設定変更を行うと操作履歴が記録されます" };
+  if (t.includes("監視") || t.includes("アラート")) return { icon: "📡", hint: "/monitor コマンドまたは監視タブから登録できます" };
+  if (t.includes("TempVC") || t.includes("一時 VC")) return { icon: "🔊", hint: "ロビー VC に入室すると一時 VC が自動生成されます" };
+  if (t.includes("カウントダウン")) return { icon: "⏳", hint: "上の「＋ 追加」フォームまたは /countdown から登録できます" };
+  if (t.includes("バックアップ")) return { icon: "💾", hint: "「今すぐバックアップ」ボタンで手動スナップショットを作成できます" };
+  return { icon: "📭", hint: "データが追加されるとここに一覧表示されます" };
+}
+function isEmptyStateText(text) {
+  const t = String(text || "").trim();
+  if (!t || t.length > 90) return false;
+  return (
+    t === "データなし" ||
+    t === "登録なし" ||
+    t === "なし" ||
+    t === "該当なし" ||
+    t === "未登録" ||
+    t.endsWith("はありません") ||
+    t.endsWith("ありません") ||
+    t.endsWith("見つかりません") ||
+    t.endsWith("なし")
+  );
+}
+function buildEmptyStateNode(text, boxed) {
+  const meta = resolveEmptyStateMeta(text);
+  const box = document.createElement("div");
+  box.className = "empty-state" + (boxed ? " empty-box" : "");
+  const ic = document.createElement("div");
+  ic.className = "empty-state-icon";
+  ic.textContent = meta.icon;
+  const ti = document.createElement("div");
+  ti.className = "empty-state-title";
+  ti.textContent = text;
+  const hi = document.createElement("div");
+  hi.className = "empty-state-hint";
+  hi.textContent = meta.hint;
+  box.appendChild(ic);
+  box.appendChild(ti);
+  box.appendChild(hi);
+  return box;
+}
+function enhanceEmptyStates(rootEl) {
+  const root = rootEl || document.getElementById("app");
+  if (!root) return;
+  const tbodies = Array.from(root.querySelectorAll("tbody"));
+  for (const tb of tbodies) {
+    const rows = Array.from(tb.children).filter((el) => el.tagName === "TR");
+    if (rows.length !== 1) continue;
+    const cells = Array.from(rows[0].children).filter((el) => el.tagName === "TD");
+    if (cells.length !== 1) continue;
+    const td = cells[0];
+    if (!td.hasAttribute("colspan") && !td.classList.contains("muted")) continue;
+    if (td.querySelector(".empty-state")) continue;
+    const text = (td.textContent || "").trim();
+    if (!isEmptyStateText(text)) continue;
+    rows[0].classList.add("empty-row");
+    td.textContent = "";
+    td.appendChild(buildEmptyStateNode(text, false));
+  }
+  const mutedDivs = Array.from(root.querySelectorAll(".card > div.muted, .ud-section > div.muted"));
+  for (const div of mutedDivs) {
+    if (div.children.length > 0 || div.querySelector(".empty-state")) continue;
+    const text = (div.textContent || "").trim();
+    if (!isEmptyStateText(text)) continue;
+    div.classList.remove("muted");
+    div.textContent = "";
+    div.appendChild(buildEmptyStateNode(text, true));
+  }
+}
 let selectedMonth = "";
 let selectedGuildId = "";
 let logLevel = "WARN";
@@ -696,6 +776,7 @@ async function openUserDetailModal(userId, fallbackName) {
     titleEl.textContent = "👤 ユーザー詳細: " + (data.name || fallbackName || uid);
     bodyEl.innerHTML = renderUserDetailHtml(data);
     enhanceTables(bodyEl);
+    enhanceEmptyStates(bodyEl);
   } catch (e) {
     bodyEl.innerHTML = '<div class="badge err">取得に失敗しました: ' + esc(e.message || String(e)) + '</div>';
   }

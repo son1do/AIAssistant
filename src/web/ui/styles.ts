@@ -155,4 +155,10 @@ export const DASHBOARD_STYLES = `<style>
   .form-drawer-panel { display: none; margin-top: 8px; padding: 10px 12px; background: var(--card2); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 8px; }
   .form-drawer.open .form-drawer-panel { display: block; }
   .form-drawer-panel > .row:last-child { margin-bottom: 0 !important; }
+  .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 20px 14px; text-align: center; color: var(--muted); }
+  .empty-state.empty-box { border: 1px dashed var(--border); border-radius: 8px; background: var(--card2); margin: 6px 0; }
+  .empty-state-icon { font-size: 1.45rem; line-height: 1; opacity: .82; }
+  .empty-state-title { font-size: 0.86rem; font-weight: 600; color: var(--text); opacity: .82; }
+  .empty-state-hint { font-size: 0.76rem; color: var(--muted); }
+  tbody tr.empty-row, tbody tr.empty-row:nth-child(even), tbody tr.empty-row:hover { background: transparent !important; }
 </style>`;

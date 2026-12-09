@@ -179,6 +179,7 @@ function render() {
   enhanceCardsAndToc();
   enhanceFormDrawers();
   enhanceTables();
+  enhanceEmptyStates();
   if (prevFocusId && (prevFocusId === "log-search" || prevFocusId === "cmd-search" || prevFocusId === "mem-search" || prevFocusId === "audit-search")) {
     const restored = document.getElementById(prevFocusId);
     if (restored) {

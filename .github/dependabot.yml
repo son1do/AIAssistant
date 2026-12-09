@@ -8,6 +8,8 @@ updates:
       time: "09:00"
       timezone: Asia/Tokyo
     open-pull-requests-limit: 5
+    reviewers:
+      - son1do
     groups:
       npm-minor-and-patch:
         update-types:
@@ -22,3 +24,5 @@ updates:
       time: "09:00"
       timezone: Asia/Tokyo
     open-pull-requests-limit: 3
+    reviewers:
+      - son1do

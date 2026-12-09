@@ -26,6 +26,12 @@ import {
   handlePetSelectMenu,
 } from "./petManager.js";
 import {
+  QA_BUTTON_PREFIX,
+  QA_MODAL_PREFIX,
+  handleQaButton,
+  handleQaModal,
+} from "./qaManager.js";
+import {
   LAUNCHER_MODAL_ASK,
   handleQuickLauncherButton,
   handleQuickLauncherModal,
@@ -175,6 +181,7 @@ export const buttonRouter = createPrefixRouter<ButtonInteraction>([
   [PET_BUTTON_PREFIX, handlePetButton],
   [GACHA_BUTTON_PREFIX, handleGachaButton],
   [SUGGEST_BUTTON_PREFIX, handleSuggestButton],
+  [QA_BUTTON_PREFIX, handleQaButton],
   [RECRUIT_BUTTON_PREFIX, handleRecruitButton],
   ["intro_", handleIntroButton],
 ]);
@@ -190,6 +197,7 @@ export const modalRouter = createPrefixRouter<ModalSubmitInteraction>([
   [LAUNCHER_MODAL_ASK, handleQuickLauncherModal],
   [TICKET_CREATE_MODAL_ID, handleTicketModal],
   [VERIFY_MODAL_PREFIX, handleVerifyModal],
+  [QA_MODAL_PREFIX, handleQaModal],
   ["bluff_modal", handleBluffModal],
 ]);
 

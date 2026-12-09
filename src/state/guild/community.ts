@@ -5,6 +5,9 @@ import type {
   GuildDailyActivityBucket,
   GuildEmojiUsageEntry,
   GuildEventEntry,
+  GuildQaConfig,
+  GuildQaEntry,
+  GuildQaStatus,
   GuildQuoteConfig,
   GuildQuoteEntry,
   GuildRecapConfig,
@@ -332,6 +335,8 @@ const guildSuggestConfigStore = new Map<string, GuildSuggestConfig>();
 const guildSuggestionStore = new Map<string, GuildSuggestionEntry>();
 const guildRecruitStore = new Map<string, GuildRecruitEntry>();
 const guildEmojiUsageStore = new Map<string, Map<string, GuildEmojiUsageEntry>>();
+const guildQaConfigStore = new Map<string, GuildQaConfig>();
+const guildQaEntryStore = new Map<string, GuildQaEntry>();
 
 export function getGuildSuggestConfig(
   guildId: string,
@@ -496,6 +501,66 @@ export function clearGuildEmojiUsage(guildId: string): boolean {
   return deleted;
 }
 
+export function getGuildQaConfig(guildId: string): GuildQaConfig | undefined {
+  const cfg = guildQaConfigStore.get(guildId);
+  return cfg ? { ...cfg } : undefined;
+}
+
+export function setGuildQaConfig(cfg: GuildQaConfig): void {
+  guildQaConfigStore.set(cfg.guildId, { ...cfg });
+  persistState();
+}
+
+export function nextGuildQaNumber(guildId: string, channelId: string): number {
+  const existing = guildQaConfigStore.get(guildId);
+  if (existing) {
+    const next = existing.counter + 1;
+    guildQaConfigStore.set(guildId, {
+      ...existing,
+      counter: next,
+      updatedAt: Date.now(),
+    });
+    persistState();
+    return next;
+  }
+  let maxNum = 0;
+  for (const e of guildQaEntryStore.values()) {
+    if (e.guildId === guildId && e.number > maxNum) maxNum = e.number;
+  }
+  const next = maxNum + 1;
+  guildQaConfigStore.set(guildId, {
+    guildId,
+    channelId,
+    counter: next,
+    updatedAt: Date.now(),
+  });
+  persistState();
+  return next;
+}
+
+export function getGuildQaEntry(id: string): GuildQaEntry | undefined {
+  const e = guildQaEntryStore.get(id);
+  return e ? { ...e } : undefined;
+}
+
+export function getGuildQaEntriesByGuild(guildId: string): GuildQaEntry[] {
+  return [...guildQaEntryStore.values()]
+    .filter((e) => e.guildId === guildId)
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .map((e) => ({ ...e }));
+}
+
+export function upsertGuildQaEntry(entry: GuildQaEntry): void {
+  guildQaEntryStore.set(entry.id, { ...entry });
+  persistState();
+}
+
+export function removeGuildQaEntry(id: string): boolean {
+  const deleted = guildQaEntryStore.delete(id);
+  if (deleted) persistState();
+  return deleted;
+}
+
 export function getDashboardCommunityPostsSnapshot() {
   return {
     quotes: Object.fromEntries(
@@ -534,6 +599,8 @@ registerStateSlice({
         Object.fromEntries(map),
       ]),
     ),
+    guildQaConfigs: Object.fromEntries(guildQaConfigStore),
+    guildQaEntries: Object.fromEntries(guildQaEntryStore),
   }),
   hydrate: (parsed) => {
     if (parsed.guildQuotes && typeof parsed.guildQuotes === "object") {
@@ -902,6 +969,73 @@ registerStateSlice({
           }
         }
         if (map.size > 0) guildEmojiUsageStore.set(gid, map);
+      }
+    }
+
+    if (parsed.guildQaConfigs && typeof parsed.guildQaConfigs === "object") {
+      for (const [gid, cfg] of Object.entries(parsed.guildQaConfigs)) {
+        if (cfg && typeof cfg.channelId === "string") {
+          guildQaConfigStore.set(gid, {
+            guildId: gid,
+            channelId: cfg.channelId,
+            defaultTargetId:
+              typeof cfg.defaultTargetId === "string"
+                ? cfg.defaultTargetId
+                : undefined,
+            counter:
+              typeof cfg.counter === "number" && cfg.counter >= 0
+                ? Math.floor(cfg.counter)
+                : 0,
+            updatedAt:
+              typeof cfg.updatedAt === "number" ? cfg.updatedAt : Date.now(),
+          });
+        }
+      }
+    }
+
+    if (parsed.guildQaEntries && typeof parsed.guildQaEntries === "object") {
+      const validQaStatuses = new Set<GuildQaStatus>([
+        "open",
+        "answered",
+        "dismissed",
+      ]);
+      for (const [id, q] of Object.entries(parsed.guildQaEntries)) {
+        if (
+          q &&
+          typeof q.guildId === "string" &&
+          typeof q.channelId === "string" &&
+          typeof q.question === "string"
+        ) {
+          guildQaEntryStore.set(id, {
+            id,
+            number:
+              typeof q.number === "number" && q.number >= 1
+                ? Math.floor(q.number)
+                : 1,
+            guildId: q.guildId,
+            channelId: q.channelId,
+            messageId: typeof q.messageId === "string" ? q.messageId : undefined,
+            question: q.question,
+            targetUserId:
+              typeof q.targetUserId === "string" ? q.targetUserId : undefined,
+            targetUserName:
+              typeof q.targetUserName === "string"
+                ? q.targetUserName
+                : undefined,
+            status:
+              typeof q.status === "string" &&
+              validQaStatuses.has(q.status as GuildQaStatus)
+                ? (q.status as GuildQaStatus)
+                : "open",
+            answer: typeof q.answer === "string" ? q.answer : undefined,
+            answeredBy:
+              typeof q.answeredBy === "string" ? q.answeredBy : undefined,
+            answeredAt:
+              typeof q.answeredAt === "number" ? q.answeredAt : undefined,
+            createdAt:
+              typeof q.createdAt === "number" ? q.createdAt : Date.now(),
+          });
+        }
       }
     }
 

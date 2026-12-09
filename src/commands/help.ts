@@ -307,6 +307,7 @@ export function buildHelpEmbed(
           "• **`/welcome set|test|status|off`**: 新規参加時の自動挨拶・初期ロール自動付与・退出メッセージ",
           "• **`/verify panel`**: ルール同意ボタン（計算クイズ認証対応）で認証ロールを付与",
           "• **`/suggest post|setup|list|status|off`**: 匿名対応の意見箱＆👍/👎投票＋管理者ステータス更新",
+          "• **`/qa ask|setup|panel|list`**: 匿名質問箱・マシュマロ（匿名送信＆ボタン回答で綺麗な Q&A カード公開）",
         ].join("\n"),
       },
       {

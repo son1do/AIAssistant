@@ -800,6 +800,32 @@ export interface GuildEmojiUsageEntry {
   lastUsedAt: number;
 }
 
+export type GuildQaStatus = "open" | "answered" | "dismissed";
+
+export interface GuildQaConfig {
+  guildId: string;
+  channelId: string;
+  defaultTargetId?: string;
+  counter: number;
+  updatedAt: number;
+}
+
+export interface GuildQaEntry {
+  id: string;
+  number: number;
+  guildId: string;
+  channelId: string;
+  messageId?: string;
+  question: string;
+  targetUserId?: string;
+  targetUserName?: string;
+  status: GuildQaStatus;
+  answer?: string;
+  answeredBy?: string;
+  answeredAt?: number;
+  createdAt: number;
+}
+
 export interface PersistedState {
   personas?: Record<string, PersonaConfig>;
   thinkingLevels?: Record<string, ThinkingLevelKey>;
@@ -862,5 +888,7 @@ export interface PersistedState {
   guildSuggestions?: Record<string, GuildSuggestionEntry>;
   guildRecruits?: Record<string, GuildRecruitEntry>;
   guildEmojiUsage?: Record<string, Record<string, GuildEmojiUsageEntry>>;
+  guildQaConfigs?: Record<string, GuildQaConfig>;
+  guildQaEntries?: Record<string, GuildQaEntry>;
   scheduledAnnouncements?: ScheduledAnnouncementEntry[];
 }

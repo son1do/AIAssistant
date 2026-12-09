@@ -28,6 +28,7 @@ Discord上で Google Gemini に問い合わせできる Bot です（TypeScript 
   - `/welcome set|test|status|off` — 新規メンバー参加時の自動ウェルカム挨拶（`{user}` / `{server}` / `{memberCount}` テンプレート対応）・初期ロール自動付与・退出メッセージ通知（要 `SERVER MEMBERS INTENT` 有効化）
   - `/verify panel role:<認証ロール> [title] [description] [challenge]` — `#ルール` チャンネル等に「✅ ルールに同意して参加」ボタンを設置し、同意したメンバーだけに認証ロールを付与（スパム Bot 対策の計算クイズ認証モード・権限昇格防止チェック付き・要 `Manage Roles` 権限）
   - `/suggest post|setup|list|status|off` — 意見箱・匿名目安箱。メンバーが要望やアイデアを投稿（匿名投稿時は投稿者名を完全非表示）すると 👍/👎 投票ボタン付きカードを作成し、管理者が「✅ 採用 / 🔎 検討中 / ❌ 見送り」をワンクリック更新可能
+- `/qa ask|setup|panel|list` — 匿名質問箱・マシュマロ。ボタン付き質問箱パネルまたはコマンドから誰でも完全匿名で質問を送信でき、宛先本人や管理者がボタンから回答すると綺麗な Q&A カードで公開
   - `/translate-bridge on|off|status` — 指定チャンネルの投稿をリアクション不要で自動双方向翻訳リプライ（日⇔英 / 日⇔韓 / 日⇔中 / 英⇔韓）
   - `/thread [title:<タイトル>] [prompt:<最初の質問>]` — メンション不要で連続会話できる専用スレッドを作成
   - `/quiz topic:<テーマ> [difficulty:<難易度>] [seconds:<秒数>]` — 複数人参加できるボタン付き 4 択クイズを出題（結果発表・解説付き）

@@ -48,6 +48,7 @@ import { ogiriCommand } from "./ogiri.js";
 import { personaCommand } from "./persona.js";
 import { petCommand } from "./pet.js";
 import { profileCommand } from "./profile.js";
+import { qaCommand } from "./qa.js";
 import { quizCommand } from "./quiz.js";
 import { quoteCommand } from "./quote.js";
 import { rankCommand } from "./rank.js";
@@ -108,6 +109,7 @@ const commandList: SlashCommand[] = [
   welcomeCommand,
   verifyCommand,
   suggestCommand,
+  qaCommand,
   translateBridgeCommand,
   threadCommand,
   quizCommand,

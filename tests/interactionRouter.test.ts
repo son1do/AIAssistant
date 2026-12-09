@@ -75,6 +75,7 @@ describe("interactionRouter", () => {
       "pet:feed",
       "gacha:single:111",
       "suggest:up:1",
+      "qa:ask",
       "recruit:join:abc123",
       "intro_pick_0",
     ];
@@ -97,6 +98,7 @@ describe("interactionRouter", () => {
       "launcher_ask_modal",
       "ticket_modal_create",
       "verify_modal_123_42",
+      "qa_modal:ask",
       "bluff_modal",
     ];
     for (const id of sampleModals) {

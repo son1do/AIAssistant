@@ -1,0 +1,69 @@
+export const DASHBOARD_LAYOUT = `</head>
+<body>
+<header>
+  <div class="row" style="gap:8px;flex-wrap:nowrap">
+    <button id="drawer-toggle-btn" class="drawer-btn" type="button" onclick="toggleDrawer()" aria-label="メニューを開く">☰</button>
+    <h1>🤖 Discord Gemini Bot 管理ダッシュボード</h1>
+  </div>
+  <div class="row">
+    <select id="global-guild-select" onchange="onGlobalGuildFilterChange(this.value)" title="全タブの表示を特定サーバーだけに絞り込み" style="max-width:210px">
+      <option value="">🌐 全サーバー</option>
+    </select>
+    <button id="alert-bell-btn" class="bell-btn" type="button" onclick="toggleAlertCenter()" title="アラートセンター（要対応事項）">🔔<span id="alert-bell-badge" class="bell-badge zero">0</span></button>
+    <button id="cmd-palette-btn" onclick="openCommandPalette()" title="クイックジャンプ検索 (Ctrl+K)">🔍 検索 (Ctrl+K)</button>
+    <button id="gemini-billing-btn" onclick="toggleGeminiBillingQuick()" title="Gemini API 課金機能の ON/OFF を即切替">🟢 Gemini API: ON</button>
+    <span id="live-badge" class="badge ok">🟢 自動更新 接続中...</span>
+    <span id="status-line" class="muted">読み込み中...</span>
+    <button id="theme-btn" onclick="toggleTheme()">☀️ ライト</button>
+    <button onclick="refreshAll()">🔄 更新</button>
+  </div>
+</header>
+<div id="drawer-backdrop" class="drawer-backdrop" onclick="closeDrawer()"></div>
+<div class="layout">
+<nav id="sidebar-nav" class="sidebar">
+  <div class="nav-group">監視・分析</div>
+  <button id="tab-overview" class="active" onclick="showTab('overview')"><span>🩺 概要・障害監視</span><span id="badge-overview" class="nav-badge" style="display:none"></span></button>
+  <button id="tab-usage" onclick="showTab('usage')"><span>📊 API使用量・健全性</span><span id="badge-usage" class="nav-badge" style="display:none"></span></button>
+  <button id="tab-logs" onclick="showTab('logs')"><span>🪵 ログビューア</span><span id="badge-logs" class="nav-badge" style="display:none"></span></button>
+  <button id="tab-audit" onclick="showTab('audit')"><span>🕵️ 操作監査ログ</span><span id="badge-audit" class="nav-badge" style="display:none"></span></button>
+  <div class="nav-group">コミュニティ・遊び</div>
+  <button id="tab-pets" onclick="showTab('pets')"><span>🐾 ペット＆殿堂入り</span><span id="badge-pets" class="nav-badge" style="display:none"></span></button>
+  <button id="tab-community" onclick="showTab('community')"><span>🏆 ランキング＆統計</span></button>
+  <button id="tab-games" onclick="showTab('games')"><span>🎮 ゲーム・ガチャ・おみくじ</span></button>
+  <div class="nav-group">設定・管理</div>
+  <button id="tab-monitors" onclick="showTab('monitors')"><span>📡 /monitor 一覧</span><span id="badge-monitors" class="nav-badge" style="display:none"></span></button>
+  <button id="tab-tasks" onclick="showTab('tasks')"><span>⏰ タスク・ミュート</span><span id="badge-tasks" class="nav-badge" style="display:none"></span></button>
+  <button id="tab-ai" onclick="showTab('ai')"><span>⚙️ AI設定・記憶メモ</span></button>
+  <button id="tab-playground" onclick="showTab('playground')"><span>🧪 AI プレイグラウンド</span></button>
+  <button id="tab-guildadmin" onclick="showTab('guildadmin')"><span>🛡️ サーバー管理・投稿</span></button>
+  <button id="tab-commands" onclick="showTab('commands')"><span>📚 コマンド一覧</span><span id="badge-commands" class="nav-badge" style="display:none"></span></button>
+  <button id="tab-ops" onclick="showTab('ops')"><span>🧰 バックアップ・操作</span></button>
+</nav>
+<main id="app"></main>
+</div>
+<div id="cmd-palette-backdrop" class="cp-backdrop" onclick="if(event.target===this)closeCommandPalette()">
+  <div class="cp-modal" role="dialog" aria-modal="true" aria-label="クイックジャンプ検索">
+    <div class="cp-head">
+      <span>🔍</span>
+      <input id="cmd-palette-input" class="cp-input" placeholder="タブ・機能・サーバー名・/コマンドで検索..." oninput="onCommandPaletteInput(this.value)" />
+      <button type="button" onclick="closeCommandPalette()">Esc</button>
+    </div>
+    <div id="cmd-palette-list" class="cp-list"></div>
+    <div class="cp-foot">
+      <span>↑↓ 選択 / Enter 移動 / Esc 閉じる</span>
+      <span id="cmd-palette-count"></span>
+    </div>
+  </div>
+</div>
+<div id="alert-center-backdrop" class="pin-editor" onclick="if(event.target===this)closeAlertCenter()">
+  <div class="pin-editor-box" style="width:min(560px,94vw)" role="dialog" aria-modal="true" aria-label="アラートセンター">
+    <div class="row" style="justify-content:space-between;margin-bottom:10px">
+      <strong>🔔 アラートセンター（要対応事項）</strong>
+      <div class="row">
+        <button type="button" onclick="acknowledgeAllAlerts()">✅ すべて確認済み</button>
+        <button type="button" onclick="closeAlertCenter()">閉じる</button>
+      </div>
+    </div>
+    <div id="alert-center-list"></div>
+  </div>
+</div>`;

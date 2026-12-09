@@ -1,0 +1,652 @@
+export const DASHBOARD_SCRIPT_RENDER_OPS_AUDIT = `function renderOps() {
+  const o = state.ops;
+  const p = o.presence;
+  const bkRows = o.backups.length === 0
+    ? '<tr><td colspan="4" class="muted">バックアップファイルはまだありません</td></tr>'
+    : o.backups.map((b) => '<tr><td><code>' + esc(b.fileName) + '</code></td><td>' + b.sizeKb + ' KB</td><td class="muted">' + (b.mtimeMs ? new Date(b.mtimeMs).toLocaleString() : '-') + '</td><td class="row"><button type="button" onclick="previewBackupDiff(\\'' + esc(b.fileName) + '\\')">🔍 差分</button><a href="' + withToken("/api/ops/backup/download?file=" + encodeURIComponent(b.fileName)) + '"><button type="button">📥 DL</button></a><button class="danger" onclick="restoreBackup(\\'' + esc(b.fileName) + '\\')">⏪ 復元</button></td></tr>').join("");
+  const bkMaxGen = o.backupMaxGenerations ?? 7;
+  const bkDiffHtml = !backupDiffPreview
+    ? ""
+    : (() => {
+        const d = backupDiffPreview;
+        const changedRows = (d.sections || []).filter((s) => s.delta !== 0 || s.currentKb !== s.backupKb);
+        const rowsHtml = changedRows.length === 0
+          ? '<tr><td colspan="4" class="muted">現在の state.json と件数・容量の差分はありません</td></tr>'
+          : changedRows.slice(0, 25).map((s) => {
+              const badge = s.delta > 0
+                ? '<span class="badge ok">+' + s.delta + '件</span>'
+                : s.delta < 0
+                  ? '<span class="badge open">' + s.delta + '件</span>'
+                  : '<span class="badge warn">容量変化</span>';
+              return '<tr>' +
+                '<td><strong>' + esc(s.label) + '</strong> <span class="muted">(<code>' + esc(s.key) + '</code>)</span></td>' +
+                '<td>' + s.currentCount.toLocaleString() + ' → <strong>' + s.backupCount.toLocaleString() + '</strong> 件</td>' +
+                '<td>' + badge + '</td>' +
+                '<td class="muted">' + s.currentKb + ' KB → ' + s.backupKb + ' KB</td>' +
+              '</tr>';
+            }).join("");
+        return '<div style="margin-top:12px;padding:12px;border:1px solid var(--accent);border-radius:8px;background:var(--bg)">' +
+          '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">' +
+            '<div><strong>🔍 復元前差分プレビュー: <code>' + esc(d.fileName) + '</code></strong> <span class="muted">(サイズ: ' + d.currentTotalKb + ' KB → ' + d.backupTotalKb + ' KB / 変化あり ' + d.changedCount + ' / 変化なし ' + d.unchangedCount + ' セクション)</span></div>' +
+            '<div class="row">' +
+              '<button type="button" class="danger" onclick="restoreBackup(\\'' + esc(d.fileName) + '\\')">⏪ この内容で復元を実行</button>' +
+              '<button type="button" onclick="backupDiffPreview=null;render()">閉じる</button>' +
+            '</div>' +
+          '</div>' +
+          '<table><thead><tr><th>機能データ</th><th>現在 → 復元後</th><th>差分</th><th>容量変化</th></tr></thead><tbody>' + rowsHtml + '</tbody></table>' +
+        '</div>';
+      })();
+  const st = o.storage || {
+    totalKb: o.stateSizeKb,
+    backupsTotalKb: 0,
+    sectionCount: 0,
+    warningLevel: "ok",
+    sections: [],
+  };
+  const stBadge =
+    st.warningLevel === "high"
+      ? '<span class="badge open">🔴 肥大化警告 (5MB+)</span>'
+      : st.warningLevel === "warn"
+        ? '<span class="badge warn">🟡 容量注意 (1MB+)</span>'
+        : '<span class="badge ok">🟢 正常</span>';
+  const maxSecBytes = Math.max(1, ...(st.sections || []).map((s) => s.bytes));
+  const stRows = (st.sections || []).length === 0
+    ? '<tr><td colspan="4" class="muted">state.json に保存されているセクションデータはまだありません</td></tr>'
+    : st.sections.slice(0, 20).map((s) => {
+        const wPct = Math.max(3, Math.round((s.bytes / maxSecBytes) * 100));
+        return '<tr>' +
+          '<td><strong>' + esc(s.label) + '</strong> <span class="muted">(<code>' + esc(s.key) + '</code>)</span></td>' +
+          '<td class="muted">' + s.entryCount.toLocaleString() + ' 件</td>' +
+          '<td style="min-width:160px"><div><strong>' + s.sizeKb + ' KB</strong> <span class="muted">(' + s.sharePercent + '%)</span></div><div class="bar-bg"><div class="bar-fill ' + (s.isHeavy ? 'warn' : 'ok') + '" style="width:' + wPct + '%"></div></div></td>' +
+          '<td>' + (s.isHeavy ? '<span class="badge warn">⚠️ 大容量</span>' : '<span class="muted">-</span>') + '</td>' +
+        '</tr>';
+      }).join("");
+
+  return (
+    '<div class="card"><h2>🎮 Bot ステータス表示 (/admin presence)</h2>' +
+      '<div class="muted" style="margin-bottom:8px">現在: ' + (p.mode === "manual" ? '🔒 手動固定 (' + esc(p.kind || "playing") + ': ' + esc(p.text || "") + ')' : '🔄 5分おき自動ローテーション') + '</div>' +
+      '<div class="row">' +
+        '<select id="presence-kind"><option value="playing"' + (p.kind === "playing" ? " selected" : "") + '>プレイ中</option><option value="watching"' + (p.kind === "watching" ? " selected" : "") + '>視聴中</option><option value="listening"' + (p.kind === "listening" ? " selected" : "") + '>再生中</option><option value="competing"' + (p.kind === "competing" ? " selected" : "") + '>参戦中</option><option value="custom"' + (p.kind === "custom" ? " selected" : "") + '>カスタム</option></select>' +
+        '<input id="presence-text" style="flex:1;min-width:220px" value="' + esc(p.text || "") + '" placeholder="固定するステータスメッセージ" />' +
+        '<button onclick="savePresence(\\'manual\\')">🔒 手動固定</button>' +
+        '<button onclick="savePresence(\\'auto\\')">🔄 自動に戻す</button>' +
+      '</div>' +
+    '</div>' +
+    '<div class="card"><h2>📡 外部監視 手動チェック＆コマンド再登録</h2><div class="row">' +
+      '<button onclick="triggerPoll(\\'watch\\')">📺 YouTube/Twitch</button>' +
+      '<button onclick="triggerPoll(\\'github\\')">🐙 GitHub</button>' +
+      '<button onclick="triggerPoll(\\'rss\\')">📰 RSS</button>' +
+      '<button onclick="triggerPoll(\\'steam\\')">🎮 Steam</button>' +
+      '<button onclick="resyncCommands()">🔄 スラッシュコマンド再登録</button>' +
+    '</div></div>' +
+    '<div class="card"><h2>📢 リッチ Embed アナウンス＆予約投稿ビルダー</h2>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        buildChannelPicker("ann-ch", "送信先チャンネルID") +
+        '<input id="ann-msg" style="flex:1;min-width:200px" placeholder="通常メッセージ本文 (任意)" />' +
+        '<input id="ann-send-at" type="datetime-local" title="予約送信日時（空なら即時送信）" />' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        '<input id="ann-emb-title" style="flex:1;min-width:180px" placeholder="Embed タイトル" oninput="updateEmbedPreview()" />' +
+        '<input id="ann-emb-color" type="color" value="#58a6ff" title="Embed カラー" oninput="updateEmbedPreview()" />' +
+        '<input id="ann-emb-footer" placeholder="フッター (任意)" oninput="updateEmbedPreview()" />' +
+        '<input id="ann-emb-img" placeholder="画像URL (https://...)" oninput="updateEmbedPreview()" />' +
+      '</div>' +
+      '<div class="row"><textarea id="ann-emb-desc" rows="3" style="flex:1;min-width:260px" placeholder="Embed 説明文（改行・Markdown対応）" oninput="updateEmbedPreview()"></textarea><button onclick="sendAnnouncement()">📤 送信 / 予約登録</button></div>' +
+      '<div id="ann-preview-box" class="embed-preview"><div class="muted">Embed タイトルや説明を入力するとここに Discord 風プレビューが表示されます</div></div>' +
+    '</div>' +
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
+        '<h2>📦 state.json ストレージ容量内訳（肥大化診断）</h2>' +
+        '<div class="row">' + stBadge + '<span class="muted">全 ' + st.sectionCount + ' セクション / 合計 ' + st.totalKb + ' KB / バックアップ計 ' + st.backupsTotalKb + ' KB</span></div>' +
+      '</div>' +
+      '<table><thead><tr><th>機能データ</th><th>件数</th><th>容量 / 占有率</th><th>診断</th></tr></thead><tbody>' + stRows + '</tbody></table>' +
+    '</div>' +
+    '<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h2>💾 ステート＆バックアップ管理 (state.json: ' + o.stateSizeKb + ' KB)</h2><div class="row"><a href="' + withToken("/api/ops/backup/download?file=state.json") + '"><button type="button">📥 state.json DL</button></a><button onclick="runManualBackup()">💾 今すぐ手動バックアップ</button></div></div>' +
+      '<div class="row" style="margin-bottom:10px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg)">' +
+        '<strong>🔄 自動ローテーション設定:</strong>' +
+        '<span class="muted">日次バックアップ保存世代数</span>' +
+        '<input id="bk-max-gen" type="number" min="1" max="90" value="' + bkMaxGen + '" style="width:74px" />' +
+        '<span class="muted">世代 (1〜90)</span>' +
+        '<button type="button" onclick="saveBackupRetentionDirect()">💾 世代数を保存＆古い分を整理</button>' +
+      '</div>' +
+      '<table><thead><tr><th>ファイル名</th><th>サイズ</th><th>更新日時</th><th>操作</th></tr></thead><tbody>' + bkRows + '</tbody></table>' +
+      bkDiffHtml +
+    '</div>'
+  );
+}
+
+function renderAuditLog() {
+  const a = state.audit || { total: 0, items: [] };
+  const items = a.items || [];
+  const cats = [...new Set(items.map((x) => x.category).filter(Boolean))];
+  const q = auditQuery.trim().toLowerCase();
+  const filtered = items.filter((x) =>
+    (!auditCatFilter || x.category === auditCatFilter) &&
+    (!auditResultFilter || (auditResultFilter === "ok" ? x.ok : !x.ok)) &&
+    (!q || x.label.toLowerCase().includes(q) || x.path.toLowerCase().includes(q) || x.category.toLowerCase().includes(q))
+  );
+  const catOpts = ['<option value="">全カテゴリ</option>']
+    .concat(cats.map((c) => '<option value="' + esc(c) + '"' + (auditCatFilter === c ? " selected" : "") + '>' + esc(c) + '</option>'))
+    .join("");
+  const rows = filtered.length === 0
+    ? '<tr><td colspan="5" class="muted">' + (items.length === 0 ? "まだ操作履歴はありません（設定変更・復元・送信・削除を行うと自動記録されます）" : "該当する操作履歴はありません") + '</td></tr>'
+    : filtered.map((x) => '<tr>' +
+        '<td class="muted" style="white-space:nowrap">' + esc(new Date(x.ts).toLocaleString()) + '</td>' +
+        '<td><span class="badge">' + esc(x.category) + '</span></td>' +
+        '<td>' + esc(x.label) + '</td>' +
+        '<td class="muted"><code>' + esc(x.method) + ' ' + esc(x.path) + '</code></td>' +
+        '<td><span class="badge ' + (x.ok ? "ok" : "open") + '">' + (x.ok ? "✅ " : "❌ ") + x.statusCode + '</span></td>' +
+      '</tr>').join("");
+  return (
+    '<div class="card row" style="justify-content:space-between">' +
+      '<div class="row">' +
+        '<strong>カテゴリ:</strong><select onchange="auditCatFilter=this.value;render()">' + catOpts + '</select>' +
+        '<strong>結果:</strong><select onchange="auditResultFilter=this.value;render()">' +
+          '<option value=""' + (auditResultFilter === "" ? " selected" : "") + '>すべて</option>' +
+          '<option value="ok"' + (auditResultFilter === "ok" ? " selected" : "") + '>成功のみ</option>' +
+          '<option value="err"' + (auditResultFilter === "err" ? " selected" : "") + '>失敗のみ</option>' +
+        '</select>' +
+        '<input id="audit-search" value="' + esc(auditQuery) + '" placeholder="操作内容・パスで検索..." style="min-width:220px" oninput="auditQuery=this.value;render()" />' +
+      '</div>' +
+      '<div class="row">' +
+        '<span class="muted">表示中: ' + filtered.length + ' / 全 ' + items.length + ' 件</span>' +
+        '<button class="danger" onclick="clearAuditLogs()">🗑️ 履歴クリア</button>' +
+      '</div>' +
+    '</div>' +
+    '<div class="card"><h2>🕵️ ダッシュボード操作監査ログ</h2><table><thead><tr><th>日時</th><th>カテゴリ</th><th>操作内容</th><th>エンドポイント</th><th>結果</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+  );
+}
+
+function render() {
+  const el = document.getElementById("app");
+  if (!state.overview) { el.innerHTML = '<div class="card">読み込み中...</div>'; return; }
+  const prevFocusId = document.activeElement?.id || "";
+  const prevCaret = typeof document.activeElement?.selectionStart === "number" ? document.activeElement.selectionStart : null;
+  if (activeTab === "overview") el.innerHTML = renderGlobalGuildBanner() + renderOverview();
+  else if (activeTab === "usage") el.innerHTML = renderGlobalGuildBanner() + renderUsage();
+  else if (activeTab === "pets") el.innerHTML = renderGlobalGuildBanner() + renderPets();
+  else if (activeTab === "community") el.innerHTML = renderGlobalGuildBanner() + renderCommunity();
+  else if (activeTab === "games") el.innerHTML = renderGlobalGuildBanner() + renderGames();
+  else if (activeTab === "monitors") el.innerHTML = renderGlobalGuildBanner() + renderMonitors();
+  else if (activeTab === "tasks") el.innerHTML = renderGlobalGuildBanner() + renderTasks();
+  else if (activeTab === "ai") el.innerHTML = renderGlobalGuildBanner() + renderAiSettings();
+  else if (activeTab === "playground") el.innerHTML = renderGlobalGuildBanner() + renderPlayground();
+  else if (activeTab === "guildadmin") el.innerHTML = renderGlobalGuildBanner() + renderGuildAdmin();
+  else if (activeTab === "commands") el.innerHTML = renderGlobalGuildBanner() + renderCommands();
+  else if (activeTab === "ops") el.innerHTML = renderGlobalGuildBanner() + renderOps();
+  else if (activeTab === "audit") el.innerHTML = renderGlobalGuildBanner() + renderAuditLog();
+  else el.innerHTML = renderGlobalGuildBanner() + renderLogs();
+  if (prevFocusId && (prevFocusId === "log-search" || prevFocusId === "cmd-search" || prevFocusId === "mem-search" || prevFocusId === "audit-search")) {
+    const restored = document.getElementById(prevFocusId);
+    if (restored) {
+      restored.focus();
+      if (prevCaret !== null && typeof restored.setSelectionRange === "function") {
+        restored.setSelectionRange(prevCaret, prevCaret);
+      }
+    }
+  }
+  if (activeTab === "logs" && logFollow) {
+    const lb = document.getElementById("log-stream-box");
+    if (lb) lb.scrollTop = lb.scrollHeight;
+  }
+}
+
+refreshAll();
+
+// Server-Sent Events (SSE) で変更を検知したら自動更新
+let sseConnected = false;
+let pendingRefreshAfterEdit = false;
+
+const EDIT_INPUT_IDS = new Set(["budget-input", "cmd-palette-input", "member-search-input", "ogiri-hof-search", "ov-gemini-reason", "us-gemini-reason", "mem-ch", "mem-text", "mem-search", "mem-edit-text", "mem-copy-ch", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "audit-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "ev-rem-msg", "bd-uid", "bd-name", "bd-m", "bd-d", "bd-note", "bdc-hour", "qc-threshold", "rc-hour", "tr-line", "cd-title", "cd-date", "cd-hour", "rem-msg", "rem-at", "dig-time", "dig-topic", "sched-edit-at", "sched-edit-content", "sched-edit-title", "sched-edit-desc", "rp-title", "rp-desc", "rp-label", "vp-title", "vp-desc", "tvc-lobby", "tvc-tpl", "tvc-limit", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-model-a", "pg-model-b", "pg-tpl-name", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
+
+function isEditingInput(el) {
+  if (!el || !el.id) return false;
+  return EDIT_INPUT_IDS.has(el.id) || el.id.startsWith("sug-note-");
+}
+
+function scheduleAutoRefresh() {
+  const activeEl = document.activeElement;
+  if (isEditingInput(activeEl)) {
+    pendingRefreshAfterEdit = true;
+    return;
+  }
+  refreshAll();
+}
+
+document.addEventListener("focusout", (ev) => {
+  if (pendingRefreshAfterEdit && isEditingInput(ev.target)) {
+    pendingRefreshAfterEdit = false;
+    refreshAll();
+  }
+});
+
+function connectEvents() {
+  const badge = document.getElementById("live-badge");
+  const es = new EventSource(withToken("/api/events"));
+  es.onopen = () => {
+    sseConnected = true;
+    if (badge) {
+      badge.className = "badge ok";
+      badge.textContent = "🟢 自動更新 ON";
+    }
+  };
+  es.addEventListener("update", () => {
+    scheduleAutoRefresh();
+  });
+  es.addEventListener("log", (ev) => {
+    try {
+      const data = JSON.parse(ev.data);
+      if (data.level === "ERROR") {
+        if (logSound) playErrorBeep();
+        if (logNotify && "Notification" in window && Notification.permission === "granted") {
+          new Notification("Discord Bot ERROR", { body: String(data.line || "").slice(0, 180) });
+        }
+      }
+      if (!state.logs || logDate) return;
+      if (data.level === "ERROR") state.logs.errorCount = (state.logs.errorCount || 0) + 1;
+      else if (data.level === "WARN") state.logs.warnCount = (state.logs.warnCount || 0) + 1;
+      updateSidebarBadges();
+    updateHeaderBillingButton();
+    updateAlertBell();
+      const matchLevel =
+        logLevel === "ALL" ||
+        (logLevel === "ERROR" && data.level === "ERROR") ||
+        (logLevel === "WARN" && (data.level === "WARN" || data.level === "ERROR"));
+      if (logFollow && matchLevel && data.line) {
+        state.logs.lines = (state.logs.lines || []).concat(data.line).slice(-logLines);
+        if (activeTab === "logs") render();
+      }
+    } catch {}
+  });
+  es.onerror = () => {
+    sseConnected = false;
+    if (badge) {
+      badge.className = "badge open";
+      badge.textContent = "🟠 再接続中...";
+    }
+  };
+}
+
+connectEvents();
+setInterval(() => {
+  if (!sseConnected && document.visibilityState === "visible") {
+    scheduleAutoRefresh();
+  }
+}, 15000);
+
+// --- コマンドパレット (Ctrl+K クイックジャンプ) ---
+let cpOpen = false;
+let cpQuery = "";
+let cpSelectedIndex = 0;
+let cpFilteredItems = [];
+
+function buildCommandPaletteItems() {
+  const items = [
+    { cat: "タブ", title: "🩺 概要・障害監視", keywords: "overview status env health breaker 権限 環境変数", run: () => showTab("overview") },
+    { cat: "タブ", title: "📊 API使用量・健全性", keywords: "usage cost budget token heatmap コスト 予算 課金", run: () => showTab("usage") },
+    { cat: "タブ", title: "🪵 ログビューア", keywords: "logs error warn tail ログ エラー", run: () => showTab("logs") },
+    { cat: "タブ", title: "🕵️ 操作監査ログ", keywords: "audit history 監査 履歴", run: () => showTab("audit") },
+    { cat: "タブ", title: "🐾 ペット＆殿堂入り", keywords: "pets gif hall ペット", run: () => showTab("pets") },
+    { cat: "タブ", title: "🏆 ランキング＆統計", keywords: "community coin xp level rank ランキング コイン 経験値", run: () => showTab("community") },
+    { cat: "タブ", title: "🎮 ゲーム・ガチャ・おみくじ", keywords: "games gacha fortune ogiri synchro ゲーム ガチャ", run: () => showTab("games") },
+    { cat: "タブ", title: "📡 /monitor 一覧", keywords: "monitors youtube twitch github rss steam weather price quake 監視", run: () => showTab("monitors") },
+    { cat: "タブ", title: "⏰ タスク・ミュート", keywords: "tasks remind digest announce mute リマインダー ダイジェスト 予約 アナウンス", run: () => showTab("tasks") },
+    { cat: "タブ", title: "⚙️ AI設定・記憶メモ", keywords: "ai model persona thinking memory sticky bridge モデル キャラ 記憶 固定", run: () => showTab("ai") },
+    { cat: "タブ", title: "🧪 AI プレイグラウンド", keywords: "playground prompt ab compare 試運転 比較", run: () => showTab("playground") },
+    { cat: "タブ", title: "🛡️ サーバー管理・投稿", keywords: "guildadmin matrix automod welcome ticket tempvc rolepanel verify birthday schedule event countdown 誕生日 日程 認証 チケット", run: () => showTab("guildadmin") },
+    { cat: "タブ", title: "📚 コマンド一覧・ランキング", keywords: "commands analytics ranking コマンド 利用回数 未使用", run: () => showTab("commands") },
+    { cat: "タブ", title: "🧰 バックアップ・操作", keywords: "ops backup restore presence announce バックアップ 復元 ステータス", run: () => showTab("ops") },
+    { cat: "クイック操作", title: "💳 Gemini API 課金機能の ON/OFF 切替", keywords: "gemini billing stop 課金 停止 再開", run: () => toggleGeminiBillingQuick() },
+    { cat: "クイック操作", title: "🔄 ダッシュボードを今すぐ再読込", keywords: "refresh reload 更新", run: () => refreshAll() },
+    { cat: "クイック操作", title: "🌓 ダーク／ライトテーマ切替", keywords: "theme dark light テーマ", run: () => toggleTheme() },
+    { cat: "機能ジャンプ", title: "🎂 誕生日登録＆自動お祝い設定", keywords: "birthday 誕生日 毎年 1回きり", run: () => showTab("guildadmin") },
+    { cat: "機能ジャンプ", title: "📆 日程調整投票 (/schedule) 集計ビューア", keywords: "schedule poll 日程 投票", run: () => showTab("guildadmin") },
+    { cat: "機能ジャンプ", title: "⚖️ ルール同意・認証パネル (/verify) ビルダー", keywords: "verify panel 認証 ルール", run: () => showTab("guildadmin") },
+    { cat: "機能ジャンプ", title: "🎭 ロールパネルビルダー", keywords: "rolepanel ロール パネル", run: () => showTab("guildadmin") },
+    { cat: "機能ジャンプ", title: "📌 固定メッセージ (/sticky) ビルダー", keywords: "sticky 固定 メッセージ", run: () => showTab("ai") },
+    { cat: "機能ジャンプ", title: "🔎 メンバー横断プロフィール検索", keywords: "member profile user メンバー 検索 プロフィール", run: () => showTab("community") },
+    { cat: "機能ジャンプ", title: "📦 サーバー設定エクスポート／インポート", keywords: "guild export import clone 複製 引っ越し JSON", run: () => showTab("guildadmin") },
+    { cat: "機能ジャンプ", title: "🎭 大喜利 (/ogiri) 殿堂入りギャラリー", keywords: "ogiri hof 大喜利 殿堂入り 名回答", run: () => showTab("games") },
+    { cat: "機能ジャンプ", title: "⭐ 名言しきい値・📰 月間新聞・🚃 電車遅延設定", keywords: "quote recap train 名言 新聞 電車 遅延", run: () => showTab("guildadmin") },
+    { cat: "機能ジャンプ", title: "📦 state.json ストレージ容量内訳", keywords: "storage size state.json 容量 肥大化 バックアップ", run: () => showTab("ops") },
+    { cat: "クイック操作", title: "🔔 アラートセンターを開く", keywords: "alert bell notification アラート 通知 警告", run: () => toggleAlertCenter() },
+  ];
+
+  const guilds = state.guildadmin?.guilds || [];
+  for (const g of guilds) {
+    items.push({
+      cat: "サーバー",
+      title: "🏆 " + g.guildName + " のランキング＆統計を開く",
+      keywords: "guild server community " + g.guildName + " " + g.guildId,
+      run: () => { selectedGuildId = g.guildId; showTab("community"); refreshAll(); },
+    });
+  }
+
+  const cmds = state.commands || [];
+  for (const c of cmds) {
+    items.push({
+      cat: "コマンド",
+      title: "/" + c.name + " — " + (c.description || "").slice(0, 48),
+      keywords: "command slash /" + c.name + " " + (c.description || ""),
+      run: () => { cmdQuery = c.name; showTab("commands"); },
+    });
+  }
+  return items;
+}
+
+function renderCommandPalette() {
+  const listEl = document.getElementById("cmd-palette-list");
+  const cntEl = document.getElementById("cmd-palette-count");
+  if (!listEl) return;
+  const q = cpQuery.trim().toLowerCase();
+  const all = buildCommandPaletteItems();
+  cpFilteredItems = (q
+    ? all.filter((it) => (it.title + " " + it.keywords + " " + it.cat).toLowerCase().includes(q))
+    : all
+  ).slice(0, 30);
+  if (cpSelectedIndex >= cpFilteredItems.length) cpSelectedIndex = 0;
+  if (cntEl) cntEl.textContent = cpFilteredItems.length + " 件ヒット";
+  if (cpFilteredItems.length === 0) {
+    listEl.innerHTML = '<div class="muted" style="padding:14px;text-align:center">一致する項目がありません</div>';
+    return;
+  }
+  listEl.innerHTML = cpFilteredItems.map((it, idx) =>
+    '<button type="button" class="cp-item' + (idx === cpSelectedIndex ? ' active' : '') + '" onclick="runCommandPaletteItem(' + idx + ')">' +
+      '<span>' + esc(it.title) + '</span>' +
+      '<span class="cp-cat">' + esc(it.cat) + '</span>' +
+    '</button>'
+  ).join("");
+}
+
+function openCommandPalette() {
+  const bd = document.getElementById("cmd-palette-backdrop");
+  const inp = document.getElementById("cmd-palette-input");
+  if (!bd || !inp) return;
+  cpOpen = true;
+  cpQuery = "";
+  cpSelectedIndex = 0;
+  inp.value = "";
+  bd.classList.add("open");
+  renderCommandPalette();
+  setTimeout(() => inp.focus(), 0);
+}
+
+function closeCommandPalette() {
+  const bd = document.getElementById("cmd-palette-backdrop");
+  cpOpen = false;
+  if (bd) bd.classList.remove("open");
+}
+
+function onCommandPaletteInput(val) {
+  cpQuery = val || "";
+  cpSelectedIndex = 0;
+  renderCommandPalette();
+}
+
+function runCommandPaletteItem(index) {
+  const item = cpFilteredItems[index];
+  closeCommandPalette();
+  if (item && typeof item.run === "function") {
+    item.run();
+  }
+}
+
+document.addEventListener("keydown", (ev) => {
+  if ((ev.ctrlKey || ev.metaKey) && String(ev.key || "").toLowerCase() === "k") {
+    ev.preventDefault();
+    if (cpOpen) closeCommandPalette();
+    else openCommandPalette();
+    return;
+  }
+  if (!cpOpen) return;
+  if (ev.key === "Escape") {
+    ev.preventDefault();
+    closeCommandPalette();
+  } else if (ev.key === "ArrowDown") {
+    ev.preventDefault();
+    if (cpFilteredItems.length > 0) {
+      cpSelectedIndex = (cpSelectedIndex + 1) % cpFilteredItems.length;
+      renderCommandPalette();
+    }
+  } else if (ev.key === "ArrowUp") {
+    ev.preventDefault();
+    if (cpFilteredItems.length > 0) {
+      cpSelectedIndex = (cpSelectedIndex - 1 + cpFilteredItems.length) % cpFilteredItems.length;
+      renderCommandPalette();
+    }
+  } else if (ev.key === "Enter") {
+    ev.preventDefault();
+    runCommandPaletteItem(cpSelectedIndex);
+  }
+});
+
+// --- モバイルドロワー ---
+function toggleDrawer() {
+  const nav = document.getElementById("sidebar-nav");
+  const bd = document.getElementById("drawer-backdrop");
+  if (!nav || !bd) return;
+  const open = !nav.classList.contains("drawer-open");
+  nav.classList.toggle("drawer-open", open);
+  bd.classList.toggle("open", open);
+}
+
+function closeDrawer() {
+  document.getElementById("sidebar-nav")?.classList.remove("drawer-open");
+  document.getElementById("drawer-backdrop")?.classList.remove("open");
+}
+
+// --- ヘッダー通知ベル (🔔 アラートセンター) ---
+let acknowledgedAlertKeys = new Set();
+
+function collectDashboardAlerts() {
+  const alerts = [];
+  const o = state.overview;
+  const u = state.usage;
+  const l = state.logs;
+  const ops = state.ops;
+  const ga = state.guildadmin;
+
+  if (u && u.budgetJpy && typeof u.budgetPercent === "number") {
+    if (u.budgetPercent >= 100) {
+      alerts.push({
+        key: "budget-100-" + u.monthKey,
+        level: "critical",
+        title: "🚨 月間予算 100% 超過 (" + u.budgetPercent + "%)",
+        detail: "今月 ¥" + Number(u.costJpy || 0).toLocaleString() + " / 予算 ¥" + Number(u.budgetJpy).toLocaleString(),
+        actionLabel: "使用量を確認",
+        run: () => { closeAlertCenter(); showTab("usage"); },
+      });
+    } else if (u.budgetPercent >= 80) {
+      alerts.push({
+        key: "budget-80-" + u.monthKey,
+        level: "warn",
+        title: "⚠️ 月間予算 80% 超過 (" + u.budgetPercent + "%)",
+        detail: "今月 ¥" + Number(u.costJpy || 0).toLocaleString() + " / 予算 ¥" + Number(u.budgetJpy).toLocaleString(),
+        actionLabel: "使用量を確認",
+        run: () => { closeAlertCenter(); showTab("usage"); },
+      });
+    }
+  }
+
+  if (u && u.tokenAlerts && Array.isArray(u.tokenAlerts.triggered)) {
+    for (const ta of u.tokenAlerts.triggered) {
+      const periodTxt = ta.period === "daily" ? "1日" : "月間";
+      const scopeIcon = ta.scope === "guild" ? "🏠" : "👤";
+      const isOver = ta.status === "exceeded";
+      alerts.push({
+        key: "token-alert-" + ta.id + "-" + ta.status,
+        level: isOver ? "critical" : "warn",
+        title: (isOver ? "🚨 " : "⚠️ ") + scopeIcon + " " + ta.targetName + " の" + periodTxt + "トークン上限 " + (isOver ? "超過" : "80%超") + " (" + ta.usagePercent + "%)",
+        detail: Number(ta.currentTokens || 0).toLocaleString() + " / " + Number(ta.maxTokens || 0).toLocaleString() + " tokens",
+        actionLabel: "使用量・上限を確認",
+        run: () => { closeAlertCenter(); showTab("usage"); },
+      });
+    }
+  }
+
+  const billing = o?.geminiBilling || u?.geminiBilling;
+  if (billing && billing.enabled === false) {
+    alerts.push({
+      key: "gemini-billing-off",
+      level: "warn",
+      title: "⏸️ Gemini API 課金機能が停止中",
+      detail: billing.reason ? "理由: " + billing.reason : "課金防止モードで全 AI 機能が停止されています",
+      actionLabel: "使用量・制御へ",
+      run: () => { closeAlertCenter(); showTab("usage"); },
+    });
+  }
+
+  for (const cb of o?.circuitBreakers || []) {
+    if (cb.state === "open") {
+      alerts.push({
+        key: "cb-open-" + cb.key + "-" + cb.consecutiveFailures,
+        level: "critical",
+        title: "🔴 サーキットブレーカー OPEN: " + cb.key,
+        detail: "連続失敗 " + cb.consecutiveFailures + "回 / スキップ " + cb.totalSkipped + "回" + (cb.lastErrorMessage ? " — " + cb.lastErrorMessage.slice(0, 80) : ""),
+        actionLabel: "🔁 解除",
+        run: () => { closeAlertCenter(); resetBreaker(cb.key); },
+      });
+    }
+  }
+
+  for (const sch of o?.schedulers || []) {
+    if (sch.status === "error" || (sch.consecutiveErrors || 0) > 0) {
+      alerts.push({
+        key: "sch-err-" + sch.name + "-" + (sch.consecutiveErrors || 1),
+        level: (sch.consecutiveErrors || 0) >= 3 ? "critical" : "warn",
+        title: "⏱️ スケジューラー異常: " + sch.name + " (連続エラー " + (sch.consecutiveErrors || 1) + "回)",
+        detail: sch.lastErrorMessage || "定期ジョブ実行中にエラーが発生しました",
+        actionLabel: "稼働モニターへ",
+        run: () => { closeAlertCenter(); showTab("overview"); },
+      });
+    }
+  }
+
+  const effectiveErrCount = l
+    ? (l.errorSummary?.resetAt ? (l.errorSummary.totalErrors || 0) : (l.errorCount || l.errorSummary?.totalErrors || 0))
+    : 0;
+  if (effectiveErrCount > 0) {
+    const cnt = effectiveErrCount;
+    alerts.push({
+      key: "log-errors-" + cnt,
+      level: cnt >= 5 ? "critical" : "warn",
+      title: "🔥 ERROR ログを " + cnt + " 件検知",
+      detail: "ログビューアでエラー詳細と頻出サマリーを確認してください",
+      actionLabel: "ログを見る",
+      run: () => { closeAlertCenter(); showTab("logs"); },
+    });
+  }
+
+  for (const p of o?.permissionChecks || []) {
+    if (p.missing && p.missing.length > 0) {
+      alerts.push({
+        key: "perm-" + p.guildId + "-" + p.missing.join(","),
+        level: "warn",
+        title: "🔐 権限不足: " + p.guildName,
+        detail: "不足権限: " + p.missing.join("・"),
+        actionLabel: "概要を確認",
+        run: () => { closeAlertCenter(); showTab("overview"); },
+      });
+    }
+  }
+
+  if (ops?.storage && (ops.storage.warningLevel === "high" || ops.storage.warningLevel === "warn")) {
+    alerts.push({
+      key: "storage-" + ops.storage.warningLevel,
+      level: ops.storage.warningLevel === "high" ? "critical" : "warn",
+      title: "📦 state.json 容量警告 (" + ops.storage.totalKb + " KB)",
+      detail: "ストレージ内訳から肥大化している機能データを確認してください",
+      actionLabel: "内訳を見る",
+      run: () => { closeAlertCenter(); showTab("ops"); },
+    });
+  }
+
+  const openSugs = (ga?.suggestions || []).filter((s) => s.status === "open").length;
+  if (openSugs > 0) {
+    alerts.push({
+      key: "open-suggestions-" + openSugs,
+      level: "info",
+      title: "📮 未対応の意見箱が " + openSugs + " 件あります",
+      detail: "サーバー管理タブからステータス更新・管理者コメント返信ができます",
+      actionLabel: "意見箱を見る",
+      run: () => { closeAlertCenter(); showTab("guildadmin"); },
+    });
+  }
+
+  const order = { critical: 0, warn: 1, info: 2 };
+  alerts.sort((a, b) => (order[a.level] ?? 9) - (order[b.level] ?? 9));
+  return alerts;
+}
+
+let lastAlertList = [];
+
+function updateAlertBell() {
+  const badge = document.getElementById("alert-bell-badge");
+  if (!badge) return;
+  lastAlertList = collectDashboardAlerts();
+  const unread = lastAlertList.filter((a) => !acknowledgedAlertKeys.has(a.key));
+  const important = unread.filter((a) => a.level !== "info");
+  const count = important.length > 0 ? important.length : unread.length;
+  if (count === 0) {
+    badge.textContent = "0";
+    badge.className = "bell-badge zero";
+  } else {
+    badge.textContent = String(count);
+    const hasCritical = unread.some((a) => a.level === "critical");
+    badge.className = hasCritical ? "bell-badge" : "bell-badge warn";
+  }
+  const modal = document.getElementById("alert-center-backdrop");
+  if (modal && modal.classList.contains("open")) {
+    renderAlertCenterList();
+  }
+}
+
+function renderAlertCenterList() {
+  const box = document.getElementById("alert-center-list");
+  if (!box) return;
+  lastAlertList = collectDashboardAlerts();
+  if (lastAlertList.length === 0) {
+    box.innerHTML = '<div class="muted" style="padding:18px;text-align:center">🎉 現在、要対応のアラートはありません（すべて正常稼働中）</div>';
+    return;
+  }
+  box.innerHTML = lastAlertList.map((a, idx) => {
+    const ack = acknowledgedAlertKeys.has(a.key);
+    return '<div class="alert-item ' + esc(a.level) + '" style="' + (ack ? 'opacity:0.6' : '') + '">' +
+      '<div>' +
+        '<div><strong>' + esc(a.title) + '</strong>' + (ack ? ' <span class="badge">確認済</span>' : '') + '</div>' +
+        '<div class="muted" style="margin-top:3px">' + esc(a.detail) + '</div>' +
+      '</div>' +
+      '<button type="button" style="white-space:nowrap" onclick="runAlertCenterAction(' + idx + ')">' + esc(a.actionLabel) + '</button>' +
+    '</div>';
+  }).join("");
+}
+
+function runAlertCenterAction(index) {
+  const item = lastAlertList[index];
+  if (item) {
+    acknowledgedAlertKeys.add(item.key);
+    updateAlertBell();
+    if (typeof item.run === "function") item.run();
+  }
+}
+
+function acknowledgeAllAlerts() {
+  for (const a of lastAlertList) acknowledgedAlertKeys.add(a.key);
+  updateAlertBell();
+  renderAlertCenterList();
+}
+
+function toggleAlertCenter() {
+  const bd = document.getElementById("alert-center-backdrop");
+  if (!bd) return;
+  if (bd.classList.contains("open")) {
+    closeAlertCenter();
+  } else {
+    renderAlertCenterList();
+    bd.classList.add("open");
+  }
+}
+
+function closeAlertCenter() {
+  document.getElementById("alert-center-backdrop")?.classList.remove("open");
+}`;

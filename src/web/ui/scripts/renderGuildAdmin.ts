@@ -1,0 +1,758 @@
+export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() {
+  const rawGa = state.guildadmin;
+  const g = globalGuildFilter
+    ? (() => {
+        const filteredSugs = (rawGa.suggestions || []).filter((x) => isInGlobalGuild(x.guildId));
+        const openC = filteredSugs.filter((s) => s.status === "open").length;
+        const revC = filteredSugs.filter((s) => s.status === "reviewing").length;
+        const accC = filteredSugs.filter((s) => s.status === "accepted").length;
+        const decC = filteredSugs.filter((s) => s.status === "declined").length;
+        const decidedC = accC + decC;
+        return {
+          ...rawGa,
+          guilds: (rawGa.guilds || []).filter((x) => isInGlobalGuild(x.guildId)),
+          activeTempVcs: (rawGa.activeTempVcs || []).filter((x) => isInGlobalGuild(x.guildId)),
+          suggestions: filteredSugs,
+          suggestionStats: {
+            total: filteredSugs.length,
+            openCount: openC,
+            reviewingCount: revC,
+            pendingCount: openC + revC,
+            acceptedCount: accC,
+            declinedCount: decC,
+            decidedCount: decidedC,
+            acceptanceRate: decidedC > 0 ? Math.round((accC / decidedC) * 1000) / 10 : null,
+            overallAcceptanceRate: filteredSugs.length > 0 ? Math.round((accC / filteredSugs.length) * 1000) / 10 : 0,
+            totalUpvotes: filteredSugs.reduce((s, x) => s + (x.upvotes || 0), 0),
+            totalDownvotes: filteredSugs.reduce((s, x) => s + (x.downvotes || 0), 0),
+            topRated: filteredSugs.slice().sort((a, b) => (b.score || 0) - (a.score || 0)).slice(0, 5),
+          },
+          quotes: (rawGa.quotes || []).filter((x) => isInGlobalGuild(x.scopeId)),
+          events: (rawGa.events || []).filter((x) => isInGlobalGuild(x.guildId)),
+          birthdays: (rawGa.birthdays || []).filter((x) => isInGlobalGuild(x.guildId)),
+          birthdayConfigs: (rawGa.birthdayConfigs || []).filter((x) => isInGlobalGuild(x.guildId)),
+          recapConfigs: (rawGa.recapConfigs || []).filter((x) => isInGlobalGuild(x.guildId)),
+          trainAlerts: (rawGa.trainAlerts || []).filter((x) => isChannelInGlobalGuild(x.channelId)),
+          countdowns: (rawGa.countdowns || []).filter((x) => isChannelInGlobalGuild(x.channelId)),
+          schedulePolls: (rawGa.schedulePolls || []).filter((x) => isChannelInGlobalGuild(x.channelId)),
+        };
+      })()
+    : rawGa;
+  const countEnabled = (x) =>
+    (x.adminGuard ? 1 : 0) +
+    (x.autoModEnabled ? 1 : 0) +
+    (x.auditLogChannelId ? 1 : 0) +
+    (x.welcomeChannelId ? 1 : 0) +
+    (x.ticketEnabled ? 1 : 0) +
+    (x.tempVcLobbyId ? 1 : 0);
+  const totalSlots = g.guilds.length * 6;
+  const enabledSlots = g.guilds.reduce((s, x) => s + countEnabled(x), 0);
+  const coveragePct = totalSlots > 0 ? Math.round((enabledSlots / totalSlots) * 100) : 0;
+  const visibleGuilds = matrixOnlyIncomplete
+    ? g.guilds.filter((x) => countEnabled(x) < 6)
+    : g.guilds;
+
+  const mxCell = (x, feature, isOn, tip) =>
+    '<td><button class="mx-btn ' + (isOn ? "mx-on" : "mx-off") + '" title="' + esc(tip || "") + '" onclick="toggleGuildMatrix(\\'' + esc(x.guildId) + '\\',\\'' + esc(x.guildName) + '\\',\\'' + feature + '\\',' + (!isOn) + ')">' + (isOn ? "✅ ON" : "⚪ OFF") + '</button></td>';
+
+  const gRows = visibleGuilds.length === 0
+    ? '<tr><td colspan="8" class="muted">' + (matrixOnlyIncomplete ? "未設定のあるサーバーはありません 🎉" : "管理設定のあるサーバーはありません") + '</td></tr>'
+    : visibleGuilds.map((x) => {
+        const cnt = countEnabled(x);
+        return '<tr>' +
+          '<td><strong>' + esc(x.guildName) + '</strong></td>' +
+          '<td><span class="badge ' + (cnt === 6 ? "ok" : cnt >= 3 ? "warn" : "open") + '">' + cnt + '/6</span></td>' +
+          mxCell(x, "guard", x.adminGuard, "管理者ガード (/mod guard)") +
+          mxCell(x, "automod", x.autoModEnabled, "AutoMod (招待リンク・連投対策)") +
+          mxCell(x, "audit", Boolean(x.auditLogChannelId), x.auditLogChannelId ? "ログ先: " + getChannelLabel(x.auditLogChannelId) : "クリックして監査ログを有効化") +
+          mxCell(x, "welcome", Boolean(x.welcomeChannelId), x.welcomeChannelId ? "通知先: " + getChannelLabel(x.welcomeChannelId) : "クリックしてウェルカムを有効化") +
+          mxCell(x, "ticket", x.ticketEnabled, "問い合わせチケット機能") +
+          mxCell(x, "tempvc", Boolean(x.tempVcLobbyId), x.tempVcLobbyId ? "ロビーVC: " + getChannelLabel(x.tempVcLobbyId) : "クリックして TempVC ロビーを設定") +
+        '</tr>';
+      }).join("");
+
+  let pendingMatrixBar = "";
+  if (matrixPendingEnable) {
+    const p = matrixPendingEnable;
+    const featName = p.feature === "audit" ? "監査ログ (Audit)" : p.feature === "welcome" ? "ウェルカム (Welcome)" : "TempVC ロビー";
+    const guildChs = (state.overview?.textChannels || []).filter((c) => c.guildId === p.guildId);
+    const guildVcs = (state.overview?.voiceChannels || []).filter((c) => c.guildId === p.guildId);
+    const chInput =
+      p.feature === "tempvc" && guildVcs.length > 0
+        ? '<select id="matrix-ch-input" style="min-width:220px">' +
+            guildVcs.map((c) => '<option value="' + esc(c.id) + '">🔊 ' + esc(c.name) + '</option>').join("") +
+          '</select>'
+        : p.feature !== "tempvc" && guildChs.length > 0
+          ? '<select id="matrix-ch-input" style="min-width:220px">' +
+              guildChs.map((c) => '<option value="' + esc(c.id) + '">#' + esc(c.name) + '</option>').join("") +
+            '</select>'
+          : '<input id="matrix-ch-input" style="min-width:220px" placeholder="' + (p.feature === "tempvc" ? "ロビーボイスチャンネルID" : "送信先チャンネルID") + '" />';
+    pendingMatrixBar =
+      '<div class="row" style="margin-top:10px;padding:10px;border-radius:8px;background:var(--card2);border:1px solid var(--accent)">' +
+        '<strong>🔧 ' + esc(p.guildName) + ' — ' + featName + ' を有効化:</strong>' +
+        chInput +
+        '<button onclick="confirmMatrixEnable()">✅ 有効化</button>' +
+        '<button onclick="matrixPendingEnable=null;render()">キャンセル</button>' +
+      '</div>';
+  }
+  const sugStatusMeta = {
+    open: { label: "💡 受付中", badge: "ok", color: "#5865f2" },
+    reviewing: { label: "🔎 検討中", badge: "warn", color: "#f59e0b" },
+    accepted: { label: "✅ 採用", badge: "ok", color: "#22c55e" },
+    declined: { label: "❌ 見送り", badge: "open", color: "#ef4444" },
+  };
+  const sugStats = g.suggestionStats || {
+    total: g.suggestions.length,
+    openCount: g.suggestions.filter((s) => s.status === "open").length,
+    reviewingCount: g.suggestions.filter((s) => s.status === "reviewing").length,
+    pendingCount: g.suggestions.filter((s) => s.status === "open" || s.status === "reviewing").length,
+    acceptedCount: g.suggestions.filter((s) => s.status === "accepted").length,
+    declinedCount: g.suggestions.filter((s) => s.status === "declined").length,
+    decidedCount: g.suggestions.filter((s) => s.status === "accepted" || s.status === "declined").length,
+    acceptanceRate: null,
+    overallAcceptanceRate: 0,
+    totalUpvotes: g.suggestions.reduce((sum, s) => sum + (s.upvotes || 0), 0),
+    totalDownvotes: g.suggestions.reduce((sum, s) => sum + (s.downvotes || 0), 0),
+    topRated: [],
+  };
+  const sugAccRatePct = sugStats.acceptanceRate != null ? sugStats.acceptanceRate : 0;
+  const sugDistSegments = [
+    { key: "open", label: "💡 受付中", count: sugStats.openCount, color: "#5865f2" },
+    { key: "reviewing", label: "🔎 検討中", count: sugStats.reviewingCount, color: "#f59e0b" },
+    { key: "accepted", label: "✅ 採用", count: sugStats.acceptedCount, color: "#22c55e" },
+    { key: "declined", label: "❌ 見送り", count: sugStats.declinedCount, color: "#ef4444" },
+  ];
+  const sugDistBarHtml = sugStats.total === 0
+    ? ""
+    : '<div style="margin:12px 0">' +
+        '<div style="display:flex;height:12px;border-radius:999px;overflow:hidden;background:var(--bg);border:1px solid var(--border)">' +
+          sugDistSegments.map((seg) => {
+            const pct = sugStats.total > 0 ? Math.round((seg.count / sugStats.total) * 1000) / 10 : 0;
+            return seg.count > 0
+              ? '<div title="' + esc(seg.label) + ': ' + seg.count + '件 (' + pct + '%)" style="width:' + pct + '%;background:' + seg.color + '"></div>'
+              : "";
+          }).join("") +
+        '</div>' +
+        '<div class="row" style="margin-top:6px;gap:12px;font-size:0.8rem">' +
+          sugDistSegments.map((seg) => {
+            const pct = sugStats.total > 0 ? Math.round((seg.count / sugStats.total) * 1000) / 10 : 0;
+            return '<span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:' + seg.color + ';margin-right:4px"></span>' + esc(seg.label) + ': <strong>' + seg.count + '</strong> (' + pct + '%)</span>';
+          }).join("") +
+        '</div>' +
+      '</div>';
+  const sugTopMaxScore = Math.max(1, ...(sugStats.topRated || []).map((t) => Math.max(0, t.score)));
+  const sugTopHtml = !sugStats.topRated || sugStats.topRated.length === 0
+    ? '<div class="muted" style="font-size:0.85rem;margin-bottom:12px">高評価ランキングの対象投稿はまだありません</div>'
+    : '<div style="margin:12px 0 14px;padding:12px;border:1px solid var(--border);border-radius:8px;background:var(--bg)">' +
+        '<div style="font-weight:700;margin-bottom:8px;font-size:0.92rem">🏆 高評価 Top 5</div>' +
+        '<div style="display:flex;flex-direction:column;gap:8px">' +
+          sugStats.topRated.map((t, idx) => {
+            const meta = sugStatusMeta[t.status] || { label: t.status, badge: "ok", color: "#5865f2" };
+            const barPct = t.score > 0 ? Math.max(8, Math.min(100, Math.round((t.score / sugTopMaxScore) * 100))) : 0;
+            const scoreLabel = (t.score > 0 ? "+" : "") + t.score;
+            return '<div style="display:grid;grid-template-columns:36px 1fr 140px;gap:10px;align-items:center">' +
+              '<div style="font-weight:700;text-align:center;font-size:0.95rem">' + (idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : "#" + (idx + 1)) + '</div>' +
+              '<div style="min-width:0">' +
+                '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
+                  '<span class="muted" style="font-size:0.78rem">#' + t.number + ' (' + esc(t.guildName) + ')</span>' +
+                  '<span class="badge ' + meta.badge + '" style="font-size:0.72rem">' + esc(meta.label) + '</span>' +
+                '</div>' +
+                '<div style="font-size:0.86rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="' + esc(t.content) + '">' + esc(t.content) + '</div>' +
+              '</div>' +
+              '<div>' +
+                '<div style="display:flex;justify-content:space-between;font-size:0.78rem;margin-bottom:3px">' +
+                  '<span>👍' + t.upvotes + ' 👎' + t.downvotes + '</span>' +
+                  '<strong>' + scoreLabel + '</strong>' +
+                '</div>' +
+                '<div class="bar-bg"><div class="bar-fill" style="width:' + barPct + '%;background:' + (t.score > 0 ? "var(--accent)" : "#ef4444") + '"></div></div>' +
+              '</div>' +
+            '</div>';
+          }).join("") +
+        '</div>' +
+      '</div>';
+  const sugSummaryHtml =
+    '<div class="grid" style="margin-bottom:8px">' +
+      '<div class="card" style="margin:0;padding:12px"><div class="kpi-label">総投稿数</div><div class="kpi">' + sugStats.total + '</div><div class="muted" style="font-size:0.78rem">👍 ' + sugStats.totalUpvotes + ' / 👎 ' + sugStats.totalDownvotes + '</div></div>' +
+      '<div class="card" style="margin:0;padding:12px"><div class="kpi-label">対応待ち</div><div class="kpi" style="color:' + (sugStats.pendingCount > 0 ? "#f59e0b" : "inherit") + '">' + sugStats.pendingCount + '</div><div class="muted" style="font-size:0.78rem">受付中 ' + sugStats.openCount + ' / 検討中 ' + sugStats.reviewingCount + '</div></div>' +
+      '<div class="card" style="margin:0;padding:12px"><div class="kpi-label">採用率（判定済み）</div><div class="kpi" style="color:#22c55e">' + (sugStats.acceptanceRate != null ? sugStats.acceptanceRate + "%" : "-") + '</div><div class="bar-bg" style="margin-top:4px"><div class="bar-fill" style="width:' + sugAccRatePct + '%;background:#22c55e"></div></div><div class="muted" style="font-size:0.76rem;margin-top:3px">判定済み ' + sugStats.decidedCount + '件中 ' + sugStats.acceptedCount + '件採用</div></div>' +
+      '<div class="card" style="margin:0;padding:12px"><div class="kpi-label">採用 / 見送り</div><div class="kpi" style="font-size:1.35rem">✅ ' + sugStats.acceptedCount + ' / ❌ ' + sugStats.declinedCount + '</div><div class="muted" style="font-size:0.78rem">全体採用率 ' + sugStats.overallAcceptanceRate + '%</div></div>' +
+    '</div>' +
+    sugDistBarHtml +
+    sugTopHtml;
+  const filteredSuggestions = g.suggestions
+    .filter((s) => {
+      if (sugStatusFilter === "pending") return s.status === "open" || s.status === "reviewing";
+      if (sugStatusFilter !== "all") return s.status === sugStatusFilter;
+      return true;
+    })
+    .slice()
+    .sort((a, b) => {
+      if (sugSortOrder === "score") {
+        const sa = (a.upvotes || 0) - (a.downvotes || 0);
+        const sb = (b.upvotes || 0) - (b.downvotes || 0);
+        if (sb !== sa) return sb - sa;
+        if ((b.upvotes || 0) !== (a.upvotes || 0)) return (b.upvotes || 0) - (a.upvotes || 0);
+      }
+      return b.createdAt - a.createdAt;
+    });
+  const sugFilterBarHtml =
+    '<div class="row" style="margin-bottom:8px;justify-content:space-between;align-items:center">' +
+      '<div class="row" style="gap:6px">' +
+        [
+          { key: "all", label: "すべて (" + sugStats.total + ")" },
+          { key: "pending", label: "⏳ 対応待ち (" + sugStats.pendingCount + ")" },
+          { key: "open", label: "💡 受付中 (" + sugStats.openCount + ")" },
+          { key: "reviewing", label: "🔎 検討中 (" + sugStats.reviewingCount + ")" },
+          { key: "accepted", label: "✅ 採用 (" + sugStats.acceptedCount + ")" },
+          { key: "declined", label: "❌ 見送り (" + sugStats.declinedCount + ")" },
+        ].map((f) => '<button type="button" class="' + (sugStatusFilter === f.key ? "active" : "") + '" onclick="sugStatusFilter=\\'' + f.key + '\\';render()">' + esc(f.label) + '</button>').join("") +
+      '</div>' +
+      '<select onchange="sugSortOrder=this.value;render()">' +
+        '<option value="newest"' + (sugSortOrder === "newest" ? " selected" : "") + '>並び替え: 新着順</option>' +
+        '<option value="score"' + (sugSortOrder === "score" ? " selected" : "") + '>並び替え: 高評価順</option>' +
+      '</select>' +
+    '</div>';
+  const sugRows = filteredSuggestions.length === 0
+    ? '<tr><td colspan="4" class="muted">' + (g.suggestions.length === 0 ? "意見箱の投稿はありません" : "該当するステータスの投稿はありません") + '</td></tr>'
+    : filteredSuggestions.slice(0, 30).map((s) => {
+        const meta = sugStatusMeta[s.status] || { label: s.status, badge: "ok" };
+        const score = (s.upvotes || 0) - (s.downvotes || 0);
+        return '<tr>' +
+          '<td style="white-space:nowrap">#' + s.number + '<div class="muted">' + esc(s.guildName) + '</div></td>' +
+          '<td>' + esc(s.content) +
+            '<div class="muted">' + esc(s.authorName) + ' / 👍' + s.upvotes + ' 👎' + s.downvotes + ' (スコア ' + (score > 0 ? "+" : "") + score + ')</div>' +
+            (s.reviewNote ? '<div style="margin-top:4px;font-size:0.8rem">💬 <strong>管理コメント:</strong> ' + esc(s.reviewNote) + '</div>' : '') +
+          '</td>' +
+          '<td><span class="badge ' + meta.badge + '">' + esc(meta.label) + '</span></td>' +
+          '<td>' +
+            '<div class="row" style="margin-bottom:6px">' +
+              '<select id="sug-st-' + esc(s.id) + '">' +
+                '<option value="open"' + (s.status === "open" ? " selected" : "") + '>💡 受付中</option>' +
+                '<option value="reviewing"' + (s.status === "reviewing" ? " selected" : "") + '>🔎 検討中</option>' +
+                '<option value="accepted"' + (s.status === "accepted" ? " selected" : "") + '>✅ 採用</option>' +
+                '<option value="declined"' + (s.status === "declined" ? " selected" : "") + '>❌ 見送り</option>' +
+              '</select>' +
+              '<label style="font-size:0.78rem"><input id="sug-notify-' + esc(s.id) + '" type="checkbox" checked /> Discord通知</label>' +
+              '<button onclick="submitSuggestionReview(\\'' + esc(s.id) + '\\')">💾 反映</button>' +
+            '</div>' +
+            '<input id="sug-note-' + esc(s.id) + '" value="' + esc(s.reviewNote || "") + '" placeholder="採用・見送り理由や返信コメント（任意）" style="width:100%;min-width:220px" />' +
+          '</td>' +
+        '</tr>';
+      }).join("");
+  const qRows = g.quotes.length === 0
+    ? '<tr><td colspan="4" class="muted">名言クリップはありません</td></tr>'
+    : g.quotes.slice(0, 30).map((q) => '<tr><td>' + esc(q.authorName) + '<div class="muted">' + esc(q.guildName) + '</div></td><td>' + esc(q.content) + '</td><td>⭐' + q.stars + '</td><td><button class="danger" onclick="removeQuote(\\'' + esc(q.scopeId) + '\\',\\'' + esc(q.id) + '\\')">削除</button></td></tr>').join("");
+  const evRows = g.events.length === 0
+    ? '<tr><td colspan="5" class="muted">登録イベントなし</td></tr>'
+    : g.events.map((e) => {
+        const mainRow =
+          '<tr>' +
+            '<td><strong>' + esc(e.title) + '</strong>' + (e.description ? '<div class="muted">' + esc(e.description.slice(0, 80)) + '</div>' : '') + '</td>' +
+            '<td>' + esc(e.guildName) + '<div class="muted">' + esc(getChannelLabel(e.channelId)) + '</div></td>' +
+            '<td style="white-space:nowrap">' + new Date(e.startsAt).toLocaleString() + '</td>' +
+            '<td>🟢 ' + e.goingCount + (e.capacity ? '/' + e.capacity : '') + ' / 🟡 ' + (e.maybeCount || 0) + ' / 🔴 ' + (e.declinedCount || 0) + ' ' + (e.closed ? '<span class="badge open">締切</span>' : '<span class="badge ok">募集中</span>') + '</td>' +
+            '<td><div class="row">' +
+              '<button type="button" class="' + (expandedEventId === e.id ? 'active' : '') + '" onclick="expandedEventId=expandedEventId===\\'' + esc(e.id) + '\\'?\\'\\':\\'' + esc(e.id) + '\\';render()">👥 詳細・告知</button>' +
+              '<button onclick="toggleEventClosed(\\'' + esc(e.id) + '\\',' + (!e.closed) + ')">' + (e.closed ? "🔓 再開" : "🔒 締切") + '</button>' +
+              '<button class="danger" onclick="removeEventDirect(\\'' + esc(e.id) + '\\')">削除</button>' +
+            '</div></td>' +
+          '</tr>';
+        if (expandedEventId !== e.id) return mainRow;
+        const r = e.rsvps || { joined: [], maybe: [], declined: [] };
+        const fmtList = (arr) => arr.length === 0 ? '<span class="muted">なし</span>' : arr.map((u) => '<span class="badge">' + esc(u.name) + '</span>').join(" ");
+        const detailRow =
+          '<tr style="background:var(--card2)"><td colspan="5">' +
+            '<div class="grid" style="margin-bottom:8px">' +
+              '<div class="card" style="margin-bottom:0"><strong>🟢 参加 (' + r.joined.length + '人)</strong><div class="row" style="margin-top:6px">' + fmtList(r.joined) + '</div></div>' +
+              '<div class="card" style="margin-bottom:0"><strong>🟡 保留 (' + r.maybe.length + '人)</strong><div class="row" style="margin-top:6px">' + fmtList(r.maybe) + '</div></div>' +
+              '<div class="card" style="margin-bottom:0"><strong>🔴 不参加 (' + r.declined.length + '人)</strong><div class="row" style="margin-top:6px">' + fmtList(r.declined) + '</div></div>' +
+            '</div>' +
+            '<div class="row">' +
+              '<input id="ev-rem-msg" style="flex:1;min-width:220px" placeholder="告知・連絡メッセージ (空欄=標準リマインド文)" />' +
+              '<label><input id="ev-rem-join" type="checkbox" checked /> 参加者をメンション</label>' +
+              '<label><input id="ev-rem-maybe" type="checkbox" /> 保留者もメンション</label>' +
+              '<button type="button" onclick="sendEventRemindDirect(\\'' + esc(e.id) + '\\')">📣 告知を送信</button>' +
+            '</div>' +
+          '</td></tr>';
+        return mainRow + detailRow;
+      }).join("");
+  const bdCalRaw = g.birthdayCalendar || {
+    currentMonth: new Date().getMonth() + 1,
+    currentDay: new Date().getDate(),
+    nextMonth: ((new Date().getMonth() + 1) % 12) + 1,
+    totalCount: g.birthdays.length,
+    thisMonthCount: 0,
+    nextMonthCount: 0,
+    months: Array.from({ length: 12 }, (_, i) => ({
+      month: i + 1,
+      isCurrentMonth: i + 1 === new Date().getMonth() + 1,
+      isNextMonth: i + 1 === ((new Date().getMonth() + 1) % 12) + 1,
+      count: 0,
+      entries: [],
+    })),
+    upcoming: [],
+  };
+  const bdCalMonths = (bdCalRaw.months || []).map((m) => {
+    const entries = (m.entries || []).filter(
+      (e) => bdCalendarGuildFilter === "all" || e.guildId === bdCalendarGuildFilter,
+    );
+    return { ...m, entries, count: entries.length };
+  });
+  const bdCalThisMonth = bdCalMonths.find((m) => m.isCurrentMonth)?.count || 0;
+  const bdCalNextMonth = bdCalMonths.find((m) => m.isNextMonth)?.count || 0;
+  const bdCalTotal = bdCalMonths.reduce((sum, m) => sum + m.count, 0);
+  const bdCalUpcoming = (bdCalRaw.upcoming || [])
+    .filter((e) => bdCalendarGuildFilter === "all" || e.guildId === bdCalendarGuildFilter)
+    .slice(0, 5);
+  const bdCalGuildOpts = '<option value="all"' + (bdCalendarGuildFilter === "all" ? " selected" : "") + '>全サーバー</option>' +
+    g.guilds.map((x) => '<option value="' + esc(x.guildId) + '"' + (bdCalendarGuildFilter === x.guildId ? " selected" : "") + '>' + esc(x.guildName) + '</option>').join("");
+  const bdCalUpcomingHtml = bdCalUpcoming.length === 0
+    ? '<span class="muted">予定なし</span>'
+    : bdCalUpcoming.map((e) =>
+        '<span class="badge ' + (e.isToday ? "open" : "ok") + '" title="' + esc(e.guildName) + (e.note ? " / " + esc(e.note) : "") + '">' +
+          (e.isToday ? "🎂 今日! " : e.month + "/" + e.day + " (あと" + e.daysUntil + "日) ") +
+          esc(e.userName) +
+        '</span>'
+      ).join(" ");
+  const bdCalCardsHtml = bdCalMonths.map((m) => {
+    const borderColor = m.isCurrentMonth
+      ? "var(--accent)"
+      : m.isNextMonth
+        ? "#f59e0b"
+        : "var(--border)";
+    const headerBadge = m.isCurrentMonth
+      ? '<span class="badge ok" style="font-size:0.7rem">今月</span>'
+      : m.isNextMonth
+        ? '<span class="badge warn" style="font-size:0.7rem">来月</span>'
+        : "";
+    const bodyHtml = m.entries.length === 0
+      ? '<div class="muted" style="font-size:0.78rem;padding:6px 0">予定なし</div>'
+      : '<div style="display:flex;flex-direction:column;gap:4px;margin-top:6px">' +
+          m.entries.map((e) =>
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:0.82rem;padding:3px 6px;border-radius:6px;background:' + (e.isToday ? "rgba(88,101,242,0.18)" : "var(--card)") + '" title="' + esc(e.guildName) + (e.note ? " / 📝 " + esc(e.note) : "") + '">' +
+              '<span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
+                '<strong>' + e.day + '日</strong> ' + esc(e.userName) +
+                (e.repeat === "once" ? ' <span title="1回きり">1️⃣</span>' : '') +
+              '</span>' +
+              (e.isToday
+                ? '<span class="badge open" style="font-size:0.68rem;flex-shrink:0">🎂 今日</span>'
+                : '<span class="muted" style="font-size:0.72rem;flex-shrink:0">' + esc(e.guildName.slice(0, 8)) + '</span>') +
+            '</div>'
+          ).join("") +
+        '</div>';
+    return '<div style="background:var(--bg);border:' + (m.isCurrentMonth || m.isNextMonth ? "2px" : "1px") + ' solid ' + borderColor + ';border-radius:10px;padding:10px">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px">' +
+        '<div style="display:flex;align-items:center;gap:6px"><strong>' + m.month + '月</strong>' + headerBadge + '</div>' +
+        '<span class="muted" style="font-size:0.78rem">' + m.count + '件</span>' +
+      '</div>' +
+      bodyHtml +
+    '</div>';
+  }).join("");
+  const bdCalendarSectionHtml =
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:10px">' +
+        '<h2 style="margin:0">🗓️ 誕生日 12ヶ月カレンダー (' + bdCalTotal + '件)</h2>' +
+        '<select onchange="bdCalendarGuildFilter=this.value;render()">' + bdCalGuildOpts + '</select>' +
+      '</div>' +
+      '<div class="grid" style="margin-bottom:10px">' +
+        '<div class="card" style="margin:0;padding:10px"><div class="kpi-label">🎉 今月 (' + bdCalRaw.currentMonth + '月)</div><div class="kpi" style="color:var(--accent)">' + bdCalThisMonth + '件</div></div>' +
+        '<div class="card" style="margin:0;padding:10px"><div class="kpi-label">📅 来月 (' + bdCalRaw.nextMonth + '月)</div><div class="kpi" style="color:#f59e0b">' + bdCalNextMonth + '件</div></div>' +
+        '<div class="card" style="margin:0;padding:10px;grid-column:span 2"><div class="kpi-label">🔜 直近のお祝い予定</div><div class="row" style="margin-top:6px;gap:6px;flex-wrap:wrap">' + bdCalUpcomingHtml + '</div></div>' +
+      '</div>' +
+      '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px">' + bdCalCardsHtml + '</div>' +
+    '</div>';
+  const bdRows = g.birthdays.length === 0
+    ? '<tr><td colspan="6" class="muted">登録なし</td></tr>'
+    : g.birthdays.map((b) => '<tr>' +
+        '<td>' + esc(b.userName) + ' <span class="muted">(' + esc(b.userId) + ')</span></td>' +
+        '<td>' + b.month + '月' + b.day + '日</td>' +
+        '<td><button type="button" style="padding:2px 8px;font-size:0.76rem" title="クリックで毎年 ↔ 1回きりを切替" onclick="toggleBirthdayRepeatDirect(\\'' + esc(b.guildId) + '\\',\\'' + esc(b.userId) + '\\',\\'' + esc(b.repeat || "yearly") + '\\')">' + (b.repeat === "once" ? '1️⃣ 1回きり' : '🔁 毎年') + '</button></td>' +
+        '<td class="muted">' + (b.note ? esc(b.note) : '-') + '</td>' +
+        '<td class="muted">' + esc(b.guildName) + '</td>' +
+        '<td><div class="row">' +
+          '<button type="button" onclick="editBirthdayNoteDirect(\\'' + esc(b.guildId) + '\\',\\'' + esc(b.userId) + '\\',\\'' + esc(b.note || "") + '\\')">✏️ メモ</button>' +
+          '<button class="danger" onclick="removeBirthdayDirect(\\'' + esc(b.guildId) + '\\',\\'' + esc(b.userId) + '\\')">削除</button>' +
+        '</div></td>' +
+      '</tr>').join("");
+  const bdCfgList = g.birthdayConfigs || [];
+  const bdCfgSummary = bdCfgList.length === 0
+    ? '<span class="muted">自動お祝い設定: なし（下のフォームから設定可能）</span>'
+    : bdCfgList.map((c) => '<span class="badge ok">' + esc(c.guildName) + ': ' + esc(getChannelLabel(c.channelId)) + ' / 毎日 ' + c.hour + ':00' + (c.mentionRoleId ? ' / ' + esc(getRoleLabel(c.mentionRoleId)) : '') + '</span>').join(" ");
+  const recapList = g.recapConfigs || [];
+  const recapSummary = recapList.length === 0
+    ? '<span class="muted">設定済みサーバーなし</span>'
+    : recapList.map((c) => '<span class="badge ok">' + esc(c.guildName) + ': ' + esc(getChannelLabel(c.channelId)) + ' / 毎月1日 ' + c.hour + ':00</span>').join(" ");
+  const recapPreviewHtml = !recapPreview
+    ? ""
+    : (() => {
+        const d = recapPreview.data || {
+          totalRequests: 0,
+          topFeatures: [],
+          topUsers: [],
+          monthlyQuoteCount: 0,
+          topQuotes: [],
+          quotesAreAllTimeFallback: false,
+        };
+        const medals = ["🥇", "🥈", "🥉", "4️⃣", "5️⃣"];
+        const featList = d.topFeatures.length === 0
+          ? '<div class="muted">利用記録なし</div>'
+          : d.topFeatures.map((f, i) => '<div>' + (medals[i] || "•") + ' <strong>' + esc(f.name) + '</strong> — ' + f.requests + '回</div>').join("");
+        const userList = d.topUsers.length === 0
+          ? '<div class="muted">記録なし</div>'
+          : d.topUsers.map((u, i) => '<div>' + (medals[i] || "•") + ' <strong>' + esc(u.name) + '</strong> — ' + u.requests + '回</div>').join("");
+        const quoteList = d.topQuotes.length === 0
+          ? '<div class="muted">名言クリップなし</div>'
+          : d.topQuotes.map((q) => '<div>⭐<strong>' + q.stars + '</strong> 「' + esc(String(q.content || "").slice(0, 70)) + '」 — <em>' + esc(q.authorName) + '</em></div>').join("");
+        const editorialPreview = recapCustomEditorial.trim() || recapPreview.defaultEditorial || "";
+        return '<div class="embed-preview" style="border-left-color:#f59e0b;margin-top:8px">' +
+          '<div class="embed-preview-title">📰 ' + esc(recapPreview.guildName) + ' 月間ハイライト新聞（' + esc(recapPreview.monthLabel) + '）</div>' +
+          '<div class="embed-preview-desc" style="white-space:pre-wrap;margin-bottom:8px">' + esc(editorialPreview) + '</div>' +
+          '<div class="grid-2" style="gap:8px;font-size:0.82rem;margin-bottom:8px">' +
+            '<div><strong>🎮 人気コマンド・ゲーム Top 5</strong>' + featList + '</div>' +
+            '<div><strong>🌟 アクティブメンバー Top 5</strong>' + userList + '</div>' +
+          '</div>' +
+          '<div style="font-size:0.82rem;margin-bottom:6px"><strong>' + (d.quotesAreAllTimeFallback ? "⭐ 殿堂入り名言（通算）" : "⭐ 今月のベスト名言") + '</strong>' + quoteList + '</div>' +
+          '<div class="embed-preview-footer">総利用回数: ' + d.totalRequests + '回 ｜ 今月の名言クリップ: ' + d.monthlyQuoteCount + '件</div>' +
+        '</div>';
+      })();
+  const activeTempVcs = g.activeTempVcs || [];
+  const tempVcEmptyCount = activeTempVcs.filter((v) => v.isEmpty || !v.exists).length;
+  const tempVcHumanTotal = activeTempVcs.reduce((sum, v) => sum + (v.humanCount || 0), 0);
+  const formatTempVcAge = (ts) => {
+    if (!ts) return "-";
+    const mins = Math.max(0, Math.floor((Date.now() - ts) / 60000));
+    if (mins < 60) return mins + "分前";
+    const hrs = Math.floor(mins / 60);
+    return hrs + "時間" + (mins % 60) + "分前";
+  };
+  const tempVcRows = activeTempVcs.length === 0
+    ? '<tr><td colspan="6" class="muted">現在稼働中の一時 VC はありません</td></tr>'
+    : activeTempVcs.map((v) => {
+        const statusBadge = !v.exists
+          ? '<span class="badge open">消滅済み</span>'
+          : v.isEmpty
+            ? '<span class="badge warn">⚪ 空室</span>'
+            : '<span class="badge ok">🟢 通話中</span>';
+        const capText = v.userLimit ? ' / 上限 ' + v.userLimit : '';
+        const botText = v.botCount > 0 ? ' (+Bot ' + v.botCount + ')' : '';
+        return '<tr>' +
+          '<td><strong>🔊 ' + esc(v.channelName) + '</strong><div class="muted" style="font-size:0.74rem"><code>' + esc(v.channelId) + '</code></div></td>' +
+          '<td class="muted">' + esc(v.guildName) + '</td>' +
+          '<td>' + (v.ownerName ? esc(v.ownerName) : '<span class="muted">不明</span>') + (v.ownerId ? '<div class="muted" style="font-size:0.74rem">' + esc(v.ownerId) + '</div>' : '') + '</td>' +
+          '<td>' + statusBadge + ' <strong>' + v.humanCount + '人</strong>' + capText + botText + '</td>' +
+          '<td class="muted">' + esc(formatTempVcAge(v.createdAt)) + '</td>' +
+          '<td><button type="button" class="danger" onclick="deleteTempVcDirect(\\'' + esc(v.channelId) + '\\',\\'' + esc(v.channelName) + '\\')">🗑️ 削除</button></td>' +
+        '</tr>';
+      }).join("");
+  const activeTempVcCardHtml =
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">' +
+        '<h2 style="margin:0">🔊 稼働中 TempVC 一覧＆クリーンアップ (' + activeTempVcs.length + '件 / 参加 ' + tempVcHumanTotal + '人 / 空室 ' + tempVcEmptyCount + '件)</h2>' +
+        '<button type="button" onclick="cleanupEmptyTempVcsDirect()"' + (activeTempVcs.length === 0 ? ' disabled' : '') + '>🧹 空室・放置を一括クリーンアップ' + (tempVcEmptyCount > 0 ? ' (' + tempVcEmptyCount + '件)' : '') + '</button>' +
+      '</div>' +
+      '<table><thead><tr><th>チャンネル</th><th>サーバー</th><th>作成者</th><th>状況・人数</th><th>作成経過</th><th>操作</th></tr></thead><tbody>' + tempVcRows + '</tbody></table>' +
+    '</div>';
+  const trainList = g.trainAlerts || [];
+  const trainRows = trainList.length === 0
+    ? '<tr><td colspan="5" class="muted">登録されている電車遅延アラートはありません</td></tr>'
+    : trainList.map((t) => '<tr>' +
+        '<td><strong>' + esc(t.lineName) + '</strong>' + (t.wasDelayed ? ' <span class="badge open">遅延中</span>' : '') + '</td>' +
+        '<td class="muted">' + esc(getChannelLabel(t.channelId)) + '</td>' +
+        '<td><button type="button" style="padding:2px 8px;font-size:0.76rem" title="クリックで終日 ↔ 朝6-10時を切替" onclick="toggleTrainCommuteDirect(\\'' + esc(t.id) + '\\',' + Boolean(t.commuteOnly) + ')">' + (t.commuteOnly ? '🌅 朝6〜10時' : '🌐 終日') + '</button></td>' +
+        '<td class="muted">' + (t.mentionRoleId ? esc(getRoleLabel(t.mentionRoleId)) : '-') + '</td>' +
+        '<td><button type="button" class="danger" onclick="removeTrainAlertDirect(\\'' + esc(t.id) + '\\')">削除</button></td>' +
+      '</tr>').join("");
+  const cdRows = g.countdowns.length === 0
+    ? '<tr><td colspan="5" class="muted">登録なし</td></tr>'
+    : g.countdowns.map((c) => '<tr><td>' + esc(c.title) + '</td><td>' + esc(c.targetDate) + '</td><td class="muted">' + esc(c.notifyMode === "daily" ? "毎日" : "節目のみ") + ' (' + (c.hour ?? 8) + '時)</td><td class="muted">' + esc(getChannelLabel(c.channelId)) + '</td><td><button class="danger" onclick="removeCountdownDirect(\\'' + esc(c.id) + '\\')">削除</button></td></tr>').join("");
+  const allPolls = g.schedulePolls || [];
+  const openPollCount = allPolls.filter((p) => !p.closed).length;
+  const shownPolls = schedulePollOnlyOpen ? allPolls.filter((p) => !p.closed) : allPolls;
+  const pollCardsHtml = shownPolls.length === 0
+    ? '<div class="muted">' + (allPolls.length === 0 ? '登録されている日程調整投票はありません（Discord で /schedule を実行すると表示されます）' : '進行中の日程調整投票はありません') + '</div>'
+    : shownPolls.map((p) => {
+        const bestText = p.bestCandidates && p.bestCandidates.length > 0
+          ? '<span class="badge ok">🏆 最多候補: ' + esc(p.bestCandidates.join(" / ")) + '</span>'
+          : '<span class="badge">回答待ち</span>';
+        const candRows = (p.candidates || []).map((c) => {
+          const mark = c.isAllOk ? ' 🌟全員OK' : (c.isBest ? ' 🏆最多' : '');
+          const okHint = c.okUsers.length > 0 ? ' <span class="muted">(' + esc(c.okUsers.join(", ")) + ')</span>' : '';
+          const maybeHint = c.maybeUsers.length > 0 ? ' <span class="muted">(' + esc(c.maybeUsers.join(", ")) + ')</span>' : '';
+          const ngHint = c.ngUsers.length > 0 ? ' <span class="muted">(' + esc(c.ngUsers.join(", ")) + ')</span>' : '';
+          return '<tr' + (c.isBest ? ' style="background:rgba(63,185,80,0.08)"' : '') + '>' +
+            '<td><strong>' + esc(c.label) + '</strong>' + mark + '</td>' +
+            '<td>🟢 ' + c.okCount + okHint + '</td>' +
+            '<td>🟡 ' + c.maybeCount + maybeHint + '</td>' +
+            '<td>🔴 ' + c.ngCount + ngHint + '</td>' +
+            '<td class="muted">' + c.score + '</td>' +
+          '</tr>';
+        }).join("");
+        return '<div style="background:var(--card2);border:1px solid var(--border);border-radius:8px;padding:10px;margin-bottom:10px">' +
+          '<div class="row" style="justify-content:space-between;margin-bottom:6px">' +
+            '<div class="row">' +
+              '<span class="badge ' + (p.closed ? 'open' : 'ok') + '">' + (p.closed ? '🔒 締切' : '🟢 受付中') + '</span>' +
+              '<strong>' + esc(p.title) + '</strong>' +
+              bestText +
+            '</div>' +
+            '<div class="row">' +
+              '<span class="muted">回答: ' + p.respondentCount + '人 / ' + esc(getChannelLabel(p.channelId)) + '</span>' +
+              '<button type="button" onclick="toggleSchedulePollCloseDirect(\\'' + esc(p.id) + '\\')">' + (p.closed ? '再開' : '締切') + '</button>' +
+              '<button type="button" class="danger" onclick="removeSchedulePollDirect(\\'' + esc(p.id) + '\\')">削除</button>' +
+            '</div>' +
+          '</div>' +
+          (p.note ? '<div class="muted" style="margin-bottom:6px;font-size:0.82rem">📝 ' + esc(p.note) + '</div>' : '') +
+          '<table><thead><tr><th>候補日</th><th>○ 参加可</th><th>△ 調整可</th><th>× 不可</th><th>スコア</th></tr></thead><tbody>' + candRows + '</tbody></table>' +
+        '</div>';
+      }).join("");
+
+  const guildOpts = g.guilds.map((x) => '<option value="' + esc(x.guildId) + '">' + esc(x.guildName) + '</option>').join("");
+  const rpChPicker = buildChannelPicker("rp-ch", "投稿先チャンネル", rolePanelDraft.channelId).replace(
+    'id="rp-ch"',
+    'id="rp-ch" onchange="onRolePanelChannelChange(this.value)"',
+  );
+  const rpGuildId = (state.overview?.textChannels || []).find((c) => c.id === rolePanelDraft.channelId)?.guildId || "";
+  const rpRoles = (state.overview?.roles || []).filter((r) => !rpGuildId || r.guildId === rpGuildId);
+  const rpRolePicker =
+    rpRoles.length > 0
+      ? '<select id="rp-role-select" style="min-width:200px"><option value="">ロールを選択...</option>' +
+          rpRoles.map((r) => '<option value="' + esc(r.id) + '">' + (rpGuildId ? "" : esc(r.guildName) + " / ") + '@' + esc(r.name) + '</option>').join("") +
+        '</select>'
+      : '<input id="rp-role-select" placeholder="ロールID" style="min-width:170px" />';
+  const rpItemChips = rolePanelDraft.items.length === 0
+    ? '<span class="muted">ロールを 1〜5 個追加してください</span>'
+    : rolePanelDraft.items.map((x) =>
+        '<span class="row" style="gap:4px;background:var(--card2);border:1px solid var(--border);border-radius:6px;padding:3px 8px">' +
+          '<span>🎭 ' + esc(x.label) + ' <span class="muted">(@' + esc(x.name) + ')</span></span>' +
+          '<button type="button" class="danger" style="padding:1px 6px;font-size:0.72rem" onclick="removeRolePanelItem(\\'' + esc(x.id) + '\\')">×</button>' +
+        '</span>'
+      ).join("");
+  const rpPreviewButtons = rolePanelDraft.items.map((x) =>
+    '<span style="display:inline-block;padding:4px 10px;border-radius:5px;background:#4e5058;color:#fff;font-size:0.78rem;font-weight:600">' + esc(x.label) + '</span>'
+  ).join(" ");
+  const voiceList = state.overview?.voiceChannels || [];
+  const tvcLobbyPicker =
+    voiceList.length > 0
+      ? '<select id="tvc-lobby" style="min-width:210px"><option value="">ロビーVCを選択...</option>' +
+          voiceList.map((v) => '<option value="' + esc(v.id) + '">' + esc(v.guildName) + ' / 🔊 ' + esc(v.name) + '</option>').join("") +
+        '</select>'
+      : '<input id="tvc-lobby" placeholder="ロビーボイスチャンネルID" style="min-width:190px" />';
+  const rpPreviewHtml =
+    '<div class="embed-preview" style="border-left-color:#5865f2">' +
+      '<div class="embed-preview-title">🎭 ' + esc(rolePanelDraft.title || "ロールパネルタイトル") + '</div>' +
+      '<div class="embed-preview-desc">' + esc(rolePanelDraft.description || "下のボタンを押すとロールを付け外しできます（もう一度押すと解除）。") + '</div>' +
+      (rolePanelDraft.items.length > 0
+        ? '<div style="margin-top:8px;font-size:0.82rem"><strong>対象ロール</strong><br/>' + rolePanelDraft.items.map((x) => '• @' + esc(x.name)).join('<br/>') + '</div>' +
+          '<div class="row" style="margin-top:8px">' + rpPreviewButtons + '</div>'
+        : '') +
+    '</div>';
+  const vpChPicker = buildChannelPicker("vp-ch", "投稿先チャンネル", verifyPanelDraft.channelId).replace(
+    'id="vp-ch"',
+    'id="vp-ch" onchange="onVerifyPanelChannelChange(this.value)"',
+  );
+  const vpGuildId = (state.overview?.textChannels || []).find((c) => c.id === verifyPanelDraft.channelId)?.guildId || "";
+  const vpRoles = (state.overview?.roles || []).filter((r) => !vpGuildId || r.guildId === vpGuildId);
+  const vpRolePicker =
+    vpRoles.length > 0
+      ? '<select id="vp-role" style="min-width:200px" onchange="verifyPanelDraft.roleId=this.value;render()"><option value="">認証ロールを選択...</option>' +
+          vpRoles.map((r) => '<option value="' + esc(r.id) + '"' + (r.id === verifyPanelDraft.roleId ? " selected" : "") + '>' + (vpGuildId ? "" : esc(r.guildName) + " / ") + '@' + esc(r.name) + '</option>').join("") +
+        '</select>'
+      : '<input id="vp-role" value="' + esc(verifyPanelDraft.roleId) + '" placeholder="認証ロールID" style="min-width:170px" oninput="verifyPanelDraft.roleId=this.value" />';
+  const vpSelectedRoleName = vpRoles.find((r) => r.id === verifyPanelDraft.roleId)?.name || verifyPanelDraft.roleId || "認証ロール未選択";
+  const vpPreviewHtml =
+    '<div class="embed-preview" style="border-left-color:#34a853">' +
+      '<div class="embed-preview-title">⚖️ ' + esc(verifyPanelDraft.title || "ルール同意・メンバー認証") + '</div>' +
+      '<div class="embed-preview-desc" style="white-space:pre-wrap">' + esc(verifyPanelDraft.description || "上記のサーバールールを確認し、同意いただける方は下のボタンを押してください。\\n認証が完了するとサーバー内のチャンネルへアクセスできるようになります。") + '</div>' +
+      '<div style="margin-top:8px;font-size:0.82rem"><strong>✅ 付与される認証ロール</strong><br/>@' + esc(vpSelectedRoleName) + (verifyPanelDraft.challenge ? '（かんたん計算クイズ認証付き）' : '') + '</div>' +
+      '<div class="row" style="margin-top:8px"><span style="display:inline-block;padding:5px 12px;border-radius:5px;background:#248046;color:#fff;font-size:0.78rem;font-weight:600">✅ ルールに同意して参加する</span></div>' +
+    '</div>';
+  return (
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
+        '<h2>🛡️ サーバー別機能 ON/OFF マトリクス（有効 ' + enabledSlots + '/' + totalSlots + '・' + coveragePct + '%）</h2>' +
+        '<div class="row">' +
+          '<button class="' + (matrixOnlyIncomplete ? "active" : "") + '" onclick="matrixOnlyIncomplete=!matrixOnlyIncomplete;render()">⚠️ 未設定ありのみ</button>' +
+          '<button onclick="bulkToggleMatrixFeature(\\'guard\\',true)">全 Guard ON</button>' +
+          '<button onclick="bulkToggleMatrixFeature(\\'automod\\',true)">全 AutoMod ON</button>' +
+        '</div>' +
+      '</div>' +
+      '<table><thead><tr><th>サーバー</th><th>充足</th><th>Guard</th><th>AutoMod</th><th>Audit</th><th>Welcome</th><th>Ticket</th><th>TempVC</th></tr></thead><tbody>' + gRows + '</tbody></table>' +
+      pendingMatrixBar +
+    '</div>' +
+    '<div class="card"><h2>📦 サーバー設定エクスポート／インポート（別サーバーへ複製）</h2>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        '<strong>書き出し:</strong><select id="gexp-guild">' + guildOpts + '</select>' +
+        '<button type="button" onclick="exportGuildConfigDirect()">📥 JSON エクスポート</button>' +
+      '</div>' +
+      '<div class="row">' +
+        '<strong>複製先:</strong><select id="gimp-guild">' + guildOpts + '</select>' +
+        '<span class="muted">記憶メモ移行先 (任意):</span>' + buildChannelPicker("gimp-mem-ch", "元チャンネルそのまま") +
+        '<button type="button" onclick="document.getElementById(\\'gimp-file\\').click()">📤 JSON を選択してインポート</button>' +
+        '<input id="gimp-file" type="file" accept=".json,application/json" style="display:none" onchange="importGuildConfigFile(this)" />' +
+      '</div>' +
+      '<div class="muted" style="margin-top:6px;font-size:0.78rem">対象: 管理者ガード・AutoMod・Welcome・誕生日＆お祝い設定・ランク報酬・チャンネル記憶メモ</div>' +
+    '</div>' +
+    '<div class="grid-2">' +
+      '<div class="card"><h2>🤖 AutoMod 直接編集</h2>' +
+        '<div class="row" style="margin-bottom:8px"><select id="am-guild">' + guildOpts + '</select><label><input id="am-inv" type="checkbox" checked /> 招待URL拒否</label><label><input id="am-spam" type="checkbox" checked /> 連投検知</label><label><input id="am-del" type="checkbox" checked /> 自動削除</label></div>' +
+        '<div class="row"><span class="muted">連投:</span><input id="am-max" type="number" min="3" max="20" value="5" style="width:64px" /><span class="muted">回 /</span><input id="am-win" type="number" min="3" max="60" value="8" style="width:64px" /><span class="muted">秒</span><button onclick="saveAutoModDirect(true)">💾 有効化/保存</button><button class="danger" onclick="saveAutoModDirect(false)">OFF</button></div>' +
+      '</div>' +
+      '<div class="card"><h2>👋 ウェルカム設定 直接編集＆プレビュー</h2>' +
+        '<div class="row" style="margin-bottom:8px"><select id="wel-guild" onchange="loadWelcomeFormForGuild()">' + guildOpts + '</select>' + buildChannelPicker("wel-ch", "通知チャンネル") + '</div>' +
+        '<div class="row" style="margin-bottom:6px"><input id="wel-join" style="flex:1" placeholder="参加メッセージ ({user} {server} {memberCount})" oninput="updateWelcomePreview()" /></div>' +
+        '<div class="row" style="margin-bottom:8px"><input id="wel-leave" style="flex:1" placeholder="退出メッセージ (任意)" oninput="updateWelcomePreview()" /><label><input id="wel-send-leave" type="checkbox" onchange="updateWelcomePreview()" /> 退出通知</label><button onclick="saveWelcomeDirect(true)">💾 保存</button><button type="button" onclick="testWelcomeDirect()">🧪 テスト送信</button><button class="danger" onclick="saveWelcomeDirect(false)">OFF</button></div>' +
+        '<div id="wel-preview-box">' +
+          '<div class="embed-preview" style="border-left-color:#34a853">' +
+            '<div class="embed-preview-title">👋 ようこそ、サンプルユーザー さん！</div>' +
+            '<div class="embed-preview-desc" style="white-space:pre-wrap">ようこそ @サンプルユーザー さん！**' + esc(g.guilds[0]?.guildName || "このサーバー") + '** へ参加ありがとうございます！🎉\\nまずはルールやロール取得チャンネルをチェックしてね（現在 **42 人目** のメンバーです）。</div>' +
+            '<div class="embed-preview-footer">' + esc(g.guilds[0]?.guildName || "このサーバー") + '｜メンバー #42</div>' +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+    '</div>' +
+    '<div class="grid-2">' +
+      '<div class="card"><h2>🎫 チケット (/ticket) 直接編集</h2>' +
+        '<div class="row" style="margin-bottom:8px"><select id="tk-guild" onchange="loadTicketFormForGuild()">' + guildOpts + '</select>' + buildRolePicker("tk-role") + '</div>' +
+        '<div class="row">' + buildChannelPicker("tk-log-ch", "ログチャンネル (任意)") + '<button onclick="saveTicketDirect(true)">💾 保存</button><button class="danger" onclick="saveTicketDirect(false)">OFF</button></div>' +
+      '</div>' +
+      '<div class="card"><h2>🔊 TempVC (/tempvc) 直接編集</h2>' +
+        '<div class="row" style="margin-bottom:8px"><select id="tvc-guild" onchange="loadTempVcFormForGuild()">' + guildOpts + '</select>' + tvcLobbyPicker + '</div>' +
+        '<div class="row"><input id="tvc-tpl" value="🔊 {user} の部屋" placeholder="VC名テンプレート ({user})" style="flex:1;min-width:160px" /><input id="tvc-limit" type="number" min="0" max="99" placeholder="上限 (0=無制限)" style="width:120px" /><button onclick="saveTempVcDirect(true)">💾 保存</button><button class="danger" onclick="saveTempVcDirect(false)">OFF</button></div>' +
+      '</div>' +
+    '</div>' +
+    activeTempVcCardHtml +
+    '<div class="grid-2">' +
+      '<div class="card"><h2>⭐ 名言クリップしきい値 (/quote config)</h2>' +
+        '<div class="row" style="margin-bottom:8px">' +
+          '<select id="qc-guild" onchange="loadQuoteConfigForGuild()">' + guildOpts + '</select>' +
+          '<span class="muted">⭐ 必要数:</span>' +
+          '<input id="qc-threshold" type="number" min="1" max="20" value="' + (g.guilds[0]?.quoteThreshold ?? 2) + '" style="width:72px" />' +
+          '<button type="button" onclick="saveQuoteConfigDirect()">💾 保存</button>' +
+        '</div>' +
+        '<div class="muted" style="font-size:0.8rem">' + g.guilds.map((x) => esc(x.guildName) + ': ⭐' + (x.quoteThreshold ?? 2)).join(" / ") + '</div>' +
+      '</div>' +
+      '<div class="card"><h2>📰 月間ハイライト新聞 (/recap)</h2>' +
+        '<div class="row" style="margin-bottom:6px">' + recapSummary + '</div>' +
+        '<div class="row" style="margin-bottom:8px">' +
+          '<select id="rc-guild" onchange="loadRecapConfigForGuild()">' + guildOpts + '</select>' +
+          buildChannelPicker("rc-ch", "配信チャンネル") +
+          '<input id="rc-hour" type="number" min="0" max="23" value="9" style="width:68px" title="毎月1日の配信時刻 (0〜23時)" />' +
+          '<button type="button" onclick="saveRecapConfigDirect(true)">💾 保存</button>' +
+          '<button type="button" class="danger" onclick="saveRecapConfigDirect(false)">OFF</button>' +
+        '</div>' +
+        '<div style="padding-top:8px;border-top:1px solid var(--border)">' +
+          '<div class="row" style="margin-bottom:6px;flex-wrap:wrap">' +
+            '<strong style="font-size:0.84rem">👁️ プレビュー＆手動発行:</strong>' +
+            '<input id="rc-month" type="month" value="' + esc(recapPreviewMonth) + '" onchange="recapPreviewMonth=this.value" />' +
+            '<button type="button" onclick="loadRecapPreviewDirect()">👁️ プレビュー読込</button>' +
+            '<label style="font-size:0.78rem"><input type="checkbox" ' + (recapUseAi ? "checked" : "") + ' onchange="recapUseAi=this.checked" /> 🤖 AIコラム生成</label>' +
+            '<button type="button" onclick="publishRecapDirect()">📰 今すぐ発行</button>' +
+          '</div>' +
+          '<input id="rc-editorial" value="' + esc(recapCustomEditorial) + '" placeholder="見出し・編集後記を手動指定（任意・空なら自動生成／定型文）" style="width:100%;font-size:0.82rem" oninput="recapCustomEditorial=this.value" />' +
+          recapPreviewHtml +
+        '</div>' +
+      '</div>' +
+    '</div>' +
+    '<div class="card"><h2>🚃 電車遅延アラート (/train) 直接編集 (' + trainList.length + '件)</h2>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        buildChannelPicker("tr-ch", "通知チャンネル") +
+        '<input id="tr-line" placeholder="路線名 (例: 山手線 / 中央線)" style="min-width:190px" />' +
+        '<select id="tr-commute"><option value="all">🌐 終日通知</option><option value="commute">🌅 朝6〜10時のみ</option></select>' +
+        buildRolePicker("tr-role") +
+        '<button type="button" onclick="addTrainAlertDirect()">＋ 路線追加</button>' +
+      '</div>' +
+      '<table><thead><tr><th>路線名</th><th>通知チャンネル</th><th>時間帯 (クリックで切替)</th><th>ロール</th><th>操作</th></tr></thead><tbody>' + trainRows + '</tbody></table>' +
+    '</div>' +
+    '<div class="card"><h2>🎭 ロールパネル（ボタン式ロール付与）ビルダー</h2>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        rpChPicker +
+        '<input id="rp-title" value="' + esc(rolePanelDraft.title) + '" placeholder="パネルタイトル (例: 役割ロール選択)" style="flex:1;min-width:200px" oninput="rolePanelDraft.title=this.value" />' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        '<input id="rp-desc" value="' + esc(rolePanelDraft.description) + '" placeholder="説明文 (任意・空=既定メッセージ)" style="flex:1;min-width:240px" oninput="rolePanelDraft.description=this.value" />' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        rpRolePicker +
+        '<input id="rp-label" placeholder="ボタン表示名 (任意・空=ロール名)" style="min-width:190px" />' +
+        '<button type="button" onclick="addRolePanelItem()">＋ ロール追加 (' + rolePanelDraft.items.length + '/5)</button>' +
+        '<button onclick="submitRolePanel()">🚀 ロールパネルを投稿</button>' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:8px">' + rpItemChips + '</div>' +
+      rpPreviewHtml +
+    '</div>' +
+    '<div class="card"><h2>⚖️ ルール同意・認証パネル (/verify) ビルダー</h2>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        vpChPicker +
+        vpRolePicker +
+        '<input id="vp-title" value="' + esc(verifyPanelDraft.title) + '" placeholder="タイトル (空=ルール同意・メンバー認証)" style="flex:1;min-width:190px" oninput="verifyPanelDraft.title=this.value" />' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        '<input id="vp-desc" value="' + esc(verifyPanelDraft.description) + '" placeholder="ルール説明文 (任意・空=既定メッセージ)" style="flex:1;min-width:240px" oninput="verifyPanelDraft.description=this.value" />' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:8px;justify-content:space-between">' +
+        '<label><input id="vp-challenge" type="checkbox" ' + (verifyPanelDraft.challenge ? "checked" : "") + ' onchange="verifyPanelDraft.challenge=this.checked;render()" /> 🧮 かんたん計算クイズ認証を付ける（スパム・Bot対策）</label>' +
+        '<button onclick="submitVerifyPanel()">🚀 認証パネルを投稿</button>' +
+      '</div>' +
+      vpPreviewHtml +
+    '</div>' +
+    '<div class="card"><h2>📮 意見箱 (/suggest) 集計＆管理</h2>' + sugSummaryHtml + sugFilterBarHtml + '<table><thead><tr><th>No.</th><th>内容</th><th>状態</th><th>ステータス変更</th></tr></thead><tbody>' + sugRows + '</tbody></table></div>' +
+    '<div class="card"><h2>⭐ 名言集 (/quote)</h2><table><thead><tr><th>発言者</th><th>本文</th><th>星</th><th>操作</th></tr></thead><tbody>' + qRows + '</tbody></table></div>' +
+    '<div class="card"><h2>📅 イベント登録＆管理 (' + g.events.length + '件)</h2>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        buildChannelPicker("ev-ch", "通知チャンネル") +
+        '<input id="ev-title" placeholder="イベントタイトル" style="min-width:180px" />' +
+        '<input id="ev-at" type="datetime-local" title="開催日時" />' +
+        '<input id="ev-cap" type="number" min="1" max="500" placeholder="定員 (任意)" style="width:110px" />' +
+        '<input id="ev-desc" placeholder="概要メモ (任意)" style="flex:1;min-width:160px" />' +
+        '<button onclick="createEventDirect()">＋ イベント追加</button>' +
+      '</div>' +
+      '<table><thead><tr><th>タイトル</th><th>場所</th><th>日時</th><th>状況</th><th>操作</th></tr></thead><tbody>' + evRows + '</tbody></table>' +
+    '</div>' +
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
+        '<h2>📆 日程調整投票 (/schedule) 集計ビューア（進行中 ' + openPollCount + ' / 全 ' + allPolls.length + ' 件）</h2>' +
+        '<button type="button" class="' + (schedulePollOnlyOpen ? "active" : "") + '" onclick="schedulePollOnlyOpen=!schedulePollOnlyOpen;render()">🟢 進行中のみ表示</button>' +
+      '</div>' +
+      pollCardsHtml +
+    '</div>' +
+    bdCalendarSectionHtml +
+    '<div class="grid-2">' +
+      '<div class="card"><h2>🎂 誕生日登録＆管理 (' + g.birthdays.length + '件)</h2>' +
+        '<div style="background:var(--card2);border:1px solid var(--border);border-radius:8px;padding:10px;margin-bottom:10px">' +
+          '<div style="font-size:0.84rem;font-weight:600;margin-bottom:6px">⚙️ 自動お祝い設定 (/birthday config)</div>' +
+          '<div class="row" style="margin-bottom:6px">' + bdCfgSummary + '</div>' +
+          '<div class="row">' +
+            '<select id="bdc-guild" onchange="loadBirthdayConfigFormForGuild()">' + guildOpts + '</select>' +
+            buildChannelPicker("bdc-ch", "お祝い投稿チャンネル") +
+            '<input id="bdc-hour" type="number" min="0" max="23" value="8" style="width:68px" title="お祝い時刻 (0〜23時)" />' +
+            buildRolePicker("bdc-role") +
+            '<button onclick="saveBirthdayConfigDirect(true)">💾 設定保存</button>' +
+            '<button class="danger" onclick="saveBirthdayConfigDirect(false)">OFF</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="row" style="margin-bottom:8px">' +
+          '<select id="bd-guild">' + guildOpts + '</select>' +
+          '<input id="bd-uid" placeholder="ユーザーID" style="width:130px" />' +
+          '<input id="bd-name" placeholder="表示名" style="width:110px" />' +
+          '<input id="bd-m" type="number" min="1" max="12" placeholder="月" style="width:62px" />' +
+          '<input id="bd-d" type="number" min="1" max="31" placeholder="日" style="width:62px" />' +
+          '<select id="bd-repeat"><option value="yearly">毎年</option><option value="once">1回きり</option></select>' +
+          '<input id="bd-note" placeholder="メモ (任意)" style="width:130px" />' +
+          '<button onclick="saveBirthdayDirect()">＋ 登録</button>' +
+        '</div>' +
+        '<table><thead><tr><th>名前</th><th>日付</th><th>頻度 (クリックで切替)</th><th>メモ</th><th>サーバー</th><th>操作</th></tr></thead><tbody>' + bdRows + '</tbody></table>' +
+      '</div>' +
+      '<div class="card"><h2>⏳ カウントダウン登録＆管理 (' + g.countdowns.length + '件)</h2>' +
+        '<div class="row" style="margin-bottom:8px">' +
+          buildChannelPicker("cd-ch", "通知チャンネル") +
+          '<input id="cd-title" placeholder="記念日・イベント名" style="min-width:150px" />' +
+          '<input id="cd-date" type="date" title="目標日" />' +
+          '<select id="cd-mode"><option value="milestones">節目のみ</option><option value="daily">毎日</option></select>' +
+          '<input id="cd-hour" type="number" min="0" max="23" value="8" style="width:62px" title="通知時刻(時)" />' +
+          '<button onclick="createCountdownDirect()">＋ 追加</button>' +
+        '</div>' +
+        '<table><thead><tr><th>タイトル</th><th>目標日</th><th>通知</th><th>チャンネル</th><th>操作</th></tr></thead><tbody>' + cdRows + '</tbody></table>' +
+      '</div>' +
+    '</div>'
+  );
+}
+`;

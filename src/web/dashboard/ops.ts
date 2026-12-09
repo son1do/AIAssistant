@@ -1,0 +1,1313 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { ApplicationCommandOptionType } from "discord.js";
+import { getRegisteredSlashCommands } from "../../commands/index.js";
+import { config } from "../../config.js";
+import { getRecentActivityEvents } from "../../discord/activityFeed.js";
+import { externalApiBreaker } from "../../discord/circuitBreaker.js";
+import { runInMemoryCleanup } from "../../discord/memoryCleanup.js";
+import {
+  getRegisteredSchedulers,
+  runSchedulerNow,
+} from "../../discord/schedulerRegistry.js";
+import {
+  type LogFilterLevel,
+  listLogFiles,
+  readRecentLogLines,
+  summarizeRecentErrors,
+} from "../../logger.js";
+import {
+  getBackupMaxGenerations,
+  getErrorSummaryResetAt,
+  isGuildSplitPersistenceEnabled,
+  MAX_BACKUP_GENERATIONS_LIMIT,
+  MIN_BACKUP_GENERATIONS,
+  restoreStateFromParsed,
+  STATE_BACKUP_DIR,
+  STATE_FILE_PATH,
+  setBackupMaxGenerations,
+  setErrorSummaryResetAt,
+} from "../../state/persistence.js";
+import type {
+  PersistedState,
+  PresenceActivityKind,
+  ScheduledAnnouncementEmbed,
+} from "../../state/types.js";
+import {
+  flushPersistStateSync,
+  getAllCommandUsageDaily,
+  getAllCommandUsageTotal,
+  getAllDailyUsage,
+  getAllMonthlyUsage,
+  getBotPresenceConfig,
+  getGeminiBillingConfig,
+  saveScheduledAnnouncement,
+  setBotPresenceConfig,
+} from "../../state.js";
+import { listStateBackups } from "../../statePersistence.js";
+import { formatLocalDateKey, readJsonBody, sendJson } from "./http.js";
+import { monitorLastCheckMap } from "./monitorsTasks.js";
+import type { DashboardRouteContext } from "./types.js";
+
+export function buildEnvChecklist() {
+  const maskSecret = (present: boolean) => (present ? "••••••••" : "未設定");
+  return [
+    {
+      key: "DISCORD_TOKEN",
+      label: "Discord Bot トークン",
+      required: true,
+      secret: true,
+      configured: Boolean(config.discordToken),
+      displayValue: maskSecret(Boolean(config.discordToken)),
+      hint: "Discord Bot のログインに必須",
+    },
+    {
+      key: "GEMINI_API_KEY",
+      label: "Gemini API キー",
+      required: true,
+      secret: true,
+      configured: Boolean(config.geminiApiKey),
+      displayValue: maskSecret(Boolean(config.geminiApiKey)),
+      hint: "Gemini AI 応答・要約・画像生成に必須",
+    },
+    {
+      key: "GEMINI_MODEL",
+      label: "メイン Gemini モデル",
+      required: false,
+      secret: false,
+      configured: Boolean(process.env.GEMINI_MODEL?.trim()),
+      displayValue: config.geminiModel,
+      hint: "既定モデル ID",
+    },
+    {
+      key: "GEMINI_FALLBACK_MODELS",
+      label: "フォールバックモデル",
+      required: false,
+      secret: false,
+      configured: config.geminiFallbackModels.length > 0,
+      displayValue: config.geminiFallbackModels.join(", ") || "なし",
+      hint: "429 / 503 発生時の自動切替先",
+    },
+    {
+      key: "DASHBOARD_TOKEN",
+      label: "ダッシュボード認証トークン",
+      required: false,
+      secret: true,
+      configured: Boolean(config.dashboardToken),
+      displayValue: maskSecret(Boolean(config.dashboardToken)),
+      hint: "設定すると管理画面 API に Bearer / クエリ認証を要求",
+    },
+    {
+      key: "DASHBOARD_PORT",
+      label: "ダッシュボード待受設定",
+      required: false,
+      secret: false,
+      configured: Boolean(config.dashboardPort),
+      displayValue: config.dashboardPort
+        ? `${config.dashboardHost}:${config.dashboardPort}`
+        : "未設定",
+      hint: "ローカル Web 管理画面のホスト・ポート",
+    },
+    {
+      key: "GITHUB_TOKEN",
+      label: "GitHub API トークン",
+      required: false,
+      secret: true,
+      configured: Boolean(config.githubToken),
+      displayValue: maskSecret(Boolean(config.githubToken)),
+      hint: "設定すると /monitor github のレート上限が 60→5000回/時 に拡張",
+    },
+    {
+      key: "BOT_OWNER_ID",
+      label: "Bot オーナー ID",
+      required: false,
+      secret: false,
+      configured: Boolean(config.botOwnerId),
+      displayValue: config.botOwnerId ? "設定済み" : "未設定",
+      hint: "/admin 等のオーナー限定操作に利用",
+    },
+    {
+      key: "DISCORD_GUILD_ID",
+      label: "コマンド登録対象サーバー",
+      required: false,
+      secret: false,
+      configured: config.discordGuildIds.length > 0,
+      displayValue:
+        config.discordGuildIds.length > 0
+          ? `指定 ${config.discordGuildIds.length} サーバー`
+          : "全参加サーバーへ自動登録",
+      hint: "未指定時は参加中の全サーバーへ自動同期",
+    },
+    {
+      key: "ENABLE_GUILD_MEMBERS_INTENT",
+      label: "GuildMembers Intent",
+      required: false,
+      secret: false,
+      configured: config.enableGuildMembersIntent,
+      displayValue: config.enableGuildMembersIntent ? "ON" : "OFF",
+      hint: "ウェルカム＆退出通知 (/welcome) を動かす場合は ON 推奨",
+    },
+    {
+      key: "STATE_SPLIT_BY_GUILD",
+      label: "ギルド別ステート分離保存",
+      required: false,
+      secret: false,
+      configured: isGuildSplitPersistenceEnabled(),
+      displayValue: isGuildSplitPersistenceEnabled()
+        ? "ON (data/guilds/*.json)"
+        : "OFF (単一 state.json)",
+      hint: "大規模運用時のファイル分離永続化モード",
+    },
+    {
+      key: "SYSTEM_INSTRUCTION",
+      label: "既定システムプロンプト",
+      required: false,
+      secret: false,
+      configured: Boolean(process.env.SYSTEM_INSTRUCTION?.trim()),
+      displayValue: process.env.SYSTEM_INSTRUCTION?.trim()
+        ? "カスタム設定"
+        : "デフォルト",
+      hint: "チャンネル別ペルソナ未設定時のベース人格",
+    },
+  ];
+}
+
+export interface CommandTrendItem {
+  feature: string;
+  current7d: number;
+  previous7d: number;
+  delta: number;
+  growthPercent: number | null;
+  status: "new" | "rising" | "falling" | "steady";
+}
+
+export interface CommandTrendsSummary {
+  totalCurrent7d: number;
+  totalPrevious7d: number;
+  overallDelta: number;
+  overallGrowthPercent: number | null;
+  dailySeries14d: Array<{ date: string; count: number }>;
+  risingTop: CommandTrendItem[];
+  fallingTop: CommandTrendItem[];
+  allTrends: CommandTrendItem[];
+}
+
+export function buildCommandTrends(
+  perDayMerged: Map<string, Map<string, number>>,
+  now: Date = new Date(),
+): CommandTrendsSummary {
+  const current7Keys = new Set<string>();
+  const previous7Keys = new Set<string>();
+  const dailySeries14d: Array<{ date: string; count: number }> = [];
+
+  for (let i = 13; i >= 0; i--) {
+    const d = new Date(now);
+    d.setDate(now.getDate() - i);
+    const key = formatLocalDateKey(d);
+    if (i < 7) current7Keys.add(key);
+    else previous7Keys.add(key);
+
+    const dayMap = perDayMerged.get(key);
+    let daySum = 0;
+    if (dayMap) {
+      for (const cnt of dayMap.values()) {
+        if (cnt > 0) daySum += cnt;
+      }
+    }
+    dailySeries14d.push({ date: key, count: daySum });
+  }
+
+  const featureCur = new Map<string, number>();
+  const featurePrev = new Map<string, number>();
+  let totalCurrent7d = 0;
+  let totalPrevious7d = 0;
+
+  for (const key of current7Keys) {
+    const dayMap = perDayMerged.get(key);
+    if (!dayMap) continue;
+    for (const [feat, cnt] of dayMap.entries()) {
+      if (cnt <= 0) continue;
+      featureCur.set(feat, (featureCur.get(feat) ?? 0) + cnt);
+      totalCurrent7d += cnt;
+    }
+  }
+  for (const key of previous7Keys) {
+    const dayMap = perDayMerged.get(key);
+    if (!dayMap) continue;
+    for (const [feat, cnt] of dayMap.entries()) {
+      if (cnt <= 0) continue;
+      featurePrev.set(feat, (featurePrev.get(feat) ?? 0) + cnt);
+      totalPrevious7d += cnt;
+    }
+  }
+
+  const allFeatures = new Set<string>([
+    ...featureCur.keys(),
+    ...featurePrev.keys(),
+  ]);
+  const allTrends: CommandTrendItem[] = [];
+  for (const feature of allFeatures) {
+    const current7d = featureCur.get(feature) ?? 0;
+    const previous7d = featurePrev.get(feature) ?? 0;
+    const delta = current7d - previous7d;
+    const growthPercent =
+      previous7d > 0 ? Math.round((delta / previous7d) * 1000) / 10 : null;
+    const status: CommandTrendItem["status"] =
+      previous7d === 0 && current7d > 0
+        ? "new"
+        : delta > 0
+          ? "rising"
+          : delta < 0
+            ? "falling"
+            : "steady";
+    allTrends.push({
+      feature,
+      current7d,
+      previous7d,
+      delta,
+      growthPercent,
+      status,
+    });
+  }
+
+  const risingTop = allTrends
+    .filter((t) => t.delta > 0)
+    .sort((a, b) => b.delta - a.delta || b.current7d - a.current7d)
+    .slice(0, 5);
+  const fallingTop = allTrends
+    .filter((t) => t.delta < 0)
+    .sort((a, b) => a.delta - b.delta || b.previous7d - a.previous7d)
+    .slice(0, 5);
+
+  const overallDelta = totalCurrent7d - totalPrevious7d;
+  const overallGrowthPercent =
+    totalPrevious7d > 0
+      ? Math.round((overallDelta / totalPrevious7d) * 1000) / 10
+      : null;
+
+  return {
+    totalCurrent7d,
+    totalPrevious7d,
+    overallDelta,
+    overallGrowthPercent,
+    dailySeries14d,
+    risingTop,
+    fallingTop,
+    allTrends: allTrends.sort(
+      (a, b) =>
+        Math.abs(b.delta) - Math.abs(a.delta) || b.current7d - a.current7d,
+    ),
+  };
+}
+
+function buildCommandAnalyticsResponse() {
+  const windowDays = 30;
+  const today = new Date();
+  const validDateKeys = new Set<string>();
+  for (let i = 0; i < windowDays; i++) {
+    const d = new Date(today);
+    d.setDate(today.getDate() - i);
+    validDateKeys.add(formatLocalDateKey(d));
+  }
+
+  // 日別コマンド実行記録と Gemini 使用量 byFeature をマージ（同日同コマンドは max で二重計上防止）
+  const perDayMerged = new Map<string, Map<string, number>>();
+  for (const [dateKey, counts] of getAllCommandUsageDaily()) {
+    if (!validDateKeys.has(dateKey)) continue;
+    const dayMap = perDayMerged.get(dateKey) ?? new Map<string, number>();
+    for (const [feat, cnt] of Object.entries(counts)) {
+      dayMap.set(feat, Math.max(dayMap.get(feat) ?? 0, cnt));
+    }
+    perDayMerged.set(dateKey, dayMap);
+  }
+  for (const [dateKey, bucket] of getAllDailyUsage()) {
+    if (!validDateKeys.has(dateKey)) continue;
+    const dayMap = perDayMerged.get(dateKey) ?? new Map<string, number>();
+    for (const [feat, counter] of Object.entries(bucket.byFeature ?? {})) {
+      dayMap.set(feat, Math.max(dayMap.get(feat) ?? 0, counter.requests));
+    }
+    perDayMerged.set(dateKey, dayMap);
+  }
+
+  const agg = new Map<string, { count: number; lastUsedDate: string }>();
+  let totalExecutions30d = 0;
+  for (const [dateKey, dayMap] of perDayMerged.entries()) {
+    for (const [feat, cnt] of dayMap.entries()) {
+      if (cnt <= 0) continue;
+      totalExecutions30d += cnt;
+      const existing = agg.get(feat);
+      if (existing) {
+        existing.count += cnt;
+        if (dateKey > existing.lastUsedDate) existing.lastUsedDate = dateKey;
+      } else {
+        agg.set(feat, { count: cnt, lastUsedDate: dateKey });
+      }
+    }
+  }
+
+  const ranking = [...agg.entries()]
+    .map(([feature, v]) => ({
+      feature,
+      count: v.count,
+      sharePercent:
+        totalExecutions30d > 0
+          ? Math.round((v.count / totalExecutions30d) * 100)
+          : 0,
+      lastUsedDate: v.lastUsedDate,
+    }))
+    .sort(
+      (a, b) =>
+        b.count - a.count || b.lastUsedDate.localeCompare(a.lastUsedDate),
+    )
+    .slice(0, 30);
+
+  const registered = buildCommandsResponse();
+  const usedSlashSet = new Set(
+    [...agg.keys()]
+      .filter((k) => k.startsWith("/"))
+      .map((k) => k.slice(1).toLowerCase()),
+  );
+  const unused30d = registered
+    .filter((c) => !usedSlashSet.has(c.name.toLowerCase()))
+    .map((c) => ({
+      name: c.name,
+      description: c.description,
+      subcommandCount: c.subcommands.length,
+    }));
+
+  // 累計（全期間）集計: 永続化累計 + 全月別 byFeature + 30日集計の最大値で二重計上を防ぎつつ網羅
+  const lastUsedAllTime = new Map<string, string>();
+  for (const [dateKey, counts] of getAllCommandUsageDaily()) {
+    for (const [feat, cnt] of Object.entries(counts)) {
+      if (cnt <= 0) continue;
+      const prev = lastUsedAllTime.get(feat);
+      if (!prev || dateKey > prev) lastUsedAllTime.set(feat, dateKey);
+    }
+  }
+  for (const [dateKey, bucket] of getAllDailyUsage()) {
+    for (const [feat, counter] of Object.entries(bucket.byFeature ?? {})) {
+      if (counter.requests <= 0) continue;
+      const prev = lastUsedAllTime.get(feat);
+      if (!prev || dateKey > prev) lastUsedAllTime.set(feat, dateKey);
+    }
+  }
+  const monthlyFeatureSum = new Map<string, number>();
+  for (const [monthKey, bucket] of getAllMonthlyUsage()) {
+    for (const [feat, counter] of Object.entries(bucket.byFeature ?? {})) {
+      if (counter.requests <= 0) continue;
+      monthlyFeatureSum.set(
+        feat,
+        (monthlyFeatureSum.get(feat) ?? 0) + counter.requests,
+      );
+      if (!lastUsedAllTime.has(feat)) {
+        lastUsedAllTime.set(feat, monthKey);
+      }
+    }
+  }
+
+  const totalCmdMap = getAllCommandUsageTotal();
+  const allTimeCounts = new Map<string, number>();
+  const allKeys = new Set<string>([
+    ...Object.keys(totalCmdMap),
+    ...monthlyFeatureSum.keys(),
+    ...agg.keys(),
+  ]);
+  let totalExecutionsAllTime = 0;
+  for (const feat of allKeys) {
+    const cnt = Math.max(
+      totalCmdMap[feat] ?? 0,
+      monthlyFeatureSum.get(feat) ?? 0,
+      agg.get(feat)?.count ?? 0,
+    );
+    if (cnt <= 0) continue;
+    allTimeCounts.set(feat, cnt);
+    totalExecutionsAllTime += cnt;
+  }
+
+  const rankingAllTime = [...allTimeCounts.entries()]
+    .map(([feature, count]) => ({
+      feature,
+      count,
+      sharePercent:
+        totalExecutionsAllTime > 0
+          ? Math.round((count / totalExecutionsAllTime) * 100)
+          : 0,
+      lastUsedDate: lastUsedAllTime.get(feature) ?? "-",
+    }))
+    .sort(
+      (a, b) =>
+        b.count - a.count || b.lastUsedDate.localeCompare(a.lastUsedDate),
+    )
+    .slice(0, 30);
+
+  const usedSlashAllTimeSet = new Set(
+    [...allTimeCounts.keys()]
+      .filter((k) => k.startsWith("/"))
+      .map((k) => k.slice(1).toLowerCase()),
+  );
+  const unusedAllTime = registered
+    .filter((c) => !usedSlashAllTimeSet.has(c.name.toLowerCase()))
+    .map((c) => ({
+      name: c.name,
+      description: c.description,
+      subcommandCount: c.subcommands.length,
+    }));
+
+  const unused30dDetailed = unused30d.map((u) => {
+    const slashKey = `/${u.name}`;
+    const lastUsed = lastUsedAllTime.get(slashKey) ?? null;
+    const neverUsed = !usedSlashAllTimeSet.has(u.name.toLowerCase());
+    return {
+      ...u,
+      lastUsedDate: lastUsed,
+      neverUsed,
+    };
+  });
+  const dormantCount = unused30dDetailed.filter((u) => !u.neverUsed).length;
+  const neverUsedCount = unusedAllTime.length;
+  const activeCommandCount = registered.length - unused30d.length;
+  const activeCommandCountAllTime = registered.length - unusedAllTime.length;
+  const coveragePercent30d =
+    registered.length > 0
+      ? Math.round((activeCommandCount / registered.length) * 1000) / 10
+      : 0;
+  const coveragePercentAllTime =
+    registered.length > 0
+      ? Math.round((activeCommandCountAllTime / registered.length) * 1000) / 10
+      : 0;
+  const trends = buildCommandTrends(perDayMerged, today);
+
+  return {
+    windowDays,
+    totalExecutions30d,
+    totalExecutionsAllTime,
+    totalRegisteredCommands: registered.length,
+    activeCommandCount,
+    activeCommandCountAllTime,
+    coveragePercent30d,
+    coveragePercentAllTime,
+    dormantCount,
+    neverUsedCount,
+    ranking,
+    rankingAllTime,
+    unused30d: unused30dDetailed,
+    unusedAllTime,
+    trends,
+  };
+}
+
+function buildCommandsResponse() {
+  return getRegisteredSlashCommands()
+    .map((cmd) => {
+      const json = cmd.data.toJSON() as {
+        name: string;
+        description: string;
+        options?: Array<{
+          name: string;
+          description?: string;
+          type: number;
+          options?: Array<{ name: string; description?: string; type: number }>;
+        }>;
+      };
+      const subcommands: Array<{ path: string; description: string }> = [];
+      for (const opt of json.options ?? []) {
+        if (opt.type === ApplicationCommandOptionType.SubcommandGroup) {
+          for (const sub of opt.options ?? []) {
+            if (sub.type === ApplicationCommandOptionType.Subcommand) {
+              subcommands.push({
+                path: `/${json.name} ${opt.name} ${sub.name}`,
+                description: sub.description ?? "",
+              });
+            }
+          }
+        } else if (opt.type === ApplicationCommandOptionType.Subcommand) {
+          subcommands.push({
+            path: `/${json.name} ${opt.name}`,
+            description: opt.description ?? "",
+          });
+        }
+      }
+      return {
+        name: json.name,
+        description: json.description,
+        subcommands,
+      };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+const STATE_SECTION_LABELS: Record<string, string> = {
+  usageDaily: "📊 API 日別使用量",
+  usageMonthly: "📊 API 月別使用量",
+  commandUsageDaily: "📚 コマンド日別実行履歴",
+  commandUsageTotal: "📚 コマンド累計実行数",
+  usageNotifies: "🔔 使用量定期通知設定",
+  usageBudget: "💴 月間予算設定",
+  geminiBilling: "💳 Gemini API 課金制御",
+  guildActivityDaily: "📈 サーバー日別発言統計",
+  guildCoins: "🪙 コイン・ガチャ図鑑",
+  guildUserXp: "⭐ XP・レベル",
+  guildRankConfigs: "🎖️ ランク報酬設定",
+  guildPets: "🐾 ペット状態",
+  guildPetHallOfFame: "🏛️ ペット殿堂入り",
+  memories: "🧠 チャンネル記憶メモ",
+  personas: "🎭 チャンネル別ペルソナ",
+  models: "🤖 チャンネル別モデル",
+  thinkingLevels: "💭 思考レベル設定",
+  chatThreads: "🧵 専用チャットスレッド",
+  mutedChannels: "🔕 ミュートチャンネル",
+  adminGuardGuilds: "🛡️ 管理者ガード",
+  translateBridges: "🌐 翻訳ブリッジ",
+  reminders: "⏰ リマインダー",
+  digests: "📰 デイリーダイジェスト",
+  scheduledAnnouncements: "📢 予約アナウンス",
+  watchSubscriptions: "🎬 YouTube/Twitch 監視",
+  githubWatches: "🐙 GitHub 監視",
+  rssSubscriptions: "📰 RSS 購読",
+  steamWatches: "🎮 Steam セール監視",
+  weatherAlerts: "🌤️ 天気アラート",
+  priceAlerts: "💹 価格アラート",
+  quakeAlerts: "🌋 地震速報",
+  trainAlerts: "🚃 電車遅延アラート",
+  guildQuotes: "⭐ 名言集",
+  guildQuoteConfigs: "⭐ 名言しきい値設定",
+  guildSuggestions: "📮 意見箱投稿",
+  guildSuggestConfigs: "📮 意見箱設定",
+  guildEvents: "📅 イベント",
+  schedulePolls: "📆 日程調整投票",
+  guildBirthdays: "🎂 誕生日一覧",
+  guildBirthdayConfigs: "🎂 誕生日お祝い設定",
+  countdowns: "⏳ カウントダウン",
+  guildRecapConfigs: "📰 月間ハイライト新聞",
+  guildAuditLogs: "🪵 監査ログ設定",
+  guildAutoMods: "🤖 AutoMod 設定",
+  guildTempVcs: "🔊 TempVC 設定",
+  tempVcChannels: "🔊 一時VC一覧",
+  guildTicketConfigs: "🎫 チケット設定",
+  stickyMessages: "📌 固定メッセージ",
+  guildWelcomes: "👋 ウェルカム設定",
+  botPresence: "🎮 Bot ステータス設定",
+  ogiriStats: "🎭 大喜利戦績",
+  ogiriHallOfFame: "🎭 大喜利殿堂入り",
+  rankingStats: "🏆 ランキング戦績",
+  synchroStats: "🤝 シンクロ戦績",
+  dailyFortunes: "⛩️ おみくじ履歴",
+};
+
+function buildStateStorageBreakdown(backupsTotalKb: number) {
+  let totalBytes = 0;
+  let parsed: Record<string, unknown> = {};
+  try {
+    if (fs.existsSync(STATE_FILE_PATH)) {
+      const raw = fs.readFileSync(STATE_FILE_PATH, "utf8");
+      totalBytes = Buffer.byteLength(raw, "utf8");
+      const json = JSON.parse(raw) as unknown;
+      if (json && typeof json === "object" && !Array.isArray(json)) {
+        parsed = json as Record<string, unknown>;
+      }
+    }
+  } catch {
+    // ignore parse error and return empty breakdown
+  }
+
+  const rawEntries = Object.entries(parsed).map(([key, value]) => {
+    const bytes = Buffer.byteLength(JSON.stringify(value) ?? "", "utf8");
+    const entryCount = Array.isArray(value)
+      ? value.length
+      : value && typeof value === "object"
+        ? Object.keys(value as Record<string, unknown>).length
+        : 1;
+    return { key, bytes, entryCount };
+  });
+
+  const sumSectionBytes = rawEntries.reduce((s, e) => s + e.bytes, 0);
+  const denom = Math.max(1, sumSectionBytes, totalBytes);
+  const sections = rawEntries
+    .map((e) => {
+      const sizeKb = Number((e.bytes / 1024).toFixed(2));
+      const sharePercent = Math.round((e.bytes / denom) * 1000) / 10;
+      return {
+        key: e.key,
+        label: STATE_SECTION_LABELS[e.key] ?? e.key,
+        bytes: e.bytes,
+        sizeKb,
+        sharePercent,
+        entryCount: e.entryCount,
+        isHeavy: e.bytes >= 100 * 1024 || sharePercent >= 35,
+      };
+    })
+    .sort((a, b) => b.bytes - a.bytes);
+
+  const totalKb = Number((totalBytes / 1024).toFixed(1));
+  const warningLevel: "ok" | "warn" | "high" =
+    totalBytes >= 5 * 1024 * 1024
+      ? "high"
+      : totalBytes >= 1024 * 1024
+        ? "warn"
+        : "ok";
+
+  return {
+    totalBytes,
+    totalKb,
+    backupsTotalKb: Number(backupsTotalKb.toFixed(1)),
+    sectionCount: sections.length,
+    warningLevel,
+    sections,
+  };
+}
+
+export interface StateBackupSectionDiff {
+  key: string;
+  label: string;
+  currentCount: number;
+  backupCount: number;
+  delta: number;
+  currentKb: number;
+  backupKb: number;
+}
+
+export interface StateBackupDiffResult {
+  currentTotalKb: number;
+  backupTotalKb: number;
+  changedCount: number;
+  unchangedCount: number;
+  addedSections: number;
+  removedSections: number;
+  sections: StateBackupSectionDiff[];
+}
+
+function measureStateValue(value: unknown): { count: number; kb: number } {
+  if (value === undefined || value === null) return { count: 0, kb: 0 };
+  const bytes = Buffer.byteLength(JSON.stringify(value) ?? "", "utf8");
+  const count = Array.isArray(value)
+    ? value.length
+    : typeof value === "object"
+      ? Object.keys(value as Record<string, unknown>).length
+      : 1;
+  return { count, kb: Number((bytes / 1024).toFixed(1)) };
+}
+
+export function computeStateBackupDiff(
+  currentObj: Record<string, unknown>,
+  backupObj: Record<string, unknown>,
+): StateBackupDiffResult {
+  const keys = new Set<string>([
+    ...Object.keys(currentObj),
+    ...Object.keys(backupObj),
+  ]);
+  const sections: StateBackupSectionDiff[] = [];
+  let changedCount = 0;
+  let unchangedCount = 0;
+  let addedSections = 0;
+  let removedSections = 0;
+
+  for (const key of keys) {
+    const cur = measureStateValue(currentObj[key]);
+    const bak = measureStateValue(backupObj[key]);
+    const delta = bak.count - cur.count;
+    const isChanged = delta !== 0 || cur.kb !== bak.kb;
+    if (isChanged) {
+      changedCount += 1;
+      if (delta > 0) addedSections += 1;
+      else if (delta < 0) removedSections += 1;
+    } else {
+      unchangedCount += 1;
+    }
+    sections.push({
+      key,
+      label: STATE_SECTION_LABELS[key] ?? key,
+      currentCount: cur.count,
+      backupCount: bak.count,
+      delta,
+      currentKb: cur.kb,
+      backupKb: bak.kb,
+    });
+  }
+
+  sections.sort((a, b) => {
+    const aCh = a.delta !== 0 || a.currentKb !== a.backupKb ? 1 : 0;
+    const bCh = b.delta !== 0 || b.currentKb !== b.backupKb ? 1 : 0;
+    if (bCh !== aCh) return bCh - aCh;
+    if (Math.abs(b.delta) !== Math.abs(a.delta)) {
+      return Math.abs(b.delta) - Math.abs(a.delta);
+    }
+    return b.backupKb - a.backupKb;
+  });
+
+  const currentTotalKb = Number(
+    (Buffer.byteLength(JSON.stringify(currentObj), "utf8") / 1024).toFixed(1),
+  );
+  const backupTotalKb = Number(
+    (Buffer.byteLength(JSON.stringify(backupObj), "utf8") / 1024).toFixed(1),
+  );
+
+  return {
+    currentTotalKb,
+    backupTotalKb,
+    changedCount,
+    unchangedCount,
+    addedSections,
+    removedSections,
+    sections,
+  };
+}
+
+function buildOpsResponse() {
+  const backupPaths = listStateBackups(STATE_BACKUP_DIR);
+  const backups = backupPaths.map((fp) => {
+    let sizeKb = 0;
+    let mtimeMs = 0;
+    try {
+      const st = fs.statSync(fp);
+      sizeKb = Number((st.size / 1024).toFixed(1));
+      mtimeMs = st.mtimeMs;
+    } catch {
+      // ignore
+    }
+    return {
+      fileName: path.basename(fp),
+      sizeKb,
+      mtimeMs,
+    };
+  });
+  const backupsTotalKb = backups.reduce((s, b) => s + b.sizeKb, 0);
+  const storage = buildStateStorageBreakdown(backupsTotalKb);
+  const stateSizeKb = storage.totalKb;
+
+  return {
+    stateSizeKb,
+    backupMaxGenerations: getBackupMaxGenerations(),
+    backups,
+    storage,
+    presence: getBotPresenceConfig(),
+  };
+}
+
+function isSafeBackupFileName(fileName: string): boolean {
+  return (
+    /^[A-Za-z0-9._-]+\.json$/.test(fileName) &&
+    path.basename(fileName) === fileName &&
+    !fileName.includes("..")
+  );
+}
+
+function createManualBackupNow(prefix = "state-manual"): {
+  fileName: string;
+  sizeKb: number;
+} {
+  flushPersistStateSync(true);
+  fs.mkdirSync(STATE_BACKUP_DIR, { recursive: true });
+  const now = new Date();
+  const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}_${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}${String(now.getSeconds()).padStart(2, "0")}`;
+  const fileName = `${prefix}-${stamp}.json`;
+  const dest = path.join(STATE_BACKUP_DIR, fileName);
+  if (fs.existsSync(STATE_FILE_PATH)) {
+    fs.copyFileSync(STATE_FILE_PATH, dest);
+  } else {
+    fs.writeFileSync(dest, "{}", "utf8");
+  }
+  const sizeKb = Number((fs.statSync(dest).size / 1024).toFixed(1));
+  return { fileName, sizeKb };
+}
+
+export async function handleOpsRoutes(
+  ctx: DashboardRouteContext,
+): Promise<boolean> {
+  const { req, res, method, url, options, clientStats, metricsHistory } = ctx;
+
+  if (method === "GET" && url.pathname === "/api/overview") {
+    const mem = process.memoryUsage();
+    sendJson(res, 200, {
+      pid: process.pid,
+      nodeVersion: process.version,
+      uptimeSec: Math.floor(process.uptime()),
+      geminiBilling: getGeminiBillingConfig(),
+      memoryMb: {
+        rss: Number((mem.rss / 1024 / 1024).toFixed(1)),
+        heapUsed: Number((mem.heapUsed / 1024 / 1024).toFixed(1)),
+      },
+      client: {
+        guilds: clientStats.guilds,
+        pingMs: clientStats.pingMs,
+        botTag: clientStats.botTag,
+      },
+      environment: {
+        geminiModel: config.geminiModel,
+        fallbackModels: [...config.geminiFallbackModels],
+        splitByGuild: isGuildSplitPersistenceEnabled(),
+        checklist: buildEnvChecklist(),
+      },
+      permissionChecks: clientStats.permissionChecks ?? [],
+      textChannels: clientStats.textChannels ?? [],
+      voiceChannels: clientStats.voiceChannels ?? [],
+      roles: clientStats.roles ?? [],
+      recentActivities: getRecentActivityEvents(50),
+      metricsHistory,
+      schedulers: getRegisteredSchedulers(),
+      circuitBreakers: externalApiBreaker.getAllStatuses(),
+    });
+    return true;
+  }
+
+  if (method === "GET" && url.pathname === "/api/commands/analytics") {
+    sendJson(res, 200, buildCommandAnalyticsResponse());
+    return true;
+  }
+
+  if (method === "GET" && url.pathname === "/api/commands") {
+    sendJson(res, 200, buildCommandsResponse());
+    return true;
+  }
+
+  if (method === "GET" && url.pathname === "/api/logs") {
+    const rawLevel = (url.searchParams.get("level") ?? "WARN").toUpperCase();
+    const level: LogFilterLevel =
+      rawLevel === "ERROR" || rawLevel === "WARN" || rawLevel === "ALL"
+        ? rawLevel
+        : "WARN";
+    const rawLines = Number(url.searchParams.get("lines") ?? "50");
+    const limit = Math.min(
+      100,
+      Math.max(5, Number.isFinite(rawLines) ? Math.floor(rawLines) : 50),
+    );
+    const rawDate = url.searchParams.get("date")?.trim();
+    const dateKey =
+      rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : undefined;
+
+    const files = listLogFiles();
+    const result = readRecentLogLines({ dateKey, level, limit });
+    const errorSummary = summarizeRecentErrors({
+      maxFiles: 7,
+      topN: 5,
+      sinceMs: getErrorSummaryResetAt(),
+    });
+    sendJson(res, 200, {
+      files,
+      ...result,
+      errorSummary,
+    });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/logs/error-summary/reset") {
+    const body = (await readJsonBody(req).catch(() => ({}))) as {
+      clear?: boolean;
+    };
+    const resetAt = setErrorSummaryResetAt(body.clear ? null : Date.now());
+    sendJson(res, 200, { ok: true, resetAt });
+    return true;
+  }
+
+  if (method === "GET" && url.pathname === "/api/ops") {
+    sendJson(res, 200, buildOpsResponse());
+    return true;
+  }
+
+  if (
+    method === "POST" &&
+    url.pathname.startsWith("/api/ops/schedulers/") &&
+    url.pathname.endsWith("/run")
+  ) {
+    const name = decodeURIComponent(
+      url.pathname.slice("/api/ops/schedulers/".length, -"/run".length),
+    );
+    const result = await runSchedulerNow(name);
+    if (!result) {
+      sendJson(res, 404, { error: "Scheduler not found" });
+      return true;
+    }
+    sendJson(res, 200, { name, ...result });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/backup") {
+    const created = createManualBackupNow();
+    sendJson(res, 200, { ok: true, ...created });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/backup/config") {
+    const body = (await readJsonBody(req)) as { maxGenerations?: number };
+    const raw = Number(body.maxGenerations);
+    if (
+      !Number.isFinite(raw) ||
+      raw < MIN_BACKUP_GENERATIONS ||
+      raw > MAX_BACKUP_GENERATIONS_LIMIT
+    ) {
+      sendJson(res, 400, {
+        error: `maxGenerations must be between ${MIN_BACKUP_GENERATIONS} and ${MAX_BACKUP_GENERATIONS_LIMIT}`,
+      });
+      return true;
+    }
+    const saved = setBackupMaxGenerations(raw);
+    sendJson(res, 200, { ok: true, ...saved });
+    return true;
+  }
+
+  if (method === "GET" && url.pathname === "/api/ops/backup/diff") {
+    const fileName = url.searchParams.get("file")?.trim() ?? "";
+    if (!isSafeBackupFileName(fileName)) {
+      sendJson(res, 400, { error: "Invalid backup filename" });
+      return true;
+    }
+    const targetPath = path.join(STATE_BACKUP_DIR, fileName);
+    if (!fs.existsSync(targetPath)) {
+      sendJson(res, 404, { error: "Backup file not found" });
+      return true;
+    }
+    let backupObj: Record<string, unknown>;
+    try {
+      const parsed = JSON.parse(fs.readFileSync(targetPath, "utf8")) as unknown;
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        sendJson(res, 400, { error: "Invalid backup JSON object" });
+        return true;
+      }
+      backupObj = parsed as Record<string, unknown>;
+    } catch {
+      sendJson(res, 400, { error: "Failed to parse backup JSON" });
+      return true;
+    }
+
+    flushPersistStateSync(true);
+    let currentObj: Record<string, unknown> = {};
+    try {
+      if (fs.existsSync(STATE_FILE_PATH)) {
+        const curParsed = JSON.parse(
+          fs.readFileSync(STATE_FILE_PATH, "utf8"),
+        ) as unknown;
+        if (
+          curParsed &&
+          typeof curParsed === "object" &&
+          !Array.isArray(curParsed)
+        ) {
+          currentObj = curParsed as Record<string, unknown>;
+        }
+      }
+    } catch {
+      // ignore
+    }
+
+    const diff = computeStateBackupDiff(currentObj, backupObj);
+    sendJson(res, 200, { fileName, ...diff });
+    return true;
+  }
+
+  if (method === "GET" && url.pathname === "/api/ops/backup/download") {
+    const rawFile = url.searchParams.get("file")?.trim() || "state.json";
+    let targetPath: string;
+    let downloadName: string;
+    if (rawFile === "state.json") {
+      flushPersistStateSync(true);
+      targetPath = STATE_FILE_PATH;
+      downloadName = "state.json";
+    } else {
+      if (!isSafeBackupFileName(rawFile)) {
+        sendJson(res, 400, { error: "Invalid backup filename" });
+        return true;
+      }
+      targetPath = path.join(STATE_BACKUP_DIR, rawFile);
+      downloadName = rawFile;
+    }
+    if (!fs.existsSync(targetPath)) {
+      sendJson(res, 404, { error: "Backup file not found" });
+      return true;
+    }
+    const content = fs.readFileSync(targetPath, "utf8");
+    res.writeHead(200, {
+      "Content-Type": "application/json; charset=utf-8",
+      "Content-Disposition": `attachment; filename="${downloadName}"`,
+      "Cache-Control": "no-store",
+    });
+    res.end(content);
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/backup/restore") {
+    const body = (await readJsonBody(req)) as { fileName?: string };
+    const fileName = body.fileName?.trim() ?? "";
+    if (!isSafeBackupFileName(fileName)) {
+      sendJson(res, 400, { error: "Invalid backup filename" });
+      return true;
+    }
+    const targetPath = path.join(STATE_BACKUP_DIR, fileName);
+    if (!fs.existsSync(targetPath)) {
+      sendJson(res, 404, { error: "Backup file not found" });
+      return true;
+    }
+    const raw = fs.readFileSync(targetPath, "utf8");
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      sendJson(res, 400, { error: "Invalid JSON state object" });
+      return true;
+    }
+    const preBackup = createManualBackupNow("state-pre-restore");
+    restoreStateFromParsed(parsed as PersistedState);
+    sendJson(res, 200, {
+      ok: true,
+      restoredFrom: fileName,
+      preRestoreBackup: preBackup.fileName,
+    });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/presence") {
+    const body = (await readJsonBody(req)) as {
+      mode?: "auto" | "manual";
+      kind?: PresenceActivityKind;
+      text?: string;
+    };
+    if (body.mode === "manual") {
+      const text = body.text?.trim();
+      if (!text) {
+        sendJson(res, 400, { error: "text is required in manual mode" });
+        return true;
+      }
+      setBotPresenceConfig({
+        mode: "manual",
+        kind: body.kind ?? "playing",
+        text: text.slice(0, 100),
+        updatedAt: Date.now(),
+      });
+    } else {
+      setBotPresenceConfig({ mode: "auto", updatedAt: Date.now() });
+    }
+    options.onPresenceUpdated?.();
+    sendJson(res, 200, { ok: true, presence: getBotPresenceConfig() });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/cleanup") {
+    const summary = runInMemoryCleanup();
+    sendJson(res, 200, { ok: true, ...summary });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/poll") {
+    const body = (await readJsonBody(req)) as { kind?: string };
+    const kind = body.kind;
+    if (
+      kind !== "watch" &&
+      kind !== "github" &&
+      kind !== "rss" &&
+      kind !== "steam"
+    ) {
+      sendJson(res, 400, { error: "Invalid poll kind" });
+      return true;
+    }
+    if (!options.onTriggerMonitorPoll) {
+      sendJson(res, 501, { error: "Monitor poll trigger not configured" });
+      return true;
+    }
+    const result = await options.onTriggerMonitorPoll(kind);
+    monitorLastCheckMap.set(kind, {
+      checkedAt: Date.now(),
+      checked: result.checked,
+      notified: result.notified,
+      errors: result.errors,
+    });
+    sendJson(res, 200, { ok: true, kind, ...result });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/poll-batch") {
+    if (!options.onTriggerMonitorPoll) {
+      sendJson(res, 501, { error: "Monitor poll trigger not configured" });
+      return true;
+    }
+    const body = (await readJsonBody(req)) as { kinds?: unknown };
+    const allowed = new Set(["watch", "github", "rss", "steam"]);
+    const kinds = Array.isArray(body.kinds)
+      ? ([
+          ...new Set(
+            body.kinds.filter(
+              (k): k is "watch" | "github" | "rss" | "steam" =>
+                typeof k === "string" && allowed.has(k),
+            ),
+          ),
+        ] as Array<"watch" | "github" | "rss" | "steam">)
+      : [];
+    if (kinds.length === 0) {
+      sendJson(res, 400, { error: "kinds array is required" });
+      return true;
+    }
+    const results: Array<{
+      kind: string;
+      checked: number;
+      notified: number;
+      errors: number;
+    }> = [];
+    for (const k of kinds) {
+      const r = await options.onTriggerMonitorPoll(k);
+      monitorLastCheckMap.set(k, {
+        checkedAt: Date.now(),
+        checked: r.checked,
+        notified: r.notified,
+        errors: r.errors,
+      });
+      results.push({ kind: k, ...r });
+    }
+    sendJson(res, 200, { ok: true, results });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/resync-commands") {
+    if (!options.onResyncCommands) {
+      sendJson(res, 501, { error: "Command resync not configured" });
+      return true;
+    }
+    const result = await options.onResyncCommands();
+    sendJson(res, 200, { ok: true, ...result });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/announce") {
+    const body = (await readJsonBody(req)) as {
+      channelId?: string;
+      message?: string;
+      embed?: ScheduledAnnouncementEmbed;
+      sendAt?: string | number | null;
+    };
+    const channelId = body.channelId?.trim();
+    const content = body.message?.trim() || undefined;
+    const embed = body.embed;
+    const hasEmbed = Boolean(
+      embed &&
+        (embed.title?.trim() ||
+          embed.description?.trim() ||
+          embed.footer?.trim() ||
+          embed.imageUrl?.trim()),
+    );
+    if (!channelId || (!content && !hasEmbed)) {
+      sendJson(res, 400, {
+        error: "channelId and message or embed are required",
+      });
+      return true;
+    }
+
+    if (body.sendAt) {
+      const ts =
+        typeof body.sendAt === "number"
+          ? body.sendAt
+          : Date.parse(String(body.sendAt));
+      if (!Number.isFinite(ts) || ts <= Date.now()) {
+        sendJson(res, 400, {
+          error: "sendAt must be a valid future date/time",
+        });
+        return true;
+      }
+      const id = crypto.randomBytes(4).toString("hex");
+      saveScheduledAnnouncement({
+        id,
+        channelId,
+        sendAt: ts,
+        content: content?.slice(0, 1900),
+        embed: hasEmbed ? embed : undefined,
+        createdAt: Date.now(),
+      });
+      sendJson(res, 200, { ok: true, scheduled: true, id, sendAt: ts });
+      return true;
+    }
+
+    if (!options.onSendAnnouncement) {
+      sendJson(res, 501, { error: "Announcement sender not configured" });
+      return true;
+    }
+    await options.onSendAnnouncement({
+      channelId,
+      content: content?.slice(0, 1900),
+      embed: hasEmbed ? embed : undefined,
+    });
+    sendJson(res, 200, { ok: true, scheduled: false, channelId });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/role-panel") {
+    if (!options.onPostRolePanel) {
+      sendJson(res, 501, { error: "Role panel poster is not configured" });
+      return true;
+    }
+    const body = (await readJsonBody(req)) as {
+      channelId?: string;
+      title?: string;
+      description?: string;
+      roles?: Array<{ id?: string; label?: string }>;
+    };
+    const channelId = body.channelId?.trim();
+    const title = body.title?.trim();
+    const rawRoles = Array.isArray(body.roles) ? body.roles : [];
+    const roles = rawRoles
+      .map((r) => ({
+        id: r?.id?.trim() ?? "",
+        label: r?.label?.trim().slice(0, 80) || undefined,
+      }))
+      .filter((r) => r.id.length > 0)
+      .slice(0, 5);
+    if (!channelId || !title || roles.length === 0) {
+      sendJson(res, 400, {
+        error: "channelId, title, and at least one role are required",
+      });
+      return true;
+    }
+    const result = await options.onPostRolePanel({
+      channelId,
+      title: title.slice(0, 100),
+      description: body.description?.trim().slice(0, 1000) || undefined,
+      roles,
+    });
+    sendJson(res, 200, {
+      ok: true,
+      channelId,
+      messageId: result.messageId,
+      roleCount: result.roleCount,
+    });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/verify-panel") {
+    if (!options.onPostVerifyPanel) {
+      sendJson(res, 501, { error: "Verify panel poster is not configured" });
+      return true;
+    }
+    const body = (await readJsonBody(req)) as {
+      channelId?: string;
+      roleId?: string;
+      title?: string;
+      description?: string;
+      challenge?: boolean;
+    };
+    const channelId = body.channelId?.trim();
+    const roleId = body.roleId?.trim();
+    if (!channelId || !roleId) {
+      sendJson(res, 400, { error: "channelId and roleId are required" });
+      return true;
+    }
+    const result = await options.onPostVerifyPanel({
+      channelId,
+      roleId,
+      title: body.title?.trim().slice(0, 100) || undefined,
+      description: body.description?.trim().slice(0, 1500) || undefined,
+      challenge: Boolean(body.challenge),
+    });
+    sendJson(res, 200, {
+      ok: true,
+      channelId,
+      roleId,
+      messageId: result.messageId,
+      roleName: result.roleName,
+    });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/circuit-breaker/reset") {
+    const body = (await readJsonBody(req)) as { key?: string };
+    externalApiBreaker.reset(body.key?.trim() || undefined);
+    sendJson(res, 200, {
+      ok: true,
+      resetKey: body.key?.trim() || "all",
+    });
+    return true;
+  }
+
+  return false;
+}

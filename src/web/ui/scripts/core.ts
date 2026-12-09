@@ -1,0 +1,746 @@
+export const DASHBOARD_SCRIPT_CORE = `const token = new URLSearchParams(location.search).get("token") || "";
+let activeTab = "overview";
+let selectedMonth = "";
+let selectedGuildId = "";
+let logLevel = "WARN";
+let logDate = "";
+let logLines = 50;
+let logQuery = "";
+let logFollow = true;
+let logSound = false;
+let logNotify = false;
+let actKindFilter = "";
+let actGuildFilter = "";
+let auditCatFilter = "";
+let auditResultFilter = "";
+let auditQuery = "";
+let cmdQuery = "";
+let cmdRankScope = "30d";
+let memberQuery = "";
+let selectedMemberId = "";
+let ogiriHofQuery = "";
+let monitorCreateKind = "watch";
+let watchCreatePlatform = "youtube";
+let editingWatchId = "";
+let editingSchedId = "";
+let memQuery = "";
+let memChannelFilter = "";
+let editingMemKey = "";
+let copyingMemKey = "";
+let matrixOnlyIncomplete = false;
+let schedulePollOnlyOpen = false;
+let expandedEventId = "";
+let matrixPendingEnable = null;
+const rolePanelDraft = {
+  channelId: "",
+  title: "",
+  description: "",
+  items: [],
+};
+const verifyPanelDraft = {
+  channelId: "",
+  roleId: "",
+  title: "",
+  description: "",
+  challenge: false,
+};
+let gifCacheBust = Date.now();
+let sugStatusFilter = "all";
+let sugSortOrder = "newest";
+let bdCalendarGuildFilter = "all";
+let usageNotifyTargetType = "channel";
+let cmdUnusedMode = "all";
+let recapPreview = null;
+let recapPreviewMonth = new Date().toISOString().slice(0, 7);
+let recapCustomEditorial = "";
+let recapUseAi = true;
+let rankSimXp = 0;
+let rankSimTargetLv = 10;
+let rankSimDailyMsgs = 15;
+let backupDiffPreview = null;
+let tokenAlertScope = "guild";
+let globalGuildFilter = (() => {
+  try { return localStorage.getItem("dashboard-global-guild") || ""; } catch { return ""; }
+})();
+
+function getAllKnownGuilds() {
+  const map = new Map();
+  for (const g of (state.guildadmin?.guilds || [])) {
+    if (g.guildId) map.set(g.guildId, g.guildName || g.guildId);
+  }
+  for (const g of (state.community?.guilds || [])) {
+    if (g.guildId && !map.has(g.guildId)) map.set(g.guildId, g.guildName || g.guildId);
+  }
+  for (const ch of (state.overview?.textChannels || [])) {
+    if (ch.guildId && !map.has(ch.guildId)) map.set(ch.guildId, ch.guildName || ch.guildId);
+  }
+  for (const ch of (state.overview?.voiceChannels || [])) {
+    if (ch.guildId && !map.has(ch.guildId)) map.set(ch.guildId, ch.guildName || ch.guildId);
+  }
+  return [...map.entries()].map(([guildId, guildName]) => ({ guildId, guildName }));
+}
+
+function getGlobalGuildName() {
+  if (!globalGuildFilter) return "";
+  const found = getAllKnownGuilds().find((g) => g.guildId === globalGuildFilter);
+  return found ? found.guildName : globalGuildFilter;
+}
+
+function getChannelGuildId(channelId) {
+  if (!channelId) return "";
+  const tc = (state.overview?.textChannels || []).find((c) => c.id === channelId);
+  if (tc && tc.guildId) return tc.guildId;
+  const vc = (state.overview?.voiceChannels || []).find((c) => c.id === channelId);
+  if (vc && vc.guildId) return vc.guildId;
+  return "";
+}
+
+function isInGlobalGuild(guildId) {
+  if (!globalGuildFilter) return true;
+  return guildId === globalGuildFilter;
+}
+
+function isChannelInGlobalGuild(channelId) {
+  if (!globalGuildFilter) return true;
+  const gid = getChannelGuildId(channelId);
+  return gid === globalGuildFilter;
+}
+
+function syncGlobalGuildSelect() {
+  const sel = document.getElementById("global-guild-select");
+  if (!sel) return;
+  const guilds = getAllKnownGuilds();
+  if (globalGuildFilter && guilds.length > 0 && !guilds.some((g) => g.guildId === globalGuildFilter)) {
+    globalGuildFilter = "";
+    try { localStorage.removeItem("dashboard-global-guild"); } catch {}
+  }
+  sel.innerHTML =
+    '<option value="">🌐 全サーバー (' + guilds.length + ')</option>' +
+    guilds.map((g) => '<option value="' + esc(g.guildId) + '"' + (g.guildId === globalGuildFilter ? " selected" : "") + '>🏠 ' + esc(g.guildName) + '</option>').join("");
+  sel.value = globalGuildFilter;
+}
+
+async function onGlobalGuildFilterChange(guildId) {
+  globalGuildFilter = (guildId || "").trim();
+  try {
+    if (globalGuildFilter) localStorage.setItem("dashboard-global-guild", globalGuildFilter);
+    else localStorage.removeItem("dashboard-global-guild");
+  } catch {}
+  if (globalGuildFilter) {
+    selectedGuildId = globalGuildFilter;
+    bdCalendarGuildFilter = globalGuildFilter;
+    await refreshAll();
+  } else {
+    bdCalendarGuildFilter = "all";
+    render();
+  }
+}
+
+function renderGlobalGuildBanner() {
+  if (!globalGuildFilter) return "";
+  return '<div class="card row" style="justify-content:space-between;padding:8px 14px;border-left:4px solid var(--accent);margin-bottom:12px">' +
+    '<span>🏠 <strong>サーバー絞り込み中:</strong> ' + esc(getGlobalGuildName()) + ' <span class="muted">(' + esc(globalGuildFilter) + ') — 全タブに自動適用中</span></span>' +
+    '<button type="button" onclick="onGlobalGuildFilterChange(\\'\\')">✕ 絞り込み解除</button>' +
+  '</div>';
+}
+let playgroundRunning = false;
+let playgroundMode = "single";
+let playgroundResult = null;
+let playgroundCompareResult = null;
+let playgroundError = "";
+const playgroundDraft = {
+  channelId: "",
+  model: "",
+  modelA: "gemini-2.5-flash",
+  modelB: "gemini-2.5-pro",
+  presetKey: "",
+  thinkingLevel: "",
+  customInstruction: "",
+  prompt: "",
+};
+const BUILTIN_PG_TEMPLATES = [
+  {
+    id: "builtin-persona",
+    name: "🎭 ペルソナ口調チェック",
+    builtin: true,
+    prompt: "自己紹介と、今日のおすすめの過ごし方を 3 行で教えてください。",
+    customInstruction: "",
+    presetKey: "",
+    model: "",
+    thinkingLevel: "low",
+  },
+  {
+    id: "builtin-summary",
+    name: "📝 要約・箇条書き品質テスト",
+    builtin: true,
+    prompt: "以下の議事録を「結論」「決定事項」「次のアクション」の3項目に簡潔に整理してください。\\n・来週金曜21時からオンライン懇親会を開催\\n・司会は田中さん、景品予算は3000円\\n・参加フォームは火曜までに配布",
+    customInstruction: "",
+    presetKey: "",
+    model: "",
+    thinkingLevel: "medium",
+  },
+  {
+    id: "builtin-code",
+    name: "🛠️ コードレビュー試運転",
+    builtin: true,
+    prompt: "TypeScript で非同期処理のタイムアウト付きリトライ関数を実装する際の注意点と簡潔なサンプルを提示してください。",
+    customInstruction: "シニアエンジニアとして簡潔かつ実践的に回答してください。",
+    presetKey: "",
+    model: "",
+    thinkingLevel: "high",
+  },
+];
+function loadPgTemplates() {
+  try {
+    const raw = localStorage.getItem("dashboard-pg-templates");
+    const list = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+function persistPgTemplates(list) {
+  try {
+    localStorage.setItem("dashboard-pg-templates", JSON.stringify(list));
+  } catch {}
+}
+let customPgTemplates = loadPgTemplates();
+const state = {
+  overview: null,
+  usage: null,
+  pets: null,
+  community: null,
+  members: null,
+  games: null,
+  monitors: null,
+  tasks: null,
+  ai: null,
+  guildadmin: null,
+  commands: null,
+  commandAnalytics: null,
+  ops: null,
+  logs: null,
+  audit: null,
+};
+
+function applyTheme(theme) {
+  document.documentElement.setAttribute("data-theme", theme);
+  const btn = document.getElementById("theme-btn");
+  if (btn) btn.textContent = theme === "light" ? "🌙 ダーク" : "☀️ ライト";
+}
+
+function toggleTheme() {
+  const cur = document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
+  const next = cur === "light" ? "dark" : "light";
+  try { localStorage.setItem("dashboard-theme", next); } catch {}
+  applyTheme(next);
+}
+
+try {
+  const savedTheme = localStorage.getItem("dashboard-theme");
+  if (savedTheme === "light" || savedTheme === "dark") applyTheme(savedTheme);
+} catch {}
+
+function setNavBadge(id, text, isAlert = false) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  if (!text) { el.style.display = "none"; return; }
+  el.style.display = "inline-block";
+  el.textContent = text;
+  el.className = "nav-badge" + (isAlert ? " alert" : "");
+}
+
+function updateSidebarBadges() {
+  const openBreakers = (state.overview?.circuitBreakers || []).filter((c) => c.state === "open").length;
+  const permWarns = (state.overview?.permissionChecks || []).filter((p) => p.missing.length > 0).length;
+  setNavBadge("badge-overview", openBreakers + permWarns > 0 ? String(openBreakers + permWarns) : "", true);
+  setNavBadge("badge-logs", state.logs?.errorCount > 0 ? "ERR " + state.logs.errorCount : "", true);
+  setNavBadge("badge-pets", state.pets?.active?.length ? String(state.pets.active.length) : "");
+  const monTotal = state.monitors
+    ? Object.entries(state.monitors)
+        .filter(([k]) => k !== "weatherAreas" && k !== "health")
+        .reduce((s, [, a]) => s + (Array.isArray(a) ? a.length : 0), 0)
+    : 0;
+  setNavBadge("badge-monitors", monTotal > 0 ? String(monTotal) : "");
+  const taskTotal = state.tasks
+    ? state.tasks.reminders.length +
+      state.tasks.digests.length +
+      (state.tasks.scheduledAnnouncements || []).length +
+      state.tasks.mutedChannels.length
+    : 0;
+  setNavBadge("badge-tasks", taskTotal > 0 ? String(taskTotal) : "");
+  setNavBadge("badge-commands", state.commands?.length ? String(state.commands.length) : "");
+  setNavBadge("badge-audit", state.audit?.total ? String(state.audit.total) : "");
+}
+
+function withToken(path) {
+  if (!token) return path;
+  const sep = path.includes("?") ? "&" : "?";
+  return path + sep + "token=" + encodeURIComponent(token);
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(withToken(path), opts);
+  if (!res.ok) {
+    let detail = "HTTP " + res.status;
+    try {
+      const errJson = await res.json();
+      if (errJson && errJson.error) detail = errJson.error;
+    } catch {}
+    throw new Error(detail);
+  }
+  return res.json();
+}
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+}
+
+function getChannelLabel(channelId) {
+  const list = state.overview?.textChannels || [];
+  const found = list.find((c) => c.id === channelId);
+  if (found) return found.guildName + " / #" + found.name;
+  const vList = state.overview?.voiceChannels || [];
+  const vFound = vList.find((c) => c.id === channelId);
+  if (vFound) return vFound.guildName + " / 🔊 " + vFound.name;
+  return channelId;
+}
+
+function formatChannelDisplay(channelId) {
+  const label = getChannelLabel(channelId);
+  if (label === channelId) return '<code>' + esc(channelId) + '</code>';
+  return esc(label) + ' <span class="muted">(<code>' + esc(channelId) + '</code>)</span>';
+}
+
+function buildChannelPicker(id, placeholder, selectedId = "") {
+  const rawList = state.overview?.textChannels || [];
+  const list = globalGuildFilter ? rawList.filter((c) => c.guildId === globalGuildFilter) : rawList;
+  if (list.length === 0) {
+    return '<input id="' + id + '" value="' + esc(selectedId) + '" placeholder="' + esc(placeholder || "チャンネルID") + '" />';
+  }
+  const opts = ['<option value="">チャンネルを選択...</option>']
+    .concat(list.map((c) => '<option value="' + esc(c.id) + '"' + (c.id === selectedId ? " selected" : "") + '>' + esc(c.guildName) + ' / #' + esc(c.name) + '</option>'))
+    .join("");
+  return '<select id="' + id + '" style="min-width:220px">' + opts + '</select>';
+}
+
+function getRoleLabel(roleId) {
+  if (!roleId) return "なし";
+  const list = state.overview?.roles || [];
+  const found = list.find((r) => r.id === roleId);
+  return found ? "@" + found.name + " (" + found.guildName + ")" : "<@&" + roleId + ">";
+}
+
+function buildRolePicker(id, selectedId = "") {
+  const rawList = state.overview?.roles || [];
+  const list = globalGuildFilter ? rawList.filter((r) => r.guildId === globalGuildFilter) : rawList;
+  if (list.length === 0) {
+    return '<input id="' + id + '" value="' + esc(selectedId) + '" placeholder="通知ロールID (任意)" style="width:165px" />';
+  }
+  const opts = ['<option value="">通知ロール: なし</option>']
+    .concat(list.map((r) => '<option value="' + esc(r.id) + '"' + (r.id === selectedId ? " selected" : "") + '>' + esc(r.guildName) + ' / @' + esc(r.name) + '</option>'))
+    .join("");
+  return '<select id="' + id + '" style="min-width:190px">' + opts + '</select>';
+}
+
+function showTab(tab) {
+  activeTab = tab;
+  closeDrawer();
+  document.querySelectorAll("nav button").forEach((b) => b.classList.remove("active"));
+  document.getElementById("tab-" + tab)?.classList.add("active");
+  render();
+}
+
+async function refreshLogs() {
+  const params = new URLSearchParams({ level: logLevel, lines: String(logLines) });
+  if (logDate) params.set("date", logDate);
+  state.logs = await api("/api/logs?" + params.toString());
+  if (activeTab === "logs") render();
+}
+
+async function refreshAll() {
+  try {
+    const qMonth = selectedMonth ? "?month=" + encodeURIComponent(selectedMonth) : "";
+    const qGuild = selectedGuildId ? "?guildId=" + encodeURIComponent(selectedGuildId) : "";
+    const logParams = new URLSearchParams({ level: logLevel, lines: String(logLines) });
+    if (logDate) logParams.set("date", logDate);
+
+    const [overview, usage, pets, community, members, games, monitors, tasks, ai, guildadmin, commands, commandAnalytics, ops, logs, audit] = await Promise.all([
+      api("/api/overview"),
+      api("/api/usage" + qMonth),
+      api("/api/pets"),
+      api("/api/community" + qGuild),
+      api("/api/community/members" + (memberQuery ? "?q=" + encodeURIComponent(memberQuery) : "")),
+      api("/api/games"),
+      api("/api/monitors"),
+      api("/api/tasks"),
+      api("/api/ai-settings"),
+      api("/api/guild-admin"),
+      api("/api/commands"),
+      api("/api/commands/analytics"),
+      api("/api/ops"),
+      api("/api/logs?" + logParams.toString()),
+      api("/api/audit-log"),
+    ]);
+    state.overview = overview;
+    state.usage = usage;
+    state.pets = pets;
+    state.community = community;
+    state.members = members;
+    state.games = games;
+    state.monitors = monitors;
+    state.tasks = tasks;
+    state.ai = ai;
+    state.guildadmin = guildadmin;
+    state.commands = commands;
+    state.commandAnalytics = commandAnalytics;
+    state.ops = ops;
+    state.logs = logs;
+    state.audit = audit;
+    updateSidebarBadges();
+    updateHeaderBillingButton();
+    updateAlertBell();
+    syncGlobalGuildSelect();
+    if (globalGuildFilter) {
+      selectedGuildId = globalGuildFilter;
+      bdCalendarGuildFilter = globalGuildFilter;
+    } else if (!selectedGuildId && community.selectedGuildId) {
+      selectedGuildId = community.selectedGuildId;
+    }
+    gifCacheBust = Date.now();
+    document.getElementById("status-line").textContent =
+      "最終更新: " + new Date().toLocaleTimeString() + " / PID " + overview.pid;
+    render();
+  } catch (e) {
+    document.getElementById("status-line").textContent = "取得エラー: " + e.message;
+  }
+}
+
+async function resetBreaker(key) {
+  await api("/api/circuit-breaker/reset", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(key ? { key } : {}),
+  });
+  await refreshAll();
+}
+
+async function saveBudget() {
+  const val = Number(document.getElementById("budget-input").value);
+  await api("/api/usage/budget", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ monthlyBudgetJpy: val > 0 ? val : null }),
+  });
+  await refreshAll();
+}
+
+async function saveUsageNotifyDirect() {
+  const targetType = document.getElementById("un-target-type")?.value || "channel";
+  const targetId = targetType === "dm"
+    ? (document.getElementById("un-dm-id")?.value.trim() || "")
+    : (document.getElementById("un-ch-id")?.value.trim() || "");
+  const frequency = document.getElementById("un-freq")?.value || "monthly";
+  const time = document.getElementById("un-time")?.value.trim() || "09:00";
+  const skipIfEmpty = Boolean(document.getElementById("un-skip-empty")?.checked);
+  if (!targetId) {
+    alert(targetType === "dm" ? "DM 送信先のユーザーIDを入力してください" : "通知先チャンネルを選択してください");
+    return;
+  }
+  try {
+    await api("/api/usage/notifies", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ targetType, targetId, frequency, time, skipIfEmpty }),
+    });
+    await refreshAll();
+  } catch (err) {
+    alert("定期通知の保存に失敗しました: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function toggleUsageNotifySkipDirect(id) {
+  const list = state.usage?.usageNotifies || [];
+  const item = list.find((n) => n.id === id);
+  if (!item) return;
+  await api("/api/usage/notifies", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      id: item.id,
+      targetType: item.targetType,
+      targetId: item.targetId,
+      frequency: item.frequency,
+      time: item.time,
+      skipIfEmpty: !item.skipIfEmpty,
+    }),
+  });
+  await refreshAll();
+}
+
+async function testUsageNotifyDirect(id) {
+  try {
+    const res = await api("/api/usage/notifies/" + encodeURIComponent(id) + "/test", {
+      method: "POST",
+    });
+    alert(res.outcome === "skipped" ? "ℹ️ 利用0件のためスキップされました" : "✅ テスト使用量レポートを送信しました！");
+  } catch (err) {
+    alert("テスト送信に失敗しました: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function removeUsageNotifyDirect(id) {
+  if (!confirm("この使用量定期通知を削除しますか？")) return;
+  await api("/api/usage/notifies/" + encodeURIComponent(id), {
+    method: "DELETE",
+  });
+  await refreshAll();
+}
+
+async function saveUsageTokenAlertDirect() {
+  const scope = document.getElementById("ta-scope")?.value || "guild";
+  const targetId = scope === "guild"
+    ? (document.getElementById("ta-guild-id")?.value.trim() || "")
+    : (document.getElementById("ta-user-id")?.value.trim() || "");
+  const targetLabel = scope === "user"
+    ? (document.getElementById("ta-user-label")?.value.trim() || "")
+    : "";
+  const period = document.getElementById("ta-period")?.value || "daily";
+  const maxTokens = Number(document.getElementById("ta-max-tokens")?.value);
+  if (!targetId) {
+    alert(scope === "guild" ? "対象サーバーを選択してください" : "対象ユーザーIDを入力してください");
+    return;
+  }
+  if (!Number.isFinite(maxTokens) || maxTokens < 1000) {
+    alert("上限トークン数は 1,000 以上で指定してください");
+    return;
+  }
+  try {
+    await api("/api/usage/token-alerts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        scope,
+        targetId,
+        ...(targetLabel ? { targetLabel } : {}),
+        period,
+        maxTokens: Math.round(maxTokens),
+      }),
+    });
+    await refreshAll();
+  } catch (err) {
+    alert("トークン上限アラートの保存に失敗しました: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function removeUsageTokenAlertDirect(id) {
+  if (!confirm("このトークン上限アラートを削除しますか？")) return;
+  await api("/api/usage/token-alerts/" + encodeURIComponent(id), {
+    method: "DELETE",
+  });
+  await refreshAll();
+}
+
+async function deleteTempVcDirect(channelId, label) {
+  if (!confirm("一時 VC「" + (label || channelId) + "」を削除しますか？")) return;
+  try {
+    await api("/api/guild-admin/tempvcs/" + encodeURIComponent(channelId), {
+      method: "DELETE",
+    });
+    await refreshAll();
+  } catch (err) {
+    alert("TempVC 削除エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function cleanupEmptyTempVcsDirect() {
+  if (!confirm("空室・存在しない一時 VC をすべて一括クリーンアップしますか？")) return;
+  try {
+    const res = await api("/api/guild-admin/tempvcs/cleanup", {
+      method: "POST",
+    });
+    alert(
+      "🧹 TempVC クリーンアップ完了\\n" +
+      "・対象: " + (res.checked || 0) + "件\\n" +
+      "・空室削除: " + (res.deleted || 0) + "件\\n" +
+      "・消滅済み解除: " + (res.removedStale || 0) + "件\\n" +
+      "・通話中スキップ: " + (res.skippedActive || 0) + "件",
+    );
+    await refreshAll();
+  } catch (err) {
+    alert("TempVC クリーンアップエラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+function updateHeaderBillingButton() {
+  const btn = document.getElementById("gemini-billing-btn");
+  const cfg = state.overview?.geminiBilling || state.usage?.geminiBilling;
+  if (!btn || !cfg) return;
+  if (cfg.enabled) {
+    btn.className = "";
+    btn.textContent = "🟢 Gemini API: ON";
+    btn.title = "クリックして Gemini API 課金機能を停止 (OFF)";
+  } else {
+    btn.className = "danger";
+    btn.textContent = "⏸️ Gemini API: OFF";
+    btn.title = "クリックして Gemini API 課金機能を再開 (ON)";
+  }
+}
+
+async function toggleGeminiBillingQuick() {
+  const cfg = state.overview?.geminiBilling || state.usage?.geminiBilling || { enabled: true };
+  if (cfg.enabled) {
+    const reason = prompt("Gemini API（課金対象AI機能）を停止します。理由メモがあれば入力してください（省略可）:", "");
+    if (reason === null) return;
+    await api("/api/gemini/billing", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: false, reason }),
+    });
+  } else {
+    await api("/api/gemini/billing", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: true }),
+    });
+  }
+  await refreshAll();
+}
+
+async function setGeminiBillingFromCard(enabled, prefix) {
+  const reasonEl = document.getElementById(prefix + "-gemini-reason");
+  const reason = reasonEl ? reasonEl.value.trim() : "";
+  await api("/api/gemini/billing", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled, reason }),
+  });
+  await refreshAll();
+}
+
+async function toggleGeminiAutoStop(checked) {
+  await api("/api/gemini/billing", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ autoStopOnBudget100: Boolean(checked) }),
+  });
+  await refreshAll();
+}
+
+async function toggleGuildGeminiBilling(guildId, nextEnabled, guildLabel) {
+  let reason = "";
+  if (!nextEnabled) {
+    const input = prompt(
+      "サーバー「" + (guildLabel || guildId) + "」の Gemini 課金機能を停止します。理由メモがあれば入力してください（省略可）:",
+      "",
+    );
+    if (input === null) return;
+    reason = input.trim();
+  }
+  await api("/api/gemini/billing/guild", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      guildId,
+      enabled: Boolean(nextEnabled),
+      reason: nextEnabled ? null : reason,
+    }),
+  });
+  await refreshAll();
+}
+
+async function disableGuildGeminiBillingByInput(prefix) {
+  const sel = document.getElementById(prefix + "-gemini-guild-id");
+  const reasonEl = document.getElementById(prefix + "-gemini-guild-reason");
+  const guildId = sel ? sel.value.trim() : "";
+  if (!guildId) {
+    alert("対象サーバーを選択または入力してください");
+    return;
+  }
+  const reason = reasonEl ? reasonEl.value.trim() : "";
+  await api("/api/gemini/billing/guild", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ guildId, enabled: false, reason }),
+  });
+  await refreshAll();
+}
+
+function renderGeminiBillingCard(prefix) {
+  const cfg = state.overview?.geminiBilling || state.usage?.geminiBilling || { enabled: true };
+  const budgetJpy = state.usage?.budgetJpy;
+  const statusBadge = cfg.enabled
+    ? '<span class="badge ok">🟢 有効 (ON)</span>'
+    : '<span class="badge open">⏸️ 停止中（課金防止モード）</span>';
+  const updatedText = cfg.updatedAt
+    ? new Date(cfg.updatedAt).toLocaleString("ja-JP") + (cfg.updatedBy ? " / " + esc(cfg.updatedBy) : "")
+    : "未変更（初期設定）";
+  const reasonVal = cfg.reason ? esc(cfg.reason) : "";
+  const budgetHint = budgetJpy
+    ? "（現在の月間予算: ¥" + Number(budgetJpy).toLocaleString() + "）"
+    : "（⚠️ 月間予算が未設定です。使用量タブで予算を設定してください）";
+  const disabledGuilds = cfg.disabledGuilds || {};
+  const disabledGuildIds = Object.keys(disabledGuilds);
+  const guildNameMap = new Map();
+  for (const g of (state.guildAdmin?.guilds || [])) {
+    if (g.guildId) guildNameMap.set(g.guildId, g.guildName || g.guildId);
+  }
+  for (const ch of (state.overview?.textChannels || [])) {
+    if (ch.guildId && !guildNameMap.has(ch.guildId)) {
+      guildNameMap.set(ch.guildId, ch.guildName || ch.guildId);
+    }
+  }
+  for (const gid of disabledGuildIds) {
+    if (!guildNameMap.has(gid)) guildNameMap.set(gid, gid);
+  }
+  const allGuildEntries = [...guildNameMap.entries()].filter(([gid]) => isInGlobalGuild(gid));
+  const guildRowsHtml = allGuildEntries.length === 0
+    ? '<div class="muted" style="font-size:0.82rem">参加サーバー情報がありません</div>'
+    : '<table style="margin-top:6px"><thead><tr><th>サーバー</th><th>課金機能の状態</th><th>操作</th></tr></thead><tbody>' +
+        allGuildEntries.map(([gid, gname]) => {
+          const ov = disabledGuilds[gid];
+          const isDisabled = Boolean(ov);
+          const badge = !cfg.enabled
+            ? '<span class="badge open">全体停止中</span>' + (isDisabled ? ' <span class="badge warn">個別停止設定あり</span>' : '')
+            : isDisabled
+              ? '<span class="badge open">⏸️ このサーバーのみ停止中</span>' + (ov.reason ? ' <span class="muted">(' + esc(ov.reason) + ')</span>' : '')
+              : '<span class="badge ok">🟢 有効</span>';
+          return '<tr>' +
+            '<td><strong>' + esc(gname) + '</strong> <span class="muted" style="font-size:0.76rem">(' + esc(gid) + ')</span></td>' +
+            '<td>' + badge + '</td>' +
+            '<td>' +
+              (isDisabled
+                ? '<button type="button" onclick="toggleGuildGeminiBilling(\\'' + esc(gid) + '\\', true, \\'' + esc(gname) + '\\')">🟢 再開</button>'
+                : '<button type="button" class="danger" onclick="toggleGuildGeminiBilling(\\'' + esc(gid) + '\\', false, \\'' + esc(gname) + '\\')">⏸️ このサーバーのみ停止</button>') +
+            '</td>' +
+          '</tr>';
+        }).join("") +
+      '</tbody></table>';
+  const disabledSummaryBadge = disabledGuildIds.length > 0
+    ? ' <span class="badge warn">🏠 ' + disabledGuildIds.length + 'サーバー個別停止中</span>'
+    : '';
+  return (
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
+        '<h2>💳 Gemini API 課金機能コントロール</h2>' +
+        '<div>' + statusBadge + disabledSummaryBadge + '</div>' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        '<input id="' + prefix + '-gemini-reason" value="' + reasonVal + '" placeholder="停止理由メモ（任意・例: 今月の予算節約のため）" style="flex:1;min-width:220px" />' +
+        (cfg.enabled
+          ? '<button class="danger" onclick="setGeminiBillingFromCard(false, \\'' + prefix + '\\')">⏸️ 課金機能を停止 (OFF)</button>'
+          : '<button onclick="setGeminiBillingFromCard(true, \\'' + prefix + '\\')">🟢 課金機能を再開 (ON)</button>') +
+      '</div>' +
+      '<div class="row" style="justify-content:space-between">' +
+        '<label><input type="checkbox" ' + (cfg.autoStopOnBudget100 ? "checked" : "") + ' onchange="toggleGeminiAutoStop(this.checked)" /> 🛑 月間予算 100% 到達時に自動で Gemini API を停止する（オートストップ） <span class="muted">' + budgetHint + '</span></label>' +
+        '<span class="muted">最終更新: ' + updatedText + '</span>' +
+      '</div>' +
+      '<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border)">' +
+        '<div style="font-weight:700;font-size:0.9rem;margin-bottom:4px">🏠 サーバー別 課金機能コントロール（特定サーバーのみ停止）</div>' +
+        '<div class="muted" style="font-size:0.78rem;margin-bottom:6px">全体の課金機能が ON のまま、指定したサーバーからの Gemini API 利用だけをブロックできます。</div>' +
+        guildRowsHtml +
+      '</div>' +
+    '</div>'
+  );
+}
+`;

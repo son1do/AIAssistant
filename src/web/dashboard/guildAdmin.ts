@@ -1,0 +1,1796 @@
+import crypto from "node:crypto";
+import { getEventRsvpGroups } from "../../discord/eventManager.js";
+import {
+  collectMonthlyRecapData,
+  formatMonthKey as formatRecapMonthKey,
+  formatMonthLabel as formatRecapMonthLabel,
+} from "../../discord/recapGenerator.js";
+import { evaluateScheduleCandidates } from "../../discord/schedulePoll.js";
+import type { ActiveTempVcSnapshot } from "../../discord/tempVc.js";
+import type {
+  GuildSuggestionEntry,
+  GuildSuggestStatus,
+} from "../../state/types.js";
+import {
+  addChannelMemory,
+  getAllCountdowns,
+  getAllGuildBirthdayConfigs,
+  getAllGuildEvents,
+  getAllGuildRecapConfigs,
+  getAllSchedulePolls,
+  getAllTrackedTempVcs,
+  getAllTrainAlerts,
+  getChannelMemories,
+  getDashboardChatSettingsSnapshot,
+  getDashboardCommunityPostsSnapshot,
+  getDashboardModerationSnapshot,
+  getGuildBirthdayConfig,
+  getGuildBirthdays,
+  getGuildEvent,
+  getGuildQuoteThreshold,
+  getGuildRankConfig,
+  getGuildSuggestion,
+  getGuildTicketConfig,
+  getSchedulePoll,
+  getTrackedTempVcMeta,
+  removeCountdown,
+  removeGuildAuditLogConfig,
+  removeGuildAutoModConfig,
+  removeGuildBirthday,
+  removeGuildBirthdayConfig,
+  removeGuildEvent,
+  removeGuildQuote,
+  removeGuildRecapConfig,
+  removeGuildTempVcConfig,
+  removeGuildTicketConfig,
+  removeGuildWelcomeConfig,
+  removeSchedulePoll,
+  removeTrackedTempVc,
+  removeTrainAlert,
+  saveCountdown,
+  saveGuildEvent,
+  saveSchedulePoll,
+  saveTrainAlert,
+  setGuildAdminGuard,
+  setGuildAuditLogConfig,
+  setGuildAutoModConfig,
+  setGuildBirthday,
+  setGuildBirthdayConfig,
+  setGuildQuoteThreshold,
+  setGuildRankConfig,
+  setGuildRecapConfig,
+  setGuildTempVcConfig,
+  setGuildTicketConfig,
+  setGuildWelcomeConfig,
+  upsertGuildSuggestion,
+} from "../../state.js";
+import { readJsonBody, sendJson } from "./http.js";
+import type { DashboardRouteContext } from "./types.js";
+
+export interface DashboardSuggestionSummaryItem {
+  id: string;
+  guildId: string;
+  guildName: string;
+  number: number;
+  content: string;
+  authorName: string;
+  status: GuildSuggestStatus;
+  upvotes: number;
+  downvotes: number;
+  score: number;
+  createdAt: number;
+}
+
+export interface DashboardSuggestionStats {
+  total: number;
+  openCount: number;
+  reviewingCount: number;
+  pendingCount: number;
+  acceptedCount: number;
+  declinedCount: number;
+  decidedCount: number;
+  acceptanceRate: number | null;
+  overallAcceptanceRate: number;
+  totalUpvotes: number;
+  totalDownvotes: number;
+  topRated: Array<{
+    id: string;
+    guildId: string;
+    guildName: string;
+    number: number;
+    content: string;
+    authorName: string;
+    status: GuildSuggestStatus;
+    upvotes: number;
+    downvotes: number;
+    score: number;
+    createdAt: number;
+  }>;
+}
+
+export function buildSuggestionStats(
+  suggestions: DashboardSuggestionSummaryItem[],
+): DashboardSuggestionStats {
+  let openCount = 0;
+  let reviewingCount = 0;
+  let acceptedCount = 0;
+  let declinedCount = 0;
+  let totalUpvotes = 0;
+  let totalDownvotes = 0;
+
+  for (const s of suggestions) {
+    if (s.status === "open") openCount += 1;
+    else if (s.status === "reviewing") reviewingCount += 1;
+    else if (s.status === "accepted") acceptedCount += 1;
+    else if (s.status === "declined") declinedCount += 1;
+    totalUpvotes += s.upvotes;
+    totalDownvotes += s.downvotes;
+  }
+
+  const total = suggestions.length;
+  const pendingCount = openCount + reviewingCount;
+  const decidedCount = acceptedCount + declinedCount;
+  const acceptanceRate =
+    decidedCount > 0
+      ? Math.round((acceptedCount / decidedCount) * 1000) / 10
+      : null;
+  const overallAcceptanceRate =
+    total > 0 ? Math.round((acceptedCount / total) * 1000) / 10 : 0;
+
+  const topRated = [...suggestions]
+    .sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      if (b.upvotes !== a.upvotes) return b.upvotes - a.upvotes;
+      return b.createdAt - a.createdAt;
+    })
+    .slice(0, 5)
+    .map((s) => ({
+      id: s.id,
+      guildId: s.guildId,
+      guildName: s.guildName,
+      number: s.number,
+      content: s.content,
+      authorName: s.authorName,
+      status: s.status,
+      upvotes: s.upvotes,
+      downvotes: s.downvotes,
+      score: s.score,
+      createdAt: s.createdAt,
+    }));
+
+  return {
+    total,
+    openCount,
+    reviewingCount,
+    pendingCount,
+    acceptedCount,
+    declinedCount,
+    decidedCount,
+    acceptanceRate,
+    overallAcceptanceRate,
+    totalUpvotes,
+    totalDownvotes,
+    topRated,
+  };
+}
+
+export interface DashboardBirthdayItem {
+  guildId: string;
+  guildName: string;
+  userId: string;
+  userName: string;
+  month: number;
+  day: number;
+  repeat: "yearly" | "once";
+  note: string | null;
+}
+
+export interface DashboardBirthdayCalendarEntry extends DashboardBirthdayItem {
+  isToday: boolean;
+  daysUntil: number;
+}
+
+export interface DashboardBirthdayCalendarMonth {
+  month: number;
+  isCurrentMonth: boolean;
+  isNextMonth: boolean;
+  count: number;
+  entries: DashboardBirthdayCalendarEntry[];
+}
+
+export interface DashboardBirthdayCalendar {
+  currentMonth: number;
+  currentDay: number;
+  nextMonth: number;
+  totalCount: number;
+  thisMonthCount: number;
+  nextMonthCount: number;
+  months: DashboardBirthdayCalendarMonth[];
+  upcoming: DashboardBirthdayCalendarEntry[];
+}
+
+function getJstYmd(now: Date): { year: number; month: number; day: number } {
+  const jst = new Date(now.getTime() + 9 * 60 * 60 * 1000);
+  return {
+    year: jst.getUTCFullYear(),
+    month: jst.getUTCMonth() + 1,
+    day: jst.getUTCDate(),
+  };
+}
+
+function calcDaysUntilBirthday(
+  todayYear: number,
+  todayMonth: number,
+  todayDay: number,
+  month: number,
+  day: number,
+): number {
+  const todayUtc = Date.UTC(todayYear, todayMonth - 1, todayDay);
+  let targetUtc = Date.UTC(todayYear, month - 1, day);
+  if (targetUtc < todayUtc) {
+    targetUtc = Date.UTC(todayYear + 1, month - 1, day);
+  }
+  return Math.round((targetUtc - todayUtc) / 86_400_000);
+}
+
+export function buildBirthdayCalendar(
+  birthdays: DashboardBirthdayItem[],
+  now: Date = new Date(),
+): DashboardBirthdayCalendar {
+  const { year, month: currentMonth, day: currentDay } = getJstYmd(now);
+  const nextMonth = (currentMonth % 12) + 1;
+
+  const byMonth = new Map<number, DashboardBirthdayCalendarEntry[]>();
+  for (let m = 1; m <= 12; m += 1) {
+    byMonth.set(m, []);
+  }
+
+  const allEntries: DashboardBirthdayCalendarEntry[] = [];
+  for (const b of birthdays) {
+    if (b.month < 1 || b.month > 12) continue;
+    const daysUntil = calcDaysUntilBirthday(
+      year,
+      currentMonth,
+      currentDay,
+      b.month,
+      b.day,
+    );
+    const entry: DashboardBirthdayCalendarEntry = {
+      ...b,
+      isToday: b.month === currentMonth && b.day === currentDay,
+      daysUntil,
+    };
+    byMonth.get(b.month)?.push(entry);
+    allEntries.push(entry);
+  }
+
+  const months: DashboardBirthdayCalendarMonth[] = [];
+  for (let m = 1; m <= 12; m += 1) {
+    const entries = (byMonth.get(m) ?? []).sort((a, b) => {
+      if (a.day !== b.day) return a.day - b.day;
+      return a.userName.localeCompare(b.userName, "ja");
+    });
+    months.push({
+      month: m,
+      isCurrentMonth: m === currentMonth,
+      isNextMonth: m === nextMonth,
+      count: entries.length,
+      entries,
+    });
+  }
+
+  const upcoming = [...allEntries]
+    .sort((a, b) => {
+      if (a.daysUntil !== b.daysUntil) return a.daysUntil - b.daysUntil;
+      return a.userName.localeCompare(b.userName, "ja");
+    })
+    .slice(0, 6);
+
+  return {
+    currentMonth,
+    currentDay,
+    nextMonth,
+    totalCount: allEntries.length,
+    thisMonthCount: months[currentMonth - 1]?.count ?? 0,
+    nextMonthCount: months[nextMonth - 1]?.count ?? 0,
+    months,
+    upcoming,
+  };
+}
+
+function buildGuildAdminResponse(
+  guildNames: Record<string, string>,
+  activeTempVcsOverride?: ActiveTempVcSnapshot[],
+) {
+  const chat = getDashboardChatSettingsSnapshot();
+  const mod = getDashboardModerationSnapshot();
+  const posts = getDashboardCommunityPostsSnapshot();
+  const guardSet = new Set(chat.adminGuardGuildIds);
+
+  const guildIds = [
+    ...new Set([
+      ...Object.keys(guildNames),
+      ...chat.adminGuardGuildIds,
+      ...Object.keys(mod.auditLogs),
+      ...Object.keys(mod.autoMods),
+      ...Object.keys(mod.tempVcs),
+      ...Object.keys(mod.ticketConfigs),
+      ...Object.keys(mod.welcomes),
+    ]),
+  ];
+
+  const guilds = guildIds.map((guildId) => ({
+    guildId,
+    guildName: guildNames[guildId] ?? guildId,
+    adminGuard: guardSet.has(guildId),
+    auditLogChannelId: mod.auditLogs[guildId]?.logChannelId ?? null,
+    autoModEnabled: Boolean(mod.autoMods[guildId]),
+    tempVcLobbyId: mod.tempVcs[guildId]?.lobbyChannelId ?? null,
+    tempVcNameTemplate: mod.tempVcs[guildId]?.nameTemplate ?? null,
+    tempVcUserLimit: mod.tempVcs[guildId]?.userLimit ?? null,
+    ticketEnabled: Boolean(mod.ticketConfigs[guildId]),
+    ticketSupportRoleId: mod.ticketConfigs[guildId]?.supportRoleId ?? null,
+    ticketLogChannelId: mod.ticketConfigs[guildId]?.logChannelId ?? null,
+    ticketCounter: mod.ticketConfigs[guildId]?.counter ?? 0,
+    welcomeChannelId: mod.welcomes[guildId]?.channelId ?? null,
+    welcomeMessage: mod.welcomes[guildId]?.welcomeMessage ?? null,
+    welcomeLeaveMessage: mod.welcomes[guildId]?.leaveMessage ?? null,
+    welcomeSendLeave: Boolean(mod.welcomes[guildId]?.sendLeave),
+    quoteThreshold: getGuildQuoteThreshold(guildId),
+  }));
+
+  const suggestions = posts.suggestions
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .map((s) => ({
+      id: s.id,
+      guildId: s.guildId,
+      guildName: guildNames[s.guildId] ?? s.guildId,
+      number: s.number,
+      content: s.title ? `${s.title}: ${s.body}` : s.body,
+      authorName: s.anonymous ? "匿名" : s.authorName,
+      status: s.status,
+      reviewNote: s.reviewNote ?? null,
+      reviewedBy: s.reviewedBy ?? null,
+      upvotes: s.upvotes.length,
+      downvotes: s.downvotes.length,
+      score: s.upvotes.length - s.downvotes.length,
+      createdAt: s.createdAt,
+    }));
+
+  const suggestionStats = buildSuggestionStats(suggestions);
+
+  const quotes = Object.entries(posts.quotes)
+    .flatMap(([scopeId, list]) =>
+      list.map((q) => ({
+        scopeId,
+        guildName: guildNames[scopeId] ?? scopeId,
+        id: q.id,
+        authorName: q.authorName,
+        content: q.content,
+        stars: q.stars,
+        savedAt: q.savedAt,
+      })),
+    )
+    .sort((a, b) => b.savedAt - a.savedAt);
+
+  const events = getAllGuildEvents()
+    .sort((a, b) => a.eventAt - b.eventAt)
+    .map((e) => {
+      const groups = getEventRsvpGroups(e);
+      return {
+        id: e.id,
+        guildId: e.guildId ?? "",
+        guildName: (e.guildId && guildNames[e.guildId]) || e.guildId || "-",
+        channelId: e.channelId,
+        title: e.title,
+        description: e.description ?? null,
+        capacity: e.capacity ?? null,
+        startsAt: e.eventAt,
+        closed: Boolean(e.closed),
+        goingCount: groups.joined.length,
+        maybeCount: groups.maybe.length,
+        declinedCount: groups.declined.length,
+        rsvps: groups,
+      };
+    });
+
+  const birthdays: DashboardBirthdayItem[] = Object.entries(
+    posts.birthdays,
+  ).flatMap(([gid, list]) =>
+    list.map((b) => ({
+      guildId: gid,
+      guildName: guildNames[gid] ?? gid,
+      userId: b.userId,
+      userName: b.userName,
+      month: b.month,
+      day: b.day,
+      repeat: b.repeat === "once" ? "once" : "yearly",
+      note: b.note ?? null,
+    })),
+  );
+
+  const birthdayCalendar = buildBirthdayCalendar(birthdays);
+
+  const birthdayConfigs = getAllGuildBirthdayConfigs().map((c) => ({
+    guildId: c.guildId,
+    guildName: guildNames[c.guildId] ?? c.guildId,
+    channelId: c.channelId,
+    hour: c.hour,
+    mentionRoleId: c.mentionRoleId ?? null,
+  }));
+
+  const countdowns = getAllCountdowns().map((c) => ({
+    id: c.id,
+    channelId: c.channelId,
+    title: c.title,
+    targetDate: c.targetDate,
+    notifyMode: c.mode,
+    hour: c.hour,
+    note: c.note ?? null,
+  }));
+
+  const schedulePolls = getAllSchedulePolls()
+    .sort(
+      (a, b) =>
+        Number(a.closed) - Number(b.closed) || b.createdAt - a.createdAt,
+    )
+    .map((p) => {
+      const evaluated = evaluateScheduleCandidates(p);
+      const respondents = Object.values(p.responses).map((r) => r.name);
+      const bestCandidates = evaluated
+        .filter((c) => c.isBest)
+        .map((c) => c.label);
+      return {
+        id: p.id,
+        guildId: p.guildId ?? null,
+        guildName: p.guildId ? (guildNames[p.guildId] ?? p.guildId) : "-",
+        channelId: p.channelId,
+        title: p.title,
+        note: p.note ?? null,
+        closed: p.closed,
+        createdAt: p.createdAt,
+        respondentCount: respondents.length,
+        respondents,
+        bestCandidates,
+        candidates: evaluated.map((c) => ({
+          label: c.label,
+          okCount: c.okUsers.length,
+          maybeCount: c.maybeUsers.length,
+          ngCount: c.ngUsers.length,
+          okUsers: c.okUsers,
+          maybeUsers: c.maybeUsers,
+          ngUsers: c.ngUsers,
+          score: c.score,
+          isAllOk: c.isAllOk,
+          isBest: c.isBest,
+        })),
+      };
+    });
+
+  const recapConfigs = getAllGuildRecapConfigs().map((c) => ({
+    guildId: c.guildId,
+    guildName: guildNames[c.guildId] ?? c.guildId,
+    channelId: c.channelId,
+    hour: c.hour,
+    lastSentMonth: c.lastSentMonth ?? null,
+  }));
+
+  const trainAlerts = getAllTrainAlerts().map((t) => ({
+    id: t.id,
+    channelId: t.channelId,
+    lineName: t.lineName,
+    commuteOnly: t.commuteOnly,
+    mentionRoleId: t.mentionRoleId ?? null,
+    wasDelayed: Boolean(t.wasDelayed),
+  }));
+
+  const activeTempVcs: ActiveTempVcSnapshot[] = activeTempVcsOverride
+    ? activeTempVcsOverride
+    : getAllTrackedTempVcs().map((channelId) => {
+        const meta = getTrackedTempVcMeta(channelId);
+        const gid = meta?.guildId ?? "";
+        return {
+          channelId,
+          channelName: `#${channelId}`,
+          guildId: gid,
+          guildName: (gid && guildNames[gid]) || gid || "不明",
+          ownerId: meta?.ownerId ?? null,
+          ownerName: meta?.ownerName ?? null,
+          createdAt: meta?.createdAt ?? null,
+          humanCount: 0,
+          botCount: 0,
+          totalMembers: 0,
+          userLimit: null,
+          isEmpty: true,
+          exists: true,
+        };
+      });
+
+  return {
+    guilds,
+    activeTempVcs,
+    suggestions,
+    suggestionStats,
+    quotes,
+    events,
+    birthdays,
+    birthdayCalendar,
+    birthdayConfigs,
+    recapConfigs,
+    trainAlerts,
+    countdowns,
+    schedulePolls,
+  };
+}
+
+export async function handleGuildAdminRoutes(
+  ctx: DashboardRouteContext,
+): Promise<boolean> {
+  const { req, res, method, url, options, clientStats, guildNames } = ctx;
+
+  if (method === "GET" && url.pathname === "/api/guild-admin/export") {
+    const guildId = url.searchParams.get("guildId")?.trim();
+    if (!guildId) {
+      sendJson(res, 400, { error: "guildId is required" });
+      return true;
+    }
+    const chat = getDashboardChatSettingsSnapshot();
+    const mod = getDashboardModerationSnapshot();
+    const guardEnabled = chat.adminGuardGuildIds.includes(guildId);
+    const autoMod = mod.autoMods[guildId] ?? null;
+    const welcome = mod.welcomes[guildId] ?? null;
+    const auditLog = mod.auditLogs[guildId] ?? null;
+    const ticket = mod.ticketConfigs[guildId] ?? null;
+    const tempVc = mod.tempVcs[guildId] ?? null;
+    const birthdayConfig = getGuildBirthdayConfig(guildId) ?? null;
+    const birthdays = getGuildBirthdays(guildId);
+    const rankConfig = getGuildRankConfig(guildId) ?? null;
+
+    const guildTextChannelIds = (options.getClientStats?.()?.textChannels ?? [])
+      .filter((c) => c.guildId === guildId)
+      .map((c) => c.id);
+    const memoriesByChannel: Record<
+      string,
+      Array<{ text: string; addedBy: string; createdAt: number }>
+    > = {};
+    for (const chId of guildTextChannelIds) {
+      const list = chat.memories[chId];
+      if (list && list.length > 0) {
+        memoriesByChannel[chId] = list.map((m) => ({
+          text: m.text,
+          addedBy: m.addedBy,
+          createdAt: m.createdAt,
+        }));
+      }
+    }
+
+    const payload = {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      sourceGuildId: guildId,
+      sourceGuildName: guildNames[guildId] ?? guildId,
+      adminGuard: guardEnabled,
+      autoMod,
+      welcome,
+      auditLog,
+      ticket,
+      tempVc,
+      birthdayConfig,
+      birthdays,
+      rankConfig,
+      memoriesByChannel,
+    };
+    const body = JSON.stringify(payload, null, 2);
+    res.writeHead(200, {
+      "Content-Type": "application/json; charset=utf-8",
+      "Content-Disposition": `attachment; filename="guild-config-${guildId.replace(/[^a-zA-Z0-9_-]/g, "")}.json"`,
+      "Cache-Control": "no-store",
+    });
+    res.end(body);
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/guild-admin/import") {
+    const body = (await readJsonBody(req)) as {
+      targetGuildId?: string;
+      targetMemoryChannelId?: string | null;
+      config?: {
+        adminGuard?: boolean;
+        autoMod?: {
+          blockInvites?: boolean;
+          blockSpam?: boolean;
+          spamMaxMessages?: number;
+          spamWindowSec?: number;
+          deleteOffending?: boolean;
+        } | null;
+        welcome?: {
+          channelId?: string;
+          welcomeMessage?: string;
+          leaveMessage?: string;
+          autoRoleId?: string;
+          sendLeave?: boolean;
+        } | null;
+        birthdayConfig?: {
+          channelId?: string;
+          hour?: number;
+          mentionRoleId?: string;
+        } | null;
+        birthdays?: Array<{
+          userId?: string;
+          userName?: string;
+          month?: number;
+          day?: number;
+          repeat?: "yearly" | "once";
+          note?: string;
+        }>;
+        rankConfig?: {
+          notifyLevelUp?: boolean;
+          notifyChannelId?: string;
+          roleRewards?: Record<string, string>;
+        } | null;
+        memoriesByChannel?: Record<
+          string,
+          Array<{ text?: string; addedBy?: string }>
+        >;
+      };
+    };
+    const targetGuildId = body.targetGuildId?.trim();
+    const cfg = body.config;
+    if (!targetGuildId || !cfg || typeof cfg !== "object") {
+      sendJson(res, 400, {
+        error: "targetGuildId and config object are required",
+      });
+      return true;
+    }
+
+    const nowTs = Date.now();
+    const applied = {
+      adminGuard: false,
+      autoMod: false,
+      welcome: false,
+      birthdayConfig: false,
+      birthdays: 0,
+      rankConfig: false,
+      memories: 0,
+    };
+
+    if (typeof cfg.adminGuard === "boolean") {
+      setGuildAdminGuard(targetGuildId, cfg.adminGuard);
+      applied.adminGuard = true;
+    }
+
+    if (cfg.autoMod && typeof cfg.autoMod === "object") {
+      setGuildAutoModConfig({
+        guildId: targetGuildId,
+        blockInvites: Boolean(cfg.autoMod.blockInvites),
+        blockSpam: Boolean(cfg.autoMod.blockSpam),
+        spamMaxMessages: Math.max(
+          3,
+          Math.min(20, Number(cfg.autoMod.spamMaxMessages) || 5),
+        ),
+        spamWindowSec: Math.max(
+          3,
+          Math.min(60, Number(cfg.autoMod.spamWindowSec) || 8),
+        ),
+        deleteOffending: Boolean(cfg.autoMod.deleteOffending),
+        updatedAt: nowTs,
+      });
+      applied.autoMod = true;
+    }
+
+    if (cfg.welcome?.channelId?.trim()) {
+      setGuildWelcomeConfig({
+        guildId: targetGuildId,
+        channelId: cfg.welcome.channelId.trim(),
+        welcomeMessage: cfg.welcome.welcomeMessage?.trim() || undefined,
+        leaveMessage: cfg.welcome.leaveMessage?.trim() || undefined,
+        autoRoleId: cfg.welcome.autoRoleId?.trim() || undefined,
+        sendLeave: Boolean(cfg.welcome.sendLeave),
+        updatedAt: nowTs,
+      });
+      applied.welcome = true;
+    }
+
+    if (cfg.birthdayConfig?.channelId?.trim()) {
+      const rawH = Number(cfg.birthdayConfig.hour);
+      setGuildBirthdayConfig({
+        guildId: targetGuildId,
+        channelId: cfg.birthdayConfig.channelId.trim(),
+        hour: Number.isFinite(rawH)
+          ? Math.max(0, Math.min(23, Math.trunc(rawH)))
+          : 8,
+        mentionRoleId: cfg.birthdayConfig.mentionRoleId?.trim() || undefined,
+        updatedAt: nowTs,
+      });
+      applied.birthdayConfig = true;
+    }
+
+    if (Array.isArray(cfg.birthdays)) {
+      for (const b of cfg.birthdays) {
+        const uid = b?.userId?.trim();
+        const m = Math.trunc(Number(b?.month));
+        const d = Math.trunc(Number(b?.day));
+        if (
+          !uid ||
+          !Number.isFinite(m) ||
+          m < 1 ||
+          m > 12 ||
+          !Number.isFinite(d) ||
+          d < 1 ||
+          d > 31
+        ) {
+          continue;
+        }
+        setGuildBirthday(targetGuildId, {
+          userId: uid,
+          userName: (b.userName?.trim() || uid).slice(0, 80),
+          month: m,
+          day: d,
+          repeat: b.repeat === "once" ? "once" : "yearly",
+          note: b.note?.trim().slice(0, 120) || undefined,
+          updatedAt: nowTs,
+        });
+        applied.birthdays += 1;
+      }
+    }
+
+    if (cfg.rankConfig && typeof cfg.rankConfig === "object") {
+      const cleanedRewards: Record<string, string> = {};
+      for (const [lvKey, roleId] of Object.entries(
+        cfg.rankConfig.roleRewards ?? {},
+      )) {
+        const lvNum = Number(lvKey);
+        if (
+          Number.isInteger(lvNum) &&
+          lvNum >= 1 &&
+          typeof roleId === "string" &&
+          roleId.trim()
+        ) {
+          cleanedRewards[String(lvNum)] = roleId.trim();
+        }
+      }
+      setGuildRankConfig({
+        guildId: targetGuildId,
+        notifyLevelUp: Boolean(cfg.rankConfig.notifyLevelUp),
+        notifyChannelId: cfg.rankConfig.notifyChannelId?.trim() || undefined,
+        roleRewards: cleanedRewards,
+        updatedAt: nowTs,
+      });
+      applied.rankConfig = true;
+    }
+
+    if (cfg.memoriesByChannel && typeof cfg.memoriesByChannel === "object") {
+      const overrideCh = body.targetMemoryChannelId?.trim() || "";
+      for (const [srcCh, list] of Object.entries(cfg.memoriesByChannel)) {
+        if (!Array.isArray(list)) continue;
+        const destCh = overrideCh || srcCh.trim();
+        if (!destCh) continue;
+        const existingTexts = new Set(
+          getChannelMemories(destCh).map((m) => m.text),
+        );
+        for (const item of list) {
+          const txt = item?.text?.trim().slice(0, 500);
+          if (!txt || existingTexts.has(txt)) continue;
+          addChannelMemory(destCh, {
+            id: crypto.randomBytes(4).toString("hex"),
+            text: txt,
+            addedBy: item?.addedBy?.trim() || "Import",
+            createdAt: nowTs,
+          });
+          existingTexts.add(txt);
+          applied.memories += 1;
+        }
+      }
+    }
+
+    sendJson(res, 200, { ok: true, targetGuildId, applied });
+    return true;
+  }
+
+  if (method === "GET" && url.pathname === "/api/guild-admin") {
+    const activeTempVcs = options.getActiveTempVcs
+      ? options.getActiveTempVcs()
+      : undefined;
+    sendJson(res, 200, buildGuildAdminResponse(guildNames, activeTempVcs));
+    return true;
+  }
+
+  if (
+    method === "POST" &&
+    url.pathname === "/api/guild-admin/tempvcs/cleanup"
+  ) {
+    if (!options.onCleanupEmptyTempVcs) {
+      sendJson(res, 501, {
+        error: "TempVC cleanup is unavailable in this environment",
+      });
+      return true;
+    }
+    const result = await options.onCleanupEmptyTempVcs();
+    sendJson(res, 200, { ok: true, ...result });
+    return true;
+  }
+
+  if (
+    method === "DELETE" &&
+    url.pathname.startsWith("/api/guild-admin/tempvcs/")
+  ) {
+    const channelId = decodeURIComponent(
+      url.pathname.slice("/api/guild-admin/tempvcs/".length),
+    );
+    if (!channelId) {
+      sendJson(res, 400, { error: "channelId is required" });
+      return true;
+    }
+    if (options.onDeleteTempVc) {
+      const result = await options.onDeleteTempVc(channelId);
+      sendJson(res, 200, { ok: true, channelId, ...result });
+      return true;
+    }
+    const removedTracking = removeTrackedTempVc(channelId);
+    sendJson(res, removedTracking ? 200 : 404, {
+      ok: removedTracking,
+      channelId,
+      deletedDiscord: false,
+      removedTracking,
+    });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/guild-admin/guard") {
+    const body = (await readJsonBody(req)) as {
+      guildId?: string;
+      enabled?: boolean;
+    };
+    const guildId = body.guildId?.trim();
+    if (!guildId || typeof body.enabled !== "boolean") {
+      sendJson(res, 400, { error: "guildId and boolean enabled are required" });
+      return true;
+    }
+    setGuildAdminGuard(guildId, body.enabled);
+    sendJson(res, 200, { ok: true, guildId, enabled: body.enabled });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/guild-admin/ticket") {
+    const body = (await readJsonBody(req)) as {
+      guildId?: string;
+      enabled?: boolean;
+      supportRoleId?: string | null;
+      logChannelId?: string | null;
+    };
+    const guildId = body.guildId?.trim();
+    if (!guildId) {
+      sendJson(res, 400, { error: "guildId is required" });
+      return true;
+    }
+    if (body.enabled === false) {
+      removeGuildTicketConfig(guildId);
+      sendJson(res, 200, { ok: true, guildId, enabled: false });
+      return true;
+    }
+    const prev = getGuildTicketConfig(guildId);
+    const supportRoleId =
+      body.supportRoleId === null || body.supportRoleId === ""
+        ? undefined
+        : typeof body.supportRoleId === "string"
+          ? body.supportRoleId.trim()
+          : prev?.supportRoleId;
+    const logChannelId =
+      body.logChannelId === null || body.logChannelId === ""
+        ? undefined
+        : typeof body.logChannelId === "string"
+          ? body.logChannelId.trim()
+          : prev?.logChannelId;
+    setGuildTicketConfig({
+      guildId,
+      supportRoleId,
+      logChannelId,
+      counter: prev?.counter ?? 0,
+      updatedAt: Date.now(),
+    });
+    sendJson(res, 200, {
+      ok: true,
+      guildId,
+      enabled: true,
+      supportRoleId: supportRoleId ?? null,
+      logChannelId: logChannelId ?? null,
+    });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/guild-admin/tempvc") {
+    const body = (await readJsonBody(req)) as {
+      guildId?: string;
+      enabled?: boolean;
+      lobbyChannelId?: string;
+      nameTemplate?: string;
+      userLimit?: number | null;
+    };
+    const guildId = body.guildId?.trim();
+    if (!guildId) {
+      sendJson(res, 400, { error: "guildId is required" });
+      return true;
+    }
+    if (body.enabled === false) {
+      removeGuildTempVcConfig(guildId);
+      sendJson(res, 200, { ok: true, guildId, enabled: false });
+      return true;
+    }
+    const lobbyChannelId = body.lobbyChannelId?.trim();
+    if (!lobbyChannelId) {
+      sendJson(res, 400, { error: "lobbyChannelId is required" });
+      return true;
+    }
+    const nameTemplate =
+      body.nameTemplate?.trim().slice(0, 80) || "🔊 {user} の部屋";
+    const limitNum = Number(body.userLimit ?? 0);
+    const userLimit =
+      Number.isFinite(limitNum) && limitNum >= 1 && limitNum <= 99
+        ? Math.floor(limitNum)
+        : undefined;
+    setGuildTempVcConfig({
+      guildId,
+      lobbyChannelId,
+      nameTemplate,
+      userLimit,
+      updatedAt: Date.now(),
+    });
+    sendJson(res, 200, {
+      ok: true,
+      guildId,
+      enabled: true,
+      lobbyChannelId,
+      nameTemplate,
+      userLimit: userLimit ?? null,
+    });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/guild-admin/matrix-toggle") {
+    const body = (await readJsonBody(req)) as {
+      guildId?: string;
+      feature?: string;
+      enabled?: boolean;
+      channelId?: string;
+    };
+    const guildId = body.guildId?.trim();
+    const feature = body.feature?.trim();
+    if (!guildId || !feature || typeof body.enabled !== "boolean") {
+      sendJson(res, 400, {
+        error: "guildId, feature, and boolean enabled are required",
+      });
+      return true;
+    }
+    const channelId = body.channelId?.trim();
+    if (feature === "guard") {
+      setGuildAdminGuard(guildId, body.enabled);
+    } else if (feature === "automod") {
+      if (body.enabled) {
+        setGuildAutoModConfig({
+          guildId,
+          blockInvites: true,
+          blockSpam: true,
+          spamMaxMessages: 5,
+          spamWindowSec: 8,
+          deleteOffending: true,
+          updatedAt: Date.now(),
+        });
+      } else {
+        removeGuildAutoModConfig(guildId);
+      }
+    } else if (feature === "ticket") {
+      if (body.enabled) {
+        const prev = getGuildTicketConfig(guildId);
+        setGuildTicketConfig({
+          guildId,
+          supportRoleId: prev?.supportRoleId,
+          logChannelId: prev?.logChannelId,
+          counter: prev?.counter ?? 0,
+          updatedAt: Date.now(),
+        });
+      } else {
+        removeGuildTicketConfig(guildId);
+      }
+    } else if (feature === "audit") {
+      if (body.enabled) {
+        if (!channelId) {
+          sendJson(res, 400, {
+            error: "監査ログの送信先チャンネルを指定してください",
+          });
+          return true;
+        }
+        setGuildAuditLogConfig({
+          guildId,
+          logChannelId: channelId,
+          updatedAt: Date.now(),
+        });
+      } else {
+        removeGuildAuditLogConfig(guildId);
+      }
+    } else if (feature === "welcome") {
+      if (body.enabled) {
+        if (!channelId) {
+          sendJson(res, 400, {
+            error: "ウェルカム通知先チャンネルを指定してください",
+          });
+          return true;
+        }
+        setGuildWelcomeConfig({
+          guildId,
+          channelId,
+          welcomeMessage:
+            "ようこそ {user} さん！ **{server}** へ！（現在 {memberCount} 人）",
+          sendLeave: false,
+          updatedAt: Date.now(),
+        });
+      } else {
+        removeGuildWelcomeConfig(guildId);
+      }
+    } else if (feature === "tempvc") {
+      if (body.enabled) {
+        if (!channelId) {
+          sendJson(res, 400, {
+            error: "TempVC のロビーボイスチャンネルIDを指定してください",
+          });
+          return true;
+        }
+        setGuildTempVcConfig({
+          guildId,
+          lobbyChannelId: channelId,
+          nameTemplate: "🔊 {user} の部屋",
+          updatedAt: Date.now(),
+        });
+      } else {
+        removeGuildTempVcConfig(guildId);
+      }
+    } else {
+      sendJson(res, 400, { error: `Unsupported feature: ${feature}` });
+      return true;
+    }
+    sendJson(res, 200, {
+      ok: true,
+      guildId,
+      feature,
+      enabled: body.enabled,
+    });
+    return true;
+  }
+
+  if (
+    method === "POST" &&
+    url.pathname.startsWith("/api/suggestions/") &&
+    url.pathname.endsWith("/status")
+  ) {
+    const id = decodeURIComponent(
+      url.pathname.slice("/api/suggestions/".length, -"/status".length),
+    );
+    const body = (await readJsonBody(req)) as {
+      status?: string;
+      reviewNote?: string;
+      notifyDiscord?: boolean;
+    };
+    const validStatuses: GuildSuggestStatus[] = [
+      "open",
+      "reviewing",
+      "accepted",
+      "declined",
+    ];
+    if (
+      !body.status ||
+      !validStatuses.includes(body.status as GuildSuggestStatus)
+    ) {
+      sendJson(res, 400, { error: "Invalid status" });
+      return true;
+    }
+    const existing = getGuildSuggestion(id);
+    if (!existing) {
+      sendJson(res, 404, { error: "Suggestion not found" });
+      return true;
+    }
+    const nextReviewNote =
+      body.reviewNote !== undefined
+        ? body.reviewNote.trim().slice(0, 500) || undefined
+        : existing.reviewNote;
+    const updatedEntry: GuildSuggestionEntry = {
+      ...existing,
+      status: body.status as GuildSuggestStatus,
+      reviewNote: nextReviewNote,
+      reviewedBy: "Dashboard",
+      reviewedAt: Date.now(),
+    };
+    upsertGuildSuggestion(updatedEntry);
+    let discordSync = { messageUpdated: false, notified: false };
+    if (options.onSuggestionUpdated) {
+      try {
+        discordSync = await options.onSuggestionUpdated(updatedEntry, {
+          notifyDiscord: body.notifyDiscord !== false,
+        });
+      } catch (syncErr) {
+        console.error("[Dashboard:Suggest] Discord 同期エラー:", syncErr);
+      }
+    }
+    sendJson(res, 200, {
+      ok: true,
+      id,
+      status: updatedEntry.status,
+      reviewNote: updatedEntry.reviewNote ?? null,
+      discordSync,
+    });
+    return true;
+  }
+
+  if (method === "DELETE" && url.pathname.startsWith("/api/quotes/")) {
+    const parts = url.pathname
+      .slice("/api/quotes/".length)
+      .split("/")
+      .map((p) => decodeURIComponent(p));
+    const [scopeId, id] = parts;
+    if (!scopeId || !id) {
+      sendJson(res, 400, { error: "Invalid quote target" });
+      return true;
+    }
+    const removed = Boolean(removeGuildQuote(scopeId, id));
+    sendJson(res, removed ? 200 : 404, { ok: removed });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/guild-admin/events") {
+    const body = (await readJsonBody(req)) as {
+      guildId?: string;
+      channelId?: string;
+      title?: string;
+      eventAt?: string | number;
+      description?: string;
+      capacity?: number | null;
+    };
+    const channelId = body.channelId?.trim();
+    const title = body.title?.trim();
+    const ts =
+      typeof body.eventAt === "number"
+        ? body.eventAt
+        : Date.parse(String(body.eventAt ?? ""));
+    if (!channelId || !title || !Number.isFinite(ts)) {
+      sendJson(res, 400, {
+        error: "channelId, title, and valid eventAt are required",
+      });
+      return true;
+    }
+    const matchedCh = (clientStats.textChannels ?? []).find(
+      (c) => c.id === channelId,
+    );
+    const cap =
+      body.capacity !== undefined &&
+      body.capacity !== null &&
+      Number(body.capacity) > 0
+        ? Math.min(500, Math.floor(Number(body.capacity)))
+        : undefined;
+    const id = crypto.randomBytes(4).toString("hex");
+    saveGuildEvent({
+      id,
+      guildId: body.guildId?.trim() || matchedCh?.guildId || undefined,
+      channelId,
+      creatorId: "dashboard",
+      title: title.slice(0, 100),
+      eventAt: ts,
+      description: body.description?.trim().slice(0, 500) || undefined,
+      capacity: cap,
+      rsvps: {},
+      closed: false,
+      createdAt: Date.now(),
+    });
+    sendJson(res, 200, { ok: true, id });
+    return true;
+  }
+
+  if (
+    method === "POST" &&
+    url.pathname.startsWith("/api/guild-admin/events/") &&
+    url.pathname.endsWith("/toggle")
+  ) {
+    const id = decodeURIComponent(
+      url.pathname.slice("/api/guild-admin/events/".length, -"/toggle".length),
+    );
+    const existing = getGuildEvent(id);
+    if (!existing) {
+      sendJson(res, 404, { error: "Event not found" });
+      return true;
+    }
+    const body = (await readJsonBody(req)) as { closed?: boolean };
+    const nextClosed =
+      typeof body.closed === "boolean" ? body.closed : !existing.closed;
+    saveGuildEvent({ ...existing, closed: nextClosed });
+    sendJson(res, 200, { ok: true, id, closed: nextClosed });
+    return true;
+  }
+
+  if (
+    method === "POST" &&
+    url.pathname.startsWith("/api/guild-admin/events/") &&
+    url.pathname.endsWith("/remind")
+  ) {
+    if (!options.onRemindEvent) {
+      sendJson(res, 501, { error: "Event reminder sender is not configured" });
+      return true;
+    }
+    const eventId = decodeURIComponent(
+      url.pathname.slice("/api/guild-admin/events/".length, -"/remind".length),
+    );
+    const event = getGuildEvent(eventId);
+    if (!event) {
+      sendJson(res, 404, { error: "Event not found" });
+      return true;
+    }
+    const body = (await readJsonBody(req)) as {
+      message?: string;
+      mentionJoined?: boolean;
+      mentionMaybe?: boolean;
+    };
+    const result = await options.onRemindEvent({
+      event,
+      message: body.message?.trim().slice(0, 1500) || undefined,
+      mentionJoined: body.mentionJoined !== false,
+      mentionMaybe: Boolean(body.mentionMaybe),
+    });
+    sendJson(res, 200, {
+      ok: true,
+      id: eventId,
+      messageId: result.messageId,
+      mentionedCount: result.mentionedCount,
+    });
+    return true;
+  }
+
+  if (
+    method === "DELETE" &&
+    url.pathname.startsWith("/api/guild-admin/events/")
+  ) {
+    const id = decodeURIComponent(
+      url.pathname.slice("/api/guild-admin/events/".length),
+    );
+    const removed = Boolean(removeGuildEvent(id));
+    sendJson(res, removed ? 200 : 404, { ok: removed, id });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/guild-admin/birthdays") {
+    const body = (await readJsonBody(req)) as {
+      guildId?: string;
+      userId?: string;
+      userName?: string;
+      month?: number;
+      day?: number;
+      repeat?: string;
+      note?: string;
+    };
+    const guildId = body.guildId?.trim();
+    const userId = body.userId?.trim();
+    const userName = body.userName?.trim() || userId;
+    const month = Math.trunc(Number(body.month));
+    const day = Math.trunc(Number(body.day));
+    if (
+      !guildId ||
+      !userId ||
+      !Number.isFinite(month) ||
+      month < 1 ||
+      month > 12 ||
+      !Number.isFinite(day) ||
+      day < 1 ||
+      day > 31
+    ) {
+      sendJson(res, 400, {
+        error: "guildId, userId, month (1-12), and day (1-31) are required",
+      });
+      return true;
+    }
+    const repeat = body.repeat === "once" ? "once" : "yearly";
+    setGuildBirthday(guildId, {
+      userId,
+      userName: (userName ?? userId).slice(0, 80),
+      month,
+      day,
+      repeat,
+      note: body.note?.trim().slice(0, 120) || undefined,
+      updatedAt: Date.now(),
+    });
+    sendJson(res, 200, { ok: true, guildId, userId, month, day, repeat });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/guild-admin/welcome/test") {
+    if (!options.onTestWelcome) {
+      sendJson(res, 501, { error: "Welcome test sender is not configured" });
+      return true;
+    }
+    const body = (await readJsonBody(req)) as {
+      channelId?: string;
+      welcomeMessage?: string;
+      leaveMessage?: string;
+      sendLeave?: boolean;
+    };
+    const channelId = body.channelId?.trim();
+    if (!channelId) {
+      sendJson(res, 400, { error: "channelId is required" });
+      return true;
+    }
+    const result = await options.onTestWelcome({
+      channelId,
+      welcomeMessage: body.welcomeMessage?.trim().slice(0, 1500) || undefined,
+      leaveMessage: body.leaveMessage?.trim().slice(0, 1500) || undefined,
+      sendLeave: Boolean(body.sendLeave),
+    });
+    sendJson(res, 200, {
+      ok: true,
+      channelId,
+      messageId: result.messageId,
+      embedCount: result.embedCount,
+    });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/guild-admin/quote-config") {
+    const body = (await readJsonBody(req)) as {
+      guildId?: string;
+      threshold?: number;
+    };
+    const guildId = body.guildId?.trim();
+    const raw = Math.trunc(Number(body.threshold));
+    if (!guildId || !Number.isFinite(raw) || raw < 1 || raw > 20) {
+      sendJson(res, 400, {
+        error: "guildId and threshold (1-20) are required",
+      });
+      return true;
+    }
+    setGuildQuoteThreshold(guildId, raw);
+    sendJson(res, 200, {
+      ok: true,
+      guildId,
+      threshold: getGuildQuoteThreshold(guildId),
+    });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/guild-admin/recap-config") {
+    const body = (await readJsonBody(req)) as {
+      guildId?: string;
+      enabled?: boolean;
+      channelId?: string;
+      hour?: number;
+    };
+    const guildId = body.guildId?.trim();
+    if (!guildId) {
+      sendJson(res, 400, { error: "guildId is required" });
+      return true;
+    }
+    if (body.enabled === false) {
+      const removed = removeGuildRecapConfig(guildId);
+      sendJson(res, 200, { ok: true, guildId, enabled: false, removed });
+      return true;
+    }
+    const channelId = body.channelId?.trim();
+    if (!channelId) {
+      sendJson(res, 400, { error: "channelId is required" });
+      return true;
+    }
+    const rawH = Number(body.hour);
+    const hour = Number.isFinite(rawH)
+      ? Math.max(0, Math.min(23, Math.trunc(rawH)))
+      : 9;
+    setGuildRecapConfig({
+      guildId,
+      channelId,
+      hour,
+      updatedAt: Date.now(),
+    });
+    sendJson(res, 200, { ok: true, guildId, enabled: true, channelId, hour });
+    return true;
+  }
+
+  if (method === "GET" && url.pathname === "/api/guild-admin/recap/preview") {
+    const guildId = url.searchParams.get("guildId")?.trim() ?? "";
+    if (!guildId) {
+      sendJson(res, 400, { error: "guildId is required" });
+      return true;
+    }
+    const monthParam = url.searchParams.get("month")?.trim();
+    const monthKey = monthParam || formatRecapMonthKey(new Date());
+    if (!/^\d{4}-\d{2}$/.test(monthKey)) {
+      sendJson(res, 400, { error: "month must be YYYY-MM" });
+      return true;
+    }
+    const guildName = guildNames[guildId] ?? guildId;
+    const data = collectMonthlyRecapData(guildId, monthKey);
+    const monthLabel = formatRecapMonthLabel(monthKey);
+    const defaultEditorial = `**【見出し】${monthLabel}の振り返りをお届け！**\n今月もたくさんの会話やゲームで盛り上がりました。来月もみんなで楽しい思い出を作っていきましょう！`;
+    sendJson(res, 200, {
+      guildId,
+      guildName,
+      monthKey,
+      monthLabel,
+      defaultEditorial,
+      data,
+    });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/guild-admin/recap/publish") {
+    const body = (await readJsonBody(req)) as {
+      guildId?: string;
+      channelId?: string;
+      monthKey?: string;
+      useAi?: boolean;
+      customEditorial?: string;
+    };
+    const guildId = body.guildId?.trim() ?? "";
+    const channelId = body.channelId?.trim() ?? "";
+    if (!guildId || !channelId) {
+      sendJson(res, 400, { error: "guildId and channelId are required" });
+      return true;
+    }
+    const monthKey = body.monthKey?.trim() || formatRecapMonthKey(new Date());
+    if (!/^\d{4}-\d{2}$/.test(monthKey)) {
+      sendJson(res, 400, { error: "monthKey must be YYYY-MM" });
+      return true;
+    }
+    if (!options.onPublishRecap) {
+      sendJson(res, 501, {
+        error: "Manual recap publish is unavailable in this environment",
+      });
+      return true;
+    }
+    const guildName = guildNames[guildId] ?? guildId;
+    const result = await options.onPublishRecap({
+      guildId,
+      guildName,
+      channelId,
+      monthKey,
+      useAi: body.useAi !== false,
+      customEditorial: body.customEditorial?.trim() || undefined,
+    });
+    sendJson(res, 200, { ok: true, monthKey, ...result });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/guild-admin/train-alerts") {
+    const body = (await readJsonBody(req)) as {
+      channelId?: string;
+      lineName?: string;
+      commuteOnly?: boolean;
+      mentionRoleId?: string | null;
+    };
+    const channelId = body.channelId?.trim();
+    const lineName = body.lineName?.trim().slice(0, 60);
+    if (!channelId || !lineName) {
+      sendJson(res, 400, { error: "channelId and lineName are required" });
+      return true;
+    }
+    const id = crypto.randomBytes(4).toString("hex");
+    saveTrainAlert({
+      id,
+      channelId,
+      userId: "dashboard",
+      lineName,
+      commuteOnly: Boolean(body.commuteOnly),
+      mentionRoleId: body.mentionRoleId?.trim() || undefined,
+      createdAt: Date.now(),
+    });
+    sendJson(res, 200, { ok: true, id, channelId, lineName });
+    return true;
+  }
+
+  if (
+    method === "PATCH" &&
+    url.pathname.startsWith("/api/guild-admin/train-alerts/")
+  ) {
+    const id = decodeURIComponent(
+      url.pathname.slice("/api/guild-admin/train-alerts/".length),
+    );
+    const existing = getAllTrainAlerts().find((t) => t.id === id);
+    if (!existing) {
+      sendJson(res, 404, { error: "Train alert not found" });
+      return true;
+    }
+    const body = (await readJsonBody(req)) as { commuteOnly?: boolean };
+    const nextCommute =
+      typeof body.commuteOnly === "boolean"
+        ? body.commuteOnly
+        : !existing.commuteOnly;
+    saveTrainAlert({ ...existing, commuteOnly: nextCommute });
+    sendJson(res, 200, { ok: true, id, commuteOnly: nextCommute });
+    return true;
+  }
+
+  if (
+    method === "DELETE" &&
+    url.pathname.startsWith("/api/guild-admin/train-alerts/")
+  ) {
+    const id = decodeURIComponent(
+      url.pathname.slice("/api/guild-admin/train-alerts/".length),
+    );
+    const removed = Boolean(removeTrainAlert(id));
+    sendJson(res, removed ? 200 : 404, { ok: removed, id });
+    return true;
+  }
+
+  if (
+    method === "POST" &&
+    url.pathname === "/api/guild-admin/birthday-config"
+  ) {
+    const body = (await readJsonBody(req)) as {
+      guildId?: string;
+      enabled?: boolean;
+      channelId?: string;
+      hour?: number;
+      mentionRoleId?: string | null;
+    };
+    const guildId = body.guildId?.trim();
+    if (!guildId) {
+      sendJson(res, 400, { error: "guildId is required" });
+      return true;
+    }
+    if (body.enabled === false) {
+      const removed = removeGuildBirthdayConfig(guildId);
+      sendJson(res, 200, { ok: true, guildId, enabled: false, removed });
+      return true;
+    }
+    const channelId = body.channelId?.trim();
+    if (!channelId) {
+      sendJson(res, 400, {
+        error: "channelId is required when enabling birthday config",
+      });
+      return true;
+    }
+    const rawHour = Number(body.hour);
+    const hour = Number.isFinite(rawHour)
+      ? Math.max(0, Math.min(23, Math.trunc(rawHour)))
+      : 8;
+    const mentionRoleId = body.mentionRoleId?.trim() || undefined;
+    setGuildBirthdayConfig({
+      guildId,
+      channelId,
+      hour,
+      mentionRoleId,
+      updatedAt: Date.now(),
+    });
+    sendJson(res, 200, {
+      ok: true,
+      guildId,
+      enabled: true,
+      channelId,
+      hour,
+      mentionRoleId: mentionRoleId ?? null,
+    });
+    return true;
+  }
+
+  if (
+    method === "PATCH" &&
+    url.pathname.startsWith("/api/guild-admin/birthdays/")
+  ) {
+    const parts = url.pathname
+      .slice("/api/guild-admin/birthdays/".length)
+      .split("/")
+      .map((p) => decodeURIComponent(p));
+    const [guildId, userId] = parts;
+    if (!guildId || !userId) {
+      sendJson(res, 400, { error: "Invalid birthday target" });
+      return true;
+    }
+    const existing = getGuildBirthdays(guildId).find(
+      (b) => b.userId === userId,
+    );
+    if (!existing) {
+      sendJson(res, 404, { error: "Birthday entry not found" });
+      return true;
+    }
+    const body = (await readJsonBody(req)) as {
+      repeat?: string;
+      note?: string | null;
+    };
+    const nextRepeat =
+      body.repeat === "once"
+        ? "once"
+        : body.repeat === "yearly"
+          ? "yearly"
+          : (existing.repeat ?? "yearly");
+    const nextNote =
+      body.note !== undefined
+        ? body.note?.trim().slice(0, 120) || undefined
+        : existing.note;
+    setGuildBirthday(guildId, {
+      ...existing,
+      repeat: nextRepeat,
+      note: nextNote,
+      updatedAt: Date.now(),
+    });
+    sendJson(res, 200, {
+      ok: true,
+      guildId,
+      userId,
+      repeat: nextRepeat,
+      note: nextNote ?? null,
+    });
+    return true;
+  }
+
+  if (
+    method === "DELETE" &&
+    url.pathname.startsWith("/api/guild-admin/birthdays/")
+  ) {
+    const parts = url.pathname
+      .slice("/api/guild-admin/birthdays/".length)
+      .split("/")
+      .map((p) => decodeURIComponent(p));
+    const [guildId, userId] = parts;
+    if (!guildId || !userId) {
+      sendJson(res, 400, { error: "Invalid birthday target" });
+      return true;
+    }
+    const removed = removeGuildBirthday(guildId, userId);
+    sendJson(res, removed ? 200 : 404, { ok: removed, guildId, userId });
+    return true;
+  }
+
+  if (
+    method === "POST" &&
+    url.pathname.startsWith("/api/guild-admin/schedule-polls/") &&
+    url.pathname.endsWith("/toggle-close")
+  ) {
+    const pollId = decodeURIComponent(
+      url.pathname.slice(
+        "/api/guild-admin/schedule-polls/".length,
+        -"/toggle-close".length,
+      ),
+    );
+    const existing = getSchedulePoll(pollId);
+    if (!existing) {
+      sendJson(res, 404, { error: "Schedule poll not found" });
+      return true;
+    }
+    saveSchedulePoll({ ...existing, closed: !existing.closed });
+    sendJson(res, 200, { ok: true, id: pollId, closed: !existing.closed });
+    return true;
+  }
+
+  if (
+    method === "DELETE" &&
+    url.pathname.startsWith("/api/guild-admin/schedule-polls/")
+  ) {
+    const pollId = decodeURIComponent(
+      url.pathname.slice("/api/guild-admin/schedule-polls/".length),
+    );
+    const removed = removeSchedulePoll(pollId);
+    sendJson(res, removed ? 200 : 404, { ok: removed, id: pollId });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/guild-admin/countdowns") {
+    const body = (await readJsonBody(req)) as {
+      channelId?: string;
+      title?: string;
+      targetDate?: string;
+      mode?: "milestones" | "daily";
+      hour?: number;
+      note?: string;
+    };
+    const channelId = body.channelId?.trim();
+    const title = body.title?.trim();
+    const targetDate = body.targetDate?.trim();
+    if (
+      !channelId ||
+      !title ||
+      !targetDate ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(targetDate)
+    ) {
+      sendJson(res, 400, {
+        error: "channelId, title, and targetDate (YYYY-MM-DD) are required",
+      });
+      return true;
+    }
+    const mode = body.mode === "daily" ? "daily" : "milestones";
+    const hourRaw = Number(body.hour ?? 8);
+    const hour =
+      Number.isFinite(hourRaw) && hourRaw >= 0 && hourRaw <= 23
+        ? Math.floor(hourRaw)
+        : 8;
+    const id = crypto.randomBytes(4).toString("hex");
+    saveCountdown({
+      id,
+      channelId,
+      userId: "dashboard",
+      title: title.slice(0, 100),
+      targetDate,
+      mode,
+      hour,
+      note: body.note?.trim().slice(0, 200) || undefined,
+      createdAt: Date.now(),
+    });
+    sendJson(res, 200, { ok: true, id });
+    return true;
+  }
+
+  if (
+    method === "DELETE" &&
+    url.pathname.startsWith("/api/guild-admin/countdowns/")
+  ) {
+    const id = decodeURIComponent(
+      url.pathname.slice("/api/guild-admin/countdowns/".length),
+    );
+    const removed = Boolean(removeCountdown(id));
+    sendJson(res, removed ? 200 : 404, { ok: removed, id });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/guild-admin/automod") {
+    const body = (await readJsonBody(req)) as {
+      guildId?: string;
+      enabled?: boolean;
+      blockInvites?: boolean;
+      blockSpam?: boolean;
+      deleteOffending?: boolean;
+      spamMaxMessages?: number;
+      spamWindowSec?: number;
+    };
+    const guildId = body.guildId?.trim();
+    if (!guildId) {
+      sendJson(res, 400, { error: "guildId is required" });
+      return true;
+    }
+    if (body.enabled === false) {
+      removeGuildAutoModConfig(guildId);
+      sendJson(res, 200, { ok: true, guildId, enabled: false });
+      return true;
+    }
+    setGuildAutoModConfig({
+      guildId,
+      blockInvites: body.blockInvites !== false,
+      blockSpam: body.blockSpam !== false,
+      deleteOffending: body.deleteOffending !== false,
+      spamMaxMessages: Math.min(
+        20,
+        Math.max(3, Number(body.spamMaxMessages) || 5),
+      ),
+      spamWindowSec: Math.min(60, Math.max(3, Number(body.spamWindowSec) || 8)),
+      updatedAt: Date.now(),
+    });
+    sendJson(res, 200, { ok: true, guildId, enabled: true });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/guild-admin/welcome") {
+    const body = (await readJsonBody(req)) as {
+      guildId?: string;
+      enabled?: boolean;
+      channelId?: string;
+      welcomeMessage?: string;
+      leaveMessage?: string;
+      sendLeave?: boolean;
+    };
+    const guildId = body.guildId?.trim();
+    if (!guildId) {
+      sendJson(res, 400, { error: "guildId is required" });
+      return true;
+    }
+    if (body.enabled === false) {
+      removeGuildWelcomeConfig(guildId);
+      sendJson(res, 200, { ok: true, guildId, enabled: false });
+      return true;
+    }
+    const channelId = body.channelId?.trim();
+    if (!channelId) {
+      sendJson(res, 400, { error: "channelId is required" });
+      return true;
+    }
+    setGuildWelcomeConfig({
+      guildId,
+      channelId,
+      welcomeMessage: body.welcomeMessage?.trim() || undefined,
+      leaveMessage: body.leaveMessage?.trim() || undefined,
+      sendLeave: Boolean(body.sendLeave),
+      updatedAt: Date.now(),
+    });
+    sendJson(res, 200, { ok: true, guildId, enabled: true });
+    return true;
+  }
+
+  return false;
+}

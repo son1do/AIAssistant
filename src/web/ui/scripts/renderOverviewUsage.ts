@@ -1,0 +1,387 @@
+export const DASHBOARD_SCRIPT_RENDER_OVERVIEW_USAGE = `function formatAxisTime(ts) {
+  if (!ts) return "";
+  const d = new Date(ts);
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  const ss = String(d.getSeconds()).padStart(2, "0");
+  return hh + ":" + mm + ":" + ss;
+}
+
+function buildSparklineSvg(points, color, unit) {
+  if (!points || points.length === 0) return '<div class="muted">データ収集中...</div>';
+  const w = 360, h = 136;
+  const padL = 48, padR = 12, padT = 10, padB = 24;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+  const vals = points.map((p) => p.v);
+  const rawMin = Math.min(...vals);
+  const rawMax = Math.max(...vals);
+  const yMin = rawMin === rawMax ? Math.max(0, Math.floor(rawMin - 1)) : Math.floor(rawMin * 10) / 10;
+  const yMax = rawMin === rawMax ? Math.ceil(rawMax + 1) : Math.ceil(rawMax * 10) / 10;
+  const yMid = Number(((yMin + yMax) / 2).toFixed(1));
+  const yRange = Math.max(0.001, yMax - yMin);
+
+  const xy = points.map((p, i) => {
+    const x = points.length === 1 ? padL + plotW / 2 : padL + (i / (points.length - 1)) * plotW;
+    const y = padT + plotH - ((p.v - yMin) / yRange) * plotH;
+    return { x, y, v: p.v, ts: p.ts };
+  });
+
+  const yTicks = [
+    { val: yMax, y: padT },
+    { val: yMid, y: padT + plotH / 2 },
+    { val: yMin, y: padT + plotH },
+  ];
+  const gridHtml = yTicks.map((t) =>
+    '<line x1="' + padL + '" y1="' + t.y.toFixed(1) + '" x2="' + (w - padR) + '" y2="' + t.y.toFixed(1) + '" stroke="var(--border)" stroke-width="1" stroke-dasharray="2,3" />' +
+    '<text x="' + (padL - 5) + '" y="' + (t.y + 3).toFixed(1) + '" text-anchor="end" fill="var(--muted)" font-size="9.5">' + t.val + unit.trim() + '</text>'
+  ).join("");
+
+  const xLabels = [];
+  if (points.length === 1) {
+    xLabels.push({ x: padL + plotW / 2, text: formatAxisTime(points[0].ts), anchor: "middle" });
+  } else {
+    const midIdx = Math.floor((points.length - 1) / 2);
+    xLabels.push({ x: padL, text: formatAxisTime(points[0].ts), anchor: "start" });
+    if (points.length >= 3) {
+      xLabels.push({ x: padL + plotW / 2, text: formatAxisTime(points[midIdx].ts), anchor: "middle" });
+    }
+    xLabels.push({ x: w - padR, text: formatAxisTime(points[points.length - 1].ts), anchor: "end" });
+  }
+  const xAxisHtml = xLabels.map((lx) =>
+    '<text x="' + lx.x.toFixed(1) + '" y="' + (h - 6) + '" text-anchor="' + lx.anchor + '" fill="var(--muted)" font-size="9.5">' + esc(lx.text) + '</text>'
+  ).join("");
+
+  const polylinePoints = xy.map((p) => p.x.toFixed(1) + "," + p.y.toFixed(1)).join(" ");
+  const dotsHtml = xy.map((p) =>
+    '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="2.6" fill="' + color + '"><title>' + esc(formatAxisTime(p.ts)) + ' — ' + p.v + unit + '</title></circle>'
+  ).join("");
+
+  const latest = vals[vals.length - 1];
+  return (
+    '<svg viewBox="0 0 ' + w + ' ' + h + '" style="width:100%;height:136px;display:block">' +
+      gridHtml +
+      '<line x1="' + padL + '" y1="' + padT + '" x2="' + padL + '" y2="' + (padT + plotH) + '" stroke="var(--border)" stroke-width="1" />' +
+      '<line x1="' + padL + '" y1="' + (padT + plotH) + '" x2="' + (w - padR) + '" y2="' + (padT + plotH) + '" stroke="var(--border)" stroke-width="1" />' +
+      '<polyline fill="none" stroke="' + color + '" stroke-width="2" points="' + polylinePoints + '" />' +
+      dotsHtml +
+      xAxisHtml +
+    '</svg>' +
+    '<div class="muted">最新: ' + latest + unit + ' / 最小: ' + rawMin + unit + ' / 最大: ' + rawMax + unit + ' (' + points.length + '点)</div>'
+  );
+}
+
+function renderOverview() {
+  const o = state.overview;
+  const cbRows = o.circuitBreakers.length === 0
+    ? '<tr><td colspan="5" class="muted">まだ外部 API ポーリング履歴はありません</td></tr>'
+    : o.circuitBreakers.map((c) => '<tr>' +
+        '<td><code>' + esc(c.key) + '</code></td>' +
+        '<td><span class="badge ' + (c.state === "open" ? "open" : "ok") + '">' + esc(c.state.toUpperCase()) + '</span></td>' +
+        '<td>' + c.consecutiveFailures + '回 / スキップ ' + c.totalSkipped + '回</td>' +
+        '<td class="muted">' + esc(c.lastErrorMessage || "-") + '</td>' +
+        '<td><button onclick="resetBreaker(\\'' + esc(c.key) + '\\')">リセット</button></td>' +
+      '</tr>').join("");
+  const permRows = (o.permissionChecks || []).length === 0
+    ? '<tr><td colspan="2" class="muted">参加サーバーなし / 未取得</td></tr>'
+    : o.permissionChecks.map((p) => '<tr><td>' + esc(p.guildName) + '</td><td>' + (p.missing.length === 0 ? '<span class="badge ok">✅ すべて OK</span>' : '<span class="badge open">⚠️ 不足: ' + esc(p.missing.join("・")) + '</span>') + '</td></tr>').join("");
+  const env = o.environment || {};
+  const envChecklist = env.checklist || [];
+  const envConfiguredCount = envChecklist.filter((c) => c.configured).length;
+  const envRows = envChecklist.length === 0
+    ? '<tr><td colspan="4" class="muted">情報なし</td></tr>'
+    : envChecklist.map((c) => '<tr>' +
+        '<td><code>' + esc(c.key) + '</code>' + (c.secret ? ' <span class="badge warn">🔒 マスク</span>' : '') + (c.required ? ' <span class="badge open">必須</span>' : '') + '</td>' +
+        '<td>' + (c.configured ? '<span class="badge ok">✅ 設定済み</span>' : '<span class="badge">⚪ 未設定</span>') + '</td>' +
+        '<td><code>' + esc(c.displayValue) + '</code></td>' +
+        '<td class="muted">' + esc(c.hint) + '</td>' +
+      '</tr>').join("");
+  const mh = o.metricsHistory || [];
+  const rssSvg = buildSparklineSvg(mh.map((p) => ({ v: p.rssMb, ts: p.ts })), "var(--accent)", " MB");
+  const heapSvg = buildSparklineSvg(mh.map((p) => ({ v: p.heapMb, ts: p.ts })), "var(--ok)", " MB");
+  const pingSvg = buildSparklineSvg(mh.map((p) => ({ v: p.pingMs, ts: p.ts })), "var(--warn)", " ms");
+  const acts = o.recentActivities || [];
+  const actKinds = [...new Set(acts.map((a) => a.kind).filter(Boolean))];
+  const actGuilds = [...new Set(acts.map((a) => a.guildName).filter(Boolean))];
+  const filteredActs = acts.filter((a) =>
+    (!actKindFilter || a.kind === actKindFilter) &&
+    (!actGuildFilter || a.guildName === actGuildFilter)
+  );
+  const actKindOpts = ['<option value="">全種別</option>']
+    .concat(actKinds.map((k) => '<option value="' + esc(k) + '"' + (actKindFilter === k ? " selected" : "") + '>' + esc(k) + '</option>'))
+    .join("");
+  const actGuildOpts = ['<option value="">全サーバー</option>']
+    .concat(actGuilds.map((g) => '<option value="' + esc(g) + '"' + (actGuildFilter === g ? " selected" : "") + '>' + esc(g) + '</option>'))
+    .join("");
+  const actRows = filteredActs.length === 0
+    ? '<tr><td colspan="4" class="muted">該当するアクティビティはありません</td></tr>'
+    : filteredActs.slice(0, 30).map((a) => '<tr>' +
+        '<td class="muted" style="white-space:nowrap">' + esc(formatAxisTime(a.ts)) + '</td>' +
+        '<td><span class="badge ok">' + esc(a.kind) + '</span></td>' +
+        '<td>' + esc(a.guildName) + (a.channelName ? ' / #' + esc(a.channelName) : '') + (a.userName ? '<div class="muted">' + esc(a.userName) + '</div>' : '') + '</td>' +
+        '<td><code>' + esc(a.summary) + '</code></td>' +
+      '</tr>').join("");
+  return (
+    renderGeminiBillingCard("ov") +
+    '<div class="grid">' +
+      '<div class="card"><div class="muted">稼働時間</div><div class="kpi">' + Math.floor(o.uptimeSec / 60) + ' 分</div></div>' +
+      '<div class="card"><div class="muted">メモリ (RSS / Heap)</div><div class="kpi">' + o.memoryMb.rss + ' / ' + o.memoryMb.heapUsed + ' MB</div></div>' +
+      '<div class="card"><div class="muted">参加サーバー / Ping</div><div class="kpi">' + o.client.guilds + ' / ' + o.client.pingMs + ' ms</div></div>' +
+      '<div class="card"><div class="muted">稼働スケジューラ</div><div class="kpi">' + o.schedulers.length + ' 件</div></div>' +
+    '</div>' +
+    '<div class="card"><div class="row" style="justify-content:space-between"><h2>📈 リソース推移（30秒サンプリング・直近60点）</h2><button onclick="runMemoryCleanup()">🧹 今すぐインメモリ掃除</button></div>' +
+      '<div class="grid">' +
+        '<div><div class="muted">RSS メモリ</div>' + rssSvg + '</div>' +
+        '<div><div class="muted">Heap 使用量</div>' + heapSvg + '</div>' +
+        '<div><div class="muted">Discord Ping</div>' + pingSvg + '</div>' +
+      '</div>' +
+    '</div>' +
+    '<div class="card"><div class="row" style="justify-content:space-between"><h2>🔌 外部 API サーキットブレーカー</h2><button onclick="resetBreaker()">全リセット</button></div>' +
+    '<table><thead><tr><th>キー</th><th>状態</th><th>失敗 / スキップ</th><th>直近エラー</th><th>操作</th></tr></thead><tbody>' + cbRows + '</tbody></table></div>' +
+    '<div class="grid-2">' +
+      '<div class="card"><h2>🔍 サーバー権限セルフチェック</h2><table><thead><tr><th>サーバー</th><th>権限状態</th></tr></thead><tbody>' + permRows + '</tbody></table></div>' +
+      '<div class="card"><h2>⚙️ モデル・永続化環境</h2>' +
+        '<div><strong>メインモデル:</strong> <code>' + esc(env.geminiModel || "-") + '</code></div>' +
+        '<div style="margin-top:6px"><strong>フォールバック:</strong> <code>' + esc((env.fallbackModels || []).join(", ") || "なし") + '</code></div>' +
+        '<div style="margin-top:6px"><strong>永続化モード:</strong> ' + (env.splitByGuild ? '<span class="badge ok">ギルド別分離 (data/guilds/*.json)</span>' : '<span class="badge">単一ファイル (data/state.json)</span>') + '</div>' +
+      '</div>' +
+    '</div>' +
+    '<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h2>⚡ リアルタイム・ライブアクティビティ (' + filteredActs.length + ' / ' + acts.length + '件)</h2><div class="row"><select onchange="actKindFilter=this.value;render()">' + actKindOpts + '</select><select onchange="actGuildFilter=this.value;render()">' + actGuildOpts + '</select></div></div><table><thead><tr><th>時刻</th><th>種別</th><th>場所・ユーザー</th><th>内容</th></tr></thead><tbody>' + actRows + '</tbody></table></div>' +
+    '<div class="card"><h2>🔐 環境変数・設定チェックリスト（設定済み ' + envConfiguredCount + ' / ' + envChecklist.length + '・秘密値マスク表示）</h2><table><thead><tr><th>環境変数</th><th>状態</th><th>現在値</th><th>用途・ヒント</th></tr></thead><tbody>' + envRows + '</tbody></table></div>' +
+    (() => {
+      const schList = o.schedulers || [];
+      const schErrCount = schList.filter((s) => s.status === "error" || (s.consecutiveErrors || 0) > 0).length;
+      const schOkCount = schList.filter((s) => s.status === "ok").length;
+      const fmtInterval = (ms) => {
+        const sec = Math.round((ms || 0) / 1000);
+        if (sec < 60) return sec + "秒";
+        if (sec % 3600 === 0) return (sec / 3600) + "時間";
+        if (sec % 60 === 0) return (sec / 60) + "分";
+        return Math.floor(sec / 60) + "分" + (sec % 60) + "秒";
+      };
+      const schRows = schList.length === 0
+        ? '<tr><td colspan="7" class="muted">登録されている定期スケジューラーはありません</td></tr>'
+        : schList.map((s) => {
+            const stBadge = s.status === "running"
+              ? '<span class="badge warn">🔵 実行中</span>'
+              : s.status === "error"
+                ? '<span class="badge open">🔴 エラー (連続' + (s.consecutiveErrors || 1) + '回)</span>'
+                : s.status === "ok"
+                  ? '<span class="badge ok">🟢 正常</span>'
+                  : '<span class="badge">⚪ 待機中</span>';
+            const runInfo = (s.runCount || 0) + '回' +
+              ((s.errorCount || 0) > 0 ? ' / <span style="color:#ef4444">誤' + s.errorCount + '</span>' : '') +
+              (s.lastDurationMs != null ? ' <span class="muted">(' + s.lastDurationMs + 'ms)</span>' : '');
+            const timeInfo = (s.lastRunAt ? new Date(s.lastRunAt).toLocaleTimeString("ja-JP") : "未実行") +
+              (s.nextRunAt ? '<div class="muted" style="font-size:0.74rem">次回: ' + new Date(s.nextRunAt).toLocaleTimeString("ja-JP") + '</div>' : '');
+            const errInfo = s.lastErrorMessage
+              ? '<span style="color:#ef4444;font-size:0.78rem" title="' + esc(s.lastErrorMessage) + '">' + esc(s.lastErrorMessage.slice(0, 60)) + '</span>'
+              : '<span class="muted">なし</span>';
+            return '<tr>' +
+              '<td><code>' + esc(s.name) + '</code></td>' +
+              '<td>' + esc(fmtInterval(s.intervalMs)) + '</td>' +
+              '<td>' + stBadge + '</td>' +
+              '<td>' + runInfo + '</td>' +
+              '<td style="white-space:nowrap">' + timeInfo + '</td>' +
+              '<td>' + errInfo + '</td>' +
+              '<td><button type="button" onclick="runSchedulerNowDirect(\\'' + esc(s.name) + '\\')">▶️ 今すぐ実行</button></td>' +
+            '</tr>';
+          }).join("");
+      return '<div class="card">' +
+        '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">' +
+          '<h2 style="margin:0">⏱️ スケジューラー稼働モニター (' + schList.length + '件)</h2>' +
+          '<div class="row">' +
+            '<span class="badge ok">🟢 正常 ' + schOkCount + '</span>' +
+            (schErrCount > 0 ? '<span class="badge open">🔴 エラー ' + schErrCount + '</span>' : '<span class="badge">エラーなし</span>') +
+          '</div>' +
+        '</div>' +
+        '<table><thead><tr><th>ジョブ名</th><th>間隔</th><th>状態</th><th>実行 / 誤</th><th>最終実行 / 次回</th><th>直近エラー</th><th>操作</th></tr></thead><tbody>' + schRows + '</tbody></table>' +
+      '</div>';
+    })()
+  );
+}
+
+function renderUsage() {
+  const u = state.usage;
+  const opts = u.availableMonths.map((m) => '<option value="' + esc(m) + '"' + (m === u.monthKey ? " selected" : "") + '>' + esc(m) + '</option>').join("");
+  const pct = u.budgetPercent != null ? Math.min(100, u.budgetPercent) : 0;
+  const budgetClass = u.budgetPercent >= 100 ? "err" : u.budgetPercent >= 80 ? "warn" : "ok";
+  const inPct = u.ioRatio.inputPercent;
+  const outPct = u.ioRatio.outputPercent;
+
+  const modelRows = u.models.length === 0
+    ? '<tr><td colspan="4" class="muted">データなし</td></tr>'
+    : u.models.map((m) => '<tr><td><code>' + esc(m.model) + '</code></td><td>' + m.requests + '回</td><td>' + m.totalTokens.toLocaleString() + '</td><td>$' + m.costUsd.toFixed(4) + ' (¥' + m.costJpy.toLocaleString() + ')</td></tr>').join("");
+
+  const featureRows = u.heavyFeatures.length === 0
+    ? '<tr><td colspan="4" class="muted">データなし</td></tr>'
+    : u.heavyFeatures.map((f) => '<tr><td>' + esc(f.feature) + '</td><td>' + f.requests + '回</td><td>' + f.avgTokens.toLocaleString() + ' tok/回</td><td>' + f.totalTokens.toLocaleString() + '</td></tr>').join("");
+
+  const trendRows = u.trend.map((t) => '<tr><td>' + esc(t.month) + '</td><td>' + t.requests + '回</td><td>' + t.totalTokens.toLocaleString() + '</td><td>$' + t.costUsd.toFixed(4) + ' (¥' + t.costJpy.toLocaleString() + ')</td></tr>').join("");
+
+  const maxHour = Math.max(1, ...(u.hourBuckets || []).map((b) => b.count));
+  const hourBars = (u.hourBuckets || []).map((b) => {
+    const hPct = Math.round((b.count / maxHour) * 100);
+    return '<div class="mini-bar-col" title="' + esc(b.label) + '時: ' + b.count + '回"><div class="mini-bar" style="height:' + Math.max(3, hPct) + '%"></div><div class="mini-bar-lbl">' + esc(b.label) + '</div></div>';
+  }).join("");
+  const userRows = (u.topUsers || []).length === 0
+    ? '<tr><td colspan="3" class="muted">データなし</td></tr>'
+    : u.topUsers.map((x, i) => '<tr><td>#' + (i + 1) + ' ' + esc(x.name) + '</td><td>' + x.requests + '回</td><td>' + x.totalTokens.toLocaleString() + '</td></tr>').join("");
+  const filteredByGuild = (u.byGuild || []).filter((x) => !globalGuildFilter || x.guildId === globalGuildFilter || x.name === getGlobalGuildName());
+  const guildRows = filteredByGuild.length === 0
+    ? '<tr><td colspan="3" class="muted">データなし</td></tr>'
+    : filteredByGuild.map((x) => '<tr><td>' + esc(x.name) + '</td><td>' + x.requests + '回</td><td>' + x.totalTokens.toLocaleString() + '</td></tr>').join("");
+
+  const h = u.healthSummary;
+  const healthHtml = !h
+    ? '<div class="muted">この月の健全性データはまだありません</div>'
+    : '<div class="grid">' +
+        '<div><div class="muted">成功率</div><div class="kpi">' + h.successRate + '%</div><div class="muted">成功 ' + h.successCount + ' / エラー ' + h.errorCount + '</div></div>' +
+        '<div><div class="muted">平均 / P95 応答</div><div class="kpi">' + h.avgLatencyMs + ' / ' + h.p95LatencyMs + ' ms</div><div class="muted">最遅: ' + h.maxLatencyMs + ' ms (' + esc(h.maxLatencyFeature || "-") + ')</div></div>' +
+        '<div><div class="muted">エラー内訳</div><div class="muted">429: ' + h.errorsByType.rate_limit + ' / 503: ' + h.errorsByType.overloaded + ' / Timeout: ' + h.errorsByType.timeout + ' / 他: ' + h.errorsByType.other + '</div></div>' +
+        '<div><div class="muted">フォールバック</div><div class="kpi">' + h.fallbackCount + ' 回</div><div class="muted">' + esc(h.topFallbackRoute || "切替なし") + '</div></div>' +
+      '</div>';
+
+  const hmDays = u.dailyHeatmap || [];
+  const hmLeadingEmpty = hmDays.length > 0 ? hmDays[0].weekday : 0;
+  const hmHeads = ["日", "月", "火", "水", "木", "金", "土"]
+    .map((w) => '<div class="cal-head">' + w + '</div>')
+    .join("");
+  const hmEmptyCells = Array.from({ length: hmLeadingEmpty }, () => '<div class="cal-empty"></div>').join("");
+  const hmCells = hmDays.map((d) => {
+    const tip = d.date + ": " + d.requests + "回 / " + d.totalTokens.toLocaleString() + " tokens / ¥" + d.costJpy.toLocaleString() + " ($" + d.costUsd.toFixed(4) + ")";
+    const meta = d.requests > 0 ? ("¥" + d.costJpy.toLocaleString() + " / " + d.requests + "回") : "-";
+    return '<div class="cal-cell cal-lv' + d.intensity + '" title="' + esc(tip) + '">' +
+      '<div class="cal-day">' + d.day + '</div>' +
+      '<div class="cal-meta">' + esc(meta) + '</div>' +
+    '</div>';
+  }).join("");
+  const hmLegend =
+    '<span class="cal-legend">少 ' +
+      '<span class="cal-swatch cal-lv0"></span>' +
+      '<span class="cal-swatch cal-lv1"></span>' +
+      '<span class="cal-swatch cal-lv2"></span>' +
+      '<span class="cal-swatch cal-lv3"></span>' +
+      '<span class="cal-swatch cal-lv4"></span> 多' +
+    '</span>';
+
+  const unFreqLabel = {
+    daily: "📅 毎日",
+    weekly: "🗓️ 毎週月曜",
+    monthly: "📆 毎月1日",
+  };
+  const unList = (u.usageNotifies || []).filter((n) => n.targetType === "dm" || isChannelInGlobalGuild(n.targetId));
+  const unRows = unList.length === 0
+    ? '<tr><td colspan="6" class="muted">登録されている使用量定期通知はありません</td></tr>'
+    : unList.map((n) => '<tr>' +
+        '<td>' + (n.targetType === "dm" ? '✉️ DM: <code>' + esc(n.targetId) + '</code>' : '📢 ' + esc(getChannelLabel(n.targetId))) + '</td>' +
+        '<td><span class="badge ok">' + esc(unFreqLabel[n.frequency] || n.frequency) + '</span></td>' +
+        '<td><code>' + esc(n.time) + '</code></td>' +
+        '<td><button type="button" style="padding:2px 8px;font-size:0.76rem" title="クリックで0件スキップを切替" onclick="toggleUsageNotifySkipDirect(\\'' + esc(n.id) + '\\')">' + (n.skipIfEmpty ? '⏭️ スキップON' : '📨 毎回送信') + '</button></td>' +
+        '<td class="muted">' + (n.lastSentDate ? esc(n.lastSentDate) : '未送信') + '</td>' +
+        '<td><div class="row">' +
+          '<button type="button" onclick="testUsageNotifyDirect(\\'' + esc(n.id) + '\\')">🧪 テスト送信</button>' +
+          '<button type="button" class="danger" onclick="removeUsageNotifyDirect(\\'' + esc(n.id) + '\\')">削除</button>' +
+        '</div></td>' +
+      '</tr>').join("");
+  const usageNotifyCardHtml =
+    '<div class="card">' +
+      '<h2>📬 使用量定期通知 (/usage notify) (' + unList.length + '件)</h2>' +
+      '<div class="row" style="margin-bottom:8px;flex-wrap:wrap">' +
+        '<select id="un-target-type" onchange="usageNotifyTargetType=this.value;render()">' +
+          '<option value="channel"' + (usageNotifyTargetType === "channel" ? " selected" : "") + '>📢 チャンネル</option>' +
+          '<option value="dm"' + (usageNotifyTargetType === "dm" ? " selected" : "") + '>✉️ DM (ユーザーID)</option>' +
+        '</select>' +
+        (usageNotifyTargetType === "dm"
+          ? '<input id="un-dm-id" placeholder="送信先ユーザーID" style="min-width:170px" />'
+          : buildChannelPicker("un-ch-id", "通知先チャンネル")) +
+        '<select id="un-freq">' +
+          '<option value="monthly">📆 毎月1日</option>' +
+          '<option value="weekly">🗓️ 毎週月曜</option>' +
+          '<option value="daily">📅 毎日</option>' +
+        '</select>' +
+        '<input id="un-time" type="time" value="09:00" title="送信時刻 (HH:MM)" />' +
+        '<label style="font-size:0.82rem"><input id="un-skip-empty" type="checkbox" /> 利用0件のときはスキップ</label>' +
+        '<button type="button" onclick="saveUsageNotifyDirect()">＋ 追加 / 更新</button>' +
+      '</div>' +
+      '<table><thead><tr><th>送信先</th><th>頻度</th><th>時刻</th><th>0件スキップ</th><th>最終送信日</th><th>操作</th></tr></thead><tbody>' + unRows + '</tbody></table>' +
+    '</div>';
+  const taRaw = u.tokenAlerts || { rules: [], triggered: [] };
+  const taRules = (taRaw.rules || []).filter((r) => r.scope !== "guild" || isInGlobalGuild(r.targetId));
+  const taGuildOpts = getAllKnownGuilds()
+    .map((g) => '<option value="' + esc(g.guildId) + '"' + (g.guildId === globalGuildFilter ? " selected" : "") + '>🏠 ' + esc(g.guildName) + '</option>')
+    .join("");
+  const taRows = taRules.length === 0
+    ? '<tr><td colspan="5" class="muted">設定されているトークン消費上限アラートはありません（超過するとヘッダーの🔔アラートセンターへ通知されます）</td></tr>'
+    : taRules.map((r) => {
+        const pct = Math.min(100, Math.round(r.usagePercent || 0));
+        const cls = r.status === "exceeded" ? "err" : r.status === "warning" ? "warn" : "ok";
+        const badge = r.status === "exceeded"
+          ? '<span class="badge open">🔴 超過 (' + r.usagePercent + '%)</span>'
+          : r.status === "warning"
+            ? '<span class="badge warn">🟡 80%超 (' + r.usagePercent + '%)</span>'
+            : '<span class="badge ok">🟢 正常 (' + r.usagePercent + '%)</span>';
+        return '<tr>' +
+          '<td>' + (r.scope === "guild" ? "🏠 " : "👤 ") + '<strong>' + esc(r.targetName) + '</strong> <span class="muted">(' + esc(r.targetId) + ')</span></td>' +
+          '<td>' + (r.period === "daily" ? "📅 1日あたり" : "📆 月間") + '</td>' +
+          '<td style="min-width:170px"><div>' + Number(r.currentTokens || 0).toLocaleString() + ' / ' + Number(r.maxTokens || 0).toLocaleString() + ' tok</div><div class="bar-bg"><div class="bar-fill ' + cls + '" style="width:' + pct + '%"></div></div></td>' +
+          '<td>' + badge + '</td>' +
+          '<td><button type="button" class="danger" onclick="removeUsageTokenAlertDirect(\\'' + esc(r.id) + '\\')">削除</button></td>' +
+        '</tr>';
+      }).join("");
+  const tokenAlertCardHtml =
+    '<div class="card">' +
+      '<h2>🚨 サーバー別・ユーザー別 トークン消費上限アラート (' + taRules.length + '件)</h2>' +
+      '<div class="row" style="margin-bottom:8px;flex-wrap:wrap">' +
+        '<select id="ta-scope" onchange="tokenAlertScope=this.value;render()">' +
+          '<option value="guild"' + (tokenAlertScope === "guild" ? " selected" : "") + '>🏠 サーバー</option>' +
+          '<option value="user"' + (tokenAlertScope === "user" ? " selected" : "") + '>👤 ユーザー</option>' +
+        '</select>' +
+        (tokenAlertScope === "guild"
+          ? (taGuildOpts ? '<select id="ta-guild-id" style="min-width:190px">' + taGuildOpts + '</select>' : '<input id="ta-guild-id" placeholder="サーバーID" style="min-width:160px" />')
+          : '<input id="ta-user-id" placeholder="ユーザーID" style="min-width:150px" /><input id="ta-user-label" placeholder="表示名メモ (任意)" style="width:130px" />') +
+        '<select id="ta-period">' +
+          '<option value="daily">📅 1日あたり</option>' +
+          '<option value="monthly">📆 月間</option>' +
+        '</select>' +
+        '<input id="ta-max-tokens" type="number" min="1000" step="10000" value="100000" placeholder="上限トークン数" style="width:140px" />' +
+        '<button type="button" onclick="saveUsageTokenAlertDirect()">＋ ルール追加</button>' +
+      '</div>' +
+      '<table><thead><tr><th>対象</th><th>期間</th><th>消費状況 / 上限</th><th>状態</th><th>操作</th></tr></thead><tbody>' + taRows + '</tbody></table>' +
+    '</div>';
+
+  return (
+    '<div class="card row" style="justify-content:space-between">' +
+      '<div class="row"><strong>対象月:</strong><select onchange="selectedMonth=this.value;refreshAll()">' + opts + '</select>' +
+        '<a href="' + withToken("/api/usage/csv?type=daily&month=" + encodeURIComponent(u.monthKey)) + '"><button type="button">📥 日別CSV</button></a>' +
+        '<a href="' + withToken("/api/usage/csv?type=feature&month=" + encodeURIComponent(u.monthKey)) + '"><button type="button">📥 機能別CSV</button></a>' +
+        '<a href="' + withToken("/api/usage/csv?type=monthly") + '"><button type="button">📥 月別CSV</button></a>' +
+      '</div>' +
+      '<div class="row"><strong>月間予算 (JPY):</strong><input id="budget-input" type="number" min="0" value="' + (u.budgetJpy ?? "") + '" placeholder="未設定" /><button onclick="saveBudget()">保存</button></div>' +
+    '</div>' +
+    '<div class="grid">' +
+      '<div class="card"><div class="muted">リクエスト数</div><div class="kpi">' + u.total.requests.toLocaleString() + '</div></div>' +
+      '<div class="card"><div class="muted">総トークン</div><div class="kpi">' + u.total.totalTokens.toLocaleString() + '</div></div>' +
+      '<div class="card"><div class="muted">概算コスト</div><div class="kpi">¥' + u.costJpy.toLocaleString() + ' <span class="muted">($' + u.costUsd.toFixed(4) + ')</span></div></div>' +
+      '<div class="card"><div class="muted">💡 Flash 節約試算</div><div class="kpi">¥' + (u.flashSavings?.savedJpy ?? 0).toLocaleString() + '</div><div class="muted">全件Flashなら ¥' + (u.flashSavings?.flashEstJpy ?? 0).toLocaleString() + '</div></div>' +
+    '</div>' +
+    (u.budgetJpy ? '<div class="card"><div class="muted">月間予算進捗: ¥' + u.costJpy.toLocaleString() + ' / ¥' + u.budgetJpy.toLocaleString() + ' (' + u.budgetPercent + '%)</div><div class="bar-bg"><div class="bar-fill ' + budgetClass + '" style="width:' + pct + '%"></div></div></div>' : '') +
+    renderGeminiBillingCard("us") +
+    usageNotifyCardHtml +
+    tokenAlertCardHtml +
+    '<div class="card"><div class="row" style="justify-content:space-between"><h2>🗓️ 日別コストカレンダー（' + esc(u.monthKey) + ' ヒートマップ）</h2>' + hmLegend + '</div><div class="cal-grid">' + hmHeads + hmEmptyCells + hmCells + '</div></div>' +
+    '<div class="card"><h3>⚖️ 入力 / 出力トークン比率</h3><div class="muted">入力 ' + inPct + '% (' + u.total.promptTokens.toLocaleString() + ') / 出力 ' + outPct + '% (' + u.total.candidatesTokens.toLocaleString() + ')</div><div class="split-bar"><div class="split-in" style="width:' + inPct + '%"></div><div class="split-out" style="width:' + outPct + '%"></div></div></div>' +
+    '<div class="card"><h2>🩺 API 健全性レポート</h2>' + healthHtml + '</div>' +
+    '<div class="grid-2">' +
+      '<div class="card"><h2>🧠 モデル別内訳</h2><table><thead><tr><th>モデル</th><th>回数</th><th>トークン</th><th>コスト</th></tr></thead><tbody>' + modelRows + '</tbody></table></div>' +
+      '<div class="card"><h2>🔥 1回あたり重い機能 Top 5</h2><table><thead><tr><th>機能</th><th>回数</th><th>平均</th><th>合計</th></tr></thead><tbody>' + featureRows + '</tbody></table></div>' +
+    '</div>' +
+    '<div class="card"><h2>🕒 時間帯別アクティビティ（3時間ごと）</h2><div class="mini-bars">' + hourBars + '</div></div>' +
+    '<div class="grid-2">' +
+      '<div class="card"><h2>👤 ヘビーユーザー Top 10</h2><table><thead><tr><th>ユーザー</th><th>回数</th><th>総トークン</th></tr></thead><tbody>' + userRows + '</tbody></table></div>' +
+      '<div class="card"><h2>🏠 サーバー別内訳</h2><table><thead><tr><th>サーバー</th><th>回数</th><th>総トークン</th></tr></thead><tbody>' + guildRows + '</tbody></table></div>' +
+    '</div>' +
+    '<div class="card"><h2>📈 直近 6 ヶ月トレンド</h2><table><thead><tr><th>月</th><th>回数</th><th>総トークン</th><th>概算コスト</th></tr></thead><tbody>' + trendRows + '</tbody></table></div>'
+  );
+}
+`;

@@ -1,0 +1,678 @@
+export const DASHBOARD_SCRIPT_ACTIONS_GUILD = `async function toggleGuildGuard(guildId, nextEnabled) {
+  await api("/api/guild-admin/guard", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ guildId, enabled: nextEnabled }),
+  });
+  await refreshAll();
+}
+
+async function toggleGuildMatrix(guildId, guildName, feature, nextEnabled) {
+  if (nextEnabled && (feature === "audit" || feature === "welcome" || feature === "tempvc")) {
+    matrixPendingEnable = { guildId, guildName, feature };
+    render();
+    return;
+  }
+  await api("/api/guild-admin/matrix-toggle", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ guildId, feature, enabled: nextEnabled }),
+  });
+  if (matrixPendingEnable && matrixPendingEnable.guildId === guildId && matrixPendingEnable.feature === feature) {
+    matrixPendingEnable = null;
+  }
+  await refreshAll();
+}
+
+async function confirmMatrixEnable() {
+  if (!matrixPendingEnable) return;
+  const channelId = document.getElementById("matrix-ch-input")?.value?.trim() || "";
+  if (!channelId) { alert("対象チャンネルを選択または入力してください"); return; }
+  try {
+    await api("/api/guild-admin/matrix-toggle", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        guildId: matrixPendingEnable.guildId,
+        feature: matrixPendingEnable.feature,
+        enabled: true,
+        channelId,
+      }),
+    });
+    matrixPendingEnable = null;
+    await refreshAll();
+  } catch (e) {
+    alert("有効化エラー: " + (e instanceof Error ? e.message : String(e)));
+  }
+}
+
+async function bulkToggleMatrixFeature(feature, enabled) {
+  const guilds = state.guildadmin?.guilds || [];
+  if (guilds.length === 0) return;
+  const label = feature === "guard" ? "Guard" : feature === "automod" ? "AutoMod" : "Ticket";
+  if (!confirm("全 " + guilds.length + " サーバーの " + label + " を一括 " + (enabled ? "ON" : "OFF") + " にしますか？")) return;
+  await Promise.all(
+    guilds.map((g) =>
+      api("/api/guild-admin/matrix-toggle", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ guildId: g.guildId, feature, enabled }),
+      }),
+    ),
+  );
+  await refreshAll();
+}
+
+function onSelectAdjustUser() {
+  const sel = document.getElementById("adj-user-select");
+  const uid = sel?.value || "";
+  if (!uid) return;
+  const u = (state.community?.knownUsers || []).find((x) => x.userId === uid);
+  const idEl = document.getElementById("adj-user-id");
+  const nameEl = document.getElementById("adj-user-name");
+  if (idEl) idEl.value = uid;
+  if (nameEl && u) nameEl.value = u.userName || "";
+}
+
+function quickFillAdjust(fieldId, delta) {
+  const el = document.getElementById(fieldId);
+  if (!el) return;
+  const cur = Number(el.value || "0");
+  el.value = String((Number.isFinite(cur) ? cur : 0) + delta);
+}
+
+async function submitCommunityAdjust() {
+  const guildId = state.community?.selectedGuildId || "";
+  const userId = document.getElementById("adj-user-id")?.value?.trim() || "";
+  const userName = document.getElementById("adj-user-name")?.value?.trim() || "";
+  const coinDelta = Number(document.getElementById("adj-coin")?.value || "0");
+  const xpDelta = Number(document.getElementById("adj-xp")?.value || "0");
+  const setLevelRaw = document.getElementById("adj-level")?.value?.trim() || "";
+  const setLevel = setLevelRaw ? Number(setLevelRaw) : null;
+  const memo = document.getElementById("adj-memo")?.value?.trim() || "";
+
+  if (!guildId || !userId) {
+    alert("対象サーバーとユーザーを選択（またはユーザーIDを入力）してください");
+    return;
+  }
+  if (coinDelta === 0 && xpDelta === 0 && setLevel === null) {
+    alert("コイン増減・XP増減・レベル指定のいずれかを入力してください");
+    return;
+  }
+  try {
+    const res = await api("/api/community/adjust", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId, userId, userName, coinDelta, xpDelta, setLevel, memo }),
+    });
+    const e = res.entry;
+    alert(
+      "調整を適用しました！\\n" +
+      e.userName + ": Coin " + e.beforeBalance + " → " + e.afterBalance +
+      " / Lv." + e.beforeLevel + " → Lv." + e.afterLevel + " (" + e.afterXp + " XP)\\n" +
+      "メモ: " + e.memo
+    );
+    ["adj-coin", "adj-xp", "adj-level", "adj-memo"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.value = "";
+    });
+    await refreshAll();
+  } catch (err) {
+    alert("調整エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function saveRankRoleReward() {
+  const guildId = state.community?.selectedGuildId || "";
+  const level = Number(document.getElementById("rr-level")?.value || "0");
+  const roleId = document.getElementById("rr-role")?.value?.trim() || "";
+  if (!guildId || !Number.isFinite(level) || level < 1 || level > 500 || !roleId) {
+    alert("達成レベル (1〜200) と付与するロールを選択してください");
+    return;
+  }
+  try {
+    await api("/api/community/rank-rewards", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId, action: "upsert", level, roleId }),
+    });
+    const lvEl = document.getElementById("rr-level");
+    if (lvEl) lvEl.value = "";
+    await refreshAll();
+  } catch (err) {
+    alert("保存エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function removeRankRoleReward(level) {
+  const guildId = state.community?.selectedGuildId || "";
+  if (!guildId || !confirm("Lv." + level + " のロール報酬を削除しますか？")) return;
+  await api("/api/community/rank-rewards", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ guildId, action: "remove", level }),
+  });
+  await refreshAll();
+}
+
+async function saveRankNotifyConfig() {
+  const guildId = state.community?.selectedGuildId || "";
+  if (!guildId) return;
+  const notifyLevelUp = Boolean(document.getElementById("rr-notify")?.checked);
+  const notifyChannelId = document.getElementById("rr-notify-ch")?.value?.trim() || null;
+  await api("/api/community/rank-rewards", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ guildId, action: "notify", notifyLevelUp, notifyChannelId }),
+  });
+  await refreshAll();
+}
+
+async function createEventDirect() {
+  const channelId = document.getElementById("ev-ch")?.value?.trim() || "";
+  const title = document.getElementById("ev-title")?.value?.trim() || "";
+  const eventAtRaw = document.getElementById("ev-at")?.value?.trim() || "";
+  const capRaw = document.getElementById("ev-cap")?.value?.trim() || "";
+  const description = document.getElementById("ev-desc")?.value?.trim() || "";
+  if (!channelId || !title || !eventAtRaw) {
+    alert("通知チャンネル・タイトル・開催日時を入力してください");
+    return;
+  }
+  try {
+    await api("/api/guild-admin/events", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        channelId,
+        title,
+        eventAt: new Date(eventAtRaw).toISOString(),
+        capacity: capRaw ? Number(capRaw) : null,
+        description: description || undefined,
+      }),
+    });
+    ["ev-title", "ev-at", "ev-cap", "ev-desc"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.value = "";
+    });
+    await refreshAll();
+  } catch (err) {
+    alert("イベント登録エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function toggleEventClosed(id, nextClosed) {
+  await api("/api/guild-admin/events/" + encodeURIComponent(id) + "/toggle", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ closed: nextClosed }),
+  });
+  await refreshAll();
+}
+
+async function removeEventDirect(id) {
+  if (!confirm("このイベントを削除しますか？")) return;
+  await api("/api/guild-admin/events/" + encodeURIComponent(id), { method: "DELETE" });
+  await refreshAll();
+}
+
+async function sendEventRemindDirect(id) {
+  const message = document.getElementById("ev-rem-msg")?.value?.trim() || "";
+  const mentionJoined = Boolean(document.getElementById("ev-rem-join")?.checked);
+  const mentionMaybe = Boolean(document.getElementById("ev-rem-maybe")?.checked);
+  try {
+    const res = await api("/api/guild-admin/events/" + encodeURIComponent(id) + "/remind", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message, mentionJoined, mentionMaybe }),
+    });
+    const inp = document.getElementById("ev-rem-msg");
+    if (inp) inp.value = "";
+    alert("📣 イベント告知を送信しました！（メンション対象: " + (res.mentionedCount || 0) + "人）");
+  } catch (err) {
+    alert("イベント告知送信エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function toggleSchedulePollCloseDirect(id) {
+  await api("/api/guild-admin/schedule-polls/" + encodeURIComponent(id) + "/toggle-close", { method: "POST" });
+  await refreshAll();
+}
+
+async function removeSchedulePollDirect(id) {
+  if (!confirm("この日程調整投票を削除しますか？")) return;
+  await api("/api/guild-admin/schedule-polls/" + encodeURIComponent(id), { method: "DELETE" });
+  await refreshAll();
+}
+
+async function saveBirthdayDirect() {
+  const guildId = document.getElementById("bd-guild")?.value?.trim() || "";
+  const userId = document.getElementById("bd-uid")?.value?.trim() || "";
+  const userName = document.getElementById("bd-name")?.value?.trim() || "";
+  const month = Number(document.getElementById("bd-m")?.value || "0");
+  const day = Number(document.getElementById("bd-d")?.value || "0");
+  const repeat = document.getElementById("bd-repeat")?.value === "once" ? "once" : "yearly";
+  const note = document.getElementById("bd-note")?.value?.trim() || "";
+  if (!guildId || !userId || month < 1 || month > 12 || day < 1 || day > 31) {
+    alert("サーバー・ユーザーID・月(1-12)・日(1-31)を入力してください");
+    return;
+  }
+  try {
+    await api("/api/guild-admin/birthdays", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId, userId, userName, month, day, repeat, note }),
+    });
+    ["bd-uid", "bd-name", "bd-m", "bd-d", "bd-note"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.value = "";
+    });
+    await refreshAll();
+  } catch (err) {
+    alert("誕生日登録エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function toggleBirthdayRepeatDirect(guildId, userId, currentRepeat) {
+  const nextRepeat = currentRepeat === "once" ? "yearly" : "once";
+  await api("/api/guild-admin/birthdays/" + encodeURIComponent(guildId) + "/" + encodeURIComponent(userId), {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ repeat: nextRepeat }),
+  });
+  await refreshAll();
+}
+
+async function editBirthdayNoteDirect(guildId, userId, currentNote) {
+  const next = prompt("お祝いメッセージに反映するメモを入力（空欄で削除）:", currentNote || "");
+  if (next === null) return;
+  await api("/api/guild-admin/birthdays/" + encodeURIComponent(guildId) + "/" + encodeURIComponent(userId), {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ note: next }),
+  });
+  await refreshAll();
+}
+
+function loadBirthdayConfigFormForGuild() {
+  const guildId = document.getElementById("bdc-guild")?.value?.trim() || "";
+  const cfg = (state.guildadmin?.birthdayConfigs || []).find((c) => c.guildId === guildId);
+  const chEl = document.getElementById("bdc-ch");
+  const hourEl = document.getElementById("bdc-hour");
+  const roleEl = document.getElementById("bdc-role");
+  if (chEl) chEl.value = cfg?.channelId || "";
+  if (hourEl) hourEl.value = cfg ? String(cfg.hour) : "8";
+  if (roleEl) roleEl.value = cfg?.mentionRoleId || "";
+}
+
+async function saveBirthdayConfigDirect(enabled) {
+  const guildId = document.getElementById("bdc-guild")?.value?.trim() || "";
+  if (!guildId) {
+    alert("サーバーを選択してください");
+    return;
+  }
+  if (!enabled) {
+    await api("/api/guild-admin/birthday-config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId, enabled: false }),
+    });
+    await refreshAll();
+    return;
+  }
+  const channelId = document.getElementById("bdc-ch")?.value?.trim() || "";
+  const hour = Number(document.getElementById("bdc-hour")?.value ?? "8");
+  const mentionRoleId = document.getElementById("bdc-role")?.value?.trim() || "";
+  if (!channelId) {
+    alert("お祝い投稿先チャンネルを選択してください");
+    return;
+  }
+  await api("/api/guild-admin/birthday-config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ guildId, enabled: true, channelId, hour, mentionRoleId: mentionRoleId || null }),
+  });
+  await refreshAll();
+}
+
+function loadQuoteConfigForGuild() {
+  const guildId = document.getElementById("qc-guild")?.value?.trim() || "";
+  const g = (state.guildadmin?.guilds || []).find((x) => x.guildId === guildId);
+  const el = document.getElementById("qc-threshold");
+  if (el) el.value = String(g?.quoteThreshold ?? 2);
+}
+
+async function saveQuoteConfigDirect() {
+  const guildId = document.getElementById("qc-guild")?.value?.trim() || "";
+  const threshold = Number(document.getElementById("qc-threshold")?.value || "2");
+  if (!guildId || threshold < 1 || threshold > 20) {
+    alert("サーバーとしきい値 (1〜20) を入力してください");
+    return;
+  }
+  await api("/api/guild-admin/quote-config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ guildId, threshold }),
+  });
+  await refreshAll();
+}
+
+function loadRecapConfigForGuild() {
+  const guildId = document.getElementById("rc-guild")?.value?.trim() || "";
+  const cfg = (state.guildadmin?.recapConfigs || []).find((c) => c.guildId === guildId);
+  const chEl = document.getElementById("rc-ch");
+  const hourEl = document.getElementById("rc-hour");
+  if (chEl) chEl.value = cfg?.channelId || "";
+  if (hourEl) hourEl.value = cfg ? String(cfg.hour) : "9";
+}
+
+async function saveRecapConfigDirect(enabled) {
+  const guildId = document.getElementById("rc-guild")?.value?.trim() || "";
+  if (!guildId) { alert("サーバーを選択してください"); return; }
+  if (!enabled) {
+    await api("/api/guild-admin/recap-config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId, enabled: false }),
+    });
+    await refreshAll();
+    return;
+  }
+  const channelId = document.getElementById("rc-ch")?.value?.trim() || "";
+  const hour = Number(document.getElementById("rc-hour")?.value ?? "9");
+  if (!channelId) { alert("投稿先チャンネルを選択してください"); return; }
+  await api("/api/guild-admin/recap-config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ guildId, enabled: true, channelId, hour }),
+  });
+  await refreshAll();
+}
+
+async function loadRecapPreviewDirect() {
+  const guildId = document.getElementById("rc-guild")?.value?.trim() || state.guildadmin?.guilds?.[0]?.guildId || "";
+  const monthKey = document.getElementById("rc-month")?.value?.trim() || recapPreviewMonth;
+  if (!guildId) { alert("サーバーを選択してください"); return; }
+  recapPreviewMonth = monthKey;
+  try {
+    recapPreview = await api(
+      "/api/guild-admin/recap/preview?guildId=" +
+        encodeURIComponent(guildId) +
+        "&month=" +
+        encodeURIComponent(monthKey),
+    );
+    render();
+  } catch (err) {
+    alert("月間新聞プレビュー取得エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function publishRecapDirect() {
+  const guildId = document.getElementById("rc-guild")?.value?.trim() || recapPreview?.guildId || "";
+  const channelId = document.getElementById("rc-ch")?.value?.trim() || "";
+  const monthKey = document.getElementById("rc-month")?.value?.trim() || recapPreviewMonth;
+  const customEditorial = document.getElementById("rc-editorial")?.value?.trim() || recapCustomEditorial.trim();
+  if (!guildId || !channelId) {
+    alert("サーバーと配信チャンネルを選択してください");
+    return;
+  }
+  if (!confirm(monthKey + " の月間ハイライト新聞を指定チャンネルへ即時発行しますか？")) return;
+  try {
+    const res = await api("/api/guild-admin/recap/publish", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        guildId,
+        channelId,
+        monthKey,
+        useAi: recapUseAi,
+        customEditorial: customEditorial || undefined,
+      }),
+    });
+    alert("📰 " + (res.monthLabel || monthKey) + " の月間ハイライト新聞を発行しました！");
+  } catch (err) {
+    alert("月間新聞発行エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function addTrainAlertDirect() {
+  const channelId = document.getElementById("tr-ch")?.value?.trim() || "";
+  const lineName = document.getElementById("tr-line")?.value?.trim() || "";
+  const commuteOnly = document.getElementById("tr-commute")?.value === "commute";
+  const mentionRoleId = document.getElementById("tr-role")?.value?.trim() || "";
+  if (!channelId || !lineName) {
+    alert("通知チャンネルと路線名（例: 山手線）を入力してください");
+    return;
+  }
+  await api("/api/guild-admin/train-alerts", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ channelId, lineName, commuteOnly, mentionRoleId: mentionRoleId || null }),
+  });
+  const lineEl = document.getElementById("tr-line");
+  if (lineEl) lineEl.value = "";
+  await refreshAll();
+}
+
+async function toggleTrainCommuteDirect(id, currentCommute) {
+  await api("/api/guild-admin/train-alerts/" + encodeURIComponent(id), {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ commuteOnly: !currentCommute }),
+  });
+  await refreshAll();
+}
+
+async function removeTrainAlertDirect(id) {
+  if (!confirm("この電車遅延アラートを削除しますか？")) return;
+  await api("/api/guild-admin/train-alerts/" + encodeURIComponent(id), { method: "DELETE" });
+  await refreshAll();
+}
+
+async function removeBirthdayDirect(guildId, userId) {
+  if (!confirm("この誕生日登録を削除しますか？")) return;
+  await api("/api/guild-admin/birthdays/" + encodeURIComponent(guildId) + "/" + encodeURIComponent(userId), { method: "DELETE" });
+  await refreshAll();
+}
+
+function exportGuildConfigDirect() {
+  const guildId = document.getElementById("gexp-guild")?.value?.trim() || "";
+  if (!guildId) { alert("エクスポートするサーバーを選択してください"); return; }
+  location.href = withToken("/api/guild-admin/export?guildId=" + encodeURIComponent(guildId));
+}
+
+async function importGuildConfigFile(inputEl) {
+  const file = inputEl?.files?.[0];
+  if (!file) return;
+  const targetGuildId = document.getElementById("gimp-guild")?.value?.trim() || "";
+  if (!targetGuildId) {
+    alert("インポート先のサーバーを選択してください");
+    inputEl.value = "";
+    return;
+  }
+  const targetMemoryChannelId = document.getElementById("gimp-mem-ch")?.value?.trim() || "";
+  try {
+    const parsed = JSON.parse(await file.text());
+    if (!parsed || typeof parsed !== "object") {
+      throw new Error("不正な JSON 形式です");
+    }
+    const srcLabel = parsed.sourceGuildName || parsed.sourceGuildId || file.name;
+    if (!confirm("「" + srcLabel + "」の設定をサーバーへインポート（上書き・追加）しますか？")) {
+      inputEl.value = "";
+      return;
+    }
+    const res = await api("/api/guild-admin/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        targetGuildId,
+        targetMemoryChannelId: targetMemoryChannelId || null,
+        config: parsed,
+      }),
+    });
+    const a = res.applied || {};
+    alert(
+      "📦 インポート完了！\\n" +
+      "• Guard: " + (a.adminGuard ? "反映" : "-") +
+      " / AutoMod: " + (a.autoMod ? "反映" : "-") +
+      " / Welcome: " + (a.welcome ? "反映" : "-") + "\\n" +
+      "• 誕生日: " + (a.birthdays || 0) + "件 / ランク報酬: " + (a.rankConfig ? "反映" : "-") + " / 記憶メモ: " + (a.memories || 0) + "件"
+    );
+    await refreshAll();
+  } catch (err) {
+    alert("サーバー設定インポートエラー: " + (err instanceof Error ? err.message : String(err)));
+  } finally {
+    inputEl.value = "";
+  }
+}
+
+async function createCountdownDirect() {
+  const channelId = document.getElementById("cd-ch")?.value?.trim() || "";
+  const title = document.getElementById("cd-title")?.value?.trim() || "";
+  const targetDate = document.getElementById("cd-date")?.value?.trim() || "";
+  const mode = document.getElementById("cd-mode")?.value || "milestones";
+  const hour = Number(document.getElementById("cd-hour")?.value || "8");
+  if (!channelId || !title || !targetDate) {
+    alert("通知チャンネル・タイトル・目標日を入力してください");
+    return;
+  }
+  try {
+    await api("/api/guild-admin/countdowns", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ channelId, title, targetDate, mode, hour }),
+    });
+    ["cd-title", "cd-date"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.value = "";
+    });
+    await refreshAll();
+  } catch (err) {
+    alert("カウントダウン登録エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function removeCountdownDirect(id) {
+  if (!confirm("このカウントダウンを削除しますか？")) return;
+  await api("/api/guild-admin/countdowns/" + encodeURIComponent(id), { method: "DELETE" });
+  await refreshAll();
+}
+
+function onRolePanelChannelChange(chId) {
+  const prevGuild = (state.overview?.textChannels || []).find((c) => c.id === rolePanelDraft.channelId)?.guildId || "";
+  const nextGuild = (state.overview?.textChannels || []).find((c) => c.id === chId)?.guildId || "";
+  rolePanelDraft.channelId = chId;
+  if (prevGuild && nextGuild && prevGuild !== nextGuild) {
+    rolePanelDraft.items = [];
+  }
+  render();
+}
+
+function addRolePanelItem() {
+  if (rolePanelDraft.items.length >= 5) {
+    alert("ボタンは最大 5 個まで追加できます");
+    return;
+  }
+  const roleId = document.getElementById("rp-role-select")?.value?.trim() || "";
+  if (!roleId) {
+    alert("追加するロールを選択してください");
+    return;
+  }
+  if (rolePanelDraft.items.some((x) => x.id === roleId)) {
+    alert("そのロールはすでに追加されています");
+    return;
+  }
+  const roleMeta = (state.overview?.roles || []).find((r) => r.id === roleId);
+  const label = document.getElementById("rp-label")?.value?.trim() || "";
+  rolePanelDraft.items.push({
+    id: roleId,
+    name: roleMeta?.name || roleId,
+    label: label || roleMeta?.name || roleId,
+  });
+  const lblEl = document.getElementById("rp-label");
+  if (lblEl) lblEl.value = "";
+  render();
+}
+
+function removeRolePanelItem(roleId) {
+  rolePanelDraft.items = rolePanelDraft.items.filter((x) => x.id !== roleId);
+  render();
+}
+
+async function submitRolePanel() {
+  const channelId = rolePanelDraft.channelId || document.getElementById("rp-ch")?.value?.trim() || "";
+  const title = (document.getElementById("rp-title")?.value || rolePanelDraft.title || "").trim();
+  const description = (document.getElementById("rp-desc")?.value || rolePanelDraft.description || "").trim();
+  if (!channelId || !title || rolePanelDraft.items.length === 0) {
+    alert("送信先チャンネル・タイトル・ロールボタン（1個以上）を設定してください");
+    return;
+  }
+  try {
+    const res = await api("/api/ops/role-panel", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        channelId,
+        title,
+        description: description || undefined,
+        roles: rolePanelDraft.items.map((x) => ({ id: x.id, label: x.label })),
+      }),
+    });
+    rolePanelDraft.title = "";
+    rolePanelDraft.description = "";
+    rolePanelDraft.items = [];
+    alert("ロールパネルを投稿しました！（ボタン " + res.roleCount + "個 / Message ID: " + res.messageId + "）");
+    render();
+  } catch (err) {
+    alert("ロールパネル投稿エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+function loadTicketFormForGuild() {
+  const guildId = document.getElementById("tk-guild")?.value?.trim() || "";
+  const g = (state.guildadmin?.guilds || []).find((x) => x.guildId === guildId);
+  const roleEl = document.getElementById("tk-role");
+  const chEl = document.getElementById("tk-log-ch");
+  if (roleEl) roleEl.value = g?.ticketSupportRoleId || "";
+  if (chEl) chEl.value = g?.ticketLogChannelId || "";
+}
+
+async function saveTicketDirect(enabled) {
+  const guildId = document.getElementById("tk-guild")?.value?.trim() || "";
+  if (!guildId) { alert("対象サーバーを選択してください"); return; }
+  const supportRoleId = document.getElementById("tk-role")?.value?.trim() || null;
+  const logChannelId = document.getElementById("tk-log-ch")?.value?.trim() || null;
+  await api("/api/guild-admin/ticket", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ guildId, enabled, supportRoleId, logChannelId }),
+  });
+  await refreshAll();
+}
+
+function loadTempVcFormForGuild() {
+  const guildId = document.getElementById("tvc-guild")?.value?.trim() || "";
+  const g = (state.guildadmin?.guilds || []).find((x) => x.guildId === guildId);
+  const lobbyEl = document.getElementById("tvc-lobby");
+  const tplEl = document.getElementById("tvc-tpl");
+  const limEl = document.getElementById("tvc-limit");
+  if (lobbyEl) lobbyEl.value = g?.tempVcLobbyId || "";
+  if (tplEl) tplEl.value = g?.tempVcNameTemplate || "🔊 {user} の部屋";
+  if (limEl) limEl.value = g?.tempVcUserLimit ? String(g.tempVcUserLimit) : "";
+}
+
+async function saveTempVcDirect(enabled) {
+  const guildId = document.getElementById("tvc-guild")?.value?.trim() || "";
+  if (!guildId) { alert("対象サーバーを選択してください"); return; }
+  const lobbyChannelId = document.getElementById("tvc-lobby")?.value?.trim() || "";
+  if (enabled && !lobbyChannelId) { alert("ロビーボイスチャンネルを選択または入力してください"); return; }
+  const nameTemplate = document.getElementById("tvc-tpl")?.value?.trim() || "🔊 {user} の部屋";
+  const limitRaw = document.getElementById("tvc-limit")?.value?.trim() || "";
+  const userLimit = limitRaw ? Number(limitRaw) : null;
+  await api("/api/guild-admin/tempvc", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ guildId, enabled, lobbyChannelId, nameTemplate, userLimit }),
+  });
+  await refreshAll();
+}
+`;

@@ -1,0 +1,1085 @@
+import { recordActivityEvent } from "../../discord/activityFeed.js";
+import { GACHA_ITEMS } from "../../discord/coinManager.js";
+import {
+  applyPetDecay,
+  determinePetPersonality,
+  getPetLevelFromXp,
+  getPetStageInfo,
+  PET_PERSONALITY_INFO,
+  PET_SPECIES_LABELS,
+  PET_WEATHER_INFO,
+} from "../../discord/petManager.js";
+import { renderPetCardGif } from "../../discord/petRenderer.js";
+import {
+  calculateLevelFromXp,
+  getRankTitleForLevel,
+  MAX_RANK_LEVEL,
+  xpRequiredForLevel,
+} from "../../discord/rankSystem.js";
+import { formatMonthKey } from "../../discord/usage.js";
+import {
+  addGuildCoins,
+  getAllActivityGuildIds,
+  getAllGuildPets,
+  getAllGuildUserXp,
+  getAllMonthlyUsage,
+  getAllProgressionGuildIds,
+  getDashboardCommunityPostsSnapshot,
+  getDashboardGamesSnapshot,
+  getGuildActivityDaily,
+  getGuildCoinUser,
+  getGuildCoinUsers,
+  getGuildPet,
+  getGuildPetHallOfFame,
+  getGuildRankConfig,
+  getGuildUserXp,
+  removeOgiriHallOfFameEntry,
+  setGuildRankConfig,
+  setGuildUserXp,
+} from "../../state.js";
+import { formatLocalDateKey, readJsonBody, sendJson } from "./http.js";
+import type { DashboardRouteContext } from "./types.js";
+
+export function buildPetsResponse(guildNames: Record<string, string>) {
+  const now = Date.now();
+  const active = getAllGuildPets().map((raw) => {
+    const pet = applyPetDecay(raw, now);
+    const level = getPetLevelFromXp(pet.xp);
+    const stage = getPetStageInfo(pet.species, level, pet.evolutionRoute);
+    const personality = determinePetPersonality(pet);
+    const personalityMeta = PET_PERSONALITY_INFO[personality];
+    const weatherMeta = pet.weatherCondition
+      ? PET_WEATHER_INFO[pet.weatherCondition]
+      : null;
+    return {
+      guildId: pet.guildId,
+      guildName: guildNames[pet.guildId] ?? null,
+      name: pet.name,
+      species: pet.species,
+      speciesLabel: PET_SPECIES_LABELS[pet.species],
+      shiny: Boolean(pet.isShiny),
+      level,
+      xp: pet.xp,
+      stageTitle: `${stage.emoji} ${stage.title}`,
+      hunger: pet.hunger,
+      happiness: pet.happiness,
+      cleanliness: pet.cleanliness,
+      isSick: Boolean(pet.isSick),
+      personality: `${personalityMeta.emoji} ${personalityMeta.name}`,
+      weather: weatherMeta
+        ? `${weatherMeta.emoji} ${weatherMeta.label}`
+        : "未設定",
+      inAdventure: Boolean(pet.activeAdventure),
+      adventureEndsAt: pet.activeAdventure?.endsAt ?? null,
+    };
+  });
+
+  const guildIds = getAllProgressionGuildIds();
+  const hallOfFame = guildIds
+    .flatMap((gid) =>
+      getGuildPetHallOfFame(gid).map((h) => ({
+        guildId: gid,
+        guildName: guildNames[gid] ?? null,
+        generation: h.generation,
+        name: h.name,
+        species: h.species,
+        speciesLabel: PET_SPECIES_LABELS[h.species],
+        isShiny: Boolean(h.isShiny),
+        finalLevel: h.level,
+        graduatedAt: h.graduatedAt,
+      })),
+    )
+    .sort((a, b) => b.graduatedAt - a.graduatedAt);
+
+  return { active, hallOfFame };
+}
+
+export interface RankCurvePoint {
+  level: number;
+  requiredXp: number;
+  stepXp: number;
+  title: string;
+  roleId: string | null;
+  achievedUsers: number;
+  exactUsers: number;
+}
+
+export interface RankRewardMilestone {
+  level: number;
+  roleId: string;
+  requiredXp: number;
+  title: string;
+  achievedUsers: number;
+  estimatedMessages: number;
+}
+
+export interface RankCurveSummary {
+  maxLevel: number;
+  totalXpMembers: number;
+  highestMemberLevel: number;
+  points: RankCurvePoint[];
+  rewardMilestones: RankRewardMilestone[];
+}
+
+const AVG_MESSAGE_XP_ESTIMATE = 20;
+
+export function buildRankCurveSummary(
+  roleRewards: Array<{ level: number; roleId: string }>,
+  allXpUsers: Array<{ xp: number }>,
+  explicitMaxLevel?: number,
+): RankCurveSummary {
+  const userLevels = allXpUsers.map((u) => calculateLevelFromXp(u.xp).level);
+  const highestMemberLevel =
+    userLevels.length > 0 ? Math.max(...userLevels) : 0;
+  const highestRewardLevel =
+    roleRewards.length > 0 ? Math.max(...roleRewards.map((r) => r.level)) : 0;
+  const maxLevel = Math.min(
+    MAX_RANK_LEVEL,
+    Math.max(
+      10,
+      explicitMaxLevel ??
+        Math.max(20, highestRewardLevel + 2, highestMemberLevel + 2),
+    ),
+  );
+
+  const rewardMap = new Map<number, string>();
+  for (const r of roleRewards) {
+    if (r.level >= 1 && r.roleId) rewardMap.set(r.level, r.roleId);
+  }
+
+  const points: RankCurvePoint[] = [];
+  for (let lv = 1; lv <= maxLevel; lv += 1) {
+    const requiredXp = xpRequiredForLevel(lv);
+    const prevXp = lv > 1 ? xpRequiredForLevel(lv - 1) : 0;
+    let achievedUsers = 0;
+    let exactUsers = 0;
+    for (const ul of userLevels) {
+      if (ul >= lv) achievedUsers += 1;
+      if (ul === lv) exactUsers += 1;
+    }
+    points.push({
+      level: lv,
+      requiredXp,
+      stepXp: lv > 1 ? requiredXp - prevXp : 0,
+      title: getRankTitleForLevel(lv),
+      roleId: rewardMap.get(lv) ?? null,
+      achievedUsers,
+      exactUsers,
+    });
+  }
+
+  const rewardMilestones: RankRewardMilestone[] = [...roleRewards]
+    .sort((a, b) => a.level - b.level)
+    .map((r) => {
+      const requiredXp = xpRequiredForLevel(r.level);
+      const achievedUsers = userLevels.filter((ul) => ul >= r.level).length;
+      return {
+        level: r.level,
+        roleId: r.roleId,
+        requiredXp,
+        title: getRankTitleForLevel(r.level),
+        achievedUsers,
+        estimatedMessages: Math.ceil(requiredXp / AVG_MESSAGE_XP_ESTIMATE),
+      };
+    });
+
+  return {
+    maxLevel,
+    totalXpMembers: allXpUsers.length,
+    highestMemberLevel,
+    points,
+    rewardMilestones,
+  };
+}
+
+function buildCommunityResponse(
+  guildIdParam: string | null,
+  guildNames: Record<string, string>,
+) {
+  const allGuildIds = [
+    ...new Set([
+      ...Object.keys(guildNames),
+      ...getAllProgressionGuildIds(),
+      ...getAllActivityGuildIds(),
+    ]),
+  ];
+  const guilds = allGuildIds.map((gid) => ({
+    guildId: gid,
+    guildName: guildNames[gid] ?? gid,
+  }));
+
+  const selectedGuildId =
+    guildIdParam && allGuildIds.includes(guildIdParam)
+      ? guildIdParam
+      : (allGuildIds[0] ?? null);
+
+  if (!selectedGuildId) {
+    return {
+      guilds: [],
+      selectedGuildId: null,
+      topCoins: [],
+      topXp: [],
+      knownUsers: [],
+      rankConfig: null,
+      rankCurve: null,
+      activity14d: [],
+      totalMessages14d: 0,
+    };
+  }
+
+  const allCoinUsers = getGuildCoinUsers(selectedGuildId);
+  const allXpUsers = getAllGuildUserXp(selectedGuildId);
+
+  const topCoins = [...allCoinUsers]
+    .sort((a, b) => b.balance - a.balance)
+    .slice(0, 10)
+    .map((u) => ({
+      userId: u.userId,
+      userName: u.userName,
+      balance: u.balance,
+      totalEarned: u.totalEarned,
+    }));
+
+  const topXp = [...allXpUsers]
+    .sort((a, b) => b.xp - a.xp)
+    .slice(0, 10)
+    .map((u) => ({
+      userId: u.userId,
+      userName: u.userName,
+      xp: u.xp,
+      level: calculateLevelFromXp(u.xp).level,
+    }));
+
+  const knownUserMap = new Map<
+    string,
+    {
+      userId: string;
+      userName: string;
+      balance: number;
+      xp: number;
+      level: number;
+    }
+  >();
+  for (const u of allCoinUsers) {
+    knownUserMap.set(u.userId, {
+      userId: u.userId,
+      userName: u.userName || u.userId,
+      balance: u.balance,
+      xp: 0,
+      level: 1,
+    });
+  }
+  for (const u of allXpUsers) {
+    const existing = knownUserMap.get(u.userId);
+    const level = calculateLevelFromXp(u.xp).level;
+    if (existing) {
+      existing.xp = u.xp;
+      existing.level = level;
+      if (u.userName && existing.userName === u.userId) {
+        existing.userName = u.userName;
+      }
+    } else {
+      knownUserMap.set(u.userId, {
+        userId: u.userId,
+        userName: u.userName || u.userId,
+        balance: 0,
+        xp: u.xp,
+        level,
+      });
+    }
+  }
+  const knownUsers = [...knownUserMap.values()].sort((a, b) =>
+    a.userName.localeCompare(b.userName),
+  );
+
+  const dailyMap = getGuildActivityDaily(selectedGuildId);
+  const activity14d: Array<{ date: string; count: number }> = [];
+  const today = new Date();
+  let totalMessages14d = 0;
+  for (let i = 13; i >= 0; i--) {
+    const d = new Date(today);
+    d.setDate(today.getDate() - i);
+    const key = formatLocalDateKey(d);
+    const count = dailyMap[key]?.messages ?? 0;
+    totalMessages14d += count;
+    activity14d.push({ date: key, count });
+  }
+
+  const rawRankCfg = getGuildRankConfig(selectedGuildId);
+  const rankConfig = {
+    notifyLevelUp: rawRankCfg.notifyLevelUp,
+    notifyChannelId: rawRankCfg.notifyChannelId ?? null,
+    roleRewards: Object.entries(rawRankCfg.roleRewards ?? {})
+      .map(([lv, roleId]) => ({ level: Number(lv), roleId }))
+      .filter((r) => Number.isFinite(r.level) && r.roleId)
+      .sort((a, b) => a.level - b.level),
+  };
+
+  const rankCurve = buildRankCurveSummary(rankConfig.roleRewards, allXpUsers);
+
+  return {
+    guilds,
+    selectedGuildId,
+    topCoins,
+    topXp,
+    knownUsers,
+    rankConfig,
+    rankCurve,
+    activity14d,
+    totalMessages14d,
+  };
+}
+
+export function buildMemberProfilesResponse(
+  rawQuery: string | null,
+  guildNames: Record<string, string>,
+) {
+  const query = (rawQuery ?? "").trim().toLowerCase();
+  const totalGachaItems = GACHA_ITEMS.length;
+  const urIds = new Set(
+    GACHA_ITEMS.filter((i) => i.rarity === "UR").map((i) => i.id),
+  );
+
+  interface AggMember {
+    userId: string;
+    name: string;
+    guildSet: Set<string>;
+    totalCoins: number;
+    totalEarnedCoins: number;
+    gachaItemSet: Set<string>;
+    gachaUrSet: Set<string>;
+    titleSet: Set<string>;
+    maxLevel: number;
+    totalXp: number;
+    totalMessages: number;
+    birthdays: Array<{
+      guildName: string;
+      month: number;
+      day: number;
+      repeat: "yearly" | "once";
+      note: string | null;
+    }>;
+    aiRequests: number;
+    aiTokens: number;
+    aiRequestsThisMonth: number;
+    ogiriPlays: number;
+    ogiriWins: number;
+    ogiriBestScore: number;
+    rankingPlays: number;
+    rankingWins: number;
+    rankingBestPoints: number;
+    synchroPlays: number;
+    synchroMatches: number;
+  }
+
+  const map = new Map<string, AggMember>();
+  const ensure = (
+    userId: string,
+    name?: string,
+    guildId?: string,
+  ): AggMember => {
+    let m = map.get(userId);
+    if (!m) {
+      m = {
+        userId,
+        name: name?.trim() || userId,
+        guildSet: new Set(),
+        totalCoins: 0,
+        totalEarnedCoins: 0,
+        gachaItemSet: new Set(),
+        gachaUrSet: new Set(),
+        titleSet: new Set(),
+        maxLevel: 0,
+        totalXp: 0,
+        totalMessages: 0,
+        birthdays: [],
+        aiRequests: 0,
+        aiTokens: 0,
+        aiRequestsThisMonth: 0,
+        ogiriPlays: 0,
+        ogiriWins: 0,
+        ogiriBestScore: 0,
+        rankingPlays: 0,
+        rankingWins: 0,
+        rankingBestPoints: 0,
+        synchroPlays: 0,
+        synchroMatches: 0,
+      };
+      map.set(userId, m);
+    } else if (name?.trim() && m.name === m.userId) {
+      m.name = name.trim();
+    }
+    if (guildId) {
+      m.guildSet.add(guildNames[guildId] ?? guildId);
+    }
+    return m;
+  };
+
+  for (const gid of getAllProgressionGuildIds()) {
+    for (const u of getGuildCoinUsers(gid)) {
+      const m = ensure(u.userId, u.userName, gid);
+      m.totalCoins += u.balance;
+      m.totalEarnedCoins += u.totalEarned;
+      for (const [itemId, cnt] of Object.entries(u.collection ?? {})) {
+        if (cnt > 0) {
+          m.gachaItemSet.add(itemId);
+          if (urIds.has(itemId)) m.gachaUrSet.add(itemId);
+        }
+      }
+      for (const title of u.ownedTitles ?? []) {
+        m.titleSet.add(title);
+      }
+    }
+    for (const u of getAllGuildUserXp(gid)) {
+      const m = ensure(u.userId, u.userName, gid);
+      const lv = calculateLevelFromXp(u.xp).level;
+      if (lv > m.maxLevel) m.maxLevel = lv;
+      m.totalXp += u.xp;
+      m.totalMessages += u.messages;
+    }
+  }
+
+  const posts = getDashboardCommunityPostsSnapshot();
+  for (const [gid, list] of Object.entries(posts.birthdays)) {
+    const gName = guildNames[gid] ?? gid;
+    for (const b of list) {
+      const m = ensure(b.userId, b.userName, gid);
+      m.birthdays.push({
+        guildName: gName,
+        month: b.month,
+        day: b.day,
+        repeat: b.repeat === "once" ? "once" : "yearly",
+        note: b.note ?? null,
+      });
+    }
+  }
+
+  const currentMonthKey = formatMonthKey(new Date());
+  for (const [monthKey, bucket] of getAllMonthlyUsage()) {
+    for (const [uid, uc] of Object.entries(bucket.byUser ?? {})) {
+      const m = ensure(uid, uc.name);
+      m.aiRequests += uc.requests;
+      m.aiTokens += uc.totalTokens;
+      if (monthKey === currentMonthKey) {
+        m.aiRequestsThisMonth += uc.requests;
+      }
+    }
+  }
+
+  const games = getDashboardGamesSnapshot();
+  for (const [gid, guildMap] of Object.entries(games.ogiriStats)) {
+    for (const [uid, s] of Object.entries(guildMap)) {
+      const m = ensure(uid, s.name, gid);
+      m.ogiriPlays += s.roundsPlayed;
+      m.ogiriWins += s.wins;
+      m.ogiriBestScore = Math.max(m.ogiriBestScore, s.bestScore);
+    }
+  }
+  for (const [gid, guildMap] of Object.entries(games.rankingStats)) {
+    for (const [uid, s] of Object.entries(guildMap)) {
+      const m = ensure(uid, s.name, gid);
+      m.rankingPlays += s.gamesPlayed;
+      m.rankingWins += s.wins;
+      m.rankingBestPoints = Math.max(m.rankingBestPoints, s.totalPoints);
+    }
+  }
+  for (const [gid, srv] of Object.entries(games.synchroStats)) {
+    for (const [uid, s] of Object.entries(srv.users ?? {})) {
+      const m = ensure(uid, s.name, gid);
+      m.synchroPlays += s.rounds;
+      m.synchroMatches += s.majorityHits;
+    }
+  }
+
+  const allProfiles = [...map.values()].map((m) => {
+    const gachaUnique = m.gachaItemSet.size;
+    const gachaPercent =
+      totalGachaItems > 0
+        ? Math.round((gachaUnique / totalGachaItems) * 100)
+        : 0;
+    const gamePlays = m.ogiriPlays + m.rankingPlays + m.synchroPlays;
+    const activityScore =
+      m.totalXp + m.aiRequests * 30 + gamePlays * 40 + m.totalCoins * 0.2;
+    return {
+      userId: m.userId,
+      name: m.name,
+      guilds: [...m.guildSet],
+      totalCoins: m.totalCoins,
+      totalEarnedCoins: m.totalEarnedCoins,
+      gachaUnique,
+      gachaTotal: totalGachaItems,
+      gachaPercent,
+      gachaUrCount: m.gachaUrSet.size,
+      titleCount: m.titleSet.size,
+      maxLevel: m.maxLevel,
+      totalXp: m.totalXp,
+      totalMessages: m.totalMessages,
+      birthdays: m.birthdays,
+      aiRequests: m.aiRequests,
+      aiTokens: m.aiTokens,
+      aiRequestsThisMonth: m.aiRequestsThisMonth,
+      games: {
+        totalPlays: gamePlays,
+        ogiriPlays: m.ogiriPlays,
+        ogiriWins: m.ogiriWins,
+        ogiriBestScore: m.ogiriBestScore,
+        rankingPlays: m.rankingPlays,
+        rankingWins: m.rankingWins,
+        rankingBestPoints: m.rankingBestPoints,
+        synchroPlays: m.synchroPlays,
+        synchroMatches: m.synchroMatches,
+      },
+      activityScore,
+    };
+  });
+
+  const filtered = query
+    ? allProfiles.filter(
+        (p) =>
+          p.name.toLowerCase().includes(query) ||
+          p.userId.toLowerCase().includes(query) ||
+          p.guilds.some((g) => g.toLowerCase().includes(query)),
+      )
+    : allProfiles;
+
+  filtered.sort(
+    (a, b) => b.activityScore - a.activityScore || a.name.localeCompare(b.name),
+  );
+
+  return {
+    query: rawQuery?.trim() ?? "",
+    totalMembers: allProfiles.length,
+    matchedCount: filtered.length,
+    members: filtered
+      .slice(0, 50)
+      .map(({ activityScore: _score, ...rest }) => rest),
+  };
+}
+
+export function buildGamesResponse(guildNames: Record<string, string>) {
+  const games = getDashboardGamesSnapshot();
+  const todayKey = formatLocalDateKey(new Date());
+
+  // 戦績リーダーボード横断集計
+  const playerMap = new Map<
+    string,
+    {
+      userId: string;
+      name: string;
+      ogiriPlays: number;
+      ogiriAvg: number;
+      rankingPlays: number;
+      rankingBest: number;
+      synchroPlays: number;
+      synchroMatches: number;
+    }
+  >();
+
+  const ensurePlayer = (userId: string, name: string) => {
+    const existing = playerMap.get(userId);
+    if (existing) {
+      if (name && existing.name === userId) existing.name = name;
+      return existing;
+    }
+    const created = {
+      userId,
+      name: name || userId,
+      ogiriPlays: 0,
+      ogiriAvg: 0,
+      rankingPlays: 0,
+      rankingBest: 0,
+      synchroPlays: 0,
+      synchroMatches: 0,
+    };
+    playerMap.set(userId, created);
+    return created;
+  };
+
+  for (const guildMap of Object.values(games.ogiriStats)) {
+    for (const [uid, s] of Object.entries(guildMap)) {
+      const p = ensurePlayer(uid, s.name);
+      p.ogiriPlays += s.roundsPlayed;
+      if (s.roundsPlayed > 0) {
+        p.ogiriAvg = Math.round((s.totalScore / s.roundsPlayed) * 10) / 10;
+      }
+    }
+  }
+  for (const guildMap of Object.values(games.rankingStats)) {
+    for (const [uid, s] of Object.entries(guildMap)) {
+      const p = ensurePlayer(uid, s.name);
+      p.rankingPlays += s.gamesPlayed;
+      p.rankingBest = Math.max(p.rankingBest, s.totalPoints);
+    }
+  }
+  for (const srv of Object.values(games.synchroStats)) {
+    for (const [uid, s] of Object.entries(srv.users ?? {})) {
+      const p = ensurePlayer(uid, s.name);
+      p.synchroPlays += s.rounds;
+      p.synchroMatches += s.majorityHits;
+    }
+  }
+
+  const leaderboard = [...playerMap.values()]
+    .sort(
+      (a, b) =>
+        b.ogiriPlays +
+        b.rankingPlays +
+        b.synchroPlays -
+        (a.ogiriPlays + a.rankingPlays + a.synchroPlays),
+    )
+    .slice(0, 15);
+
+  // ガチャコレクション & UR 所持状況
+  const totalGachaItems = GACHA_ITEMS.length;
+  const urIds = new Set(
+    GACHA_ITEMS.filter((i) => i.rarity === "UR").map((i) => i.id),
+  );
+  const gachaCollections = getAllProgressionGuildIds()
+    .flatMap((gid) =>
+      getGuildCoinUsers(gid)
+        .filter(
+          (u) =>
+            Object.keys(u.collection ?? {}).length > 0 ||
+            (u.ownedTitles?.length ?? 0) > 0,
+        )
+        .map((u) => {
+          const ownedIds = Object.keys(u.collection ?? {});
+          const urCount = ownedIds.filter((id) => urIds.has(id)).length;
+          return {
+            guildId: gid,
+            guildName: guildNames[gid] ?? gid,
+            userId: u.userId,
+            userName: u.userName,
+            uniqueCount: ownedIds.length,
+            totalItems: totalGachaItems,
+            completionPercent:
+              totalGachaItems > 0
+                ? Math.round((ownedIds.length / totalGachaItems) * 100)
+                : 0,
+            urCount,
+            titles: u.ownedTitles ?? [],
+            equippedTitle: u.equippedTitle ?? null,
+          };
+        }),
+    )
+    .sort((a, b) => b.uniqueCount - a.uniqueCount)
+    .slice(0, 20);
+
+  // 本日の AI おみくじ結果
+  const todayFortunes = games.dailyFortunes
+    .filter((f) => f.dateKey === todayKey)
+    .map((f) => ({
+      userId: f.userId,
+      rank: f.rank,
+      summary: f.headline,
+      luckyItem: f.luckyItem,
+      luckyColor: f.luckyColor,
+    }));
+
+  const ogiriHallOfFame = Object.entries(games.ogiriHallOfFame)
+    .flatMap(([scopeId, list]) =>
+      list.map((e) => ({
+        scopeId,
+        guildName: guildNames[scopeId] ?? scopeId,
+        author: e.author,
+        userId: e.userId,
+        topic: e.topic,
+        answer: e.answer,
+        score: e.score,
+        tsukkomi: e.tsukkomi,
+        judgeLabel: e.judgeLabel,
+        photoUrl: e.photoUrl ?? null,
+        createdAt: e.createdAt,
+      })),
+    )
+    .sort((a, b) => b.score - a.score || b.createdAt - a.createdAt);
+
+  // コイン経済サマリー＆サーバー別流通量
+  const itemRarityMap = new Map<string, string>(
+    GACHA_ITEMS.map((i) => [i.id, i.rarity]),
+  );
+  const rarityCounts: Record<string, number> = {};
+  let totalCirculatingCoins = 0;
+  let totalEarnedCoins = 0;
+  let totalHolders = 0;
+  let totalGachaPulls = 0;
+
+  const economyByGuild = getAllProgressionGuildIds()
+    .map((gid) => {
+      const users = getGuildCoinUsers(gid);
+      if (users.length === 0) return null;
+      let circulating = 0;
+      let earned = 0;
+      let pulls = 0;
+      let gachaPctSum = 0;
+      let topUser = users[0];
+      for (const u of users) {
+        circulating += u.balance;
+        earned += u.totalEarned;
+        if (u.balance > topUser.balance) topUser = u;
+        const colEntries = Object.entries(u.collection ?? {});
+        const ownedUnique = colEntries.filter(([, cnt]) => cnt > 0).length;
+        if (totalGachaItems > 0) {
+          gachaPctSum += (ownedUnique / totalGachaItems) * 100;
+        }
+        for (const [itemId, cnt] of colEntries) {
+          if (cnt <= 0) continue;
+          pulls += cnt;
+          const rarity = itemRarityMap.get(itemId) ?? "OTHER";
+          rarityCounts[rarity] = (rarityCounts[rarity] ?? 0) + cnt;
+        }
+      }
+      totalCirculatingCoins += circulating;
+      totalEarnedCoins += earned;
+      totalHolders += users.length;
+      totalGachaPulls += pulls;
+      return {
+        guildId: gid,
+        guildName: guildNames[gid] ?? gid,
+        holders: users.length,
+        circulatingCoins: circulating,
+        earnedCoins: earned,
+        avgCoins: Math.round(circulating / users.length),
+        topHolderName: topUser.userName,
+        topHolderCoins: topUser.balance,
+        avgGachaPercent: Math.round(gachaPctSum / users.length),
+        gachaPulls: pulls,
+      };
+    })
+    .filter((x): x is NonNullable<typeof x> => x !== null)
+    .sort((a, b) => b.circulatingCoins - a.circulatingCoins);
+
+  const rarityOrder = ["UR", "SSR", "SR", "R", "N"];
+  const rarityBreakdown = Object.entries(rarityCounts)
+    .map(([rarity, count]) => ({
+      rarity,
+      count,
+      sharePercent:
+        totalGachaPulls > 0 ? Math.round((count / totalGachaPulls) * 100) : 0,
+    }))
+    .sort((a, b) => {
+      const ia = rarityOrder.indexOf(a.rarity);
+      const ib = rarityOrder.indexOf(b.rarity);
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+    });
+
+  const coinEconomy = {
+    totalCirculatingCoins,
+    totalEarnedCoins,
+    totalHolders,
+    avgCoinsPerHolder:
+      totalHolders > 0 ? Math.round(totalCirculatingCoins / totalHolders) : 0,
+    totalGachaPulls,
+    rarityBreakdown,
+    byGuild: economyByGuild,
+  };
+
+  return {
+    leaderboard,
+    gachaCollections,
+    coinEconomy,
+    todayFortunes,
+    todayKey,
+    ogiriHallOfFame,
+  };
+}
+
+export async function handleCommunityRoutes(
+  ctx: DashboardRouteContext,
+): Promise<boolean> {
+  const { req, res, method, url, guildNames, adjustmentLogs } = ctx;
+
+  if (method === "GET" && url.pathname === "/api/pets") {
+    sendJson(res, 200, buildPetsResponse(guildNames));
+    return true;
+  }
+
+  if (
+    method === "GET" &&
+    url.pathname.startsWith("/api/pets/") &&
+    url.pathname.endsWith("/gif")
+  ) {
+    const rawGuildId = url.pathname.slice("/api/pets/".length, -"/gif".length);
+    const guildId = decodeURIComponent(rawGuildId);
+    const pet = getGuildPet(guildId);
+    if (!pet) {
+      sendJson(res, 404, { error: "Pet not found" });
+      return true;
+    }
+    const decayed = applyPetDecay(pet, Date.now());
+    const gif = renderPetCardGif(decayed);
+    res.writeHead(200, {
+      "Content-Type": "image/gif",
+      "Cache-Control": "no-store",
+    });
+    res.end(gif);
+    return true;
+  }
+
+  if (method === "GET" && url.pathname === "/api/community/members") {
+    sendJson(
+      res,
+      200,
+      buildMemberProfilesResponse(url.searchParams.get("q"), guildNames),
+    );
+    return true;
+  }
+
+  if (method === "GET" && url.pathname === "/api/community") {
+    const comm = buildCommunityResponse(
+      url.searchParams.get("guildId"),
+      guildNames,
+    );
+    sendJson(res, 200, {
+      ...comm,
+      adjustmentLogs,
+    });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/community/adjust") {
+    const body = (await readJsonBody(req)) as {
+      guildId?: string;
+      userId?: string;
+      userName?: string;
+      coinDelta?: number;
+      xpDelta?: number;
+      setLevel?: number | null;
+      memo?: string;
+    };
+    const guildId = body.guildId?.trim();
+    const userId = body.userId?.trim();
+    if (!guildId || !userId) {
+      sendJson(res, 400, { error: "guildId and userId are required" });
+      return true;
+    }
+    const coinDelta =
+      body.coinDelta !== undefined && Number.isFinite(Number(body.coinDelta))
+        ? Math.trunc(Number(body.coinDelta))
+        : 0;
+    const xpDelta =
+      body.xpDelta !== undefined && Number.isFinite(Number(body.xpDelta))
+        ? Math.trunc(Number(body.xpDelta))
+        : 0;
+    const rawSetLevel =
+      body.setLevel !== undefined &&
+      body.setLevel !== null &&
+      String(body.setLevel).trim() !== ""
+        ? Math.trunc(Number(body.setLevel))
+        : null;
+    if (
+      rawSetLevel !== null &&
+      (!Number.isFinite(rawSetLevel) ||
+        rawSetLevel < 1 ||
+        rawSetLevel > MAX_RANK_LEVEL)
+    ) {
+      sendJson(res, 400, {
+        error: `setLevel must be an integer between 1 and ${MAX_RANK_LEVEL}`,
+      });
+      return true;
+    }
+    if (coinDelta === 0 && xpDelta === 0 && rawSetLevel === null) {
+      sendJson(res, 400, {
+        error: "coinDelta, xpDelta, or setLevel is required",
+      });
+      return true;
+    }
+    const memo = (body.memo?.trim() || "手動調整").slice(0, 200);
+    const now = Date.now();
+    const existingCoin = getGuildCoinUser(guildId, userId);
+    const existingXp = getGuildUserXp(guildId, userId);
+    const resolvedName =
+      body.userName?.trim() ||
+      existingCoin?.userName ||
+      existingXp?.userName ||
+      userId;
+
+    const beforeBalance = existingCoin?.balance ?? 0;
+    let afterBalance = beforeBalance;
+    if (coinDelta !== 0) {
+      const updatedCoin = addGuildCoins(
+        guildId,
+        userId,
+        resolvedName,
+        coinDelta,
+        now,
+      );
+      afterBalance = updatedCoin.balance;
+    }
+
+    const beforeXp = existingXp?.xp ?? 0;
+    const beforeLevel = calculateLevelFromXp(beforeXp).level;
+    let afterXp = beforeXp;
+    let afterLevel = beforeLevel;
+    if (rawSetLevel !== null || xpDelta !== 0) {
+      afterXp =
+        rawSetLevel !== null
+          ? xpRequiredForLevel(rawSetLevel)
+          : Math.max(0, beforeXp + xpDelta);
+      afterLevel = calculateLevelFromXp(afterXp).level;
+      setGuildUserXp(guildId, {
+        userId,
+        userName: resolvedName,
+        xp: afterXp,
+        level: afterLevel,
+        messages: existingXp?.messages ?? 0,
+        commands: existingXp?.commands ?? 0,
+        updatedAt: now,
+      });
+    }
+
+    const guildName = guildNames[guildId] ?? guildId;
+    const logEntry = {
+      ts: now,
+      guildId,
+      guildName,
+      userId,
+      userName: resolvedName,
+      coinDelta,
+      xpDelta: afterXp - beforeXp,
+      setLevel: rawSetLevel,
+      beforeBalance,
+      afterBalance,
+      beforeXp,
+      afterXp,
+      beforeLevel,
+      afterLevel,
+      memo,
+    };
+    adjustmentLogs.unshift(logEntry);
+    if (adjustmentLogs.length > 30) {
+      adjustmentLogs.splice(30);
+    }
+
+    const summaryParts: string[] = [];
+    if (coinDelta !== 0) {
+      summaryParts.push(
+        `Coin ${coinDelta > 0 ? "+" : ""}${coinDelta} (${beforeBalance}→${afterBalance})`,
+      );
+    }
+    if (afterXp !== beforeXp || rawSetLevel !== null) {
+      summaryParts.push(
+        `XP ${afterXp - beforeXp >= 0 ? "+" : ""}${afterXp - beforeXp} (Lv.${beforeLevel}→Lv.${afterLevel})`,
+      );
+    }
+    const summary = `[手動調整] ${summaryParts.join(" / ")} — ${memo}`;
+    recordActivityEvent({
+      kind: "system",
+      guildName,
+      userName: resolvedName,
+      summary,
+    });
+    console.log(
+      `[Dashboard:Adjust] (${guildName}) ${resolvedName}: ${summary}`,
+    );
+
+    sendJson(res, 200, { ok: true, entry: logEntry });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/community/rank-rewards") {
+    const body = (await readJsonBody(req)) as {
+      guildId?: string;
+      action?: "upsert" | "remove" | "notify";
+      level?: number;
+      roleId?: string;
+      notifyLevelUp?: boolean;
+      notifyChannelId?: string | null;
+    };
+    const guildId = body.guildId?.trim();
+    if (!guildId) {
+      sendJson(res, 400, { error: "guildId is required" });
+      return true;
+    }
+    const current = getGuildRankConfig(guildId);
+    const nextRewards: Record<number, string> = {
+      ...(current.roleRewards ?? {}),
+    };
+    let notifyLevelUp = current.notifyLevelUp;
+    let notifyChannelId = current.notifyChannelId;
+
+    if (body.action === "remove") {
+      const level = Math.trunc(Number(body.level));
+      if (!Number.isFinite(level) || level < 1 || level > MAX_RANK_LEVEL) {
+        sendJson(res, 400, {
+          error: `valid level (1-${MAX_RANK_LEVEL}) is required`,
+        });
+        return true;
+      }
+      delete nextRewards[level];
+    } else if (body.action === "notify") {
+      if (typeof body.notifyLevelUp === "boolean") {
+        notifyLevelUp = body.notifyLevelUp;
+      }
+      if (body.notifyChannelId === null || body.notifyChannelId === "") {
+        notifyChannelId = undefined;
+      } else if (typeof body.notifyChannelId === "string") {
+        notifyChannelId = body.notifyChannelId.trim();
+      }
+    } else {
+      // upsert
+      const level = Math.trunc(Number(body.level));
+      const roleId = body.roleId?.trim();
+      if (
+        !Number.isFinite(level) ||
+        level < 1 ||
+        level > MAX_RANK_LEVEL ||
+        !roleId
+      ) {
+        sendJson(res, 400, {
+          error: `level (1-${MAX_RANK_LEVEL}) and roleId are required`,
+        });
+        return true;
+      }
+      nextRewards[level] = roleId;
+    }
+
+    setGuildRankConfig({
+      guildId,
+      notifyLevelUp,
+      notifyChannelId,
+      roleRewards: nextRewards,
+      updatedAt: Date.now(),
+    });
+    const sortedRewards = Object.entries(nextRewards)
+      .map(([lv, roleId]) => ({ level: Number(lv), roleId }))
+      .sort((a, b) => a.level - b.level);
+    sendJson(res, 200, {
+      ok: true,
+      guildId,
+      rankConfig: {
+        notifyLevelUp,
+        notifyChannelId: notifyChannelId ?? null,
+        roleRewards: sortedRewards,
+      },
+    });
+    return true;
+  }
+
+  if (method === "GET" && url.pathname === "/api/games") {
+    sendJson(res, 200, buildGamesResponse(guildNames));
+    return true;
+  }
+
+  if (method === "DELETE" && url.pathname.startsWith("/api/games/ogiri-hof/")) {
+    const parts = url.pathname
+      .slice("/api/games/ogiri-hof/".length)
+      .split("/")
+      .map((p) => decodeURIComponent(p));
+    const [scopeId, rawCreatedAt, userId] = parts;
+    const createdAt = Number(rawCreatedAt);
+    if (!scopeId || !Number.isFinite(createdAt)) {
+      sendJson(res, 400, { error: "Invalid Ogiri hall of fame target" });
+      return true;
+    }
+    const removed = removeOgiriHallOfFameEntry(
+      scopeId,
+      createdAt,
+      userId || undefined,
+    );
+    sendJson(res, removed ? 200 : 404, { ok: removed, scopeId, createdAt });
+    return true;
+  }
+
+  return false;
+}

@@ -3059,6 +3059,8 @@ describe("local web dashboard", () => {
     assert.match(match[1], /function toggleCardCollapse\(/);
     assert.match(match[1], /function jumpToSectionCard\(/);
     assert.match(match[1], /function setAllVisibleCardsCollapsed\(/);
+    assert.match(match[1], /function enhanceFormDrawers\(/);
+    assert.match(match[1], /function toggleFormDrawer\(/);
     assert.doesNotThrow(() => {
       new vm.Script(match[1], { filename: "dashboard-inline.js" });
     });

@@ -166,6 +166,90 @@ function enhanceCardsAndToc() {
     else appEl.insertBefore(tocBar, appEl.firstChild);
   }
 }
+const openFormDrawers = new Set();
+function toggleFormDrawer(drawerKey, drawerId) {
+  const isOpen = openFormDrawers.has(drawerKey);
+  if (isOpen) openFormDrawers.delete(drawerKey);
+  else openFormDrawers.add(drawerKey);
+  const el = document.getElementById(drawerId);
+  if (!el) return;
+  const next = !isOpen;
+  el.classList.toggle("open", next);
+  const btn = el.querySelector(".form-drawer-toggle");
+  if (btn) {
+    const baseLabel = btn.getAttribute("data-label") || "新規追加";
+    btn.textContent = next ? "✕ フォームを閉じる" : "＋ " + baseLabel;
+    btn.setAttribute("aria-expanded", next ? "true" : "false");
+  }
+}
+function isAddOrCreateFormRow(el) {
+  if (!el || el.tagName !== "DIV" || !el.classList.contains("row")) return false;
+  if (el.classList.contains("card-head-keep")) return false;
+  const inputs = el.querySelectorAll("input, select, textarea");
+  if (inputs.length === 0) return false;
+  for (const inp of inputs) {
+    const id = (inp.id || "").toLowerCase();
+    const ph = (inp.getAttribute("placeholder") || "").toLowerCase();
+    if (id.includes("search") || id.includes("filter") || ph.includes("検索") || ph.includes("絞り込")) {
+      return false;
+    }
+  }
+  const buttons = Array.from(el.querySelectorAll("button"));
+  if (buttons.length === 0) return false;
+  return buttons.some((b) => {
+    const txt = (b.textContent || "").trim();
+    return txt.startsWith("＋") || txt.includes("追加") || txt.includes("登録") || txt.includes("保存");
+  });
+}
+function enhanceFormDrawers() {
+  const appEl = document.getElementById("app");
+  if (!appEl) return;
+  const cards = Array.from(appEl.querySelectorAll(".card[data-collapse-key]"));
+  let drawerSeq = 0;
+  for (const card of cards) {
+    const table = card.querySelector(":scope > table");
+    if (!table) continue;
+    const cardKey = card.getAttribute("data-collapse-key") || activeTab;
+    const children = Array.from(card.children);
+    const tableIdx = children.indexOf(table);
+    if (tableIdx <= 0) continue;
+    let rowIdx = 0;
+    for (let i = 0; i < tableIdx; i++) {
+      const child = children[i];
+      if (!isAddOrCreateFormRow(child)) continue;
+      rowIdx++;
+      const submitBtn = Array.from(child.querySelectorAll("button")).find((b) => {
+        const txt = (b.textContent || "").trim();
+        return txt.startsWith("＋") || txt.includes("追加") || txt.includes("登録") || txt.includes("保存");
+      });
+      const rawBtnLabel = (submitBtn?.textContent || "新規追加")
+        .replace(/^[＋+💾🚀📌]\\s*/, "")
+        .trim() || "新規追加";
+      const drawerKey = cardKey + "::form::" + rowIdx;
+      const drawerId = "form-drawer-" + activeTab + "-" + (++drawerSeq);
+      const isOpen = openFormDrawers.has(drawerKey);
+      const wrapper = document.createElement("div");
+      wrapper.id = drawerId;
+      wrapper.className = "form-drawer" + (isOpen ? " open" : "");
+      const bar = document.createElement("div");
+      bar.className = "form-drawer-bar";
+      const toggleBtn = document.createElement("button");
+      toggleBtn.type = "button";
+      toggleBtn.className = "form-drawer-toggle";
+      toggleBtn.setAttribute("data-label", rawBtnLabel);
+      toggleBtn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+      toggleBtn.textContent = isOpen ? "✕ フォームを閉じる" : "＋ " + rawBtnLabel;
+      toggleBtn.onclick = () => toggleFormDrawer(drawerKey, drawerId);
+      bar.appendChild(toggleBtn);
+      const panel = document.createElement("div");
+      panel.className = "form-drawer-panel";
+      child.parentNode.insertBefore(wrapper, child);
+      panel.appendChild(child);
+      wrapper.appendChild(bar);
+      wrapper.appendChild(panel);
+    }
+  }
+}
 let selectedMonth = "";
 let selectedGuildId = "";
 let logLevel = "WARN";

@@ -140,4 +140,12 @@ export const DASHBOARD_STYLES = `<style>
   .toc-chip.is-collapsed { opacity: .62; border-style: dashed; }
   .toc-actions { display: flex; gap: 4px; flex-shrink: 0; }
   .toc-actions button { padding: 3px 8px; font-size: 0.74rem; }
+  .form-drawer { margin-bottom: 10px; }
+  .form-drawer-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .form-drawer-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 7px; border: 1px dashed var(--accent); background: rgba(88, 166, 255, .08); color: var(--accent); font-size: 0.8rem; font-weight: 600; cursor: pointer; }
+  .form-drawer-toggle:hover { background: rgba(88, 166, 255, .16); }
+  .form-drawer.open .form-drawer-toggle { border-style: solid; background: var(--hover-bg); color: var(--text); }
+  .form-drawer-panel { display: none; margin-top: 8px; padding: 10px 12px; background: var(--card2); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 8px; }
+  .form-drawer.open .form-drawer-panel { display: block; }
+  .form-drawer-panel > .row:last-child { margin-bottom: 0 !important; }
 </style>`;

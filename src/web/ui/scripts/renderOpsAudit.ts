@@ -177,6 +177,7 @@ function render() {
   else if (activeTab === "audit") el.innerHTML = renderGlobalGuildBanner() + renderAuditLog();
   else el.innerHTML = renderGlobalGuildBanner() + renderLogs();
   enhanceCardsAndToc();
+  enhanceFormDrawers();
   if (prevFocusId && (prevFocusId === "log-search" || prevFocusId === "cmd-search" || prevFocusId === "mem-search" || prevFocusId === "audit-search")) {
     const restored = document.getElementById(prevFocusId);
     if (restored) {

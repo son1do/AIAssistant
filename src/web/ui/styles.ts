@@ -51,8 +51,15 @@ export const DASHBOARD_STYLES = `<style>
   .card h2, .card h3 { margin: 0 0 10px; font-size: 0.95rem; }
   .kpi { font-size: 1.35rem; font-weight: 700; }
   .muted { color: var(--muted); font-size: 0.82rem; }
-  table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
-  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  .table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--border); border-radius: 8px; background: var(--card2); }
+  .table-wrap.table-tall { max-height: 440px; overflow-y: auto; }
+  table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.84rem; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; line-height: 1.45; }
+  thead th { background: var(--card); color: var(--muted); font-size: 0.78rem; font-weight: 600; white-space: nowrap; border-bottom: 1px solid var(--border); }
+  .table-wrap.table-tall thead th { position: sticky; top: 0; z-index: 2; box-shadow: 0 1px 0 var(--border); }
+  tbody tr:nth-child(even) { background: rgba(127, 127, 127, .05); }
+  tbody tr:hover { background: var(--hover-bg); }
+  tbody tr:last-child td { border-bottom: none; }
   .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.74rem; font-weight: 600; }
   .badge.ok { background: rgba(63,185,80,.18); color: var(--ok); }
   .badge.warn { background: rgba(210,153,34,.2); color: var(--warn); }

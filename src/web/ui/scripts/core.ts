@@ -250,6 +250,22 @@ function enhanceFormDrawers() {
     }
   }
 }
+function enhanceTables(rootEl) {
+  const root = rootEl || document.getElementById("app");
+  if (!root) return;
+  const tables = Array.from(root.querySelectorAll("table"));
+  for (const tbl of tables) {
+    let wrap = tbl.parentElement;
+    if (!wrap || !wrap.classList.contains("table-wrap")) {
+      wrap = document.createElement("div");
+      wrap.className = "table-wrap";
+      tbl.parentNode.insertBefore(wrap, tbl);
+      wrap.appendChild(tbl);
+    }
+    const rowCount = tbl.querySelectorAll("tbody tr").length;
+    wrap.classList.toggle("table-tall", rowCount >= 10);
+  }
+}
 let selectedMonth = "";
 let selectedGuildId = "";
 let logLevel = "WARN";
@@ -679,6 +695,7 @@ async function openUserDetailModal(userId, fallbackName) {
     const data = await api("/api/users/" + encodeURIComponent(uid) + "/detail");
     titleEl.textContent = "👤 ユーザー詳細: " + (data.name || fallbackName || uid);
     bodyEl.innerHTML = renderUserDetailHtml(data);
+    enhanceTables(bodyEl);
   } catch (e) {
     bodyEl.innerHTML = '<div class="badge err">取得に失敗しました: ' + esc(e.message || String(e)) + '</div>';
   }

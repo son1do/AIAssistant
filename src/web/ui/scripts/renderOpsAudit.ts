@@ -178,6 +178,7 @@ function render() {
   else el.innerHTML = renderGlobalGuildBanner() + renderLogs();
   enhanceCardsAndToc();
   enhanceFormDrawers();
+  enhanceTables();
   if (prevFocusId && (prevFocusId === "log-search" || prevFocusId === "cmd-search" || prevFocusId === "mem-search" || prevFocusId === "audit-search")) {
     const restored = document.getElementById(prevFocusId);
     if (restored) {

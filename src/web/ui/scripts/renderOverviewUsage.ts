@@ -252,8 +252,75 @@ function renderOverviewHero(o) {
   );
 }
 
+function calcBotHealthScore(o) {
+  let score = 100;
+  const reasons = [];
+  const openCb = (o.circuitBreakers || []).filter((c) => c.state === "open").length;
+  if (openCb > 0) {
+    const pen = Math.min(30, openCb * 15);
+    score -= pen;
+    reasons.push({ level: "open", text: "🔌 サーキットブレーカー Open (" + openCb + "件) -" + pen });
+  }
+  const errSch = (o.schedulers || []).filter((s) => s.status === "error" || (s.consecutiveErrors || 0) > 0).length;
+  if (errSch > 0) {
+    const pen = Math.min(24, errSch * 12);
+    score -= pen;
+    reasons.push({ level: "open", text: "⏱️ スケジューラーエラー (" + errSch + "件) -" + pen });
+  }
+  const permWarn = (o.permissionChecks || []).filter((p) => (p.missing || []).length > 0).length;
+  if (permWarn > 0) {
+    const pen = Math.min(20, permWarn * 10);
+    score -= pen;
+    reasons.push({ level: "warn", text: "🔍 権限不足サーバー (" + permWarn + "件) -" + pen });
+  }
+  const errCount = Number(state.logs?.errorCount || 0);
+  if (errCount > 0) {
+    const pen = errCount > 20 ? 20 : errCount > 5 ? 12 : 5;
+    score -= pen;
+    reasons.push({ level: errCount > 5 ? "open" : "warn", text: "🪵 直近エラー (" + errCount + "件) -" + pen });
+  }
+  const ping = Number(o.client?.pingMs ?? 0);
+  if (ping > 300) {
+    score -= 6;
+    reasons.push({ level: "warn", text: "📡 高レイテンシ (" + ping + "ms) -6" });
+  }
+  score = Math.max(0, Math.min(100, score));
+  const grade = score >= 85 ? { label: "絶好調", color: "var(--ok)", cls: "ok" }
+    : score >= 60 ? { label: "注意", color: "var(--warn)", cls: "warn" }
+    : { label: "要対応", color: "var(--err)", cls: "open" };
+  return { score, grade, reasons };
+}
+
+function renderHealthScoreCard(o) {
+  const hs = calcBotHealthScore(o);
+  const r = 54;
+  const semi = Math.PI * r;
+  const fillLen = (hs.score / 100) * semi;
+  const reasonHtml = hs.reasons.length === 0
+    ? '<span class="badge ok">✅ 全項目クリーン（減点なし）</span>'
+    : hs.reasons.map((x) => '<span class="badge ' + x.level + '">' + esc(x.text) + '</span>').join(" ");
+  return (
+    '<div class="card">' +
+      '<h2>🩺 Bot 総合ヘルススコア</h2>' +
+      '<div class="health-gauge-card">' +
+        '<svg class="health-gauge-svg" viewBox="0 0 148 90" data-tip="Bot 総合ヘルススコア: ' + hs.score + ' / 100 点 (' + esc(hs.grade.label) + ')">' +
+          '<path d="M 20 76 A 54 54 0 0 1 128 76" fill="none" stroke="var(--border)" stroke-width="12" stroke-linecap="round" opacity="0.4" />' +
+          '<path d="M 20 76 A 54 54 0 0 1 128 76" fill="none" stroke="' + hs.grade.color + '" stroke-width="12" stroke-linecap="round" stroke-dasharray="' + fillLen.toFixed(1) + ' ' + semi.toFixed(1) + '" />' +
+          '<text x="74" y="64" text-anchor="middle" fill="var(--text)" font-size="24" font-weight="800">' + hs.score + '</text>' +
+          '<text x="74" y="81" text-anchor="middle" fill="' + hs.grade.color + '" font-size="11" font-weight="700">' + esc(hs.grade.label) + ' / 100</text>' +
+        '</svg>' +
+        '<div style="flex:1;min-width:200px">' +
+          '<div class="muted" style="margin-bottom:6px">サーキットブレーカー・スケジューラー・権限・直近エラー・Ping から自動算出</div>' +
+          '<div class="row">' + reasonHtml + '</div>' +
+        '</div>' +
+      '</div>' +
+    '</div>'
+  );
+}
+
   return (
     renderOverviewHero(o) +
+    renderHealthScoreCard(o) +
     renderGeminiBillingCard("ov") +
     '<div class="grid">' +
       '<div class="card"><div class="muted">稼働時間</div><div class="kpi">' + Math.floor(o.uptimeSec / 60) + ' 分</div></div>' +

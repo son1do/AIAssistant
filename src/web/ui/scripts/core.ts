@@ -432,6 +432,95 @@ function enhanceEmptyStates(rootEl) {
     div.appendChild(buildEmptyStateNode(text, true));
   }
 }
+function copyTextWithToast(text) {
+  const val = String(text ?? "").trim();
+  if (!val) return;
+  const done = () => showToast("📋 コピーしました: " + (val.length > 40 ? val.slice(0, 40) + "…" : val), "ok");
+  if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+    navigator.clipboard.writeText(val).then(done).catch(() => {
+      showToast("コピーに失敗しました", "err");
+    });
+    return;
+  }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = val;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    ta.remove();
+    done();
+  } catch {
+    showToast("コピーに失敗しました", "err");
+  }
+}
+function enhanceCopyableCode(rootEl) {
+  const root = rootEl || document.getElementById("app");
+  if (!root) return;
+  const codes = Array.from(root.querySelectorAll("code"));
+  for (const el of codes) {
+    if (el.classList.contains("copyable-code")) continue;
+    const txt = (el.textContent || "").trim();
+    if (txt.length < 4 || txt.length > 260) continue;
+    el.classList.add("copyable-code");
+    el.setAttribute("data-tip", "📋 クリックでコピー");
+    el.onclick = (ev) => {
+      ev.stopPropagation();
+      copyTextWithToast(txt);
+    };
+  }
+}
+function applyAccentTheme(name) {
+  const valid = name === "emerald" || name === "sunset" || name === "mono" ? name : "ocean";
+  if (valid === "ocean") document.documentElement.removeAttribute("data-accent");
+  else document.documentElement.setAttribute("data-accent", valid);
+  document.querySelectorAll(".accent-swatch").forEach((el) => {
+    el.classList.toggle("active", el.getAttribute("data-accent-pick") === valid);
+  });
+}
+function setAccentTheme(name) {
+  const valid = name === "emerald" || name === "sunset" || name === "mono" ? name : "ocean";
+  try { localStorage.setItem("dashboard-accent", valid); } catch {}
+  applyAccentTheme(valid);
+  const labels = { ocean: "🌌 オーシャン", emerald: "🌿 エメラルド", sunset: "🌅 サンセット", mono: "🖤 モノクロ" };
+  showToast("カラーテーマを " + labels[valid] + " に変更しました", "ok");
+}
+function applyDensity(mode) {
+  const isCompact = mode === "compact";
+  if (isCompact) document.documentElement.setAttribute("data-density", "compact");
+  else document.documentElement.removeAttribute("data-density");
+  const btn = document.getElementById("density-btn");
+  if (btn) btn.textContent = isCompact ? "📐 表示: コンパクト" : "📐 表示: 標準";
+}
+function toggleDensity() {
+  const cur = document.documentElement.getAttribute("data-density") === "compact" ? "normal" : "compact";
+  try { localStorage.setItem("dashboard-density", cur); } catch {}
+  applyDensity(cur);
+  showToast("表示密度を「" + (cur === "compact" ? "コンパクト" : "標準") + "」に切り替えました", "ok");
+}
+function applySidebarMini(mini) {
+  if (mini) document.documentElement.setAttribute("data-sidebar", "mini");
+  else document.documentElement.removeAttribute("data-sidebar");
+  const btn = document.getElementById("sidebar-mini-btn");
+  if (btn) btn.textContent = mini ? "»" : "«";
+  document.querySelectorAll("#sidebar-nav > button[id^='tab-']").forEach((b) => {
+    const label = (b.querySelector("span")?.textContent || "").trim();
+    if (mini && label) b.setAttribute("data-tip", label);
+    else b.removeAttribute("data-tip");
+  });
+}
+function toggleSidebarMini() {
+  const next = document.documentElement.getAttribute("data-sidebar") !== "mini";
+  try { localStorage.setItem("dashboard-sidebar-mini", next ? "1" : "0"); } catch {}
+  applySidebarMini(next);
+}
+try {
+  applyAccentTheme(localStorage.getItem("dashboard-accent") || "ocean");
+  applyDensity(localStorage.getItem("dashboard-density") || "normal");
+  applySidebarMini(localStorage.getItem("dashboard-sidebar-mini") === "1");
+} catch {}
 let selectedMonth = "";
 let selectedGuildId = "";
 let logLevel = "WARN";
@@ -889,6 +978,7 @@ async function openUserDetailModal(userId, fallbackName) {
     bodyEl.innerHTML = renderUserDetailHtml(data);
     enhanceTables(bodyEl);
     enhanceEmptyStates(bodyEl);
+    enhanceCopyableCode(bodyEl);
   } catch (e) {
     bodyEl.innerHTML = '<div class="badge err">取得に失敗しました: ' + esc(e.message || String(e)) + '</div>';
   }

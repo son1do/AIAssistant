@@ -3172,6 +3172,11 @@ describe("local web dashboard", () => {
     assert.match(match[1], /function showToast\(/);
     assert.match(match[1], /function renderLoadingSkeleton\(/);
     assert.match(match[1], /function openShortcutsModal\(/);
+    assert.match(match[1], /function toggleSidebarMini\(/);
+    assert.match(match[1], /function toggleDensity\(/);
+    assert.match(match[1], /function setAccentTheme\(/);
+    assert.match(match[1], /function copyTextWithToast\(/);
+    assert.match(match[1], /function calcBotHealthScore\(/);
     assert.doesNotThrow(() => {
       new vm.Script(match[1], { filename: "dashboard-inline.js" });
     });

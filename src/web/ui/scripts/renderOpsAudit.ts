@@ -213,6 +213,7 @@ function render() {
   enhanceFormDrawers();
   enhanceTables();
   enhanceEmptyStates();
+  enhanceCopyableCode();
   if (prevFocusId && (prevFocusId === "log-search" || prevFocusId === "cmd-search" || prevFocusId === "mem-search" || prevFocusId === "audit-search")) {
     const restored = document.getElementById(prevFocusId);
     if (restored) {
@@ -269,6 +270,11 @@ function connectEvents() {
     }
   };
   es.addEventListener("update", () => {
+    if (badge && badge.classList) {
+      badge.classList.remove("live-pulse-flash");
+      void badge.offsetWidth;
+      badge.classList.add("live-pulse-flash");
+    }
     scheduleAutoRefresh();
   });
   es.addEventListener("log", (ev) => {

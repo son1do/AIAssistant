@@ -31,6 +31,10 @@ import {
   handleQuickLauncherModal,
 } from "./quickLauncher.js";
 import { handleRankingButton, handleRankingModal } from "./rankingGame.js";
+import {
+  RECRUIT_BUTTON_PREFIX,
+  handleRecruitButton,
+} from "./recruitManager.js";
 import { handleReplyActionButton } from "./replyActions.js";
 import {
   ROLE_PANEL_BUTTON_PREFIX,
@@ -171,6 +175,7 @@ export const buttonRouter = createPrefixRouter<ButtonInteraction>([
   [PET_BUTTON_PREFIX, handlePetButton],
   [GACHA_BUTTON_PREFIX, handleGachaButton],
   [SUGGEST_BUTTON_PREFIX, handleSuggestButton],
+  [RECRUIT_BUTTON_PREFIX, handleRecruitButton],
   ["intro_", handleIntroButton],
 ]);
 

@@ -772,6 +772,24 @@ export interface ScheduledAnnouncementEntry {
   createdAt: number;
 }
 
+export interface GuildRecruitEntry {
+  id: string;
+  guildId: string;
+  channelId: string;
+  messageId?: string;
+  title: string;
+  slots: number;
+  note?: string;
+  hostId: string;
+  hostName: string;
+  members: string[];
+  waitlist: string[];
+  closed: boolean;
+  fullNotified: boolean;
+  createdAt: number;
+  closedAt?: number;
+}
+
 export interface PersistedState {
   personas?: Record<string, PersonaConfig>;
   thinkingLevels?: Record<string, ThinkingLevelKey>;
@@ -832,5 +850,6 @@ export interface PersistedState {
   guildCoins?: Record<string, Record<string, GuildCoinUserEntry>>;
   guildSuggestConfigs?: Record<string, GuildSuggestConfig>;
   guildSuggestions?: Record<string, GuildSuggestionEntry>;
+  guildRecruits?: Record<string, GuildRecruitEntry>;
   scheduledAnnouncements?: ScheduledAnnouncementEntry[];
 }

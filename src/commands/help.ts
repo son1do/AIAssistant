@@ -230,6 +230,7 @@ export function buildHelpEmbed(
     const utilityLines = [
       "• **`/schedule title candidates [note]`**: 調整さん風・候補日の ○△× 日程調整＆最適日ハイライト",
       "• **`/event create|list|cancel`**: 参加 / 未定 / 欠席ボタン付きイベント募集＆前日・1時間前自動リマインド",
+      "• **`/recruit create|list|close`**: 「Apex @2」「雑談VC @3」等のボタン式募集カード（参加・補欠・キャンセル＆満員時に自動全員メンション）",
       ...(aiDisabled
         ? []
         : [
@@ -342,7 +343,7 @@ export function buildHelpEmbed(
         {
           name: "✨ 利用できる主な無料機能",
           value: [
-            "• **`/birthday`** / **`/event`** / **`/schedule`** / **`/countdown`** — 誕生日・イベント・日程調整",
+            "• **`/birthday`** / **`/event`** / **`/recruit`** / **`/schedule`** / **`/countdown`** — 誕生日・イベント・募集・日程調整",
             "• **`/remind`** / **`/monitor`** — リマインダー＆YouTube/Twitch/天気/地震/電車/価格監視",
             "• **`/coin`** / **`/gacha`** / **`/pet`** / **`/rank`** / **`/anison`** — コイン・ガチャ・ペット・ランク・アニソン",
             "• **`/mod`** / **`/welcome`** / **`/ticket`** / **`/tempvc`** — サーバー管理・自動化",

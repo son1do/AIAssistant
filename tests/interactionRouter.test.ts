@@ -75,6 +75,7 @@ describe("interactionRouter", () => {
       "pet:feed",
       "gacha:single:111",
       "suggest:up:1",
+      "recruit:join:abc123",
       "intro_pick_0",
     ];
     for (const id of sampleButtons) {

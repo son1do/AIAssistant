@@ -52,6 +52,7 @@ import { quoteCommand } from "./quote.js";
 import { rankCommand } from "./rank.js";
 import { rankingCommand } from "./ranking.js";
 import { recapCommand } from "./recap.js";
+import { recruitCommand } from "./recruit.js";
 import { remindCommand } from "./remind.js";
 import { resetCommand } from "./reset.js";
 import { rolepanelCommand } from "./rolepanel.js";
@@ -143,6 +144,7 @@ const commandList: SlashCommand[] = [
   quoteCommand,
   scheduleCommand,
   eventCommand,
+  recruitCommand,
   tripCommand,
   birthdayCommand,
   countdownCommand,

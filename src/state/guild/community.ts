@@ -7,6 +7,7 @@ import type {
   GuildQuoteConfig,
   GuildQuoteEntry,
   GuildRecapConfig,
+  GuildRecruitEntry,
   GuildSuggestConfig,
   GuildSuggestionEntry,
   GuildSuggestStatus,
@@ -328,6 +329,7 @@ export function getAllActivityGuildIds(): string[] {
 // --- 意見箱・匿名目安箱 (/suggest) ---
 const guildSuggestConfigStore = new Map<string, GuildSuggestConfig>();
 const guildSuggestionStore = new Map<string, GuildSuggestionEntry>();
+const guildRecruitStore = new Map<string, GuildRecruitEntry>();
 
 export function getGuildSuggestConfig(
   guildId: string,
@@ -403,6 +405,37 @@ export function removeGuildSuggestion(id: string): boolean {
   return deleted;
 }
 
+function cloneRecruit(e: GuildRecruitEntry): GuildRecruitEntry {
+  return {
+    ...e,
+    members: [...e.members],
+    waitlist: [...e.waitlist],
+  };
+}
+
+export function getGuildRecruit(id: string): GuildRecruitEntry | undefined {
+  const e = guildRecruitStore.get(id);
+  return e ? cloneRecruit(e) : undefined;
+}
+
+export function getGuildRecruitsByGuild(guildId: string): GuildRecruitEntry[] {
+  return [...guildRecruitStore.values()]
+    .filter((r) => r.guildId === guildId)
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .map(cloneRecruit);
+}
+
+export function upsertGuildRecruit(entry: GuildRecruitEntry): void {
+  guildRecruitStore.set(entry.id, cloneRecruit(entry));
+  persistState();
+}
+
+export function removeGuildRecruit(id: string): boolean {
+  const deleted = guildRecruitStore.delete(id);
+  if (deleted) persistState();
+  return deleted;
+}
+
 export function getDashboardCommunityPostsSnapshot() {
   return {
     quotes: Object.fromEntries(
@@ -434,6 +467,7 @@ registerStateSlice({
     guildActivityDaily: Object.fromEntries(guildActivityDailyStore),
     guildSuggestConfigs: Object.fromEntries(guildSuggestConfigStore),
     guildSuggestions: Object.fromEntries(guildSuggestionStore),
+    guildRecruits: Object.fromEntries(guildRecruitStore),
   }),
   hydrate: (parsed) => {
     if (parsed.guildQuotes && typeof parsed.guildQuotes === "object") {
@@ -730,6 +764,43 @@ registerStateSlice({
               typeof s.reviewedAt === "number" ? s.reviewedAt : undefined,
             createdAt:
               typeof s.createdAt === "number" ? s.createdAt : Date.now(),
+          });
+        }
+      }
+    }
+
+    if (parsed.guildRecruits && typeof parsed.guildRecruits === "object") {
+      for (const [id, r] of Object.entries(parsed.guildRecruits)) {
+        if (
+          r &&
+          typeof r.guildId === "string" &&
+          typeof r.channelId === "string" &&
+          typeof r.title === "string"
+        ) {
+          guildRecruitStore.set(id, {
+            id,
+            guildId: r.guildId,
+            channelId: r.channelId,
+            messageId: typeof r.messageId === "string" ? r.messageId : undefined,
+            title: r.title,
+            slots:
+              typeof r.slots === "number" && r.slots >= 1
+                ? Math.floor(r.slots)
+                : 2,
+            note: typeof r.note === "string" ? r.note : undefined,
+            hostId: typeof r.hostId === "string" ? r.hostId : "unknown",
+            hostName: typeof r.hostName === "string" ? r.hostName : "主催者",
+            members: Array.isArray(r.members)
+              ? r.members.filter((u): u is string => typeof u === "string")
+              : [],
+            waitlist: Array.isArray(r.waitlist)
+              ? r.waitlist.filter((u): u is string => typeof u === "string")
+              : [],
+            closed: Boolean(r.closed),
+            fullNotified: Boolean(r.fullNotified),
+            createdAt:
+              typeof r.createdAt === "number" ? r.createdAt : Date.now(),
+            closedAt: typeof r.closedAt === "number" ? r.closedAt : undefined,
           });
         }
       }

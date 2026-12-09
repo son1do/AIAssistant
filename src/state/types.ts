@@ -825,6 +825,7 @@ export interface PersistedState {
   stickyMessages?: Record<string, ChannelStickyConfig>;
   guildWelcomes?: Record<string, GuildWelcomeConfig>;
   botPresence?: BotPresenceConfig;
+  ephemeralAutoDeleteSec?: number;
   guildActivityDaily?: Record<string, Record<string, GuildDailyActivityBucket>>;
   guildPets?: Record<string, GuildPetState>;
   guildPetHallOfFame?: Record<string, GuildPetHallOfFameEntry[]>;

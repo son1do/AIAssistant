@@ -35,6 +35,7 @@ import {
 } from "./discord/coinManager.js";
 import { startCountdownScheduler } from "./discord/countdownManager.js";
 import { startDigestScheduler } from "./discord/digests.js";
+import { attachEphemeralAutoDelete } from "./discord/ephemeralAutoDelete.js";
 import { installGlobalErrorHandlers } from "./discord/errorHandler.js";
 import { startEventReminderScheduler } from "./discord/eventManager.js";
 import {
@@ -693,6 +694,9 @@ function resolveInteractionFeature(
 }
 
 client.on(Events.InteractionCreate, async (interaction) => {
+  if (interaction.isRepliable()) {
+    attachEphemeralAutoDelete(interaction);
+  }
   const usageUser = {
     userId: interaction.user.id,
     userName: interaction.user.displayName || interaction.user.username,

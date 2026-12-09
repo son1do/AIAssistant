@@ -208,6 +208,29 @@ export function setBotPresenceConfig(cfg: BotPresenceConfig): void {
   persistState();
 }
 
+// --- Ephemeral 応答の自動削除設定 (/admin ephemeral) ---
+export const EPHEMERAL_AUTO_DELETE_MIN_SEC = 5;
+export const EPHEMERAL_AUTO_DELETE_MAX_SEC = 600;
+
+let ephemeralAutoDeleteSec = 0;
+
+export function getEphemeralAutoDeleteSeconds(): number {
+  return ephemeralAutoDeleteSec;
+}
+
+export function setEphemeralAutoDeleteSeconds(seconds: number): number {
+  if (!Number.isFinite(seconds) || seconds <= 0) {
+    ephemeralAutoDeleteSec = 0;
+  } else {
+    ephemeralAutoDeleteSec = Math.min(
+      EPHEMERAL_AUTO_DELETE_MAX_SEC,
+      Math.max(EPHEMERAL_AUTO_DELETE_MIN_SEC, Math.round(seconds)),
+    );
+  }
+  persistState();
+  return ephemeralAutoDeleteSec;
+}
+
 export function getDashboardModerationSnapshot() {
   return {
     auditLogs: Object.fromEntries(guildAuditLogStore),
@@ -231,6 +254,7 @@ registerStateSlice({
     stickyMessages: Object.fromEntries(stickyMessageStore),
     guildWelcomes: Object.fromEntries(guildWelcomeStore),
     botPresence: botPresenceConfig,
+    ephemeralAutoDeleteSec,
   }),
   hydrate: (parsed) => {
     if (parsed.guildAuditLogs && typeof parsed.guildAuditLogs === "object") {
@@ -423,6 +447,22 @@ registerStateSlice({
         text: typeof bp.text === "string" ? bp.text : undefined,
         updatedAt: typeof bp.updatedAt === "number" ? bp.updatedAt : Date.now(),
       };
+    }
+
+    if (
+      typeof parsed.ephemeralAutoDeleteSec === "number" &&
+      Number.isFinite(parsed.ephemeralAutoDeleteSec) &&
+      parsed.ephemeralAutoDeleteSec > 0
+    ) {
+      ephemeralAutoDeleteSec = Math.min(
+        EPHEMERAL_AUTO_DELETE_MAX_SEC,
+        Math.max(
+          EPHEMERAL_AUTO_DELETE_MIN_SEC,
+          Math.round(parsed.ephemeralAutoDeleteSec),
+        ),
+      );
+    } else {
+      ephemeralAutoDeleteSec = 0;
     }
 
   },

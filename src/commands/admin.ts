@@ -28,12 +28,16 @@ import {
   type LogFilterLevel,
 } from "../logger.js";
 import {
+  EPHEMERAL_AUTO_DELETE_MAX_SEC,
+  EPHEMERAL_AUTO_DELETE_MIN_SEC,
   getAllDigests,
   getAllReminders,
   getAllUsageNotifies,
   getBotPresenceConfig,
+  getEphemeralAutoDeleteSeconds,
   getMutedChannels,
   setBotPresenceConfig,
+  setEphemeralAutoDeleteSeconds,
 } from "../state.js";
 import type { PresenceActivityKind } from "../state/types.js";
 import { listStateBackups } from "../statePersistence.js";
@@ -161,6 +165,34 @@ export const adminCommand: SlashCommand = {
             .setMaxLength(100)
             .setRequired(false),
         ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("ephemeral")
+        .setDescription(
+          "「あなただけに表示されています」応答の一律自動削除（秒数）を設定します",
+        )
+        .addStringOption((option) =>
+          option
+            .setName("mode")
+            .setDescription("操作モード")
+            .addChoices(
+              { name: "set — 指定秒数後に自動削除を有効化", value: "set" },
+              { name: "off — 自動削除を無効化（OFF）", value: "off" },
+              { name: "status — 現在の設定を確認", value: "status" },
+            )
+            .setRequired(true),
+        )
+        .addIntegerOption((option) =>
+          option
+            .setName("seconds")
+            .setDescription(
+              `自動削除までの秒数（set 時に必須・${EPHEMERAL_AUTO_DELETE_MIN_SEC}〜${EPHEMERAL_AUTO_DELETE_MAX_SEC}秒・おすすめ: 15〜60秒）`,
+            )
+            .setMinValue(EPHEMERAL_AUTO_DELETE_MIN_SEC)
+            .setMaxValue(EPHEMERAL_AUTO_DELETE_MAX_SEC)
+            .setRequired(false),
+        ),
     ),
 
   async autocomplete(interaction: AutocompleteInteraction): Promise<void> {
@@ -189,6 +221,51 @@ export const adminCommand: SlashCommand = {
     }
 
     const sub = interaction.options.getSubcommand();
+
+    if (sub === "ephemeral") {
+      const mode = interaction.options.getString("mode", true);
+      if (mode === "set") {
+        const seconds = interaction.options.getInteger("seconds");
+        if (seconds === null) {
+          await interaction.reply({
+            content: `⚠️ \`mode: set\` の場合は \`seconds\` に削除までの秒数（${EPHEMERAL_AUTO_DELETE_MIN_SEC}〜${EPHEMERAL_AUTO_DELETE_MAX_SEC}秒）を指定してください。`,
+            flags: MessageFlags.Ephemeral,
+          });
+          return;
+        }
+        const saved = setEphemeralAutoDeleteSeconds(seconds);
+        await interaction.reply({
+          content: [
+            `✅ すべての Ephemeral 応答（「あなただけに表示されています」）を **${saved} 秒後** に自動削除するよう設定しました。`,
+            "• 対象: 全スラッシュコマンド・ボタン・モーダル・セレクトメニューの Ephemeral 応答",
+            "• 長文の応答も指定秒数で自動削除されます。無効化するには `/admin ephemeral mode:off` を実行してください。",
+            `（このメッセージも約 ${saved} 秒後に自動で消えます）`,
+          ].join("\n"),
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
+
+      if (mode === "off") {
+        setEphemeralAutoDeleteSeconds(0);
+        await interaction.reply({
+          content:
+            "🛑 Ephemeral 応答の自動削除を **OFF（無効）** にしました。",
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
+
+      const current = getEphemeralAutoDeleteSeconds();
+      await interaction.reply({
+        content:
+          current > 0
+            ? `⏱️ 現在の Ephemeral 自動削除設定: **ON（${current} 秒後に自動削除）**\n（変更: \`/admin ephemeral mode:set seconds:30\` / 無効化: \`/admin ephemeral mode:off\`）`
+            : "⏱️ 現在の Ephemeral 自動削除設定: **OFF（無効）**\n（有効化するには `/admin ephemeral mode:set seconds:30` のように秒数を指定してください）",
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
 
     if (sub === "presence") {
       const mode = interaction.options.getString("mode", true);

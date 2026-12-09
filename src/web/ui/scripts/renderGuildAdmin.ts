@@ -581,7 +581,7 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
       '<div style="margin-top:8px;font-size:0.82rem"><strong>✅ 付与される認証ロール</strong><br/>@' + esc(vpSelectedRoleName) + (verifyPanelDraft.challenge ? '（かんたん計算クイズ認証付き）' : '') + '</div>' +
       '<div class="row" style="margin-top:8px"><span style="display:inline-block;padding:5px 12px;border-radius:5px;background:#248046;color:#fff;font-size:0.78rem;font-weight:600">✅ ルールに同意して参加する</span></div>' +
     '</div>';
-  return (
+  const settingsSectionHtml =
     '<div class="card">' +
       '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
         '<h2>🛡️ サーバー別機能 ON/OFF マトリクス（有効 ' + enabledSlots + '/' + totalSlots + '・' + coveragePct + '%）</h2>' +
@@ -636,38 +636,6 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
       '</div>' +
     '</div>' +
     activeTempVcCardHtml +
-    '<div class="grid-2">' +
-      '<div class="card"><h2>⭐ 名言クリップしきい値 (/quote config)</h2>' +
-        '<div class="row" style="margin-bottom:8px">' +
-          '<select id="qc-guild" onchange="loadQuoteConfigForGuild()">' + guildOpts + '</select>' +
-          '<span class="muted">⭐ 必要数:</span>' +
-          '<input id="qc-threshold" type="number" min="1" max="20" value="' + (g.guilds[0]?.quoteThreshold ?? 2) + '" style="width:72px" />' +
-          '<button type="button" onclick="saveQuoteConfigDirect()">💾 保存</button>' +
-        '</div>' +
-        '<div class="muted" style="font-size:0.8rem">' + g.guilds.map((x) => esc(x.guildName) + ': ⭐' + (x.quoteThreshold ?? 2)).join(" / ") + '</div>' +
-      '</div>' +
-      '<div class="card"><h2>📰 月間ハイライト新聞 (/recap)</h2>' +
-        '<div class="row" style="margin-bottom:6px">' + recapSummary + '</div>' +
-        '<div class="row" style="margin-bottom:8px">' +
-          '<select id="rc-guild" onchange="loadRecapConfigForGuild()">' + guildOpts + '</select>' +
-          buildChannelPicker("rc-ch", "配信チャンネル") +
-          '<input id="rc-hour" type="number" min="0" max="23" value="9" style="width:68px" title="毎月1日の配信時刻 (0〜23時)" />' +
-          '<button type="button" onclick="saveRecapConfigDirect(true)">💾 保存</button>' +
-          '<button type="button" class="danger" onclick="saveRecapConfigDirect(false)">OFF</button>' +
-        '</div>' +
-        '<div style="padding-top:8px;border-top:1px solid var(--border)">' +
-          '<div class="row" style="margin-bottom:6px;flex-wrap:wrap">' +
-            '<strong style="font-size:0.84rem">👁️ プレビュー＆手動発行:</strong>' +
-            '<input id="rc-month" type="month" value="' + esc(recapPreviewMonth) + '" onchange="recapPreviewMonth=this.value" />' +
-            '<button type="button" onclick="loadRecapPreviewDirect()">👁️ プレビュー読込</button>' +
-            '<label style="font-size:0.78rem"><input type="checkbox" ' + (recapUseAi ? "checked" : "") + ' onchange="recapUseAi=this.checked" /> 🤖 AIコラム生成</label>' +
-            '<button type="button" onclick="publishRecapDirect()">📰 今すぐ発行</button>' +
-          '</div>' +
-          '<input id="rc-editorial" value="' + esc(recapCustomEditorial) + '" placeholder="見出し・編集後記を手動指定（任意・空なら自動生成／定型文）" style="width:100%;font-size:0.82rem" oninput="recapCustomEditorial=this.value" />' +
-          recapPreviewHtml +
-        '</div>' +
-      '</div>' +
-    '</div>' +
     '<div class="card"><h2>🚃 電車遅延アラート (/train) 直接編集 (' + trainList.length + '件)</h2>' +
       '<div class="row" style="margin-bottom:8px">' +
         buildChannelPicker("tr-ch", "通知チャンネル") +
@@ -677,6 +645,97 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
         '<button type="button" onclick="addTrainAlertDirect()">＋ 路線追加</button>' +
       '</div>' +
       '<table><thead><tr><th>路線名</th><th>通知チャンネル</th><th>時間帯 (クリックで切替)</th><th>ロール</th><th>操作</th></tr></thead><tbody>' + trainRows + '</tbody></table>' +
+    '</div>';
+
+  const communitySectionHtml =
+    bdCalendarSectionHtml +
+    '<div class="card"><h2>🎂 誕生日登録＆管理 (' + g.birthdays.length + '件)</h2>' +
+      '<div style="background:var(--card2);border:1px solid var(--border);border-radius:8px;padding:10px;margin-bottom:10px">' +
+        '<div style="font-size:0.84rem;font-weight:600;margin-bottom:6px">⚙️ 自動お祝い設定 (/birthday config / channel)</div>' +
+        '<div class="row" style="margin-bottom:8px">' + bdCfgSummary + '</div>' +
+        '<div class="row">' +
+          '<select id="bdc-guild" onchange="loadBirthdayConfigFormForGuild()">' + guildOpts + '</select>' +
+          buildChannelPicker("bdc-ch", "お祝い投稿チャンネル", defaultBdCfg?.channelId || "") +
+          '<input id="bdc-hour" type="number" min="0" max="23" value="' + (defaultBdCfg ? defaultBdCfg.hour : 8) + '" style="width:68px" title="お祝い時刻 (0〜23時)" />' +
+          buildRolePicker("bdc-role", defaultBdCfg?.mentionRoleId || "") +
+          '<button onclick="saveBirthdayConfigDirect(true)">💾 設定保存</button>' +
+          '<button class="danger" onclick="saveBirthdayConfigDirect(false)">OFF</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        '<select id="bd-guild">' + guildOpts + '</select>' +
+        '<input id="bd-uid" placeholder="ユーザーID" style="width:130px" />' +
+        '<input id="bd-name" placeholder="表示名" style="width:110px" />' +
+        '<input id="bd-m" type="number" min="1" max="12" placeholder="月" style="width:62px" />' +
+        '<input id="bd-d" type="number" min="1" max="31" placeholder="日" style="width:62px" />' +
+        '<select id="bd-repeat"><option value="yearly">毎年</option><option value="once">1回きり</option></select>' +
+        '<input id="bd-note" placeholder="メモ (任意)" style="width:130px" />' +
+        '<button onclick="saveBirthdayDirect()">＋ 登録</button>' +
+      '</div>' +
+      '<table><thead><tr><th>名前</th><th>日付</th><th>頻度 (クリックで切替)</th><th>メモ</th><th>サーバー</th><th>操作</th></tr></thead><tbody>' + bdRows + '</tbody></table>' +
+    '</div>' +
+    '<div class="card"><h2>📮 意見箱 (/suggest) 集計＆管理</h2>' + sugSummaryHtml + sugFilterBarHtml + '<table><thead><tr><th>No.</th><th>内容</th><th>状態</th><th>ステータス変更</th></tr></thead><tbody>' + sugRows + '</tbody></table></div>' +
+    '<div class="card"><h2>⭐ 名言クリップしきい値 (/quote config)</h2>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        '<select id="qc-guild" onchange="loadQuoteConfigForGuild()">' + guildOpts + '</select>' +
+        '<span class="muted">⭐ 必要数:</span>' +
+        '<input id="qc-threshold" type="number" min="1" max="20" value="' + (g.guilds[0]?.quoteThreshold ?? 2) + '" style="width:72px" />' +
+        '<button type="button" onclick="saveQuoteConfigDirect()">💾 保存</button>' +
+      '</div>' +
+      '<div class="muted" style="font-size:0.8rem">' + g.guilds.map((x) => esc(x.guildName) + ': ⭐' + (x.quoteThreshold ?? 2)).join(" / ") + '</div>' +
+    '</div>' +
+    '<div class="card"><h2>⭐ 名言集 (/quote)</h2><table><thead><tr><th>発言者</th><th>本文</th><th>星</th><th>操作</th></tr></thead><tbody>' + qRows + '</tbody></table></div>';
+
+  const eventsSectionHtml =
+    '<div class="card"><h2>📰 月間ハイライト新聞 (/recap)</h2>' +
+      '<div class="row" style="margin-bottom:6px">' + recapSummary + '</div>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        '<select id="rc-guild" onchange="loadRecapConfigForGuild()">' + guildOpts + '</select>' +
+        buildChannelPicker("rc-ch", "配信チャンネル") +
+        '<input id="rc-hour" type="number" min="0" max="23" value="9" style="width:68px" title="毎月1日の配信時刻 (0〜23時)" />' +
+        '<button type="button" onclick="saveRecapConfigDirect(true)">💾 保存</button>' +
+        '<button type="button" class="danger" onclick="saveRecapConfigDirect(false)">OFF</button>' +
+      '</div>' +
+      '<div style="padding-top:8px;border-top:1px solid var(--border)">' +
+        '<div class="row" style="margin-bottom:6px;flex-wrap:wrap">' +
+          '<strong style="font-size:0.84rem">👁️ プレビュー＆手動発行:</strong>' +
+          '<input id="rc-month" type="month" value="' + esc(recapPreviewMonth) + '" onchange="recapPreviewMonth=this.value" />' +
+          '<button type="button" onclick="loadRecapPreviewDirect()">👁️ プレビュー読込</button>' +
+          '<label style="font-size:0.78rem"><input type="checkbox" ' + (recapUseAi ? "checked" : "") + ' onchange="recapUseAi=this.checked" /> 🤖 AIコラム生成</label>' +
+          '<button type="button" onclick="publishRecapDirect()">📰 今すぐ発行</button>' +
+        '</div>' +
+        '<input id="rc-editorial" value="' + esc(recapCustomEditorial) + '" placeholder="見出し・編集後記を手動指定（任意・空なら自動生成／定型文）" style="width:100%;font-size:0.82rem" oninput="recapCustomEditorial=this.value" />' +
+        recapPreviewHtml +
+      '</div>' +
+    '</div>' +
+    '<div class="card"><h2>📅 イベント登録＆管理 (' + g.events.length + '件)</h2>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        buildChannelPicker("ev-ch", "通知チャンネル") +
+        '<input id="ev-title" placeholder="イベントタイトル" style="min-width:180px" />' +
+        '<input id="ev-at" type="datetime-local" title="開催日時" />' +
+        '<input id="ev-cap" type="number" min="1" max="500" placeholder="定員 (任意)" style="width:110px" />' +
+        '<input id="ev-desc" placeholder="概要メモ (任意)" style="flex:1;min-width:160px" />' +
+        '<button onclick="createEventDirect()">＋ イベント追加</button>' +
+      '</div>' +
+      '<table><thead><tr><th>タイトル</th><th>場所</th><th>日時</th><th>状況</th><th>操作</th></tr></thead><tbody>' + evRows + '</tbody></table>' +
+    '</div>' +
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
+        '<h2>📆 日程調整投票 (/schedule) 集計ビューア（進行中 ' + openPollCount + ' / 全 ' + allPolls.length + ' 件）</h2>' +
+        '<button type="button" class="' + (schedulePollOnlyOpen ? "active" : "") + '" onclick="schedulePollOnlyOpen=!schedulePollOnlyOpen;render()">🟢 進行中のみ表示</button>' +
+      '</div>' +
+      pollCardsHtml +
+    '</div>' +
+    '<div class="card"><h2>⏳ カウントダウン登録＆管理 (' + g.countdowns.length + '件)</h2>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        buildChannelPicker("cd-ch", "通知チャンネル") +
+        '<input id="cd-title" placeholder="記念日・イベント名" style="min-width:150px" />' +
+        '<input id="cd-date" type="date" title="目標日" />' +
+        '<select id="cd-mode"><option value="milestones">節目のみ</option><option value="daily">毎日</option></select>' +
+        '<input id="cd-hour" type="number" min="0" max="23" value="8" style="width:62px" title="通知時刻(時)" />' +
+        '<button onclick="createCountdownDirect()">＋ 追加</button>' +
+      '</div>' +
+      '<table><thead><tr><th>タイトル</th><th>目標日</th><th>通知</th><th>チャンネル</th><th>操作</th></tr></thead><tbody>' + cdRows + '</tbody></table>' +
     '</div>' +
     '<div class="card"><h2>🎭 ロールパネル（ボタン式ロール付与）ビルダー</h2>' +
       '<div class="row" style="margin-bottom:8px">' +
@@ -709,66 +768,25 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
         '<button onclick="submitVerifyPanel()">🚀 認証パネルを投稿</button>' +
       '</div>' +
       vpPreviewHtml +
-    '</div>' +
-    '<div class="card"><h2>📮 意見箱 (/suggest) 集計＆管理</h2>' + sugSummaryHtml + sugFilterBarHtml + '<table><thead><tr><th>No.</th><th>内容</th><th>状態</th><th>ステータス変更</th></tr></thead><tbody>' + sugRows + '</tbody></table></div>' +
-    '<div class="card"><h2>⭐ 名言集 (/quote)</h2><table><thead><tr><th>発言者</th><th>本文</th><th>星</th><th>操作</th></tr></thead><tbody>' + qRows + '</tbody></table></div>' +
-    '<div class="card"><h2>📅 イベント登録＆管理 (' + g.events.length + '件)</h2>' +
-      '<div class="row" style="margin-bottom:8px">' +
-        buildChannelPicker("ev-ch", "通知チャンネル") +
-        '<input id="ev-title" placeholder="イベントタイトル" style="min-width:180px" />' +
-        '<input id="ev-at" type="datetime-local" title="開催日時" />' +
-        '<input id="ev-cap" type="number" min="1" max="500" placeholder="定員 (任意)" style="width:110px" />' +
-        '<input id="ev-desc" placeholder="概要メモ (任意)" style="flex:1;min-width:160px" />' +
-        '<button onclick="createEventDirect()">＋ イベント追加</button>' +
-      '</div>' +
-      '<table><thead><tr><th>タイトル</th><th>場所</th><th>日時</th><th>状況</th><th>操作</th></tr></thead><tbody>' + evRows + '</tbody></table>' +
-    '</div>' +
-    '<div class="card">' +
-      '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
-        '<h2>📆 日程調整投票 (/schedule) 集計ビューア（進行中 ' + openPollCount + ' / 全 ' + allPolls.length + ' 件）</h2>' +
-        '<button type="button" class="' + (schedulePollOnlyOpen ? "active" : "") + '" onclick="schedulePollOnlyOpen=!schedulePollOnlyOpen;render()">🟢 進行中のみ表示</button>' +
-      '</div>' +
-      pollCardsHtml +
-    '</div>' +
-    bdCalendarSectionHtml +
-    '<div class="grid-2">' +
-      '<div class="card"><h2>🎂 誕生日登録＆管理 (' + g.birthdays.length + '件)</h2>' +
-        '<div style="background:var(--card2);border:1px solid var(--border);border-radius:8px;padding:10px;margin-bottom:10px">' +
-          '<div style="font-size:0.84rem;font-weight:600;margin-bottom:6px">⚙️ 自動お祝い設定 (/birthday config / channel)</div>' +
-          '<div class="row" style="margin-bottom:8px">' + bdCfgSummary + '</div>' +
-          '<div class="row">' +
-            '<select id="bdc-guild" onchange="loadBirthdayConfigFormForGuild()">' + guildOpts + '</select>' +
-            buildChannelPicker("bdc-ch", "お祝い投稿チャンネル", defaultBdCfg?.channelId || "") +
-            '<input id="bdc-hour" type="number" min="0" max="23" value="' + (defaultBdCfg ? defaultBdCfg.hour : 8) + '" style="width:68px" title="お祝い時刻 (0〜23時)" />' +
-            buildRolePicker("bdc-role", defaultBdCfg?.mentionRoleId || "") +
-            '<button onclick="saveBirthdayConfigDirect(true)">💾 設定保存</button>' +
-            '<button class="danger" onclick="saveBirthdayConfigDirect(false)">OFF</button>' +
-          '</div>' +
-        '</div>' +
-        '<div class="row" style="margin-bottom:8px">' +
-          '<select id="bd-guild">' + guildOpts + '</select>' +
-          '<input id="bd-uid" placeholder="ユーザーID" style="width:130px" />' +
-          '<input id="bd-name" placeholder="表示名" style="width:110px" />' +
-          '<input id="bd-m" type="number" min="1" max="12" placeholder="月" style="width:62px" />' +
-          '<input id="bd-d" type="number" min="1" max="31" placeholder="日" style="width:62px" />' +
-          '<select id="bd-repeat"><option value="yearly">毎年</option><option value="once">1回きり</option></select>' +
-          '<input id="bd-note" placeholder="メモ (任意)" style="width:130px" />' +
-          '<button onclick="saveBirthdayDirect()">＋ 登録</button>' +
-        '</div>' +
-        '<table><thead><tr><th>名前</th><th>日付</th><th>頻度 (クリックで切替)</th><th>メモ</th><th>サーバー</th><th>操作</th></tr></thead><tbody>' + bdRows + '</tbody></table>' +
-      '</div>' +
-      '<div class="card"><h2>⏳ カウントダウン登録＆管理 (' + g.countdowns.length + '件)</h2>' +
-        '<div class="row" style="margin-bottom:8px">' +
-          buildChannelPicker("cd-ch", "通知チャンネル") +
-          '<input id="cd-title" placeholder="記念日・イベント名" style="min-width:150px" />' +
-          '<input id="cd-date" type="date" title="目標日" />' +
-          '<select id="cd-mode"><option value="milestones">節目のみ</option><option value="daily">毎日</option></select>' +
-          '<input id="cd-hour" type="number" min="0" max="23" value="8" style="width:62px" title="通知時刻(時)" />' +
-          '<button onclick="createCountdownDirect()">＋ 追加</button>' +
-        '</div>' +
-        '<table><thead><tr><th>タイトル</th><th>目標日</th><th>通知</th><th>チャンネル</th><th>操作</th></tr></thead><tbody>' + cdRows + '</tbody></table>' +
-      '</div>' +
-    '</div>'
-  );
+    '</div>';
+
+  const subTabBarHtml =
+    '<div id="guildadmin-subtabs" class="subtabs" role="tablist" aria-label="サーバー管理・投稿カテゴリ">' +
+      '<button type="button" role="tab" aria-selected="' + (guildAdminSubTab === "settings") + '" class="subtab-btn' + (guildAdminSubTab === "settings" ? " active" : "") + '" onclick="setGuildAdminSubTab(\\'settings\\')">🛡️ 基本設定・権限<span class="subtab-badge">' + coveragePct + '%</span></button>' +
+      '<button type="button" role="tab" aria-selected="' + (guildAdminSubTab === "community") + '" class="subtab-btn' + (guildAdminSubTab === "community" ? " active" : "") + '" onclick="setGuildAdminSubTab(\\'community\\')">🎂 コミュニティ（誕生日・意見箱・名言）<span class="subtab-badge">' + (g.birthdays.length + sugStats.pendingCount) + '</span></button>' +
+      '<button type="button" role="tab" aria-selected="' + (guildAdminSubTab === "events") + '" class="subtab-btn' + (guildAdminSubTab === "events" ? " active" : "") + '" onclick="setGuildAdminSubTab(\\'events\\')">📣 投稿・イベント・パネル<span class="subtab-badge">' + (g.events.length + openPollCount) + '</span></button>' +
+      '<button type="button" role="tab" aria-selected="' + (guildAdminSubTab === "all") + '" class="subtab-btn' + (guildAdminSubTab === "all" ? " active" : "") + '" onclick="setGuildAdminSubTab(\\'all\\')">📋 すべて表示</button>' +
+    '</div>';
+
+  const bodyHtml =
+    guildAdminSubTab === "settings"
+      ? settingsSectionHtml
+      : guildAdminSubTab === "community"
+        ? communitySectionHtml
+        : guildAdminSubTab === "events"
+          ? eventsSectionHtml
+          : settingsSectionHtml + communitySectionHtml + eventsSectionHtml;
+
+  return subTabBarHtml + bodyHtml;
 }
 `;

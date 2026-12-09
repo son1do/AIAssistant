@@ -3052,6 +3052,9 @@ describe("local web dashboard", () => {
     assert.match(match[1], /function renderUserLink\(/);
     assert.match(match[1], /async function openUserDetailModal\(/);
     assert.match(match[1], /async function updateBirthdayChannelDirect\(/);
+    assert.match(match[1], /function setGuildAdminSubTab\(/);
+    assert.match(match[1], /function openGuildAdminSubTab\(/);
+    assert.match(match[1], /id="guildadmin-subtabs"/);
     assert.doesNotThrow(() => {
       new vm.Script(match[1], { filename: "dashboard-inline.js" });
     });

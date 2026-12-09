@@ -1,5 +1,25 @@
 export const DASHBOARD_SCRIPT_CORE = `const token = new URLSearchParams(location.search).get("token") || "";
 let activeTab = "overview";
+let guildAdminSubTab = (() => {
+  try {
+    const v = localStorage.getItem("dashboard-guildadmin-subtab");
+    if (v === "settings" || v === "community" || v === "events" || v === "all") return v;
+  } catch {}
+  return "settings";
+})();
+function setGuildAdminSubTab(sub) {
+  if (sub !== "settings" && sub !== "community" && sub !== "events" && sub !== "all") return;
+  guildAdminSubTab = sub;
+  try { localStorage.setItem("dashboard-guildadmin-subtab", sub); } catch {}
+  render();
+}
+function openGuildAdminSubTab(sub) {
+  if (sub === "settings" || sub === "community" || sub === "events" || sub === "all") {
+    guildAdminSubTab = sub;
+    try { localStorage.setItem("dashboard-guildadmin-subtab", sub); } catch {}
+  }
+  showTab("guildadmin");
+}
 let selectedMonth = "";
 let selectedGuildId = "";
 let logLevel = "WARN";

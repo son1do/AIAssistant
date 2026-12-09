@@ -120,4 +120,10 @@ export const DASHBOARD_STYLES = `<style>
   .ud-kpi-val { font-size: 1.1rem; font-weight: 700; margin-top: 2px; }
   .ud-section { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border); }
   .ud-section h3 { margin: 0 0 8px; font-size: 0.92rem; }
+  .subtabs { position: sticky; top: 53px; z-index: 6; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding: 8px 10px; margin-bottom: 12px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 4px 12px rgba(0, 0, 0, .18); }
+  .subtab-btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--card2); color: var(--text); font-size: 0.84rem; font-weight: 600; cursor: pointer; }
+  .subtab-btn:hover { background: var(--hover-bg); border-color: var(--accent); }
+  .subtab-btn.active { background: var(--accent); color: #0b0e14; border-color: var(--accent); }
+  .subtab-badge { display: inline-block; padding: 1px 6px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; background: rgba(255, 255, 255, .14); color: inherit; }
+  .subtab-btn.active .subtab-badge { background: rgba(11, 14, 20, .2); color: #0b0e14; }
 </style>`;

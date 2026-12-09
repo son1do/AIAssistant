@@ -4,11 +4,18 @@ import {
   ButtonBuilder,
   type ButtonInteraction,
   ButtonStyle,
+  ContainerBuilder,
   EmbedBuilder,
+  type Guild,
+  type MessageActionRowComponentBuilder,
   MessageFlags,
   ModalBuilder,
   type ModalSubmitInteraction,
   PermissionFlagsBits,
+  SectionBuilder,
+  SeparatorBuilder,
+  SeparatorSpacingSize,
+  TextDisplayBuilder,
   TextInputBuilder,
   TextInputStyle,
 } from "discord.js";
@@ -19,6 +26,7 @@ import {
   nextGuildQaNumber,
   upsertGuildQaEntry,
 } from "../state.js";
+import { resolveGuildUiEmojis } from "./uiHelpers.js";
 
 export const QA_BUTTON_PREFIX = "qa:";
 export const QA_MODAL_PREFIX = "qa_modal:";
@@ -195,6 +203,160 @@ export function buildQaQuestionComponents(
   ];
 }
 
+/**
+ * Components V2 による匿名質問箱パネル（重複ゼロ・右横アクセサリボタン1つ）
+ */
+export function buildQaPanelV2Payload(
+  params: {
+    title?: string;
+    description?: string;
+    targetUserId?: string;
+  },
+  guild?: Pick<Guild, "emojis"> | null,
+) {
+  const emojis = resolveGuildUiEmojis(guild);
+  const customId = params.targetUserId
+    ? `${QA_BUTTON_PREFIX}ask:${params.targetUserId}`
+    : `${QA_BUTTON_PREFIX}ask`;
+  const lines = [
+    `### ${params.title?.trim() || "🍡 匿名質問箱（マシュマロ）"}`,
+    params.description?.trim() ||
+      "聞きたいこと・相談・応援メッセージなどを **完全匿名** で送れます！\n回答が付くと綺麗な Q&A カードとして公開されます。",
+    params.targetUserId ? `🎯 回答担当: <@${params.targetUserId}>` : "",
+  ].filter(Boolean);
+
+  const container = new ContainerBuilder()
+    .setAccentColor(0xf472b6)
+    .addSectionComponents(
+      new SectionBuilder()
+        .addTextDisplayComponents(
+          new TextDisplayBuilder().setContent(lines.join("\n")),
+        )
+        .setButtonAccessory(
+          new ButtonBuilder()
+            .setCustomId(customId)
+            .setLabel("匿名で質問を送る")
+            .setEmoji(emojis.quick)
+            .setStyle(ButtonStyle.Primary),
+        ),
+    )
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        "-# 送信者の名前・IDは一切公開されません",
+      ),
+    );
+
+  return {
+    flags: MessageFlags.IsComponentsV2 as const,
+    components: [container],
+  };
+}
+
+/**
+ * Components V2 による質問カード／回答済み Q&A 公開カード（重複ゼロ）
+ */
+export function buildQaQuestionV2Payload(
+  entry: GuildQaEntry,
+  options?: {
+    mentionText?: string;
+    guild?: Pick<Guild, "emojis"> | null;
+  },
+) {
+  const emojis = resolveGuildUiEmojis(options?.guild);
+  const targetText = entry.targetUserId
+    ? `<@${entry.targetUserId}> さん宛て`
+    : "運営・回答者宛て";
+
+  let container: ContainerBuilder;
+  if (entry.status === "answered") {
+    container = new ContainerBuilder()
+      .setAccentColor(0xf472b6)
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(
+          [
+            `### 🍡 マシュマロ Q&A #${entry.number}`,
+            `**❓ 匿名の質問**\n> ${entry.question.replace(/\n/g, "\n> ")}`,
+          ].join("\n\n"),
+        ),
+      )
+      .addSeparatorComponents(
+        new SeparatorBuilder()
+          .setDivider(true)
+          .setSpacing(SeparatorSpacingSize.Small),
+      )
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(
+          `**💬 ${entry.answeredBy ?? "回答者"} の回答**\n${entry.answer || "（回答あり）"}`,
+        ),
+      )
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(
+          `-# 匿名質問箱 #${entry.number} ・ 回答済み`,
+        ),
+      );
+  } else if (entry.status === "dismissed") {
+    container = new ContainerBuilder()
+      .setAccentColor(0x6b7280)
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(
+          `### 🍡 匿名マシュマロ #${entry.number}（対応終了）\nこの質問は非表示・対応終了とされました。\n-# 処理: ${entry.answeredBy ?? "管理者"}`,
+        ),
+      );
+  } else {
+    container = new ContainerBuilder()
+      .setAccentColor(0xfbbf24)
+      .addSectionComponents(
+        new SectionBuilder()
+          .addTextDisplayComponents(
+            new TextDisplayBuilder().setContent(
+              [
+                `### 🍡 新着マシュマロ #${entry.number}（回答待ち）`,
+                `🎯 宛先: ${targetText}`,
+                `> ${entry.question.replace(/\n/g, "\n> ")}`,
+              ].join("\n"),
+            ),
+          )
+          .setButtonAccessory(
+            new ButtonBuilder()
+              .setCustomId(`${QA_BUTTON_PREFIX}answer:${entry.id}`)
+              .setLabel("回答する")
+              .setEmoji(emojis.ok)
+              .setStyle(ButtonStyle.Success),
+          ),
+      )
+      .addSeparatorComponents(
+        new SeparatorBuilder()
+          .setDivider(true)
+          .setSpacing(SeparatorSpacingSize.Small),
+      )
+      .addActionRowComponents(
+        new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
+          new ButtonBuilder()
+            .setCustomId(`${QA_BUTTON_PREFIX}dismiss:${entry.id}`)
+            .setLabel("非表示にする")
+            .setEmoji(emojis.cancel)
+            .setStyle(ButtonStyle.Secondary),
+        ),
+      )
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(
+          `-# ID: \`${entry.id}\` ・ 回答すると Q&A カードとして公開されます`,
+        ),
+      );
+  }
+
+  const components: Array<TextDisplayBuilder | ContainerBuilder> = [];
+  if (options?.mentionText && entry.status === "open") {
+    components.push(new TextDisplayBuilder().setContent(options.mentionText));
+  }
+  components.push(container);
+
+  return {
+    flags: MessageFlags.IsComponentsV2 as const,
+    components,
+  };
+}
+
 export async function handleQaButton(
   interaction: ButtonInteraction,
 ): Promise<boolean> {
@@ -290,9 +452,12 @@ export async function handleQaButton(
         ? interaction.member.displayName
         : interaction.user.displayName || interaction.user.username;
     const updated = dismissQaEntry(entry, actorName);
+    const payload = buildQaQuestionV2Payload(updated, {
+      guild: interaction.guild,
+    });
     await interaction.update({
-      embeds: [buildQaQuestionEmbed(updated)],
-      components: [],
+      embeds: [],
+      components: payload.components,
     });
     return true;
   }
@@ -346,12 +511,15 @@ export async function handleQaModal(
       return true;
     }
 
-    const sent = await targetCh.send({
-      content: entry.targetUserId
+    const payload = buildQaQuestionV2Payload(entry, {
+      mentionText: entry.targetUserId
         ? `<@${entry.targetUserId}> 🍡 新しい匿名マシュマロが届きました！`
         : undefined,
-      embeds: [buildQaQuestionEmbed(entry)],
-      components: buildQaQuestionComponents(entry),
+      guild: interaction.guild,
+    });
+    const sent = await targetCh.send({
+      flags: payload.flags,
+      components: payload.components,
     });
     upsertGuildQaEntry({ ...entry, messageId: sent.id });
 
@@ -393,10 +561,12 @@ export async function handleQaModal(
         const ch = await interaction.client.channels.fetch(updated.channelId);
         if (ch?.isTextBased() && "messages" in ch) {
           const msg = await ch.messages.fetch(updated.messageId);
+          const payload = buildQaQuestionV2Payload(updated, {
+            guild: interaction.guild,
+          });
           await msg.edit({
-            content: "",
-            embeds: [buildQaQuestionEmbed(updated)],
-            components: [],
+            embeds: [],
+            components: payload.components,
           });
         }
       } catch {

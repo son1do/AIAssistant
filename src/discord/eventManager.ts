@@ -1,23 +1,31 @@
-import { registerInterval } from "./schedulerRegistry.js";
 import crypto from "node:crypto";
 import {
   ActionRowBuilder,
   ButtonBuilder,
+  type ButtonInteraction,
   ButtonStyle,
+  type Client,
+  ContainerBuilder,
   EmbedBuilder,
+  type Guild,
+  type MessageActionRowComponentBuilder,
   MessageFlags,
   PermissionFlagsBits,
-  type ButtonInteraction,
-  type Client,
+  SectionBuilder,
+  SeparatorBuilder,
+  SeparatorSpacingSize,
+  TextDisplayBuilder,
 } from "discord.js";
 import {
+  type EventRsvpStatus,
+  type GuildEventEntry,
   getAllGuildEvents,
   getGuildEvent,
   removeGuildEvent,
   saveGuildEvent,
-  type EventRsvpStatus,
-  type GuildEventEntry,
 } from "../state.js";
+import { registerInterval } from "./schedulerRegistry.js";
+import { resolveGuildUiEmojis } from "./uiHelpers.js";
 
 const CHECK_INTERVAL_MS = 60_000; // 1分おき
 const ONE_HOUR_MS = 60 * 60 * 1000;
@@ -207,6 +215,116 @@ export function buildEventComponents(
   return [row];
 }
 
+/**
+ * Components V2（Container + Section + 重複なし動的カウントボタン）でイベント募集カードを構築する。
+ */
+export function buildEventV2Payload(
+  event: GuildEventEntry,
+  guild?: Pick<Guild, "emojis"> | null,
+) {
+  const { joined, maybe, declined } = getEventRsvpGroups(event);
+  const emojis = resolveGuildUiEmojis(guild);
+  const unix = Math.floor(event.eventAt / 1000);
+  const isFull = Boolean(event.capacity && joined.length >= event.capacity);
+  const capLabel = event.capacity
+    ? ` / 定員 ${event.capacity}人${isFull ? "（満員）" : ""}`
+    : "";
+
+  const headerLines = [
+    `### 📅 ${event.title}${event.closed ? " 【🔒 締切】" : isFull ? " 【✅ 満員】" : ""}`,
+    `🗓️ 開催日時: <t:${unix}:F>（<t:${unix}:R>）`,
+    event.description ? `📝 ${event.description}` : "",
+  ].filter(Boolean);
+
+  // 右上アクセサリ: メインの「参加」ボタン（重複なし）
+  const joinAccessory = new ButtonBuilder()
+    .setCustomId(`event_rsvp_join_${event.id}`)
+    .setLabel(
+      event.closed
+        ? "締切済"
+        : isFull
+          ? `満員 (${joined.length}/${event.capacity})`
+          : `参加 (${joined.length})`,
+    )
+    .setEmoji(event.closed ? emojis.lock : emojis.ok)
+    .setStyle(event.closed ? ButtonStyle.Secondary : ButtonStyle.Success)
+    .setDisabled(Boolean(event.closed) || isFull);
+
+  const fmtList = (items: Array<{ name: string }>) =>
+    items.length > 0
+      ? items
+          .map((i) => i.name)
+          .join("、")
+          .slice(0, 600)
+      : "なし";
+
+  const bodyLines = [
+    `**✅ 参加 (${joined.length}人${capLabel})**: ${fmtList(joined)}`,
+    `**🕒 未定 (${maybe.length}人)**: ${fmtList(maybe)}`,
+    `**✖️ 欠席 (${declined.length}人)**: ${fmtList(declined)}`,
+  ];
+
+  const container = new ContainerBuilder()
+    .setAccentColor(event.closed ? 0x6b7280 : isFull ? 0x22c55e : 0x5865f2)
+    .addSectionComponents(
+      new SectionBuilder()
+        .addTextDisplayComponents(
+          new TextDisplayBuilder().setContent(headerLines.join("\n")),
+        )
+        .setButtonAccessory(joinAccessory),
+    )
+    .addSeparatorComponents(
+      new SeparatorBuilder()
+        .setDivider(true)
+        .setSpacing(SeparatorSpacingSize.Small),
+    )
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(bodyLines.join("\n")),
+    );
+
+  // 募集中のみサブ操作ボタンを表示（右上「参加」と重複させない）
+  if (!event.closed) {
+    container
+      .addSeparatorComponents(
+        new SeparatorBuilder()
+          .setDivider(true)
+          .setSpacing(SeparatorSpacingSize.Small),
+      )
+      .addActionRowComponents(
+        new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
+          new ButtonBuilder()
+            .setCustomId(`event_rsvp_maybe_${event.id}`)
+            .setLabel(`未定 (${maybe.length})`)
+            .setEmoji(emojis.wait)
+            .setStyle(ButtonStyle.Primary),
+          new ButtonBuilder()
+            .setCustomId(`event_rsvp_decline_${event.id}`)
+            .setLabel(`欠席 (${declined.length})`)
+            .setEmoji(emojis.cancel)
+            .setStyle(ButtonStyle.Secondary),
+          new ButtonBuilder()
+            .setCustomId(`event_close_${event.id}`)
+            .setLabel("締切")
+            .setEmoji(emojis.lock)
+            .setStyle(ButtonStyle.Danger),
+        ),
+      );
+  }
+
+  container.addTextDisplayComponents(
+    new TextDisplayBuilder().setContent(
+      event.closed
+        ? `-# ID: \`${event.id}\` ・ 募集締切済み`
+        : `-# ID: \`${event.id}\` ・ 前日＆開始1時間前に参加者へ自動リマインドします`,
+    ),
+  );
+
+  return {
+    flags: MessageFlags.IsComponentsV2 as const,
+    components: [container],
+  };
+}
+
 export async function handleEventButton(
   interaction: ButtonInteraction,
 ): Promise<boolean> {
@@ -237,9 +355,10 @@ export async function handleEventButton(
     }
 
     saveGuildEvent(event);
+    const payload = buildEventV2Payload(event, interaction.guild);
     await interaction.update({
-      embeds: [buildEventEmbed(event)],
-      components: buildEventComponents(event),
+      embeds: [],
+      components: payload.components,
     });
     return true;
   }
@@ -270,9 +389,10 @@ export async function handleEventButton(
 
     event.closed = true;
     saveGuildEvent(event);
+    const payload = buildEventV2Payload(event, interaction.guild);
     await interaction.update({
-      embeds: [buildEventEmbed(event)],
-      components: buildEventComponents(event),
+      embeds: [],
+      components: payload.components,
     });
     return true;
   }

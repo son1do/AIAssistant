@@ -1,19 +1,30 @@
 import {
   ActionRowBuilder,
   ButtonBuilder,
+  type ButtonInteraction,
   ButtonStyle,
+  ContainerBuilder,
   EmbedBuilder,
+  type Guild,
+  type MessageActionRowComponentBuilder,
   MessageFlags,
   PermissionFlagsBits,
-  type ButtonInteraction,
+  SectionBuilder,
+  SeparatorBuilder,
+  SeparatorSpacingSize,
+  StringSelectMenuBuilder,
+  type StringSelectMenuInteraction,
+  TextDisplayBuilder,
 } from "discord.js";
 import { getGuildSuggestion, upsertGuildSuggestion } from "../state.js";
 import type {
   GuildSuggestionEntry,
   GuildSuggestStatus,
 } from "../state/types.js";
+import { resolveGuildUiEmojis } from "./uiHelpers.js";
 
 export const SUGGEST_BUTTON_PREFIX = "suggest:";
+export const SUGGEST_SELECT_PREFIX = "suggest_select:";
 
 export const SUGGEST_STATUS_META: Record<
   GuildSuggestStatus,
@@ -159,6 +170,124 @@ export function buildSuggestionComponents(
   return [voteRow, adminRow];
 }
 
+/**
+ * Components V2 による意見箱投票カード（賛成ボタン1つ＋反対ボタン1つ＋管理者セレクトメニューに集約、重複ゼロ）
+ */
+export function buildSuggestionV2Payload(
+  entry: GuildSuggestionEntry,
+  guild?: Pick<Guild, "emojis"> | null,
+) {
+  const meta = SUGGEST_STATUS_META[entry.status];
+  const emojis = resolveGuildUiEmojis(guild);
+  const up = entry.upvotes.length;
+  const down = entry.downvotes.length;
+  const score = up - down;
+  const total = up + down;
+  const ratioText =
+    total > 0 ? `（賛成率 ${Math.round((up / total) * 100)}%）` : "";
+  const authorLabel = entry.anonymous
+    ? "🕶️ 匿名メンバー"
+    : `👤 ${entry.authorName}`;
+
+  const headerText = [
+    `### 💡 提案 #${entry.number}: ${entry.title}`,
+    entry.body.slice(0, 2500),
+    `📊 **${meta.emoji} ${meta.label}** ・ 🗳️ 👍 **${up}** / 👎 **${down}**（スコア ${score >= 0 ? `+${score}` : score}）${ratioText} ・ ${authorLabel}`,
+  ].join("\n\n");
+
+  const container = new ContainerBuilder()
+    .setAccentColor(meta.color)
+    .addSectionComponents(
+      new SectionBuilder()
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(headerText))
+        .setButtonAccessory(
+          new ButtonBuilder()
+            .setCustomId(`${SUGGEST_BUTTON_PREFIX}up:${entry.id}`)
+            .setLabel(`賛成 (${up})`)
+            .setEmoji(emojis.ok)
+            .setStyle(ButtonStyle.Success),
+        ),
+    );
+
+  if ((entry.reviewedBy && entry.status !== "open") || entry.reviewNote) {
+    const revHead =
+      entry.reviewedBy && entry.status !== "open"
+        ? `${meta.emoji} **${meta.label}**（更新: ${entry.reviewedBy}）`
+        : `更新: ${entry.reviewedBy ?? "管理者"}`;
+    const noteLine = entry.reviewNote ? `\n💬 ${entry.reviewNote}` : "";
+    container
+      .addSeparatorComponents(
+        new SeparatorBuilder()
+          .setDivider(true)
+          .setSpacing(SeparatorSpacingSize.Small),
+      )
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(
+          `**🛡️ 管理者判断・コメント**\n${revHead}${noteLine}`.slice(0, 1024),
+        ),
+      );
+  }
+
+  container
+    .addSeparatorComponents(
+      new SeparatorBuilder()
+        .setDivider(true)
+        .setSpacing(SeparatorSpacingSize.Small),
+    )
+    .addActionRowComponents(
+      new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`${SUGGEST_BUTTON_PREFIX}down:${entry.id}`)
+          .setLabel(`反対 (${down})`)
+          .setEmoji(emojis.cancel)
+          .setStyle(ButtonStyle.Danger),
+      ),
+    )
+    .addActionRowComponents(
+      new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
+        new StringSelectMenuBuilder()
+          .setCustomId(`${SUGGEST_SELECT_PREFIX}${entry.id}`)
+          .setPlaceholder("🛡️ 管理者ステータス変更（採用 / 検討中 / 見送り）")
+          .addOptions(
+            {
+              label: "採用にする",
+              value: "accepted",
+              emoji: "✅",
+              default: entry.status === "accepted",
+            },
+            {
+              label: "検討中にする",
+              value: "reviewing",
+              emoji: "🔎",
+              default: entry.status === "reviewing",
+            },
+            {
+              label: "見送りにする",
+              value: "declined",
+              emoji: "❌",
+              default: entry.status === "declined",
+            },
+            {
+              label: "募集中に戻す",
+              value: "open",
+              emoji: "💡",
+              default: entry.status === "open",
+            },
+          ),
+      ),
+    )
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        `-# 提案 #${entry.number} ・ 賛成／反対ボタンで投票（管理者はメニューからステータス更新）`,
+      ),
+    );
+
+  return {
+    flags: MessageFlags.IsComponentsV2 as const,
+    components: [container],
+  };
+}
+
 export async function handleSuggestButton(
   interaction: ButtonInteraction,
 ): Promise<boolean> {
@@ -180,9 +309,10 @@ export async function handleSuggestButton(
 
     const updated = toggleSuggestionVote(entry, interaction.user.id, parts[0]);
     upsertGuildSuggestion(updated);
+    const payload = buildSuggestionV2Payload(updated, interaction.guild);
     await interaction.update({
-      embeds: [buildSuggestionEmbed(updated)],
-      components: buildSuggestionComponents(updated),
+      embeds: [],
+      components: payload.components,
     });
     return true;
   }
@@ -219,12 +349,56 @@ export async function handleSuggestButton(
 
     const updated = updateSuggestionStatus(entry, nextStatus, reviewerName);
     upsertGuildSuggestion(updated);
+    const payload = buildSuggestionV2Payload(updated, interaction.guild);
     await interaction.update({
-      embeds: [buildSuggestionEmbed(updated)],
-      components: buildSuggestionComponents(updated),
+      embeds: [],
+      components: payload.components,
     });
     return true;
   }
 
+  return true;
+}
+
+export async function handleSuggestSelectMenu(
+  interaction: StringSelectMenuInteraction,
+): Promise<boolean> {
+  if (!interaction.customId.startsWith(SUGGEST_SELECT_PREFIX)) return false;
+  const suggestionId = interaction.customId.slice(SUGGEST_SELECT_PREFIX.length);
+  const nextStatus = interaction.values[0] as GuildSuggestStatus;
+
+  const hasAdmin =
+    interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) ||
+    interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild);
+  if (!hasAdmin) {
+    await interaction.reply({
+      content:
+        "🔐 提案のステータス更新（採用／検討中／見送り）はサーバー管理者のみ実行できます。",
+      flags: MessageFlags.Ephemeral,
+    });
+    return true;
+  }
+
+  const entry = getGuildSuggestion(suggestionId);
+  if (!entry) {
+    await interaction.reply({
+      content: "⚠️ この提案データが見つかりませんでした。",
+      flags: MessageFlags.Ephemeral,
+    });
+    return true;
+  }
+
+  const reviewerName =
+    interaction.member && "displayName" in interaction.member
+      ? interaction.member.displayName
+      : interaction.user.displayName || interaction.user.username;
+
+  const updated = updateSuggestionStatus(entry, nextStatus, reviewerName);
+  upsertGuildSuggestion(updated);
+  const payload = buildSuggestionV2Payload(updated, interaction.guild);
+  await interaction.update({
+    embeds: [],
+    components: payload.components,
+  });
   return true;
 }

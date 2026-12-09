@@ -109,5 +109,6 @@ describe("interactionRouter", () => {
     assert.ok(selectMenuRouter.resolve("help_category_select"));
     assert.ok(selectMenuRouter.resolve("pet:select:room"));
     assert.ok(selectMenuRouter.resolve("recruit_select:abc"));
+    assert.ok(selectMenuRouter.resolve("suggest_select:1"));
   });
 });

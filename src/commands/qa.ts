@@ -6,10 +6,8 @@ import {
   SlashCommandBuilder,
 } from "discord.js";
 import {
-  buildQaPanelComponents,
-  buildQaPanelEmbed,
-  buildQaQuestionComponents,
-  buildQaQuestionEmbed,
+  buildQaPanelV2Payload,
+  buildQaQuestionV2Payload,
   createQaEntry,
 } from "../discord/qaManager.js";
 import {
@@ -161,15 +159,17 @@ export const qaCommand: SlashCommand = {
       const description =
         interaction.options.getString("description") ?? undefined;
       const target = interaction.options.getUser("target");
+      const payload = buildQaPanelV2Payload(
+        {
+          title,
+          description,
+          targetUserId: target?.id,
+        },
+        interaction.guild,
+      );
       await interaction.reply({
-        embeds: [
-          buildQaPanelEmbed({
-            title,
-            description,
-            targetUserId: target?.id,
-          }),
-        ],
-        components: buildQaPanelComponents(target?.id),
+        flags: payload.flags,
+        components: payload.components,
       });
       return;
     }
@@ -227,12 +227,15 @@ export const qaCommand: SlashCommand = {
       return;
     }
 
-    const sent = await targetCh.send({
-      content: entry.targetUserId
+    const payload = buildQaQuestionV2Payload(entry, {
+      mentionText: entry.targetUserId
         ? `<@${entry.targetUserId}> 🍡 新しい匿名マシュマロが届きました！`
         : undefined,
-      embeds: [buildQaQuestionEmbed(entry)],
-      components: buildQaQuestionComponents(entry),
+      guild: interaction.guild,
+    });
+    const sent = await targetCh.send({
+      flags: payload.flags,
+      components: payload.components,
     });
     upsertGuildQaEntry({ ...entry, messageId: sent.id });
 

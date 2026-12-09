@@ -8,8 +8,7 @@ import {
   type TextChannel,
 } from "discord.js";
 import {
-  buildSuggestionComponents,
-  buildSuggestionEmbed,
+  buildSuggestionV2Payload,
   SUGGEST_STATUS_META,
 } from "../discord/suggestManager.js";
 import {
@@ -251,9 +250,10 @@ export const suggestCommand: SlashCommand = {
       createdAt: Date.now(),
     };
 
+    const payload = buildSuggestionV2Payload(entry, interaction.guild);
     const sent = await targetChannel.send({
-      embeds: [buildSuggestionEmbed(entry)],
-      components: buildSuggestionComponents(entry),
+      flags: payload.flags,
+      components: payload.components,
     });
     entry.messageId = sent.id;
     upsertGuildSuggestion(entry);

@@ -8,8 +8,7 @@ import {
   type ChatInputCommandInteraction,
 } from "discord.js";
 import {
-  buildEventComponents,
-  buildEventEmbed,
+  buildEventV2Payload,
   createGuildEvent,
   getEventRsvpGroups,
 } from "../discord/eventManager.js";
@@ -152,9 +151,10 @@ export const eventCommand: SlashCommand = {
         capacity,
       });
 
+      const payload = buildEventV2Payload(event, interaction.guild);
       await interaction.reply({
-        embeds: [buildEventEmbed(event)],
-        components: buildEventComponents(event),
+        flags: payload.flags,
+        components: payload.components,
       });
       return;
     }

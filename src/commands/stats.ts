@@ -5,8 +5,7 @@ import {
 } from "discord.js";
 import {
   aggregateGuildStats,
-  buildGuildStatsComponents,
-  buildGuildStatsEmbed,
+  buildGuildStatsV2Payload,
   type StatsPeriodDays,
 } from "../discord/statsManager.js";
 import { getGuildActivityDaily } from "../state.js";
@@ -51,10 +50,17 @@ export const statsCommand: SlashCommand = {
     const daily = getGuildActivityDaily(interaction.guildId);
     const summary = aggregateGuildStats(daily, days);
 
+    const payload = buildGuildStatsV2Payload(
+      interaction.guild.name,
+      summary,
+      "trend",
+      interaction.guild,
+    );
     await interaction.reply({
-      embeds: [buildGuildStatsEmbed(interaction.guild.name, summary)],
-      components: buildGuildStatsComponents(days),
-      flags: isPublic ? undefined : MessageFlags.Ephemeral,
+      components: payload.components,
+      flags: isPublic
+        ? payload.flags
+        : payload.flags | MessageFlags.Ephemeral,
     });
   },
 };

@@ -53,7 +53,12 @@ import {
 import { handleRpgButton } from "./rpgGame.js";
 import { handleScheduleButton } from "./schedulePoll.js";
 import { STATS_BUTTON_PREFIX, handleStatsButton } from "./statsManager.js";
-import { SUGGEST_BUTTON_PREFIX, handleSuggestButton } from "./suggestManager.js";
+import {
+  SUGGEST_BUTTON_PREFIX,
+  SUGGEST_SELECT_PREFIX,
+  handleSuggestButton,
+  handleSuggestSelectMenu,
+} from "./suggestManager.js";
 import { handleSurvivalButton, handleSurvivalModal } from "./survivalGame.js";
 import { handleSynchroButton, handleSynchroModal } from "./synchroGame.js";
 import {
@@ -211,6 +216,7 @@ export const selectMenuRouter = createPrefixRouter<StringSelectMenuInteraction>(
     [HELP_SELECT_CUSTOM_ID, handleHelpSelectMenu],
     [PET_SELECT_PREFIX, handlePetSelectMenu],
     [RECRUIT_SELECT_PREFIX, handleRecruitSelectMenu],
+    [SUGGEST_SELECT_PREFIX, handleSuggestSelectMenu],
   ],
 );
 

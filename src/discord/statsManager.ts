@@ -1,18 +1,28 @@
 import {
   ActionRowBuilder,
   ButtonBuilder,
-  ButtonStyle,
-  EmbedBuilder,
   type ButtonInteraction,
+  ButtonStyle,
+  ContainerBuilder,
+  EmbedBuilder,
+  type Guild,
   type Message,
+  type MessageActionRowComponentBuilder,
+  MessageFlags,
+  SectionBuilder,
+  SeparatorBuilder,
+  SeparatorSpacingSize,
+  TextDisplayBuilder,
 } from "discord.js";
 import {
   getGuildActivityDaily,
   recordGuildMessageActivity,
 } from "../state.js";
 import type { GuildDailyActivityBucket } from "../state/types.js";
+import { resolveGuildUiEmojis } from "./uiHelpers.js";
 
 export type StatsPeriodDays = 7 | 30;
+export type StatsViewTab = "trend" | "ranking";
 
 export const STATS_BUTTON_PREFIX = "stats:";
 
@@ -376,20 +386,113 @@ export function buildGuildStatsComponents(
   ];
 }
 
+export function buildGuildStatsV2Payload(
+  guildName: string,
+  summary: GuildStatsSummary,
+  tab: StatsViewTab = "trend",
+  guild?: Pick<Guild, "emojis"> | null,
+) {
+  const emojis = resolveGuildUiEmojis(guild);
+  const peakDayText = summary.peakDay
+    ? `${summary.peakDay.label}（${summary.peakDay.count.toLocaleString()}件）`
+    : "なし";
+  const peakHourText = summary.peakHourBlock
+    ? `${summary.peakHourBlock.label}（${summary.peakHourBlock.count.toLocaleString()}件）`
+    : "なし";
+  const nextDays: StatsPeriodDays = summary.days === 7 ? 30 : 7;
+
+  const headerText = [
+    `### 📊 ${guildName} サーバー統計（過去 ${summary.days} 日間）`,
+    `• 総発言数: **${summary.totalMessages.toLocaleString()}件** ${formatDeltaBadge(summary.deltaPercent)}`,
+    `• 1日平均: **${summary.dailyAvg.toFixed(1)}件/日** / アクティブ: **${summary.activeUsers}人** / 稼働Ch: **${summary.activeChannels}件**`,
+    `• ピーク日: ${peakDayText} / ピーク時間帯: ${peakHourText}`,
+  ].join("\n");
+
+  const tabRow =
+    new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
+      new ButtonBuilder()
+        .setCustomId(`${STATS_BUTTON_PREFIX}${summary.days}:trend`)
+        .setLabel("推移＆時間帯")
+        .setEmoji("📈")
+        .setStyle(
+          tab === "trend" ? ButtonStyle.Primary : ButtonStyle.Secondary,
+        ),
+      new ButtonBuilder()
+        .setCustomId(`${STATS_BUTTON_PREFIX}${summary.days}:ranking`)
+        .setLabel("チャンネル＆メンバー")
+        .setEmoji("🏆")
+        .setStyle(
+          tab === "ranking" ? ButtonStyle.Primary : ButtonStyle.Secondary,
+        ),
+    );
+
+  const bodyText =
+    tab === "trend"
+      ? [
+          `**📈 盛り上がり推移（過去 ${summary.days} 日）**\n${formatTrendSection(summary).slice(0, 1200)}`,
+          `**⏰ アクティブ時間帯（3時間ごと・★ピーク）**\n${formatHourlySection(summary).slice(0, 1200)}`,
+        ].join("\n\n")
+      : [
+          `**💬 チャンネル別発言数 Top 6**\n${formatChannelSection(summary)}`,
+          `**🏆 アクティブメンバー Top 5**\n${formatUserSection(summary)}`,
+        ].join("\n\n");
+
+  const container = new ContainerBuilder()
+    .setAccentColor(0x5865f2)
+    .addSectionComponents(
+      new SectionBuilder()
+        .addTextDisplayComponents(
+          new TextDisplayBuilder().setContent(headerText),
+        )
+        .setButtonAccessory(
+          new ButtonBuilder()
+            .setCustomId(`${STATS_BUTTON_PREFIX}${nextDays}:${tab}`)
+            .setLabel(`過去 ${nextDays} 日へ切替`)
+            .setEmoji(emojis.wait)
+            .setStyle(ButtonStyle.Secondary),
+        ),
+    )
+    .addSeparatorComponents(
+      new SeparatorBuilder()
+        .setDivider(true)
+        .setSpacing(SeparatorSpacingSize.Small),
+    )
+    .addActionRowComponents(tabRow)
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(bodyText))
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        "-# 直近60日分を自動保持 ・ 右上ボタンで 7日/30日 切替",
+      ),
+    );
+
+  return {
+    flags: MessageFlags.IsComponentsV2 as const,
+    components: [container],
+  };
+}
+
 export async function handleStatsButton(
   interaction: ButtonInteraction,
 ): Promise<boolean> {
   if (!interaction.customId.startsWith(STATS_BUTTON_PREFIX)) return false;
   if (!interaction.guildId || !interaction.guild) return true;
 
-  const rawDays = interaction.customId.slice(STATS_BUTTON_PREFIX.length);
+  const rest = interaction.customId.slice(STATS_BUTTON_PREFIX.length);
+  const [rawDays, rawTab] = rest.split(":");
   const days: StatsPeriodDays = rawDays === "30" ? 30 : 7;
+  const tab: StatsViewTab = rawTab === "ranking" ? "ranking" : "trend";
   const daily = getGuildActivityDaily(interaction.guildId);
   const summary = aggregateGuildStats(daily, days);
+  const payload = buildGuildStatsV2Payload(
+    interaction.guild.name,
+    summary,
+    tab,
+    interaction.guild,
+  );
 
   await interaction.update({
-    embeds: [buildGuildStatsEmbed(interaction.guild.name, summary)],
-    components: buildGuildStatsComponents(days),
+    embeds: [],
+    components: payload.components,
   });
   return true;
 }

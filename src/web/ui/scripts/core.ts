@@ -20,6 +20,152 @@ function openGuildAdminSubTab(sub) {
   }
   showTab("guildadmin");
 }
+const COLLAPSED_CARDS_KEY = "dashboard-collapsed-cards";
+let collapsedCardsMap = (() => {
+  try {
+    const raw = localStorage.getItem(COLLAPSED_CARDS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") return parsed;
+    }
+  } catch {}
+  return {};
+})();
+function persistCollapsedCards() {
+  try { localStorage.setItem(COLLAPSED_CARDS_KEY, JSON.stringify(collapsedCardsMap)); } catch {}
+}
+function normalizeCardCollapseKey(tab, titleText) {
+  const cleaned = String(titleText || "")
+    .replace(/[（(][^）)]*\\d+[^）)]*[）)]/g, "")
+    .replace(/\\s+/g, " ")
+    .trim()
+    .slice(0, 60);
+  return tab + ":" + (cleaned || "section");
+}
+function toggleCardCollapse(cardKey, cardId) {
+  const next = !collapsedCardsMap[cardKey];
+  if (next) collapsedCardsMap[cardKey] = true;
+  else delete collapsedCardsMap[cardKey];
+  persistCollapsedCards();
+  const cardEl = document.getElementById(cardId);
+  if (cardEl) {
+    cardEl.classList.toggle("card-collapsed", next);
+    const btn = cardEl.querySelector(".card-collapse-btn");
+    if (btn) {
+      btn.textContent = next ? "▶" : "▼";
+      btn.setAttribute("aria-expanded", next ? "false" : "true");
+    }
+  }
+  const chip = document.querySelector('.toc-chip[data-toc-target="' + cardId + '"]');
+  if (chip) chip.classList.toggle("is-collapsed", next);
+}
+function jumpToSectionCard(cardKey, cardId) {
+  if (collapsedCardsMap[cardKey]) {
+    toggleCardCollapse(cardKey, cardId);
+  }
+  const cardEl = document.getElementById(cardId);
+  if (cardEl && typeof cardEl.scrollIntoView === "function") {
+    cardEl.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+}
+function setAllVisibleCardsCollapsed(collapse) {
+  const cards = document.querySelectorAll("#app .card[data-collapse-key]");
+  for (const cardEl of cards) {
+    const key = cardEl.getAttribute("data-collapse-key");
+    const id = cardEl.id;
+    if (!key || !id) continue;
+    if (collapse) collapsedCardsMap[key] = true;
+    else delete collapsedCardsMap[key];
+    cardEl.classList.toggle("card-collapsed", collapse);
+    const btn = cardEl.querySelector(".card-collapse-btn");
+    if (btn) {
+      btn.textContent = collapse ? "▶" : "▼";
+      btn.setAttribute("aria-expanded", collapse ? "false" : "true");
+    }
+    const chip = document.querySelector('.toc-chip[data-toc-target="' + id + '"]');
+    if (chip) chip.classList.toggle("is-collapsed", collapse);
+  }
+  persistCollapsedCards();
+}
+function enhanceCardsAndToc() {
+  const appEl = document.getElementById("app");
+  if (!appEl) return;
+  const existingToc = document.getElementById("section-toc-bar");
+  if (existingToc) existingToc.remove();
+  const allCards = Array.from(appEl.querySelectorAll(".card"));
+  const sections = [];
+  let idx = 0;
+  for (const card of allCards) {
+    if (card.parentElement && card.parentElement.closest(".card")) continue;
+    const firstChild = card.firstElementChild;
+    if (!firstChild) continue;
+    const h2 = firstChild.tagName === "H2" ? firstChild : firstChild.querySelector(":scope > h2");
+    if (!h2) continue;
+    const rawTitle = (h2.textContent || "").trim();
+    if (!rawTitle) continue;
+    const cardKey = normalizeCardCollapseKey(activeTab, rawTitle);
+    const cardId = "sec-card-" + activeTab + "-" + (++idx);
+    card.id = cardId;
+    card.setAttribute("data-collapse-key", cardKey);
+    firstChild.classList.add("card-head-keep");
+    const isCollapsed = Boolean(collapsedCardsMap[cardKey]);
+    if (isCollapsed) card.classList.add("card-collapsed");
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "card-collapse-btn";
+    btn.textContent = isCollapsed ? "▶" : "▼";
+    btn.title = "このカードを開閉";
+    btn.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
+    btn.onclick = () => toggleCardCollapse(cardKey, cardId);
+    h2.insertBefore(btn, h2.firstChild);
+    const shortLabel = rawTitle.replace(/[（(][^）)]*[）)]/g, "").trim() || rawTitle;
+    sections.push({ cardKey, cardId, label: shortLabel, isCollapsed });
+  }
+  if (sections.length < 3) return;
+  const tocBar = document.createElement("div");
+  tocBar.id = "section-toc-bar";
+  const subtabsEl = document.getElementById("guildadmin-subtabs");
+  tocBar.className = "toc-bar" + (subtabsEl ? " toc-below-subtabs" : "");
+  tocBar.setAttribute("aria-label", "セクション目次");
+  const linksWrap = document.createElement("div");
+  linksWrap.className = "toc-links";
+  const lbl = document.createElement("span");
+  lbl.className = "muted";
+  lbl.style.fontSize = "0.75rem";
+  lbl.textContent = "📑 目次:";
+  linksWrap.appendChild(lbl);
+  for (const sec of sections) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "toc-chip" + (sec.isCollapsed ? " is-collapsed" : "");
+    chip.setAttribute("data-toc-target", sec.cardId);
+    chip.textContent = sec.label;
+    chip.title = sec.label + " へ移動";
+    chip.onclick = () => jumpToSectionCard(sec.cardKey, sec.cardId);
+    linksWrap.appendChild(chip);
+  }
+  const actionsWrap = document.createElement("div");
+  actionsWrap.className = "toc-actions";
+  const expBtn = document.createElement("button");
+  expBtn.type = "button";
+  expBtn.textContent = "▼ 全展開";
+  expBtn.onclick = () => setAllVisibleCardsCollapsed(false);
+  const colBtn = document.createElement("button");
+  colBtn.type = "button";
+  colBtn.textContent = "▶ 全折畳";
+  colBtn.onclick = () => setAllVisibleCardsCollapsed(true);
+  actionsWrap.appendChild(expBtn);
+  actionsWrap.appendChild(colBtn);
+  tocBar.appendChild(linksWrap);
+  tocBar.appendChild(actionsWrap);
+  if (subtabsEl && subtabsEl.parentNode === appEl) {
+    subtabsEl.insertAdjacentElement("afterend", tocBar);
+  } else {
+    const firstBanner = appEl.querySelector(":scope > .global-guild-banner");
+    if (firstBanner) firstBanner.insertAdjacentElement("afterend", tocBar);
+    else appEl.insertBefore(tocBar, appEl.firstChild);
+  }
+}
 let selectedMonth = "";
 let selectedGuildId = "";
 let logLevel = "WARN";

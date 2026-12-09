@@ -3055,6 +3055,10 @@ describe("local web dashboard", () => {
     assert.match(match[1], /function setGuildAdminSubTab\(/);
     assert.match(match[1], /function openGuildAdminSubTab\(/);
     assert.match(match[1], /id="guildadmin-subtabs"/);
+    assert.match(match[1], /function enhanceCardsAndToc\(/);
+    assert.match(match[1], /function toggleCardCollapse\(/);
+    assert.match(match[1], /function jumpToSectionCard\(/);
+    assert.match(match[1], /function setAllVisibleCardsCollapsed\(/);
     assert.doesNotThrow(() => {
       new vm.Script(match[1], { filename: "dashboard-inline.js" });
     });

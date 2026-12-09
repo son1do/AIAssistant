@@ -126,4 +126,18 @@ export const DASHBOARD_STYLES = `<style>
   .subtab-btn.active { background: var(--accent); color: #0b0e14; border-color: var(--accent); }
   .subtab-badge { display: inline-block; padding: 1px 6px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; background: rgba(255, 255, 255, .14); color: inherit; }
   .subtab-btn.active .subtab-badge { background: rgba(11, 14, 20, .2); color: #0b0e14; }
+  .card { scroll-margin-top: 118px; }
+  .card-collapse-btn { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; margin-right: 6px; border-radius: 5px; border: 1px solid var(--border); background: var(--card2); color: var(--muted); font-size: 0.72rem; cursor: pointer; vertical-align: middle; flex-shrink: 0; }
+  .card-collapse-btn:hover { color: var(--text); border-color: var(--accent); background: var(--hover-bg); }
+  .card.card-collapsed { padding-bottom: 10px; }
+  .card.card-collapsed > :not(.card-head-keep) { display: none !important; }
+  .card.card-collapsed .card-head-keep { margin-bottom: 0 !important; }
+  .toc-bar { position: sticky; top: 53px; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 7px 10px; margin-bottom: 12px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 3px 10px rgba(0, 0, 0, .14); }
+  .toc-bar.toc-below-subtabs { position: static; box-shadow: none; }
+  .toc-links { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; flex: 1; }
+  .toc-chip { padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--card2); color: var(--text); font-size: 0.76rem; cursor: pointer; white-space: nowrap; max-width: 210px; overflow: hidden; text-overflow: ellipsis; }
+  .toc-chip:hover { border-color: var(--accent); background: var(--hover-bg); }
+  .toc-chip.is-collapsed { opacity: .62; border-style: dashed; }
+  .toc-actions { display: flex; gap: 4px; flex-shrink: 0; }
+  .toc-actions button { padding: 3px 8px; font-size: 0.74rem; }
 </style>`;

@@ -68,6 +68,18 @@ const DEFAULT_BACKUP_GENERATIONS = 7;
 export const MIN_BACKUP_GENERATIONS = 1;
 export const MAX_BACKUP_GENERATIONS_LIMIT = 90;
 let maxBackupGenerations = DEFAULT_BACKUP_GENERATIONS;
+let errorSummaryResetAt: number | null = null;
+
+export function getErrorSummaryResetAt(): number | null {
+  return errorSummaryResetAt;
+}
+
+export function setErrorSummaryResetAt(ts: number | null): number | null {
+  errorSummaryResetAt =
+    typeof ts === "number" && Number.isFinite(ts) && ts > 0 ? Math.trunc(ts) : null;
+  persistState();
+  return errorSummaryResetAt;
+}
 
 export function getBackupMaxGenerations(): number {
   return maxBackupGenerations;
@@ -254,6 +266,7 @@ export function createDebouncedPersister(options: {
 function buildPersistedPayload(): PersistedState {
   const payload: PersistedState = {
     backupMaxGenerations: maxBackupGenerations,
+    ...(errorSummaryResetAt ? { errorSummaryResetAt } : {}),
   };
   for (const slice of registeredSlices) {
     Object.assign(payload, slice.serialize());
@@ -375,6 +388,12 @@ export function restoreStateFromParsed(parsed: PersistedState): void {
       ),
     );
   }
+  errorSummaryResetAt =
+    typeof parsed.errorSummaryResetAt === "number" &&
+    Number.isFinite(parsed.errorSummaryResetAt) &&
+    parsed.errorSummaryResetAt > 0
+      ? Math.trunc(parsed.errorSummaryResetAt)
+      : null;
   for (const slice of registeredSlices) {
     slice.hydrate(parsed);
   }
@@ -426,6 +445,12 @@ export function loadAllStateSlices(onLoaded?: () => void): void {
         ),
       );
     }
+    errorSummaryResetAt =
+      typeof mergedData.errorSummaryResetAt === "number" &&
+      Number.isFinite(mergedData.errorSummaryResetAt) &&
+      mergedData.errorSummaryResetAt > 0
+        ? Math.trunc(mergedData.errorSummaryResetAt)
+        : null;
 
     for (const slice of registeredSlices) {
       slice.hydrate(mergedData);

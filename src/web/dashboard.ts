@@ -201,11 +201,13 @@ import {
 } from "../state.js";
 import {
   getBackupMaxGenerations,
+  getErrorSummaryResetAt,
   isGuildSplitPersistenceEnabled,
   MAX_BACKUP_GENERATIONS_LIMIT,
   MIN_BACKUP_GENERATIONS,
   restoreStateFromParsed,
   setBackupMaxGenerations,
+  setErrorSummaryResetAt,
   STATE_BACKUP_DIR,
   STATE_FILE_PATH,
   subscribeStateChange,
@@ -2278,6 +2280,9 @@ function describeDashboardAuditAction(
   if (pathname.startsWith("/api/ops/schedulers/")) {
     return { category: "運用", label: "スケジューラー手動即時実行" };
   }
+  if (pathname === "/api/logs/error-summary/reset") {
+    return { category: "ログ", label: "エラー履歴サマリーをリセット" };
+  }
   if (pathname === "/api/ops/presence") {
     return { category: "運用", label: "Bot プレゼンス変更" };
   }
@@ -4261,12 +4266,25 @@ export function createDashboardServer(
 
         const files = listLogFiles();
         const result = readRecentLogLines({ dateKey, level, limit });
-        const errorSummary = summarizeRecentErrors({ maxFiles: 7, topN: 5 });
+        const errorSummary = summarizeRecentErrors({
+          maxFiles: 7,
+          topN: 5,
+          sinceMs: getErrorSummaryResetAt(),
+        });
         sendJson(res, 200, {
           files,
           ...result,
           errorSummary,
         });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/logs/error-summary/reset") {
+        const body = (await readJsonBody(req).catch(() => ({}))) as {
+          clear?: boolean;
+        };
+        const resetAt = setErrorSummaryResetAt(body.clear ? null : Date.now());
+        sendJson(res, 200, { ok: true, resetAt });
         return;
       }
 

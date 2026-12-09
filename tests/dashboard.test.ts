@@ -2635,6 +2635,53 @@ describe("local web dashboard", () => {
         assert.equal(summary.totalErrors, 3);
         assert.equal(summary.topErrors[0]?.count, 2);
         assert.match(summary.topErrors[0]?.signature ?? "", /\[Quake\]/);
+
+        // sinceMs を現在時刻 + 1秒にすると過去エラーが 0 件にリセットされる
+        const resetSummary = summarizeRecentErrors({
+          logDir: tmpLogDir,
+          maxFiles: 7,
+          topN: 5,
+          sinceMs: Date.now() + 1000,
+        });
+        assert.equal(resetSummary.totalErrors, 0);
+        assert.deepEqual(resetSummary.topErrors, []);
+        assert.ok(typeof resetSummary.resetAt === "number");
+
+        // API 経由のエラーサマリーリセット＆解除
+        const resetApiRes = await fetch(
+          `${running.url}/api/logs/error-summary/reset`,
+          {
+            method: "POST",
+            headers: { ...authHeaders, "Content-Type": "application/json" },
+            body: JSON.stringify({}),
+          },
+        );
+        assert.equal(resetApiRes.status, 200);
+        const resetApiData = (await resetApiRes.json()) as {
+          ok: boolean;
+          resetAt: number | null;
+        };
+        assert.equal(resetApiData.ok, true);
+        assert.ok(typeof resetApiData.resetAt === "number");
+
+        const logsAfterReset = (await (
+          await fetch(`${running.url}/api/logs`, { headers: authHeaders })
+        ).json()) as { errorSummary: { resetAt: number | null } };
+        assert.equal(logsAfterReset.errorSummary.resetAt, resetApiData.resetAt);
+
+        const clearResetRes = await fetch(
+          `${running.url}/api/logs/error-summary/reset`,
+          {
+            method: "POST",
+            headers: { ...authHeaders, "Content-Type": "application/json" },
+            body: JSON.stringify({ clear: true }),
+          },
+        );
+        assert.equal(clearResetRes.status, 200);
+        const clearResetData = (await clearResetRes.json()) as {
+          resetAt: number | null;
+        };
+        assert.equal(clearResetData.resetAt, null);
       } finally {
         fs.rmSync(tmpLogDir, { recursive: true, force: true });
       }

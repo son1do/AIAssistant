@@ -44,18 +44,25 @@ export function summarizeRecentErrors(options?: {
   logDir?: string;
   maxFiles?: number;
   topN?: number;
+  sinceMs?: number | null;
 }): {
   scannedFiles: number;
   totalErrors: number;
   topErrors: ErrorSummaryItem[];
+  resetAt: number | null;
 } {
   const logDir = options?.logDir ?? DEFAULT_LOG_DIR;
   const maxFiles = Math.max(1, Math.min(30, options?.maxFiles ?? 7));
   const topN = Math.max(1, Math.min(20, options?.topN ?? 5));
+  const resetAt =
+    typeof options?.sinceMs === "number" && Number.isFinite(options.sinceMs) && options.sinceMs > 0
+      ? options.sinceMs
+      : null;
+  const sinceTs = resetAt ? formatLocalTimestamp(new Date(resetAt)) : null;
 
   const files = listLogFiles(logDir).slice(0, maxFiles);
   if (files.length === 0) {
-    return { scannedFiles: 0, totalErrors: 0, topErrors: [] };
+    return { scannedFiles: 0, totalErrors: 0, topErrors: [], resetAt };
   }
 
   const counts = new Map<
@@ -76,6 +83,7 @@ export function summarizeRecentErrors(options?: {
       const m = line.match(/^\[([^\]]+)\]\s+\[ERROR\]\s+(.+)$/);
       if (!m) continue;
       const ts = m[1];
+      if (sinceTs && ts <= sinceTs) continue;
       const msg = m[2].trim();
       if (!msg) continue;
       totalErrors += 1;
@@ -111,6 +119,7 @@ export function summarizeRecentErrors(options?: {
     scannedFiles: files.length,
     totalErrors,
     topErrors,
+    resetAt,
   };
 }
 

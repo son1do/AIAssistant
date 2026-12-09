@@ -1202,6 +1202,20 @@ async function runSchedulerNowDirect(name) {
   }
 }
 
+async function resetErrorSummaryDirect(clear) {
+  if (!clear && !confirm("全エラー履歴サマリーの集計を現在時刻からリセットしますか？\\n（ログファイル本体は削除されません）")) return;
+  try {
+    await api("/api/logs/error-summary/reset", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ clear: Boolean(clear) }),
+    });
+    await refreshAll();
+  } catch (err) {
+    alert("エラーサマリーリセット失敗: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
 async function clearAuditLogs() {
   if (!confirm("ダッシュボード操作監査ログをすべてクリアしますか？")) return;
   await api("/api/audit-log", { method: "DELETE" });
@@ -3667,12 +3681,22 @@ function renderLogs() {
         const cls = line.includes("[ERROR]") ? "log-err" : line.includes("[WARN]") ? "log-warn" : "";
         return '<div class="' + cls + '">' + esc(line) + '</div>';
       }).join("");
-  const es = l.errorSummary || { scannedFiles: 0, totalErrors: 0, topErrors: [] };
+  const es = l.errorSummary || { scannedFiles: 0, totalErrors: 0, topErrors: [], resetAt: null };
+  const resetHint = es.resetAt
+    ? '<span class="muted" style="font-size:0.78rem">集計開始: ' + new Date(es.resetAt).toLocaleString("ja-JP") + ' 以降</span>'
+    : '';
   const errSummaryRows = es.topErrors.length === 0
-    ? '<tr><td colspan="3" class="muted">直近 ' + es.scannedFiles + ' 日間のログにエラーはありません 🎉</td></tr>'
+    ? '<tr><td colspan="3" class="muted">' + (es.resetAt ? 'リセット以降、エラーは発生していません 🎉' : '直近 ' + es.scannedFiles + ' 日間のログにエラーはありません 🎉') + '</td></tr>'
     : es.topErrors.map((e) => '<tr><td><span class="badge open">' + e.count + '回</span></td><td class="muted" style="white-space:nowrap">' + esc(e.lastSeen) + '</td><td><code>' + esc(e.sample || e.signature) + '</code></td></tr>').join("");
   return (
-    '<div class="card"><h2>🔥 全エラー履歴サマリー（直近 ' + es.scannedFiles + ' 日間 / 合計 ' + es.totalErrors + ' 件・頻出 Top 5）</h2>' +
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap">' +
+        '<div><h2 style="margin:0">🔥 全エラー履歴サマリー（直近 ' + es.scannedFiles + ' 日間 / 合計 ' + es.totalErrors + ' 件・頻出 Top 5）</h2>' + resetHint + '</div>' +
+        '<div class="row">' +
+          '<button type="button" onclick="resetErrorSummaryDirect(false)">🧹 サマリーをリセット</button>' +
+          (es.resetAt ? '<button type="button" onclick="resetErrorSummaryDirect(true)">↩️ 全期間に戻す</button>' : '') +
+        '</div>' +
+      '</div>' +
       '<table><thead><tr><th>回数</th><th>最終発生</th><th>エラー内容</th></tr></thead><tbody>' + errSummaryRows + '</tbody></table>' +
     '</div>' +
     '<div class="card row" style="justify-content:space-between">' +
@@ -5357,8 +5381,11 @@ function collectDashboardAlerts() {
     }
   }
 
-  if (l && (l.errorCount > 0 || (l.errorSummary?.totalErrors || 0) > 0)) {
-    const cnt = l.errorCount || l.errorSummary?.totalErrors || 0;
+  const effectiveErrCount = l
+    ? (l.errorSummary?.resetAt ? (l.errorSummary.totalErrors || 0) : (l.errorCount || l.errorSummary?.totalErrors || 0))
+    : 0;
+  if (effectiveErrCount > 0) {
+    const cnt = effectiveErrCount;
     alerts.push({
       key: "log-errors-" + cnt,
       level: cnt >= 5 ? "critical" : "warn",

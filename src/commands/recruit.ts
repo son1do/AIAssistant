@@ -6,12 +6,12 @@ import {
 } from "discord.js";
 import {
   applyRecruitAction,
-  buildRecruitComponents,
-  buildRecruitEmbed,
+  buildRecruitV2Payload,
   createRecruitEntry,
   getRecruitRemainingSlots,
   RECRUIT_MAX_NEED,
   RECRUIT_MIN_NEED,
+  resolveRecruitButtonEmojis,
 } from "../discord/recruitManager.js";
 import {
   getGuildRecruit,
@@ -123,14 +123,19 @@ export const recruitCommand: SlashCommand = {
         includeHost,
       });
 
-      const content = mentionRole
+      const mentionText = mentionRole
         ? `${mentionRole.toString()} 📢 **${entry.title} @${getRecruitRemainingSlots(entry)}** の募集が開始されました！`
         : undefined;
+      const emojis = resolveRecruitButtonEmojis(interaction.guild);
+      const payload = buildRecruitV2Payload(entry, {
+        tab: "members",
+        mentionText,
+        emojis,
+      });
 
       await interaction.reply({
-        content,
-        embeds: [buildRecruitEmbed(entry)],
-        components: buildRecruitComponents(entry),
+        flags: payload.flags,
+        components: payload.components,
       });
 
       const sent = await interaction.fetchReply().catch(() => null);
@@ -211,9 +216,13 @@ export const recruitCommand: SlashCommand = {
         const ch = await interaction.client.channels.fetch(updated.channelId);
         if (ch?.isTextBased() && "messages" in ch) {
           const msg = await ch.messages.fetch(updated.messageId);
+          const emojis = resolveRecruitButtonEmojis(interaction.guild);
+          const payload = buildRecruitV2Payload(updated, {
+            tab: "members",
+            emojis,
+          });
           await msg.edit({
-            embeds: [buildRecruitEmbed(updated)],
-            components: buildRecruitComponents(updated),
+            components: payload.components,
           });
         }
       } catch {

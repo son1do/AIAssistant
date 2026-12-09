@@ -39,7 +39,11 @@ import {
 import { handleRankingButton, handleRankingModal } from "./rankingGame.js";
 import {
   RECRUIT_BUTTON_PREFIX,
+  RECRUIT_MODAL_PREFIX,
+  RECRUIT_SELECT_PREFIX,
   handleRecruitButton,
+  handleRecruitModal,
+  handleRecruitSelectMenu,
 } from "./recruitManager.js";
 import { handleReplyActionButton } from "./replyActions.js";
 import {
@@ -198,6 +202,7 @@ export const modalRouter = createPrefixRouter<ModalSubmitInteraction>([
   [TICKET_CREATE_MODAL_ID, handleTicketModal],
   [VERIFY_MODAL_PREFIX, handleVerifyModal],
   [QA_MODAL_PREFIX, handleQaModal],
+  [RECRUIT_MODAL_PREFIX, handleRecruitModal],
   ["bluff_modal", handleBluffModal],
 ]);
 
@@ -205,6 +210,7 @@ export const selectMenuRouter = createPrefixRouter<StringSelectMenuInteraction>(
   [
     [HELP_SELECT_CUSTOM_ID, handleHelpSelectMenu],
     [PET_SELECT_PREFIX, handlePetSelectMenu],
+    [RECRUIT_SELECT_PREFIX, handleRecruitSelectMenu],
   ],
 );
 

@@ -99,6 +99,7 @@ describe("interactionRouter", () => {
       "ticket_modal_create",
       "verify_modal_123_42",
       "qa_modal:ask",
+      "recruit_modal:edit:abc",
       "bluff_modal",
     ];
     for (const id of sampleModals) {
@@ -107,5 +108,6 @@ describe("interactionRouter", () => {
 
     assert.ok(selectMenuRouter.resolve("help_category_select"));
     assert.ok(selectMenuRouter.resolve("pet:select:room"));
+    assert.ok(selectMenuRouter.resolve("recruit_select:abc"));
   });
 });

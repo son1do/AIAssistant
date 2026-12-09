@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { MessageFlags } from "discord.js";
 import {
   applyRecruitAction,
   buildRecruitComponents,
   buildRecruitEmbed,
+  buildRecruitV2Payload,
   createRecruitEntry,
   getRecruitRemainingSlots,
+  resolveRecruitButtonEmojis,
+  updateRecruitMeta,
+  updateRecruitSlots,
 } from "../src/discord/recruitManager.js";
 import { getGuildRecruit, removeGuildRecruit } from "../src/state.js";
 
@@ -113,6 +118,72 @@ describe("recruitManager", () => {
       assert.equal(getRecruitRemainingSlots(entry), 3);
       const embedJson = buildRecruitEmbed(entry).toJSON();
       assert.match(embedJson.title ?? "", /@3/);
+    } finally {
+      removeGuildRecruit(entry.id);
+    }
+  });
+
+  it("Components V2 ペイロード・3タブ切替・管理セレクトメニュー・定員増減・タイトル編集・カスタム絵文字解決が動作する", () => {
+    const entry = createRecruitEntry({
+      guildId: `g-recruit-v2-${Date.now()}`,
+      channelId: "ch-v2",
+      title: "Valorant フルパ",
+      need: 1,
+      note: "22時から",
+      hostId: "u-host",
+      hostName: "Alice",
+      includeHost: true,
+    });
+    try {
+      // カスタム絵文字マッチ解決
+      const fakeGuild = {
+        emojis: {
+          cache: new Map([
+            ["e1", { id: "111", name: "ok_cat", animated: true }],
+            ["e2", { id: "222", name: "wait_spin", animated: false }],
+          ]),
+        },
+      };
+      const emojis = resolveRecruitButtonEmojis(fakeGuild as never);
+      assert.deepEqual(emojis.join, {
+        id: "111",
+        name: "ok_cat",
+        animated: true,
+      });
+      assert.deepEqual(emojis.wait, {
+        id: "222",
+        name: "wait_spin",
+        animated: false,
+      });
+
+      // Components V2 ペイロード検証 (members / waitlist / manage)
+      const pMembers = buildRecruitV2Payload(entry, {
+        tab: "members",
+        mentionText: "<@&999> 募集開始！",
+        emojis,
+      });
+      assert.equal(pMembers.flags, MessageFlags.IsComponentsV2);
+      assert.equal(pMembers.components.length, 2); // mention TextDisplay + Container
+
+      const pManage = buildRecruitV2Payload(entry, { tab: "manage", emojis });
+      const manageJson = JSON.stringify(
+        pManage.components.map((c) => c.toJSON()),
+      );
+      assert.ok(manageJson.includes(`recruit_select:${entry.id}`));
+
+      // 定員 +1 / タイトル・メモ編集
+      const expanded = updateRecruitSlots(entry, 1);
+      assert.equal(expanded.ok, true);
+      assert.equal(expanded.entry?.slots, 3);
+
+      const edited = updateRecruitMeta(
+        expanded.entry!,
+        "Valorant ランク",
+        "23時開始に変更",
+      );
+      assert.equal(edited.ok, true);
+      assert.equal(edited.entry?.title, "Valorant ランク");
+      assert.equal(edited.entry?.note, "23時開始に変更");
     } finally {
       removeGuildRecruit(entry.id);
     }

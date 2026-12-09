@@ -2094,12 +2094,13 @@ describe("local web dashboard", () => {
       );
       assert.equal(delSchedRes.status, 404);
 
+      const resyncBefore = resyncCount;
       const resyncRes = await fetch(`${running.url}/api/ops/resync-commands`, {
         method: "POST",
         headers: authHeaders,
       });
       assert.equal(resyncRes.status, 200);
-      assert.equal(resyncCount, 1);
+      assert.equal(resyncCount, resyncBefore + 1);
 
       // 認証パネル (/verify) ビルダー投稿テスト
       const welTestBad = await fetch(`${running.url}/api/guild-admin/welcome/test`, {

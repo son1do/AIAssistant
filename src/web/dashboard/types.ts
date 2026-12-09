@@ -115,6 +115,9 @@ export interface DashboardOptions {
     useAi: boolean;
     customEditorial?: string;
   }) => Promise<{ messageId: string; monthLabel: string }>;
+  onSyncGuildCommands?: (
+    guildId: string,
+  ) => Promise<{ commandCount: number; aiHidden: boolean }>;
 }
 
 export interface RunningDashboardServer {

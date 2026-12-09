@@ -516,7 +516,21 @@ export async function handleUsageRoutes(
       updatedAt: Date.now(),
       updatedBy: "Dashboard",
     });
-    sendJson(res, 200, { ok: true, geminiBilling: saved });
+    let commandSync: { guildCount: number; commandCount: number } | undefined;
+    let syncError: string | undefined;
+    if (current.enabled !== nextEnabled && options.onResyncCommands) {
+      try {
+        commandSync = await options.onResyncCommands();
+      } catch (err) {
+        syncError = err instanceof Error ? err.message : String(err);
+      }
+    }
+    sendJson(res, 200, {
+      ok: true,
+      geminiBilling: saved,
+      commandSync,
+      syncError,
+    });
     return true;
   }
 
@@ -538,7 +552,23 @@ export async function handleUsageRoutes(
       updatedAt: Date.now(),
       updatedBy: "Dashboard",
     });
-    sendJson(res, 200, { ok: true, guildId, enabled, geminiBilling: saved });
+    let commandSync: { commandCount: number; aiHidden: boolean } | undefined;
+    let syncError: string | undefined;
+    if (options.onSyncGuildCommands) {
+      try {
+        commandSync = await options.onSyncGuildCommands(guildId);
+      } catch (err) {
+        syncError = err instanceof Error ? err.message : String(err);
+      }
+    }
+    sendJson(res, 200, {
+      ok: true,
+      guildId,
+      enabled,
+      geminiBilling: saved,
+      commandSync,
+      syncError,
+    });
     return true;
   }
 

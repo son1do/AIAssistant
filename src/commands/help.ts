@@ -13,6 +13,7 @@ import {
   getChannelModel,
   getChannelPersona,
   getChannelThinkingLevelKey,
+  getGeminiBillingConfig,
 } from "../state.js";
 import type { SlashCommand } from "./index.js";
 
@@ -82,16 +83,39 @@ export function buildHelpSelectMenu(
   return [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu)];
 }
 
+function isAiDisabledForGuild(guildId?: string | null): boolean {
+  const billing = getGeminiBillingConfig();
+  if (!billing.enabled) return true;
+  if (guildId && billing.disabledGuilds?.[guildId]) return true;
+  return false;
+}
+
 export function buildHelpEmbed(
   category: HelpCategory,
   channelId: string,
+  guildId?: string | null,
 ): EmbedBuilder {
+  const aiDisabled = isAiDisabledForGuild(guildId);
+  const footerText = aiDisabled
+    ? "⚠️ このサーバーでは AI 課金機能停止中（無料機能のみ表示）｜下のメニューで切替"
+    : "下のメニューから他のカテゴリへ切り替えられます";
   const model = getChannelModel(channelId);
   const persona = getChannelPersona(channelId);
   const thinkingKey = getChannelThinkingLevelKey(channelId);
-  const currentSettingText = `モデル: \`${model}\` / キャラ: **${persona.label}** / 思考: **${THINKING_LEVEL_LABELS[thinkingKey]}**`;
+  const currentSettingText = aiDisabled
+    ? "⚠️ **AI 課金機能は現在停止中です**（無料・管理機能のみ利用可能）"
+    : `モデル: \`${model}\` / キャラ: **${persona.label}** / 思考: **${THINKING_LEVEL_LABELS[thinkingKey]}**`;
 
   if (category === "chat") {
+    if (aiDisabled) {
+      return new EmbedBuilder()
+        .setColor(0x9ca3af)
+        .setTitle("💬 ヘルプ：会話・調査・要約（停止中）")
+        .setDescription(
+          "⏸️ **現在このサーバーでは Gemini API 課金機能が停止されています。**\nAI を使う会話・検索・要約・翻訳コマンドは一時的に非表示になっています。\n下のメニューから「便利ツール・通知」「設定・使用量・管理」等の無料機能を確認できます。",
+        )
+        .setFooter({ text: footerText });
+    }
     return new EmbedBuilder()
       .setColor(0x4285f4)
       .setTitle("💬 ヘルプ：会話・調査・要約")
@@ -116,10 +140,31 @@ export function buildHelpEmbed(
           ].join("\n"),
         },
       )
-      .setFooter({ text: "下のメニューから他のカテゴリへ切り替えられます" });
+      .setFooter({ text: footerText });
   }
 
   if (category === "games") {
+    if (aiDisabled) {
+      return new EmbedBuilder()
+        .setColor(0x34a853)
+        .setTitle("🎮 ヘルプ：ゲーム・エンタメ（無料機能）")
+        .setDescription(
+          "⏸️ このサーバーでは AI 課金機能が停止中のため、AI を使わずに遊べる機能のみ表示しています。",
+        )
+        .addFields({
+          name: "🎉 利用可能なゲーム・エンタメ",
+          value: [
+            "• **`/anison start|cancel`**: 30秒試聴音源で当てるアニソン 4 択クイズ",
+            "• **`/intro start|cancel`**: ジャンル自由＆アーティスト縛りの 30 秒試聴イントロドン",
+            "• **`/leaderboard [user]`**: 大喜利・ランキング・シンクロ横断の総合ゲームランキング",
+            "• **`/pet show|adopt|rename|release`**: サーバーみんなで餌やり・遊び・お掃除して進化させる共有ペット",
+            "• **`/coin` / `/gacha`**: デイリーボーナス・称号ショップ・富豪ランキング＆10連ガチャ図鑑",
+            "• **`/dice [expression] [reason] [secret]`**: 高機能ダイス（`2d6+3` / `4d6kh3` / `1d100<=60`）",
+            "• **`/team split|order|pick`**: VC 参加者や指定メンバーのチーム分け・順番決め・抽選",
+          ].join("\n"),
+        })
+        .setFooter({ text: footerText });
+    }
     return new EmbedBuilder()
       .setColor(0x34a853)
       .setTitle("🎮 ヘルプ：AI ゲーム・エンタメ")
@@ -166,104 +211,156 @@ export function buildHelpEmbed(
   }
 
   if (category === "tools") {
+    const monitorLines = [
+      "• **`/remind add|list|cancel`**: 単発＆繰り返し（`30m`, `毎日 22:00`, `毎週月曜 09:00`, `毎月25日` 等）のリマインダー通知",
+      ...(aiDisabled
+        ? []
+        : [
+            "• **`/digest set|status|now|off`**: 毎日指定時刻に最新ニュース・天気を自動投稿",
+          ]),
+      "• **`/watch add|list|remove|check`**: YouTube 新着動画・Twitch 配信開始を自動通知",
+      "• **`/github add|list|remove|check`**: GitHub リポジトリの最新リリース・新着 PR を自動通知",
+      "• **`/rss add|list|remove|check`**: ブログ・Zenn・Qiita・note 等の RSS 新着を通知",
+      "• **`/steam check|watch|list|remove|poll`**: Steam ゲームの価格確認＆セール・最安値・無料配布を自動通知",
+      "• **`/weather now|alert-set|alert-status|alert-off`**: 天気・毎朝の 1 日傘予報＆気象庁警報の自動通知",
+      "• **`/quake latest|alert-set|alert-status|alert-off`**: 気象庁／P2P地震情報の最新確認＆震度別リアルタイム速報",
+      "• **`/train now|alert-add|alert-list|alert-remove`**: 電車遅延・運行情報の確認＆通勤時間帯の異常時自動通知",
+      "• **`/price now|alert-add|alert-list|alert-remove`**: 為替・株価・仮想通貨の価格確認＆到達アラート",
+    ];
+    const utilityLines = [
+      "• **`/schedule title candidates [note]`**: 調整さん風・候補日の ○△× 日程調整＆最適日ハイライト",
+      "• **`/event create|list|cancel`**: 参加 / 未定 / 欠席ボタン付きイベント募集＆前日・1時間前自動リマインド",
+      ...(aiDisabled
+        ? []
+        : [
+            "• **`/trip destination [days] [budget] [style]`**: 行き先・日数・予算・好みから時間割付き旅行モデルコースを作成",
+          ]),
+      "• **`/birthday set|remove|list|config|channel|off`**: 誕生日登録＆当日の朝にお祝いメッセージを自動投稿",
+      "• **`/countdown add|list|remove`**: 発売日・旅行・試験・荷物到着日のカウントダウン＆節目・毎朝通知",
+      "• **`/team split|order|pick`**: VC 参加者や指定メンバーのチーム分け・順番決め・抽選",
+      "• **`/dice [expression] [reason] [secret]`**: 高機能ダイス（`2d6+3` / `4d6kh3` / `1d100<=60`）",
+      "• **`/quote random|list|remove|config`**: ⭐ リアクションで保存されたサーバー名言集",
+      "• **`/recap now|auto-set|auto-status|auto-off`**: サーバー月間ハイライト新聞",
+      "• **`/rank me|top|rewards|config|reward-set`**: 発言・ゲーム参加で貯まるレベル・XP・称号＆自動ロール解放",
+    ];
+    const fields = [
+      {
+        name: "⏰ 自動通知・監視・アラート",
+        value: monitorLines.join("\n"),
+      },
+      {
+        name: "🛠️ 日程・パーティー・誕生日・名言集",
+        value: utilityLines.join("\n"),
+      },
+    ];
+    if (!aiDisabled) {
+      fields.push({
+        name: "🎙️ 音声・翻訳・右クリックメニュー",
+        value: [
+          "• **🎙️ ボイスメッセージ自動文字起こし**: ボイスメッセージ投稿や音声ファイル（`.mp3`/`.ogg`/`.wav`/`.m4a`）へのメンションで自動文字起こし＆要点まとめ",
+          "• **`/translate-bridge on|off|status`**: チャンネル投稿を自動で双方向翻訳リプライ",
+          "• **国旗リアクション**: 🇯🇵 🇺🇸 🇬🇧 🇰🇷 🇨🇳 🇹🇼 🇫🇷 🇩🇪 🇪🇸 🇮🇹 🇵🇹 🇧🇷 🇷🇺 で自動翻訳",
+          "• **右クリック →「アプリ」**: 「要約する」「分かりやすく解説」「日英自動翻訳」「音声を文字起こし＆要約」",
+        ].join("\n"),
+      });
+    }
     return new EmbedBuilder()
       .setColor(0xfbbc04)
-      .setTitle("🛠️ ヘルプ：便利ツール・通知・翻訳")
-      .addFields(
-        {
-          name: "⏰ 自動通知・監視・アラート",
-          value: [
-            "• **`/remind add|list|cancel`**: 単発＆繰り返し（`30m`, `毎日 22:00`, `毎週月曜 09:00`, `毎月25日` 等）のリマインダー通知",
-            "• **`/digest set|status|now|off`**: 毎日指定時刻に最新ニュース・天気を自動投稿",
-            "• **`/watch add|list|remove|check`**: YouTube 新着動画・Twitch 配信開始を自動通知",
-            "• **`/github add|list|remove|check`**: GitHub リポジトリの最新リリース・新着 PR を自動通知",
-            "• **`/rss add|list|remove|check`**: ブログ・Zenn・Qiita・note 等の RSS 新着を AI 3行要約付きで通知",
-            "• **`/steam check|watch|list|remove|poll`**: Steam ゲームの価格確認＆セール・最安値・無料配布を自動通知",
-            "• **`/weather now|alert-set|alert-status|alert-off`**: 天気・毎朝の 1 日傘予報＆気象庁警報の自動通知",
-            "• **`/quake latest|alert-set|alert-status|alert-off`**: 気象庁／P2P地震情報の最新確認＆震度別リアルタイム速報",
-            "• **`/train now|alert-add|alert-list|alert-remove`**: 電車遅延・運行情報の確認＆通勤時間帯の異常時自動通知",
-            "• **`/price now|alert-add|alert-list|alert-remove`**: 為替・株価・仮想通貨の価格確認＆到達アラート",
-          ].join("\n"),
-        },
-        {
-          name: "🛠️ 日程・パーティー・誕生日・名言集",
-          value: [
-            "• **`/schedule title candidates [note]`**: 調整さん風・候補日の ○△× 日程調整＆最適日ハイライト",
-            "• **`/event create|list|cancel`**: 参加 / 未定 / 欠席ボタン付きイベント募集＆前日・1時間前自動リマインド",
-            "• **`/trip destination [days] [budget] [style]`**: 行き先・日数・予算・好みから時間割付き旅行モデルコースを作成",
-            "• **`/birthday set|remove|list|config|off`**: 誕生日登録＆当日の朝に AI お祝いメッセージを自動投稿",
-            "• **`/countdown add|list|remove`**: 発売日・旅行・試験・荷物到着日のカウントダウン＆節目・毎朝通知",
-            "• **`/team split|order|pick`**: VC 参加者や指定メンバーのチーム分け・順番決め・抽選",
-            "• **`/dice [expression] [reason] [secret]`**: 高機能ダイス（`2d6+3` / `4d6kh3` / `1d100<=60`）",
-            "• **`/quote random|list|remove|config`**: ⭐ リアクションで保存されたサーバー名言集",
-            "• **`/recap now|auto-set|auto-status|auto-off`**: サーバー月間ハイライト新聞（人気ゲーム・名言トップ・AI編集長コラム）",
-            "• **`/rank me|top|rewards|config|reward-set`**: 発言・ゲーム参加で貯まるレベル・XP・称号＆自動ロール解放",
-          ].join("\n"),
-        },
-        {
-          name: "🎙️ 音声・翻訳・右クリックメニュー",
-          value: [
-            "• **🎙️ ボイスメッセージ自動文字起こし**: ボイスメッセージ投稿や音声ファイル（`.mp3`/`.ogg`/`.wav`/`.m4a`）へのメンションで自動文字起こし＆要点まとめ",
-            "• **`/translate-bridge on|off|status`**: チャンネル投稿を自動で双方向翻訳リプライ",
-            "• **国旗リアクション**: 🇯🇵 🇺🇸 🇬🇧 🇰🇷 🇨🇳 🇹🇼 🇫🇷 🇩🇪 🇪🇸 🇮🇹 🇵🇹 🇧🇷 🇷🇺 で自動翻訳",
-            "• **右クリック →「アプリ」**: 「要約する」「分かりやすく解説」「日英自動翻訳」「音声を文字起こし＆要約」",
-          ].join("\n"),
-        },
+      .setTitle(
+        aiDisabled
+          ? "🛠️ ヘルプ：便利ツール・通知（無料機能）"
+          : "🛠️ ヘルプ：便利ツール・通知・翻訳",
       )
-      .setFooter({ text: "下のメニューから他のカテゴリへ切り替えられます" });
+      .addFields(fields)
+      .setFooter({ text: footerText });
   }
 
   if (category === "admin") {
+    const adminFields = [
+      ...(aiDisabled
+        ? []
+        : [
+            {
+              name: "🎛️ チャンネル設定・記憶",
+              value: [
+                "• **`/persona [preset] [custom]`**: キャラ・役割を切り替え",
+                "• **`/thinking [level]`**: 思考レベル（Low / Medium / High）を切り替え",
+                "• **`/model [preset] [custom]`**: 使用する Gemini モデルを切り替え",
+                "• **`/memory add|list|remove|clear`**: チャンネルの前提知識・メモを記憶",
+                "• **`/reset`**: このチャンネルの会話履歴をリセット",
+              ].join("\n"),
+            },
+          ]),
+      {
+        name: "🛡️ モデレーション・サーバー運営",
+        value: [
+          "• **`/mute on|off|list`**: お知らせチャンネル等での Bot 反応をミュート／解除",
+          "• **`/guard on|off|status`**: 設定系コマンドをサーバー管理者・オーナー限定に切替",
+          "• **`/rolepanel create`**: ボタン 1 つでロールを付け外しできるパネルを作成（要ロール管理権限）",
+          "• **`/audit set|status|off`**: メッセージ削除・編集履歴を指定チャンネルへ静かに記録",
+          "• **`/automod on|status|off`**: 短時間連投スパム・外部 Discord 招待リンクを自動検知＆警告",
+          "• **`/tempvc setup|status|off`**: 「＋部屋を作る」VC 入室で一時部屋を自動作成＆全員退出で自動削除",
+          "• **`/ticket panel|status`**: 本人と管理者だけの問い合わせプライベートスレッド作成＆ログ保存",
+          "• **`/purge count [user] [bots_only] [contains]`**: 指定件数・特定ユーザー・Bot 投稿を一括掃除（ピン留め保護）",
+          "• **`/sticky set|status|off`**: 会話が流れても常にチャンネル最下部へ案内メッセージを自動再掲",
+          "• **`/welcome set|test|status|off`**: 新規参加時の自動挨拶・初期ロール自動付与・退出メッセージ",
+          "• **`/verify panel`**: ルール同意ボタン（計算クイズ認証対応）で認証ロールを付与",
+          "• **`/suggest post|setup|list|status|off`**: 匿名対応の意見箱＆👍/👎投票＋管理者ステータス更新",
+        ].join("\n"),
+      },
+      {
+        name: "📊 統計・使用量・システム診断",
+        value: [
+          "• **`/stats [period] [public]`**: 過去 7日/30日 のチャンネル別発言数・アクティブ時間帯・盛り上がり推移グラフ",
+          "• **`/status`**: 稼働状況・Ping・メモリ・今日/今月の使用量を表示",
+          "• **`/usage now|export|notify`**: 使用量レポート・CSV 出力・定期通知を管理",
+          "• **`/gemini on|off|status`**: Gemini API（課金が発生する AI 機能）を一括で有効化／無効化・状態確認",
+          "• **`/admin logs|diag|presence`**: Bot オーナー専用のログ確認・稼働診断・Bot ステータス表示切替（ephemeral）",
+        ].join("\n"),
+      },
+      {
+        name: "📌 このチャンネルの現在設定",
+        value: currentSettingText,
+      },
+    ];
     return new EmbedBuilder()
       .setColor(0x5865f2)
       .setTitle("⚙️ ヘルプ：設定・使用量・管理")
-      .addFields(
-        {
-          name: "🎛️ チャンネル設定・記憶",
-          value: [
-            "• **`/persona [preset] [custom]`**: キャラ・役割を切り替え",
-            "• **`/thinking [level]`**: 思考レベル（Low / Medium / High）を切り替え",
-            "• **`/model [preset] [custom]`**: 使用する Gemini モデルを切り替え",
-            "• **`/memory add|list|remove|clear`**: チャンネルの前提知識・メモを記憶",
-            "• **`/reset`**: このチャンネルの会話履歴をリセット",
-          ].join("\n"),
-        },
-        {
-          name: "🛡️ モデレーション・サーバー運営",
-          value: [
-            "• **`/mute on|off|list`**: お知らせチャンネル等での Bot 反応をミュート／解除",
-            "• **`/guard on|off|status`**: 設定系コマンドをサーバー管理者・オーナー限定に切替",
-            "• **`/rolepanel create`**: ボタン 1 つでロールを付け外しできるパネルを作成（要ロール管理権限）",
-            "• **`/audit set|status|off`**: メッセージ削除・編集履歴を指定チャンネルへ静かに記録",
-            "• **`/automod on|status|off`**: 短時間連投スパム・外部 Discord 招待リンクを自動検知＆警告",
-            "• **`/tempvc setup|status|off`**: 「＋部屋を作る」VC 入室で一時部屋を自動作成＆全員退出で自動削除",
-            "• **`/ticket panel|status`**: 本人と管理者だけの問い合わせプライベートスレッド作成＆ログ保存",
-            "• **`/purge count [user] [bots_only] [contains]`**: 指定件数・特定ユーザー・Bot 投稿を一括掃除（ピン留め保護）",
-            "• **`/sticky set|status|off`**: 会話が流れても常にチャンネル最下部へ案内メッセージを自動再掲",
-            "• **`/welcome set|test|status|off`**: 新規参加時の自動挨拶・初期ロール自動付与・退出メッセージ",
-            "• **`/verify panel`**: ルール同意ボタン（計算クイズ認証対応）で認証ロールを付与",
-            "• **`/suggest post|setup|list|status|off`**: 匿名対応の意見箱＆👍/👎投票＋管理者ステータス更新",
-          ].join("\n"),
-        },
-        {
-          name: "📊 統計・使用量・システム診断",
-          value: [
-            "• **`/stats [period] [public]`**: 過去 7日/30日 のチャンネル別発言数・アクティブ時間帯・盛り上がり推移グラフ",
-            "• **`/status`**: 稼働状況・Ping・メモリ・今日/今月の使用量を表示",
-            "• **`/usage now|export|notify`**: 使用量レポート・CSV 出力・定期通知を管理",
-            "• **`/gemini on|off|status`**: Gemini API（課金が発生する AI 機能）を一括で有効化／無効化・状態確認",
-            "• **`/admin logs|diag|presence`**: Bot オーナー専用のログ確認・稼働診断・Bot ステータス表示切替（ephemeral）",
-          ].join("\n"),
-        },
-        {
-          name: "📌 このチャンネルの現在設定",
-          value: currentSettingText,
-        },
-      )
-      .setFooter({ text: "下のメニューから他のカテゴリへ切り替えられます" });
+      .addFields(adminFields)
+      .setFooter({ text: footerText });
   }
 
   // overview (デフォルト)
+  if (aiDisabled) {
+    return new EmbedBuilder()
+      .setColor(0x4285f4)
+      .setTitle("🤖 AI Assistant ヘルプ（総合トップ）")
+      .setDescription(
+        "⚠️ **現在このサーバーでは Gemini API 課金機能が停止中のため、AI 系コマンドは非表示になっています。**\n通知・監視・誕生日・イベント・コイン・ペット等の無料機能は引き続き利用できます。",
+      )
+      .addFields(
+        {
+          name: "✨ 利用できる主な無料機能",
+          value: [
+            "• **`/birthday`** / **`/event`** / **`/schedule`** / **`/countdown`** — 誕生日・イベント・日程調整",
+            "• **`/remind`** / **`/monitor`** — リマインダー＆YouTube/Twitch/天気/地震/電車/価格監視",
+            "• **`/coin`** / **`/gacha`** / **`/pet`** / **`/rank`** / **`/anison`** — コイン・ガチャ・ペット・ランク・アニソン",
+            "• **`/mod`** / **`/welcome`** / **`/ticket`** / **`/tempvc`** — サーバー管理・自動化",
+          ].join("\n"),
+        },
+        {
+          name: "📚 カテゴリ一覧（下のメニューで切替）",
+          value: HELP_CATEGORY_OPTIONS.slice(1)
+            .map((o) => `• ${o.emoji} **${o.label}** — ${o.description}`)
+            .join("\n"),
+        },
+        {
+          name: "📌 このサーバーの状態",
+          value: currentSettingText,
+        },
+      )
+      .setFooter({ text: footerText });
+  }
   return new EmbedBuilder()
     .setColor(0x4285f4)
     .setTitle("🤖 AI Assistant ヘルプ（総合トップ）")
@@ -304,7 +401,9 @@ export async function handleHelpSelectMenu(
     : "overview";
 
   await interaction.update({
-    embeds: [buildHelpEmbed(category, interaction.channelId)],
+    embeds: [
+      buildHelpEmbed(category, interaction.channelId, interaction.guildId),
+    ],
     components: buildHelpSelectMenu(category),
   });
   return true;
@@ -340,7 +439,9 @@ export const helpCommand: SlashCommand = {
     const category: HelpCategory = isHelpCategory(rawCat) ? rawCat : "overview";
 
     await interaction.reply({
-      embeds: [buildHelpEmbed(category, interaction.channelId)],
+      embeds: [
+        buildHelpEmbed(category, interaction.channelId, interaction.guildId),
+      ],
       components: buildHelpSelectMenu(category),
       flags: isPublic ? undefined : MessageFlags.Ephemeral,
     });

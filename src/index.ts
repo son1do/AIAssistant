@@ -619,6 +619,8 @@ client.once(Events.ClientReady, async (readyClient) => {
         const sent = await ch.send({ embeds: [embed] });
         return { messageId: sent.id, monthLabel };
       },
+      onSyncGuildCommands: (guildId) =>
+        registerSlashCommandsForGuild(readyClient.user.id, guildId),
     })
       .then((running) => {
         dashboardServer = running;

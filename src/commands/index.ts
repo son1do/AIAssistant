@@ -7,6 +7,7 @@ import {
   type SlashCommandOptionsOnlyBuilder,
 } from "discord.js";
 import { config } from "../config.js";
+import { getGeminiBillingConfig } from "../state.js";
 import { adminCommand } from "./admin.js";
 import { akinatorCommand } from "./akinator.js";
 import { anisonCommand } from "./anison.js";
@@ -169,25 +170,83 @@ const contextCommandMap = new Map<string, MessageContextCommand>(
   messageContextCommands.map((cmd) => [cmd.data.name, cmd]),
 );
 
-function buildCommandPayload() {
-  return [
-    ...commandList.map((cmd) => cmd.data.toJSON()),
-    ...messageContextCommands.map((cmd) => cmd.data.toJSON()),
-  ];
+/** Gemini API 課金機能を使用するスラッシュコマンド名一覧（課金停止サーバーでは自動非表示） */
+export const GEMINI_BILLING_COMMAND_NAMES = new Set<string>([
+  "ask",
+  "debug",
+  "search",
+  "summarize",
+  "url",
+  "yt",
+  "persona",
+  "thinking",
+  "model",
+  "memory",
+  "translate-bridge",
+  "thread",
+  "trip",
+  "digest",
+  "reset",
+  "quiz",
+  "akinator",
+  "rpg",
+  "wordwolf",
+  "turtle",
+  "battle",
+  "debate",
+  "lovestory",
+  "profile",
+  "appraise",
+  "ogiri",
+  "nazo",
+  "survival",
+  "ranking",
+  "turing",
+  "ito",
+  "justone",
+  "synchro",
+  "bluff",
+  "insider",
+  "codenames",
+  "fortune",
+]);
+
+export function isGeminiBillingDisabledForGuild(
+  guildId?: string | null,
+): boolean {
+  const billing = getGeminiBillingConfig();
+  if (!billing.enabled) return true;
+  if (guildId && billing.disabledGuilds?.[guildId]) return true;
+  return false;
+}
+
+export function buildCommandPayloadForGuild(guildId?: string | null) {
+  const hideAi = isGeminiBillingDisabledForGuild(guildId);
+  if (!hideAi) {
+    return [
+      ...commandList.map((cmd) => cmd.data.toJSON()),
+      ...messageContextCommands.map((cmd) => cmd.data.toJSON()),
+    ];
+  }
+  return commandList
+    .filter((cmd) => !GEMINI_BILLING_COMMAND_NAMES.has(cmd.data.name))
+    .map((cmd) => cmd.data.toJSON());
 }
 
 export async function registerSlashCommandsForGuild(
   applicationId: string,
   guildId: string,
-): Promise<void> {
+): Promise<{ commandCount: number; aiHidden: boolean }> {
   const rest = new REST({ version: "10" }).setToken(config.discordToken);
-  const body = buildCommandPayload();
+  const aiHidden = isGeminiBillingDisabledForGuild(guildId);
+  const body = buildCommandPayloadForGuild(guildId);
   await rest.put(Routes.applicationGuildCommands(applicationId, guildId), {
     body,
   });
   console.log(
-    `スラッシュコマンド＆右クリックメニューを新規参加ギルド (${guildId}) に即時登録しました。`,
+    `スラッシュコマンドをギルド (${guildId}) に即時同期しました (${body.length}件${aiHidden ? "・AI課金系コマンド非表示" : ""})。`,
   );
+  return { commandCount: body.length, aiHidden };
 }
 
 export async function registerSlashCommands(
@@ -195,12 +254,12 @@ export async function registerSlashCommands(
   joinedGuildIds: string[] = [],
 ): Promise<void> {
   const rest = new REST({ version: "10" }).setToken(config.discordToken);
-  const body = buildCommandPayload();
 
   if (config.discordGuildIds.length > 0) {
     // 以前グローバル登録された古いコマンドが残っていると重複するためクリア
     await rest.put(Routes.applicationCommands(applicationId), { body: [] });
     for (const guildId of config.discordGuildIds) {
+      const body = buildCommandPayloadForGuild(guildId);
       await rest.put(Routes.applicationGuildCommands(applicationId, guildId), {
         body,
       });
@@ -214,6 +273,7 @@ export async function registerSlashCommands(
     const succeeded: string[] = [];
     for (const guildId of joinedGuildIds) {
       try {
+        const body = buildCommandPayloadForGuild(guildId);
         await rest.put(Routes.applicationGuildCommands(applicationId, guildId), {
           body,
         });
@@ -226,6 +286,7 @@ export async function registerSlashCommands(
       `スラッシュコマンド＆右クリックメニューを参加中の全 ${succeeded.length} サーバーに即時登録しました (${succeeded.join(", ")})。`,
     );
   } else {
+    const body = buildCommandPayloadForGuild(null);
     await rest.put(Routes.applicationCommands(applicationId), { body });
     console.log(
       "スラッシュコマンド＆右クリックメニューをグローバル登録しました（参加サーバーなし）。",

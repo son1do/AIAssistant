@@ -302,6 +302,7 @@ export async function startDashboardServer(
     onDeleteTempVc: options.onDeleteTempVc,
     onCleanupEmptyTempVcs: options.onCleanupEmptyTempVcs,
     onPublishRecap: options.onPublishRecap,
+    onSyncGuildCommands: options.onSyncGuildCommands,
   });
 
   await new Promise<void>((resolve, reject) => {

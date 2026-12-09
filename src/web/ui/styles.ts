@@ -210,4 +210,19 @@ export const DASHBOARD_STYLES = `<style>
   .skeleton-line.sm { height: 11px; width: 38%; }
   .skeleton-line:last-child { margin-bottom: 0; }
   @keyframes sk-shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+  .hero-banner { position: relative; overflow: hidden; display: flex; align-items: center; justify-content: space-between; gap: 18px; flex-wrap: wrap; padding: 18px 20px; margin-bottom: 14px; border-radius: 14px; border: 1px solid rgba(96, 165, 250, .32); background: linear-gradient(135deg, rgba(96, 165, 250, .14) 0%, rgba(167, 139, 250, .09) 50%, var(--card) 100%); box-shadow: var(--shadow-md); }
+  .hero-left { display: flex; flex-direction: column; gap: 6px; min-width: 240px; flex: 1; }
+  .hero-title-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .hero-title { font-size: 1.12rem; font-weight: 800; letter-spacing: -0.02em; }
+  .pulse-dot { position: relative; display: inline-block; width: 10px; height: 10px; border-radius: 999px; background: var(--ok); flex-shrink: 0; }
+  .pulse-dot::after { content: ""; position: absolute; inset: -4px; border-radius: 999px; border: 2px solid var(--ok); animation: pulse-ring 2s ease-out infinite; }
+  @keyframes pulse-ring { 0% { transform: scale(.7); opacity: .9; } 100% { transform: scale(1.9); opacity: 0; } }
+  .hero-meta { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .hero-ring-wrap { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-radius: 12px; background: var(--card); border: 1px solid var(--border); }
+  .hero-ring-svg { width: 64px; height: 64px; flex-shrink: 0; }
+  .tab-enter { animation: tab-fade-in .18s ease-out; }
+  @keyframes tab-fade-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+  .shortcut-list { display: flex; flex-direction: column; gap: 8px; }
+  .shortcut-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 10px; border-radius: 8px; background: var(--card2); border: 1px solid var(--border); font-size: 0.84rem; }
+  kbd { display: inline-block; padding: 2px 7px; border-radius: 5px; border: 1px solid var(--border); background: var(--card); color: var(--text); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.76rem; font-weight: 700; box-shadow: inset 0 -1px 0 var(--border); }
 </style>`;

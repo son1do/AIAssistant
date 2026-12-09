@@ -941,12 +941,26 @@ function buildRolePicker(id, selectedId = "") {
   return '<select id="' + id + '" style="min-width:190px">' + opts + '</select>';
 }
 
+function openShortcutsModal() {
+  document.getElementById("shortcuts-backdrop")?.classList.add("open");
+}
+
+function closeShortcutsModal() {
+  document.getElementById("shortcuts-backdrop")?.classList.remove("open");
+}
+
 function showTab(tab) {
   activeTab = tab;
   closeDrawer();
   document.querySelectorAll("nav button").forEach((b) => b.classList.remove("active"));
   document.getElementById("tab-" + tab)?.classList.add("active");
   render();
+  const appEl = document.getElementById("app");
+  if (appEl && appEl.classList) {
+    appEl.classList.remove("tab-enter");
+    void appEl.offsetWidth;
+    appEl.classList.add("tab-enter");
+  }
 }
 
 async function refreshLogs() {

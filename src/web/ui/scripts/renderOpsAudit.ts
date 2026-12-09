@@ -439,11 +439,43 @@ document.addEventListener("keydown", (ev) => {
     return;
   }
   if (ev.key === "Escape") {
+    const scBd = document.getElementById("shortcuts-backdrop");
+    if (scBd?.classList.contains("open")) {
+      ev.preventDefault();
+      closeShortcutsModal();
+      return;
+    }
     const udBd = document.getElementById("user-detail-backdrop");
     if (udBd?.classList.contains("open")) {
       ev.preventDefault();
       closeUserDetailModal();
       return;
+    }
+  }
+  const tagName = (ev.target && ev.target.tagName ? String(ev.target.tagName) : "").toUpperCase();
+  const typing = tagName === "INPUT" || tagName === "TEXTAREA" || tagName === "SELECT" || Boolean(ev.target?.isContentEditable);
+  if (!cpOpen && !typing && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+    if (ev.key === "?") {
+      ev.preventDefault();
+      const scBd = document.getElementById("shortcuts-backdrop");
+      if (scBd?.classList.contains("open")) closeShortcutsModal();
+      else openShortcutsModal();
+      return;
+    }
+    if (ev.key === "r" || ev.key === "R") {
+      ev.preventDefault();
+      refreshAll();
+      showToast("データを更新しました", "ok");
+      return;
+    }
+    const quickTabs = ["overview", "usage", "logs", "audit", "pets", "community", "games", "monitors", "guildadmin"];
+    if (/^[1-9]$/.test(String(ev.key || ""))) {
+      const targetTab = quickTabs[Number(ev.key) - 1];
+      if (targetTab) {
+        ev.preventDefault();
+        showTab(targetTab);
+        return;
+      }
     }
   }
   if (!cpOpen) return;

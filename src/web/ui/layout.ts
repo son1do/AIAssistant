@@ -78,4 +78,20 @@ export const DASHBOARD_LAYOUT = `</head>
   </div>
 </div>
 <div id="chart-tooltip" class="chart-tooltip" role="tooltip"></div>
-<div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="false"></div>`;
+<div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="false"></div>
+<div id="shortcuts-backdrop" class="pin-editor" onclick="if(event.target===this)closeShortcutsModal()">
+  <div class="pin-editor-box" style="width:min(480px,94vw)" role="dialog" aria-modal="true" aria-label="キーボードショートカット一覧">
+    <div class="row" style="justify-content:space-between;margin-bottom:10px">
+      <strong>⌨️ キーボードショートカット</strong>
+      <button type="button" onclick="closeShortcutsModal()">閉じる (Esc)</button>
+    </div>
+    <div class="shortcut-list">
+      <div class="shortcut-row"><span>🔍 クイックジャンプ検索</span><span><kbd>Ctrl</kbd> + <kbd>K</kbd></span></div>
+      <div class="shortcut-row"><span>🔄 今すぐデータを再読込</span><span><kbd>R</kbd></span></div>
+      <div class="shortcut-row"><span>⌨️ このショートカット一覧を表示</span><span><kbd>?</kbd></span></div>
+      <div class="shortcut-row"><span>📑 主要タブへ直接移動 (1〜9)</span><span><kbd>1</kbd> 〜 <kbd>9</kbd></span></div>
+      <div class="shortcut-row"><span>✕ 開いているモーダルを閉じる</span><span><kbd>Esc</kbd></span></div>
+    </div>
+    <div class="muted" style="margin-top:10px;font-size:0.75rem">※ 1:概要 / 2:API使用量 / 3:ログ / 4:監査 / 5:ペット / 6:ランキング / 7:ゲーム / 8:監視 / 9:サーバー管理</div>
+  </div>
+</div>`;

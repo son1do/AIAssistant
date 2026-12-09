@@ -190,7 +190,70 @@ function renderOverview() {
         '<td>' + esc(a.guildName) + (a.channelName ? ' / #' + esc(a.channelName) : '') + (a.userName ? '<div class="muted">' + esc(a.userName) + '</div>' : '') + '</td>' +
         '<td><code>' + esc(a.summary) + '</code></td>' +
       '</tr>').join("");
+function formatUptimeHuman(sec) {
+  const s = Math.max(0, Math.floor(sec || 0));
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (d > 0) return d + "日 " + h + "時間 " + m + "分";
+  if (h > 0) return h + "時間 " + m + "分";
+  return m + "分";
+}
+
+function renderOverviewHero(o) {
+  const u = state.usage || {};
+  const alerts = typeof collectDashboardAlerts === "function" ? collectDashboardAlerts() : [];
+  const criticalCount = alerts.filter((a) => a.level === "critical").length;
+  const alertCount = alerts.length;
+  const hasBudget = Boolean(u.budgetJpy && u.budgetJpy > 0);
+  const rawPct = hasBudget ? Number(u.budgetPercent || 0) : 0;
+  const clampedPct = Math.max(0, Math.min(100, rawPct));
+  const ringR = 25;
+  const ringCirc = 2 * Math.PI * ringR;
+  const ringDash = hasBudget ? (clampedPct / 100) * ringCirc : ringCirc * 0.25;
+  const ringColor = rawPct >= 100 ? "var(--err)" : rawPct >= 80 ? "var(--warn)" : "var(--ok)";
+  const botName = o.client?.botTag || "Discord Gemini Bot";
+  const ringTip = hasBudget
+    ? "今月予算進捗: ¥" + (u.costJpy || 0).toLocaleString() + " / ¥" + u.budgetJpy.toLocaleString() + " (" + rawPct + "%)"
+    : "今月概算コスト: ¥" + (u.costJpy || 0).toLocaleString() + "（月間予算未設定）";
+
   return (
+    '<div class="hero-banner">' +
+      '<div class="hero-left">' +
+        '<div class="hero-title-row">' +
+          '<span class="pulse-dot" title="オンライン稼働中"></span>' +
+          '<span class="hero-title">' + esc(botName) + '</span>' +
+          '<span class="badge ok">ONLINE</span>' +
+          '<span class="muted">連続稼働: <strong>' + esc(formatUptimeHuman(o.uptimeSec)) + '</strong></span>' +
+        '</div>' +
+        '<div class="hero-meta">' +
+          '<span class="badge">🏠 ' + (o.client?.guilds ?? 0) + ' サーバー</span>' +
+          '<span class="badge">📡 Ping ' + (o.client?.pingMs ?? 0) + ' ms</span>' +
+          '<span class="badge">⏱️ ジョブ ' + (o.schedulers?.length ?? 0) + ' 件</span>' +
+          '<button type="button" style="padding:3px 9px;font-size:0.76rem" onclick="toggleAlertCenter()">' +
+            (criticalCount > 0 ? '🔴 要対応 ' + alertCount + ' 件' : alertCount > 0 ? '🟡 アラート ' + alertCount + ' 件' : '✅ 異常なし') +
+          '</button>' +
+          '<button type="button" style="padding:3px 9px;font-size:0.76rem" onclick="openShortcutsModal()" title="キーボードショートカット (?)">⌨️ ?</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="hero-ring-wrap" data-tip="' + esc(ringTip) + '">' +
+        '<svg class="hero-ring-svg" viewBox="0 0 64 64">' +
+          '<circle cx="32" cy="32" r="' + ringR + '" fill="none" stroke="var(--border)" stroke-width="6" opacity="0.45" />' +
+          '<circle cx="32" cy="32" r="' + ringR + '" fill="none" stroke="' + ringColor + '" stroke-width="6" stroke-linecap="round" stroke-dasharray="' + ringDash.toFixed(1) + ' ' + ringCirc.toFixed(1) + '" transform="rotate(-90 32 32)" />' +
+          '<text x="32" y="36" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="800">' + (hasBudget ? Math.round(rawPct) + "%" : "¥" + (u.costJpy || 0).toLocaleString()) + '</text>' +
+        '</svg>' +
+        '<div>' +
+          '<div class="muted" style="font-size:0.74rem">今月 API コスト</div>' +
+          '<div style="font-size:1.05rem;font-weight:800;font-variant-numeric:tabular-nums">¥' + (u.costJpy || 0).toLocaleString() + '</div>' +
+          '<div class="muted" style="font-size:0.72rem">' + (hasBudget ? '予算 ¥' + u.budgetJpy.toLocaleString() : '予算未設定') + '</div>' +
+        '</div>' +
+      '</div>' +
+    '</div>'
+  );
+}
+
+  return (
+    renderOverviewHero(o) +
     renderGeminiBillingCard("ov") +
     '<div class="grid">' +
       '<div class="card"><div class="muted">稼働時間</div><div class="kpi">' + Math.floor(o.uptimeSec / 60) + ' 分</div></div>' +

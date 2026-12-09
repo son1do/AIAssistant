@@ -66,4 +66,13 @@ export const DASHBOARD_LAYOUT = `</head>
     </div>
     <div id="alert-center-list"></div>
   </div>
+</div>
+<div id="user-detail-backdrop" class="pin-editor" onclick="if(event.target===this)closeUserDetailModal()">
+  <div class="ud-modal" role="dialog" aria-modal="true" aria-label="ユーザー詳細プロフィール">
+    <div class="row" style="justify-content:space-between;margin-bottom:8px">
+      <strong id="user-detail-title">👤 ユーザー詳細</strong>
+      <button type="button" onclick="closeUserDetailModal()">閉じる (Esc)</button>
+    </div>
+    <div id="user-detail-body"><div class="muted">読み込み中...</div></div>
+  </div>
 </div>`;

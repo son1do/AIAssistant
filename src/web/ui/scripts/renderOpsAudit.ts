@@ -398,6 +398,14 @@ document.addEventListener("keydown", (ev) => {
     else openCommandPalette();
     return;
   }
+  if (ev.key === "Escape") {
+    const udBd = document.getElementById("user-detail-backdrop");
+    if (udBd?.classList.contains("open")) {
+      ev.preventDefault();
+      closeUserDetailModal();
+      return;
+    }
+  }
   if (!cpOpen) return;
   if (ev.key === "Escape") {
     ev.preventDefault();

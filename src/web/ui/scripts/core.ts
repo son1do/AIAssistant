@@ -296,6 +296,144 @@ function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 }
 
+function renderUserLink(userId, label) {
+  const uid = String(userId || "").trim();
+  const text = label ? String(label) : uid;
+  if (!uid) return esc(text);
+  return '<button type="button" class="user-link" title="ユーザー詳細プロフィールを表示" onclick="openUserDetailModal(\\'' + esc(uid) + '\\', \\'' + esc(text) + '\\')">' + esc(text) + '</button>';
+}
+
+function closeUserDetailModal() {
+  document.getElementById("user-detail-backdrop")?.classList.remove("open");
+}
+
+function renderUserDetailHtml(d) {
+  const s = d.summary || {};
+  const u = d.usage || {};
+  const g = d.games || {};
+  const guildBadges = (d.guilds || []).length > 0
+    ? d.guilds.map((x) => '<span class="badge">' + esc(x.guildName) + '</span>').join(" ")
+    : '<span class="muted">所属サーバー記録なし</span>';
+
+  const guildRows = (d.guildStats || []).length === 0
+    ? '<tr><td colspan="6" class="muted">サーバー別の経済・ランクデータはありません</td></tr>'
+    : d.guildStats.map((r) => '<tr>' +
+        '<td><strong>' + esc(r.guildName) + '</strong>' + (r.equippedTitle ? '<div class="muted" style="font-size:0.74rem">🏷️ ' + esc(r.equippedTitle) + '</div>' : '') + '</td>' +
+        '<td>Lv.' + r.level + ' <span class="muted">(' + esc(r.title) + ')</span></td>' +
+        '<td>' + r.xp.toLocaleString() + ' XP<div class="muted" style="font-size:0.74rem">' + r.messages.toLocaleString() + ' msg</div></td>' +
+        '<td>' + r.balance.toLocaleString() + ' C<div class="muted" style="font-size:0.74rem">累計 ' + r.totalEarned.toLocaleString() + ' C</div></td>' +
+        '<td>' + r.gachaUnique + '/' + r.gachaTotal + ' (' + r.gachaPercent + '%)</td>' +
+        '<td>🔥 ' + r.streak + '日</td>' +
+      '</tr>').join("");
+
+  const petRows = (d.pets || []).length === 0
+    ? '<div class="muted">所属サーバーのペットはいません</div>'
+    : '<div class="row">' + d.pets.map((p) =>
+        '<div class="ud-kpi" style="min-width:210px;flex:1">' +
+          '<div><strong>' + (p.shiny ? '✨ ' : '') + esc(p.name) + '</strong> <span class="muted">(' + esc(p.guildName) + ')</span></div>' +
+          '<div class="muted" style="font-size:0.78rem">' + esc(p.speciesLabel) + ' / ' + esc(p.stageTitle) + ' / Lv.' + p.level + '</div>' +
+          '<div style="font-size:0.78rem;margin-top:4px">🍙 ' + p.hunger + '% / 😊 ' + p.happiness + '% / 🧼 ' + p.cleanliness + '%' + (p.isSick ? ' <span class="badge err">病気</span>' : '') + '</div>' +
+        '</div>'
+      ).join("") + '</div>';
+
+  const alertBadges = (u.tokenAlerts || []).length > 0
+    ? '<div style="margin-top:6px">' + u.tokenAlerts.map((a) => {
+        const cls = a.status === "exceeded" ? "err" : a.status === "warning" ? "warn" : "ok";
+        return '<span class="badge ' + cls + '">' + (a.period === "daily" ? "日次" : "月次") + '上限: ' + a.usedTokens.toLocaleString() + ' / ' + a.limitTokens.toLocaleString() + ' tok (' + a.usagePercent + '%)</span>';
+      }).join(" ") + '</div>'
+    : "";
+
+  const bdayHtml = (d.birthdays || []).length === 0
+    ? '<span class="muted">未登録</span>'
+    : d.birthdays.map((b) => '<span class="badge">' + esc(b.guildName) + ': ' + b.month + '/' + b.day + (b.repeat === "once" ? " (1回)" : " (毎年)") + (b.note ? " — " + esc(b.note) : "") + '</span>').join(" ");
+
+  const suggestHtml = (d.suggestions || []).length === 0
+    ? '<div class="muted">投稿なし</div>'
+    : '<table><thead><tr><th>サーバー</th><th>状態</th><th>内容</th><th>評価</th></tr></thead><tbody>' +
+      d.suggestions.slice(0, 5).map((x) => '<tr><td>' + esc(x.guildName) + '</td><td><span class="badge">' + esc(x.status) + '</span></td><td>' + esc(x.content.slice(0, 80)) + '</td><td>👍' + x.upvotes + ' / 👎' + x.downvotes + '</td></tr>').join("") +
+      '</tbody></table>';
+
+  const quoteHtml = (d.quotes || []).length === 0
+    ? '<div class="muted">名言クリップなし</div>'
+    : '<table><thead><tr><th>サーバー</th><th>内容</th><th>⭐</th></tr></thead><tbody>' +
+      d.quotes.slice(0, 5).map((q) => '<tr><td>' + esc(q.guildName) + '</td><td>' + esc(q.content.slice(0, 90)) + '</td><td>⭐' + q.starCount + '</td></tr>').join("") +
+      '</tbody></table>';
+
+  const reminderHtml = (d.reminders || []).length === 0
+    ? '<div class="muted">予約中リマインダーなし</div>'
+    : '<table><thead><tr><th>通知予定</th><th>内容</th></tr></thead><tbody>' +
+      d.reminders.map((r) => '<tr><td>' + new Date(r.remindAt).toLocaleString("ja-JP") + '</td><td>' + esc(r.message) + '</td></tr>').join("") +
+      '</tbody></table>';
+
+  const adjHtml = (d.adjustments || []).length === 0
+    ? '<div class="muted">手動調整履歴なし</div>'
+    : '<table><thead><tr><th>時刻</th><th>サーバー</th><th>変動</th><th>メモ</th></tr></thead><tbody>' +
+      d.adjustments.slice(0, 8).map((a) => '<tr><td class="muted">' + new Date(a.ts).toLocaleString("ja-JP") + '</td><td>' + esc(a.guildName) + '</td><td>Coin ' + (a.coinDelta >= 0 ? '+' : '') + a.coinDelta + ' / XP ' + (a.xpDelta >= 0 ? '+' : '') + a.xpDelta + '</td><td>' + esc(a.memo || "-") + '</td></tr>').join("") +
+      '</tbody></table>';
+
+  const actHtml = (d.recentActivities || []).length === 0
+    ? '<div class="muted">直近のアクティビティ記録なし</div>'
+    : '<table><thead><tr><th>時刻</th><th>種別</th><th>場所</th><th>概要</th></tr></thead><tbody>' +
+      d.recentActivities.slice(0, 8).map((a) => '<tr><td class="muted">' + new Date(a.ts).toLocaleString("ja-JP") + '</td><td><span class="badge ok">' + esc(a.kind) + '</span></td><td>' + esc(a.guildName) + (a.channelName ? ' / #' + esc(a.channelName) : '') + '</td><td>' + esc(a.summary) + '</td></tr>').join("") +
+      '</tbody></table>';
+
+  return (
+    '<div class="row" style="justify-content:space-between;margin-bottom:6px">' +
+      '<div><strong>' + esc(d.name) + '</strong> <span class="muted">(<code>' + esc(d.userId) + '</code>)</span></div>' +
+      '<div class="row">' + guildBadges + '</div>' +
+    '</div>' +
+    (!d.found ? '<div class="badge warn" style="margin-bottom:8px">このユーザーIDに紐づく永続データは見つかりませんでした</div>' : '') +
+    '<div class="ud-kpi-grid">' +
+      '<div class="ud-kpi"><div class="muted">最高ランク</div><div class="ud-kpi-val">Lv.' + (s.maxLevel || 0) + '</div><div class="muted" style="font-size:0.74rem">' + esc(s.maxLevelTitle || "-") + '</div></div>' +
+      '<div class="ud-kpi"><div class="muted">総所持コイン</div><div class="ud-kpi-val">' + (s.totalCoins || 0).toLocaleString() + ' C</div><div class="muted" style="font-size:0.74rem">累計 ' + (s.totalEarnedCoins || 0).toLocaleString() + ' C</div></div>' +
+      '<div class="ud-kpi"><div class="muted">ガチャ図鑑</div><div class="ud-kpi-val">' + (s.gachaUnique || 0) + '/' + (s.gachaTotal || 0) + ' (' + (s.gachaPercent || 0) + '%)</div><div class="muted" style="font-size:0.74rem">UR ' + (s.gachaUrCount || 0) + '/' + (s.gachaUrTotal || 0) + ' / 称号 ' + (s.titleCount || 0) + '</div></div>' +
+      '<div class="ud-kpi"><div class="muted">今月 AI 利用</div><div class="ud-kpi-val">' + (u.monthRequests || 0) + ' 回</div><div class="muted" style="font-size:0.74rem">' + (u.monthTotalTokens || 0).toLocaleString() + ' tok (約¥' + (u.monthEstJpy || 0).toLocaleString() + ')</div></div>' +
+    '</div>' +
+    '<div class="ud-section"><h3>🏆 サーバー別 ランク・コイン・ガチャ</h3>' +
+      '<table><thead><tr><th>サーバー</th><th>ランク</th><th>XP / 発言</th><th>コイン</th><th>ガチャ図鑑</th><th>連続</th></tr></thead><tbody>' + guildRows + '</tbody></table>' +
+    '</div>' +
+    '<div class="ud-section"><h3>📊 API 使用量サマリー</h3>' +
+      '<div class="row">' +
+        '<span class="badge">今月 (' + esc(u.currentMonth || "-") + '): ' + (u.monthRequests || 0) + '回 / ' + (u.monthTotalTokens || 0).toLocaleString() + ' tok / $' + (u.monthEstUsd || 0) + ' (約¥' + (u.monthEstJpy || 0).toLocaleString() + ')</span>' +
+        '<span class="badge">累計: ' + (u.allTimeRequests || 0) + '回 / ' + (u.allTimeTotalTokens || 0).toLocaleString() + ' tok / $' + (u.allTimeEstUsd || 0) + ' (約¥' + (u.allTimeEstJpy || 0).toLocaleString() + ')</span>' +
+      '</div>' +
+      alertBadges +
+    '</div>' +
+    '<div class="ud-section"><h3>🎮 ゲーム戦績・🎂 誕生日</h3>' +
+      '<div class="row" style="margin-bottom:6px">' +
+        '<span class="badge">大喜利: ' + (g.ogiriPlays || 0) + '回 / ' + (g.ogiriWins || 0) + '勝 (最高 ' + (g.ogiriBestScore || 0) + '点)</span>' +
+        '<span class="badge">ランキング: ' + (g.rankingPlays || 0) + '回 / ' + (g.rankingWins || 0) + '勝 (累計 ' + (g.rankingBestPoints || 0) + 'pt)</span>' +
+        '<span class="badge">シンクロ: ' + (g.synchroPlays || 0) + '回 / 一致 ' + (g.synchroMatches || 0) + '回</span>' +
+      '</div>' +
+      '<div><strong>🎂 誕生日:</strong> ' + bdayHtml + '</div>' +
+    '</div>' +
+    '<div class="ud-section"><h3>🐾 所属サーバーのペット</h3>' + petRows + '</div>' +
+    '<div class="ud-section"><h3>💡 意見箱（' + (d.suggestions || []).length + '件）</h3>' + suggestHtml + '</div>' +
+    '<div class="ud-section"><h3>💬 名言クリップ（' + (d.quotes || []).length + '件）</h3>' + quoteHtml + '</div>' +
+    '<div class="ud-section"><h3>⏰ 予約中リマインダー（' + (d.reminders || []).length + '件）</h3>' + reminderHtml + '</div>' +
+    '<div class="ud-section"><h3>🛠️ 手動調整履歴・📜 直近アクティビティ</h3>' + adjHtml + '<div style="margin-top:8px">' + actHtml + '</div></div>'
+  );
+}
+
+async function openUserDetailModal(userId, fallbackName) {
+  const uid = String(userId || "").trim();
+  if (!uid) return;
+  const bd = document.getElementById("user-detail-backdrop");
+  const titleEl = document.getElementById("user-detail-title");
+  const bodyEl = document.getElementById("user-detail-body");
+  if (!bd || !titleEl || !bodyEl) return;
+  titleEl.textContent = "👤 ユーザー詳細: " + (fallbackName || uid);
+  bodyEl.innerHTML = '<div class="muted">読み込み中...</div>';
+  bd.classList.add("open");
+  try {
+    const data = await api("/api/users/" + encodeURIComponent(uid) + "/detail");
+    titleEl.textContent = "👤 ユーザー詳細: " + (data.name || fallbackName || uid);
+    bodyEl.innerHTML = renderUserDetailHtml(data);
+  } catch (e) {
+    bodyEl.innerHTML = '<div class="badge err">取得に失敗しました: ' + esc(e.message || String(e)) + '</div>';
+  }
+}
+
 function getChannelLabel(channelId) {
   const list = state.overview?.textChannels || [];
   const found = list.find((c) => c.id === channelId);

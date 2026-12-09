@@ -27,9 +27,12 @@ import { DASHBOARD_HTML } from "./dashboardHtml.js";
 
 export {
   buildRankCurveSummary,
+  buildUserDetailResponse,
   type RankCurvePoint,
   type RankCurveSummary,
   type RankRewardMilestone,
+  type UserDetailGuildStat,
+  type UserDetailResponse,
 } from "./dashboard/community.js";
 export {
   buildBirthdayCalendar,

@@ -226,7 +226,7 @@ function renderUsage() {
   }).join("");
   const userRows = (u.topUsers || []).length === 0
     ? '<tr><td colspan="3" class="muted">データなし</td></tr>'
-    : u.topUsers.map((x, i) => '<tr><td>#' + (i + 1) + ' ' + esc(x.name) + '</td><td>' + x.requests + '回</td><td>' + x.totalTokens.toLocaleString() + '</td></tr>').join("");
+    : u.topUsers.map((x, i) => '<tr><td>#' + (i + 1) + ' ' + renderUserLink(x.userId, x.name) + '</td><td>' + x.requests + '回</td><td>' + x.totalTokens.toLocaleString() + '</td></tr>').join("");
   const filteredByGuild = (u.byGuild || []).filter((x) => !globalGuildFilter || x.guildId === globalGuildFilter || x.name === getGlobalGuildName());
   const guildRows = filteredByGuild.length === 0
     ? '<tr><td colspan="3" class="muted">データなし</td></tr>'

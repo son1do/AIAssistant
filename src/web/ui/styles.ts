@@ -112,4 +112,12 @@ export const DASHBOARD_STYLES = `<style>
   .cp-item:hover, .cp-item.active { background: var(--hover-bg); border-color: var(--accent); }
   .cp-cat { font-size: 0.74rem; color: var(--muted); white-space: nowrap; }
   .cp-foot { padding: 8px 14px; border-top: 1px solid var(--border); font-size: 0.76rem; color: var(--muted); display: flex; justify-content: space-between; }
+  .user-link { background: transparent; border: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; font-weight: 600; text-decoration: underline dotted rgba(88, 166, 255, .55); text-underline-offset: 2px; }
+  .user-link:hover { color: var(--text); text-decoration: underline solid var(--accent); background: transparent; }
+  .ud-modal { width: min(760px, 95vw); max-height: 86vh; overflow-y: auto; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; box-shadow: 0 20px 50px rgba(0, 0, 0, .5); }
+  .ud-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin: 10px 0 14px; }
+  .ud-kpi { background: var(--card2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+  .ud-kpi-val { font-size: 1.1rem; font-weight: 700; margin-top: 2px; }
+  .ud-section { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border); }
+  .ud-section h3 { margin: 0 0 8px; font-size: 0.92rem; }
 </style>`;

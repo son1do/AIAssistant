@@ -33,7 +33,7 @@ function renderGames() {
     ? '<tr><td colspan="6" class="muted">ガチャ記録はまだありません</td></tr>'
     : g.gachaCollections.map((c, i) => '<tr>' +
         '<td>#' + (i + 1) + '</td>' +
-        '<td><strong>' + esc(c.userName) + '</strong><div class="muted">' + esc(c.guildName) + '</div></td>' +
+        '<td><strong>' + renderUserLink(c.userId, c.userName) + '</strong><div class="muted">' + esc(c.guildName) + '</div></td>' +
         '<td style="min-width:150px"><div>' + c.uniqueCount + ' / ' + c.totalItems + ' <strong>(' + c.completionPercent + '%)</strong></div><div class="bar-bg"><div class="bar-fill ' + (c.completionPercent >= 80 ? 'ok' : '') + '" style="width:' + Math.min(100, c.completionPercent) + '%"></div></div></td>' +
         '<td>UR ' + c.urCount + '種</td>' +
         '<td>' + esc(c.equippedTitle || "-") + '</td>' +
@@ -67,7 +67,7 @@ function renderGames() {
     : eco.rarityBreakdown.map((r) => '<span class="badge ' + (r.rarity === 'UR' ? 'open' : r.rarity === 'SSR' ? 'warn' : 'ok') + '">' + esc(r.rarity) + ': ' + r.count.toLocaleString() + ' (' + r.sharePercent + '%)</span>').join(" ");
   const fortRows = g.todayFortunes.length === 0
     ? '<tr><td colspan="4" class="muted">今日 (' + esc(g.todayKey) + ') のおみくじ結果はありません</td></tr>'
-    : g.todayFortunes.map((f) => '<tr><td><code>' + esc(f.userId) + '</code></td><td><span class="badge ok">' + esc(f.rank) + '</span></td><td>' + esc(f.summary) + '</td><td class="muted">' + esc(f.luckyItem) + ' / ' + esc(f.luckyColor) + '</td></tr>').join("");
+    : g.todayFortunes.map((f) => '<tr><td>' + renderUserLink(f.userId, f.userId) + '</td><td><span class="badge ok">' + esc(f.rank) + '</span></td><td>' + esc(f.summary) + '</td><td class="muted">' + esc(f.luckyItem) + ' / ' + esc(f.luckyColor) + '</td></tr>').join("");
   const allHof = g.ogiriHallOfFame || [];
   const hq = ogiriHofQuery.trim().toLowerCase();
   const filteredHof = !hq

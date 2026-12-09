@@ -54,6 +54,7 @@ import {
   buildCommandTrends,
   buildRankCurveSummary,
   buildSuggestionStats,
+  buildUserDetailResponse,
   computeStateBackupDiff,
   evaluateUsageTokenAlerts,
   startDashboardServer,
@@ -2926,6 +2927,66 @@ describe("local web dashboard", () => {
     }
   });
 
+  it("buildUserDetailResponse がランク・コイン・ペット・API利用・未登録ユーザーを横断集計できる", async () => {
+    const guildId = `g-ud-${Date.now()}`;
+    const userId = `u-ud-${Date.now()}`;
+    const pet = createInitialGuildPet(guildId, "モカ", "dog", Date.now());
+    setGuildPet(pet);
+    addGuildCoins(guildId, userId, "Kenji", 1200);
+    setGuildUserXp(guildId, {
+      userId,
+      userName: "Kenji",
+      xp: 600,
+      messages: 25,
+      updatedAt: Date.now(),
+    });
+
+    const detail = buildUserDetailResponse(userId, {
+      [guildId]: "横断テスト鯖",
+    });
+    assert.equal(detail.found, true);
+    assert.equal(detail.name, "Kenji");
+    assert.equal(detail.summary.totalCoins, 1200);
+    assert.equal(detail.summary.totalXp, 600);
+    assert.ok(detail.summary.maxLevel >= 1);
+    assert.equal(detail.guildStats.length, 1);
+    assert.equal(detail.guildStats[0]?.guildName, "横断テスト鯖");
+    assert.equal(detail.pets.length, 1);
+    assert.equal(detail.pets[0]?.name, "モカ");
+
+    const missing = buildUserDetailResponse("non-existent-user-xyz", {});
+    assert.equal(missing.found, false);
+    assert.equal(missing.summary.totalCoins, 0);
+
+    // HTTP エンドポイント疎通確認
+    const running = await startDashboardServer({
+      port: 0,
+      getClientStats: () => ({
+        guilds: 1,
+        pingMs: 10,
+        guildNames: { [guildId]: "横断テスト鯖" },
+      }),
+    });
+    try {
+      const res = await fetch(
+        `${running.url}/api/users/${encodeURIComponent(userId)}/detail`,
+      );
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as {
+        found: boolean;
+        name: string;
+        summary: { totalCoins: number };
+      };
+      assert.equal(body.found, true);
+      assert.equal(body.name, "Kenji");
+      assert.equal(body.summary.totalCoins, 1200);
+    } finally {
+      await running.close();
+      clearGuildCoins(guildId);
+      clearGuildUserXpForTest(guildId);
+    }
+  });
+
   it("DASHBOARD_HTML 内のインライン <script> に JavaScript 構文エラーがない", () => {
     const match = DASHBOARD_HTML.match(/<script>([\s\S]*?)<\/script>/);
     assert.ok(match?.[1], "<script> ブロックが存在すること");
@@ -2935,12 +2996,15 @@ describe("local web dashboard", () => {
     assert.doesNotMatch(DASHBOARD_HTML, /id="pinned-bar"/);
     assert.match(DASHBOARD_HTML, /id="alert-bell-btn"/);
     assert.match(DASHBOARD_HTML, /id="alert-center-backdrop"/);
+    assert.match(DASHBOARD_HTML, /id="user-detail-backdrop"/);
     assert.match(match[1], /function openCommandPalette\(\)/);
     assert.match(match[1], /function toggleDrawer\(\)/);
     assert.match(match[1], /async function onGlobalGuildFilterChange\(/);
     assert.match(match[1], /function renderGlobalGuildBanner\(\)/);
     assert.match(match[1], /function collectDashboardAlerts\(\)/);
     assert.match(match[1], /function toggleAlertCenter\(\)/);
+    assert.match(match[1], /function renderUserLink\(/);
+    assert.match(match[1], /async function openUserDetailModal\(/);
     assert.doesNotThrow(() => {
       new vm.Script(match[1], { filename: "dashboard-inline.js" });
     });

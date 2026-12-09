@@ -79,7 +79,7 @@ function renderMemberSearchSection() {
     : list.slice(0, 20).map((u) => {
         const bdText = u.birthdays.length > 0 ? u.birthdays.map((b) => b.month + '/' + b.day).join(', ') : '-';
         return '<tr' + (selectedMemberId === u.userId ? ' style="background:var(--hover-bg)"' : '') + '>' +
-          '<td><strong>' + esc(u.name) + '</strong><div class="muted" style="font-size:0.75rem"><code>' + esc(u.userId) + '</code></div></td>' +
+          '<td><strong>' + renderUserLink(u.userId, u.name) + '</strong><div class="muted" style="font-size:0.75rem"><code>' + esc(u.userId) + '</code></div></td>' +
           '<td>' + u.totalCoins.toLocaleString() + ' C</td>' +
           '<td>Lv.' + u.maxLevel + ' <span class="muted">(' + u.totalXp.toLocaleString() + ')</span></td>' +
           '<td>' + u.gachaUnique + '/' + u.gachaTotal + ' <span class="muted">(' + u.gachaPercent + '%)</span></td>' +
@@ -201,10 +201,10 @@ function renderCommunity() {
   const opts = c.guilds.map((g) => '<option value="' + esc(g.guildId) + '"' + (g.guildId === c.selectedGuildId ? ' selected' : '') + '>' + esc(g.guildName) + '</option>').join("");
   const coinRows = c.topCoins.length === 0
     ? '<tr><td colspan="3" class="muted">データなし</td></tr>'
-    : c.topCoins.map((u, i) => '<tr><td>#' + (i + 1) + ' ' + esc(u.userName) + '</td><td>' + u.balance.toLocaleString() + ' C</td><td class="muted">累計 ' + u.totalEarned.toLocaleString() + ' C</td></tr>').join("");
+    : c.topCoins.map((u, i) => '<tr><td>#' + (i + 1) + ' ' + renderUserLink(u.userId, u.userName) + '</td><td>' + u.balance.toLocaleString() + ' C</td><td class="muted">累計 ' + u.totalEarned.toLocaleString() + ' C</td></tr>').join("");
   const xpRows = c.topXp.length === 0
     ? '<tr><td colspan="3" class="muted">データなし</td></tr>'
-    : c.topXp.map((u, i) => '<tr><td>#' + (i + 1) + ' ' + esc(u.userName) + '</td><td>Lv.' + u.level + '</td><td class="muted">' + u.xp.toLocaleString() + ' XP</td></tr>').join("");
+    : c.topXp.map((u, i) => '<tr><td>#' + (i + 1) + ' ' + renderUserLink(u.userId, u.userName) + '</td><td>Lv.' + u.level + '</td><td class="muted">' + u.xp.toLocaleString() + ' XP</td></tr>').join("");
   const maxMsg = Math.max(1, ...c.activity14d.map((d) => d.count));
   const bars = c.activity14d.map((d) => {
     const hPct = Math.round((d.count / maxMsg) * 100);
@@ -224,7 +224,7 @@ function renderCommunity() {
         return '<tr>' +
           '<td class="muted" style="white-space:nowrap">' + esc(formatAxisTime(l.ts)) + '</td>' +
           '<td>' + esc(l.guildName) + '</td>' +
-          '<td>' + esc(l.userName) + ' <span class="muted">(' + esc(l.userId) + ')</span></td>' +
+          '<td>' + renderUserLink(l.userId, l.userName) + ' <span class="muted">(' + esc(l.userId) + ')</span></td>' +
           '<td><code>' + esc(changes.join(" / ")) + '</code></td>' +
           '<td>' + esc(l.memo) + '</td>' +
         '</tr>';

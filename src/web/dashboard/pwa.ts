@@ -2,6 +2,7 @@ import zlib from "node:zlib";
 
 export const DASHBOARD_MANIFEST_JSON = JSON.stringify(
   {
+    id: "/",
     name: "Discord Gemini Bot 管理ダッシュボード",
     short_name: "Bot管理",
     description: "Discord Gemini Bot のローカル／Tailscale 管理ダッシュボード",
@@ -13,22 +14,28 @@ export const DASHBOARD_MANIFEST_JSON = JSON.stringify(
     theme_color: "#0b1120",
     icons: [
       {
-        src: "/icon-192.png?v=2",
+        src: "/icon-192.png",
         sizes: "192x192",
         type: "image/png",
-        purpose: "any maskable",
+        purpose: "any",
       },
       {
-        src: "/icon-512.png?v=2",
+        src: "/icon-192.png",
+        sizes: "192x192",
+        type: "image/png",
+        purpose: "maskable",
+      },
+      {
+        src: "/icon-512.png",
         sizes: "512x512",
         type: "image/png",
-        purpose: "any maskable",
+        purpose: "any",
       },
       {
-        src: "/icon.svg?v=2",
-        sizes: "any",
-        type: "image/svg+xml",
-        purpose: "any",
+        src: "/icon-512.png",
+        sizes: "512x512",
+        type: "image/png",
+        purpose: "maskable",
       },
     ],
   },
@@ -56,19 +63,41 @@ export const DASHBOARD_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewB
   <rect x="328" y="328" width="48" height="112" rx="16" fill="#34d399"/>
 </svg>`;
 
-export const DASHBOARD_SERVICE_WORKER_JS = `const SW_VERSION = "dashboard-pwa-v2";
+export const DASHBOARD_SERVICE_WORKER_JS = `const SW_CACHE = "dashboard-pwa-v3";
+const PRECACHE_URLS = ["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png"];
+
 self.addEventListener("install", (event) => {
-  event.waitUntil(self.skipWaiting());
+  event.waitUntil(
+    caches.open(SW_CACHE)
+      .then((cache) => cache.addAll(PRECACHE_URLS).catch(() => {}))
+      .then(() => self.skipWaiting()),
+  );
 });
+
 self.addEventListener("activate", (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== SW_CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim()),
+  );
 });
+
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== "GET" || url.pathname.startsWith("/api/")) {
     return;
   }
-  event.respondWith(fetch(event.request));
+  event.respondWith(
+    fetch(event.request)
+      .then((res) => {
+        if (res.ok && url.origin === self.location.origin) {
+          const clone = res.clone();
+          caches.open(SW_CACHE).then((c) => c.put(event.request, clone)).catch(() => {});
+        }
+        return res;
+      })
+      .catch(() => caches.match(event.request).then((hit) => hit || caches.match("/"))),
+  );
 });
 `;
 

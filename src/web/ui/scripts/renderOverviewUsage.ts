@@ -1,10 +1,107 @@
-export const DASHBOARD_SCRIPT_RENDER_OVERVIEW_USAGE = `function formatAxisTime(ts) {
+export const DASHBOARD_SCRIPT_RENDER_OVERVIEW_USAGE = `let actViewMode = "timeline";
+let lastRenderedActivityTs = 0;
+
+function formatAxisTime(ts) {
   if (!ts) return "";
   const d = new Date(ts);
   const hh = String(d.getHours()).padStart(2, "0");
   const mm = String(d.getMinutes()).padStart(2, "0");
   const ss = String(d.getSeconds()).padStart(2, "0");
   return hh + ":" + mm + ":" + ss;
+}
+
+function formatRelativeTime(ts) {
+  if (!ts) return "";
+  const diffSec = Math.max(0, Math.floor((Date.now() - Number(ts)) / 1000));
+  if (diffSec < 10) return "たった今";
+  if (diffSec < 60) return diffSec + "秒前";
+  const m = Math.floor(diffSec / 60);
+  if (m < 60) return m + "分前";
+  const h = Math.floor(m / 60);
+  if (h < 24) return h + "時間前";
+  return Math.floor(h / 24) + "日前";
+}
+
+function buildMiniSparklineSvg(values, color) {
+  const nums = (values || []).map((v) => Number(v)).filter((v) => Number.isFinite(v));
+  if (nums.length < 2) return "";
+  const w = 140, h = 28;
+  const min = Math.min(...nums);
+  const max = Math.max(...nums);
+  const range = Math.max(0.0001, max - min);
+  const pts = nums.map((v, i) => {
+    const x = (i / (nums.length - 1)) * w;
+    const y = 3 + (h - 6) * (1 - (v - min) / range);
+    return x.toFixed(1) + "," + y.toFixed(1);
+  }).join(" ");
+  const area = "0," + h + " " + pts + " " + w + "," + h;
+  const gid = "ms-" + Math.abs(String(color + nums.length + max).split("").reduce((a, c) => ((a * 31) + c.charCodeAt(0)) | 0, 11));
+  return (
+    '<svg class="kpi-spark" viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none">' +
+      '<defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="0" y2="1">' +
+        '<stop offset="0%" stop-color="' + color + '" stop-opacity="0.32" />' +
+        '<stop offset="100%" stop-color="' + color + '" stop-opacity="0.01" />' +
+      '</linearGradient></defs>' +
+      '<polygon fill="url(#' + gid + ')" points="' + area + '" />' +
+      '<polyline fill="none" stroke="' + color + '" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" points="' + pts + '" />' +
+    '</svg>'
+  );
+}
+
+function buildDeltaBadge(current, previous, invertGood) {
+  const cur = Number(current);
+  const prev = Number(previous);
+  if (!Number.isFinite(cur) || !Number.isFinite(prev) || prev <= 0) return "";
+  const pct = Math.round(((cur - prev) / prev) * 100);
+  if (pct === 0) return '<span class="kpi-delta flat">±0%</span>';
+  const isUp = pct > 0;
+  const cls = invertGood ? (isUp ? "down" : "up") : (isUp ? "up" : "down");
+  return '<span class="kpi-delta ' + cls + '">' + (isUp ? "▲ +" : "▼ ") + pct + '%</span>';
+}
+
+function buildGithubStyleHeatmap(hmDays) {
+  const days = Array.isArray(hmDays) ? hmDays : [];
+  if (days.length === 0) return "";
+  const lead = days[0].weekday || 0;
+  const totalSlots = lead + days.length;
+  const weeks = Math.max(4, Math.ceil(totalSlots / 7));
+  const gridCells = Array.from({ length: 7 }, () => Array.from({ length: weeks }, () => null));
+  days.forEach((d, idx) => {
+    const slot = lead + idx;
+    const w = Math.floor(slot / 7);
+    const wd = slot % 7;
+    if (gridCells[wd] && w < weeks) gridCells[wd][w] = d;
+  });
+  const dayLabels = ["日", "月", "火", "水", "木", "金", "土"];
+  const cellsHtml = [];
+  for (let wd = 0; wd < 7; wd++) {
+    cellsHtml.push('<div class="gh-hm-daylbl">' + dayLabels[wd] + '</div>');
+    for (let w = 0; w < weeks; w++) {
+      const d = gridCells[wd][w];
+      if (!d) {
+        cellsHtml.push('<div class="gh-hm-tile empty"></div>');
+      } else {
+        const tip = d.date + " (" + dayLabels[wd] + ")\\nリクエスト: " + d.requests.toLocaleString() + "回 / " + d.totalTokens.toLocaleString() + " tok\\n概算コスト: ¥" + d.costJpy.toLocaleString();
+        cellsHtml.push('<div class="gh-hm-tile cal-lv' + d.intensity + '" data-tip="' + esc(tip) + '"></div>');
+      }
+    }
+  }
+  const activeDays = days.filter((d) => d.requests > 0);
+  const totalReq = activeDays.reduce((s, d) => s + d.requests, 0);
+  const avgReq = activeDays.length > 0 ? Math.round(totalReq / activeDays.length) : 0;
+  const peakDay = activeDays.reduce((best, d) => (!best || d.requests > best.requests ? d : best), null);
+  const maxCostDay = activeDays.reduce((best, d) => (!best || d.costJpy > best.costJpy ? d : best), null);
+  return (
+    '<div class="gh-hm-wrap">' +
+      '<div class="gh-hm-grid" style="grid-template-columns:18px repeat(' + weeks + ', 18px)">' + cellsHtml.join("") + '</div>' +
+      '<div class="gh-hm-stats">' +
+        '<div class="gh-hm-stat"><div class="muted">稼働日数</div><div class="gh-hm-stat-val">' + activeDays.length + ' / ' + days.length + ' 日</div></div>' +
+        '<div class="gh-hm-stat"><div class="muted">稼働日平均</div><div class="gh-hm-stat-val">' + avgReq.toLocaleString() + ' 回/日</div></div>' +
+        '<div class="gh-hm-stat"><div class="muted">ピーク日</div><div class="gh-hm-stat-val">' + (peakDay ? esc(peakDay.date.slice(5)) + ' (' + peakDay.requests + '回)' : '-') + '</div></div>' +
+        '<div class="gh-hm-stat"><div class="muted">最高日次コスト</div><div class="gh-hm-stat-val">' + (maxCostDay ? '¥' + maxCostDay.costJpy.toLocaleString() : '¥0') + '</div></div>' +
+      '</div>' +
+    '</div>'
+  );
 }
 
 function buildSparklineSvg(points, color, unit) {
@@ -234,7 +331,23 @@ function renderOverview() {
   const rssSvg = buildSparklineSvg(mh.map((p) => ({ v: p.rssMb, ts: p.ts })), "var(--accent)", " MB");
   const heapSvg = buildSparklineSvg(mh.map((p) => ({ v: p.heapMb, ts: p.ts })), "var(--ok)", " MB");
   const pingSvg = buildSparklineSvg(mh.map((p) => ({ v: p.pingMs, ts: p.ts })), "var(--warn)", " ms");
-  const acts = o.recentActivities || [];
+  const rawActs = (o.recentActivities || []).map((a) => ({
+    ts: Number(a.ts || 0),
+    kind: a.kind || "system",
+    guildName: a.guildName || "",
+    channelName: a.channelName || "",
+    userName: a.userName || "",
+    summary: a.summary || "",
+  }));
+  const auditActs = (state.audit?.entries || []).slice(0, 12).map((a) => ({
+    ts: Number(a.ts || 0),
+    kind: "audit",
+    guildName: "ダッシュボード",
+    channelName: "",
+    userName: a.actor || "admin",
+    summary: (a.action || "操作") + (a.detail ? " — " + a.detail : ""),
+  }));
+  const acts = rawActs.concat(auditActs).sort((a, b) => b.ts - a.ts).slice(0, 50);
   const actKinds = [...new Set(acts.map((a) => a.kind).filter(Boolean))];
   const actGuilds = [...new Set(acts.map((a) => a.guildName).filter(Boolean))];
   const filteredActs = acts.filter((a) =>
@@ -247,6 +360,17 @@ function renderOverview() {
   const actGuildOpts = ['<option value="">全サーバー</option>']
     .concat(actGuilds.map((g) => '<option value="' + esc(g) + '"' + (actGuildFilter === g ? " selected" : "") + '>' + esc(g) + '</option>'))
     .join("");
+  const prevActCutoff = lastRenderedActivityTs;
+  const maxActTs = acts.length > 0 ? acts[0].ts : 0;
+  if (maxActTs > lastRenderedActivityTs) lastRenderedActivityTs = maxActTs;
+  const dotClassForKind = (k) => {
+    const s = String(k || "").toLowerCase();
+    if (s.includes("err") || s.includes("fail")) return "err";
+    if (s.includes("warn") || s.includes("alert") || s.includes("monitor")) return "warn";
+    if (s === "audit") return "audit";
+    if (s.includes("command") || s.includes("chat") || s.includes("ai")) return "ok";
+    return "";
+  };
   const actRows = filteredActs.length === 0
     ? '<tr><td colspan="4" class="muted">該当するアクティビティはありません</td></tr>'
     : filteredActs.slice(0, 30).map((a) => '<tr>' +
@@ -255,6 +379,25 @@ function renderOverview() {
         '<td>' + esc(a.guildName) + (a.channelName ? ' / #' + esc(a.channelName) : '') + (a.userName ? '<div class="muted">' + esc(a.userName) + '</div>' : '') + '</td>' +
         '<td><code>' + esc(a.summary) + '</code></td>' +
       '</tr>').join("");
+  const actTimelineHtml = filteredActs.length === 0
+    ? '<div class="muted">該当するアクティビティはありません</div>'
+    : '<div class="timeline-list">' + filteredActs.slice(0, 24).map((a) => {
+        const isNew = prevActCutoff > 0 && a.ts > prevActCutoff;
+        const dotCls = dotClassForKind(a.kind);
+        const badgeCls = dotCls === "err" ? "open" : dotCls === "warn" ? "warn" : "ok";
+        return '<div class="tl-item' + (isNew ? ' tl-new' : '') + '">' +
+          '<span class="tl-dot ' + dotCls + '"></span>' +
+          '<div class="tl-main">' +
+            '<div class="tl-meta">' +
+              '<span class="badge ' + badgeCls + '">' + esc(a.kind) + '</span>' +
+              '<strong>' + esc(a.guildName || "-") + (a.channelName ? ' / #' + esc(a.channelName) : '') + '</strong>' +
+              (a.userName ? '<span class="muted">by ' + esc(a.userName) + '</span>' : '') +
+            '</div>' +
+            '<div class="tl-summary"><code>' + esc(a.summary) + '</code></div>' +
+          '</div>' +
+          '<div class="tl-time" title="' + esc(formatAxisTime(a.ts)) + '">' + esc(formatRelativeTime(a.ts) || formatAxisTime(a.ts)) + '</div>' +
+        '</div>';
+      }).join("") + '</div>';
 function formatUptimeHuman(sec) {
   const s = Math.max(0, Math.floor(sec || 0));
   const d = Math.floor(s / 86400);
@@ -383,15 +526,21 @@ function renderHealthScoreCard(o) {
   );
 }
 
+  const rssSeries = mh.map((p) => p.rssMb);
+  const pingSeries = mh.map((p) => p.pingMs);
+  const rssDelta = rssSeries.length >= 2 ? buildDeltaBadge(rssSeries[rssSeries.length - 1], rssSeries[0], true) : "";
+  const pingDelta = pingSeries.length >= 2 ? buildDeltaBadge(pingSeries[pingSeries.length - 1], pingSeries[0], true) : "";
+  const schOkCnt = (o.schedulers || []).filter((s) => s.status !== "error").length;
+
   return (
     renderOverviewHero(o) +
     renderHealthScoreCard(o) +
     renderGeminiBillingCard("ov") +
     '<div class="grid">' +
-      '<div class="card"><div class="muted">稼働時間</div><div class="kpi">' + Math.floor(o.uptimeSec / 60) + ' 分</div></div>' +
-      '<div class="card"><div class="muted">メモリ (RSS / Heap)</div><div class="kpi">' + o.memoryMb.rss + ' / ' + o.memoryMb.heapUsed + ' MB</div></div>' +
-      '<div class="card"><div class="muted">参加サーバー / Ping</div><div class="kpi">' + o.client.guilds + ' / ' + o.client.pingMs + ' ms</div></div>' +
-      '<div class="card"><div class="muted">稼働スケジューラ</div><div class="kpi">' + o.schedulers.length + ' 件</div></div>' +
+      '<div class="card"><div class="kpi-head"><div class="muted">稼働時間</div><span class="badge ok">LIVE</span></div><div class="kpi" data-countup="' + Math.floor(o.uptimeSec / 60) + '" data-suffix=" 分">' + Math.floor(o.uptimeSec / 60).toLocaleString() + ' 分</div><div class="muted" style="margin-top:4px">' + esc(formatUptimeHuman(o.uptimeSec)) + '</div></div>' +
+      '<div class="card"><div class="kpi-head"><div class="muted">メモリ (RSS / Heap)</div>' + rssDelta + '</div><div class="kpi"><span data-countup="' + o.memoryMb.rss + '">' + o.memoryMb.rss + '</span> / ' + o.memoryMb.heapUsed + ' MB</div>' + buildMiniSparklineSvg(rssSeries, "var(--accent)") + '</div>' +
+      '<div class="card"><div class="kpi-head"><div class="muted">参加サーバー / Ping</div>' + pingDelta + '</div><div class="kpi">' + o.client.guilds + ' / <span data-countup="' + o.client.pingMs + '" data-suffix=" ms">' + o.client.pingMs + ' ms</span></div>' + buildMiniSparklineSvg(pingSeries, "var(--warn)") + '</div>' +
+      '<div class="card"><div class="kpi-head"><div class="muted">稼働スケジューラ</div><span class="badge ok">正常 ' + schOkCnt + '/' + o.schedulers.length + '</span></div><div class="kpi" data-countup="' + o.schedulers.length + '" data-suffix=" 件">' + o.schedulers.length + ' 件</div><div class="muted" style="margin-top:4px">全定期ジョブを監視中</div></div>' +
     '</div>' +
     '<div class="card"><div class="row" style="justify-content:space-between"><h2>📈 リソース推移（30秒サンプリング・直近60点）</h2><button onclick="runMemoryCleanup()">🧹 今すぐインメモリ掃除</button></div>' +
       '<div class="grid">' +
@@ -410,7 +559,11 @@ function renderHealthScoreCard(o) {
         '<div style="margin-top:6px"><strong>永続化モード:</strong> ' + (env.splitByGuild ? '<span class="badge ok">ギルド別分離 (data/guilds/*.json)</span>' : '<span class="badge">単一ファイル (data/state.json)</span>') + '</div>' +
       '</div>' +
     '</div>' +
-    '<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h2>⚡ リアルタイム・ライブアクティビティ (' + filteredActs.length + ' / ' + acts.length + '件)</h2><div class="row"><select onchange="actKindFilter=this.value;render()">' + actKindOpts + '</select><select onchange="actGuildFilter=this.value;render()">' + actGuildOpts + '</select></div></div><table><thead><tr><th>時刻</th><th>種別</th><th>場所・ユーザー</th><th>内容</th></tr></thead><tbody>' + actRows + '</tbody></table></div>' +
+    '<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:10px"><h2>⚡ リアルタイム・アクティビティタイムライン (' + filteredActs.length + ' / ' + acts.length + '件)</h2><div class="row"><button type="button" class="' + (actViewMode === "timeline" ? "active" : "") + '" onclick="actViewMode=\\'timeline\\';render()">🕒 タイムライン</button><button type="button" class="' + (actViewMode === "table" ? "active" : "") + '" onclick="actViewMode=\\'table\\';render()">📋 テーブル</button><select onchange="actKindFilter=this.value;render()">' + actKindOpts + '</select><select onchange="actGuildFilter=this.value;render()">' + actGuildOpts + '</select></div></div>' +
+      (actViewMode === "timeline"
+        ? actTimelineHtml
+        : '<table><thead><tr><th>時刻</th><th>種別</th><th>場所・ユーザー</th><th>内容</th></tr></thead><tbody>' + actRows + '</tbody></table>') +
+    '</div>' +
     '<div class="card"><h2>🔐 環境変数・設定チェックリスト（設定済み ' + envConfiguredCount + ' / ' + envChecklist.length + '・秘密値マスク表示）</h2><table><thead><tr><th>環境変数</th><th>状態</th><th>現在値</th><th>用途・ヒント</th></tr></thead><tbody>' + envRows + '</tbody></table></div>' +
     (() => {
       const schList = o.schedulers || [];
@@ -484,10 +637,19 @@ function renderUsage() {
   const trendRows = u.trend.map((t) => '<tr><td>' + esc(t.month) + '</td><td>' + t.requests + '回</td><td>' + t.totalTokens.toLocaleString() + '</td><td>$' + t.costUsd.toFixed(4) + ' (¥' + t.costJpy.toLocaleString() + ')</td></tr>').join("");
 
   const maxHour = Math.max(1, ...(u.hourBuckets || []).map((b) => b.count));
+  const peakHourBucket = (u.hourBuckets || []).reduce((best, b) => (!best || b.count > best.count ? b : best), null);
   const hourBars = (u.hourBuckets || []).map((b) => {
-    const hPct = Math.round((b.count / maxHour) * 100);
-    const tip = b.label + "時台: " + b.count.toLocaleString() + " 回";
-    return '<div class="mini-bar-col" data-tip="' + esc(tip) + '"><div class="mini-bar" style="height:' + Math.max(3, hPct) + '%"></div><div class="mini-bar-lbl">' + esc(b.label) + '</div></div>';
+    const ratio = b.count / maxHour;
+    const hPct = Math.round(ratio * 100);
+    const heatBg = ratio >= 0.85
+      ? "linear-gradient(180deg, var(--accent2), var(--accent))"
+      : ratio >= 0.55
+        ? "var(--accent)"
+        : ratio >= 0.25
+          ? "rgba(96, 165, 250, .62)"
+          : "rgba(96, 165, 250, .28)";
+    const tip = b.label + "時台: " + b.count.toLocaleString() + " 回" + (peakHourBucket && b.label === peakHourBucket.label && b.count > 0 ? " (ピーク時間帯)" : "");
+    return '<div class="mini-bar-col" data-tip="' + esc(tip) + '"><div class="mini-bar" style="height:' + Math.max(4, hPct) + '%;background:' + heatBg + '"></div><div class="mini-bar-lbl">' + esc(b.label) + '</div></div>';
   }).join("");
   const modelDonutHtml = buildDonutChartSvg(
     (u.models || []).map((m) => ({
@@ -652,6 +814,16 @@ function renderUsage() {
       '<table><thead><tr><th>対象</th><th>期間</th><th>消費状況 / 上限</th><th>状態</th><th>操作</th></tr></thead><tbody>' + taRows + '</tbody></table>' +
     '</div>';
 
+  const trendList = Array.isArray(u.trend) ? u.trend : [];
+  const curMonthIdx = trendList.findIndex((t) => t.month === u.monthKey);
+  const prevMonthTrend = curMonthIdx > 0 ? trendList[curMonthIdx - 1] : (trendList.length >= 2 ? trendList[trendList.length - 2] : null);
+  const dailyReqSeries = hmDays.map((d) => d.requests);
+  const dailyTokSeries = hmDays.map((d) => d.totalTokens);
+  const dailyCostSeries = hmDays.map((d) => d.costJpy);
+  const savedJpyVal = Number(u.flashSavings?.savedJpy ?? 0);
+  const saveRatePct = u.costJpy > 0 && savedJpyVal > 0 ? Math.round((savedJpyVal / u.costJpy) * 100) : 0;
+  const ghHeatmapHtml = buildGithubStyleHeatmap(hmDays);
+
   return (
     '<div class="card row" style="justify-content:space-between">' +
       '<div class="row"><strong>対象月:</strong><select onchange="selectedMonth=this.value;refreshAll()">' + opts + '</select>' +
@@ -662,16 +834,16 @@ function renderUsage() {
       '<div class="row"><strong>月間予算 (JPY):</strong><input id="budget-input" type="number" min="0" value="' + (u.budgetJpy ?? "") + '" placeholder="未設定" /><button onclick="saveBudget()">保存</button></div>' +
     '</div>' +
     '<div class="grid">' +
-      '<div class="card"><div class="muted">リクエスト数</div><div class="kpi">' + u.total.requests.toLocaleString() + '</div></div>' +
-      '<div class="card"><div class="muted">総トークン</div><div class="kpi">' + u.total.totalTokens.toLocaleString() + '</div></div>' +
-      '<div class="card"><div class="muted">概算コスト</div><div class="kpi">¥' + u.costJpy.toLocaleString() + ' <span class="muted">($' + u.costUsd.toFixed(4) + ')</span></div></div>' +
-      '<div class="card"><div class="muted">💡 Flash 節約試算</div><div class="kpi">¥' + (u.flashSavings?.savedJpy ?? 0).toLocaleString() + '</div><div class="muted">全件Flashなら ¥' + (u.flashSavings?.flashEstJpy ?? 0).toLocaleString() + '</div></div>' +
+      '<div class="card"><div class="kpi-head"><div class="muted">リクエスト数</div>' + (prevMonthTrend ? buildDeltaBadge(u.total.requests, prevMonthTrend.requests, false) : '') + '</div><div class="kpi" data-countup="' + u.total.requests + '">' + u.total.requests.toLocaleString() + '</div>' + buildMiniSparklineSvg(dailyReqSeries, "var(--accent)") + '</div>' +
+      '<div class="card"><div class="kpi-head"><div class="muted">総トークン</div>' + (prevMonthTrend ? buildDeltaBadge(u.total.totalTokens, prevMonthTrend.totalTokens, false) : '') + '</div><div class="kpi" data-countup="' + u.total.totalTokens + '">' + u.total.totalTokens.toLocaleString() + '</div>' + buildMiniSparklineSvg(dailyTokSeries, "var(--accent2)") + '</div>' +
+      '<div class="card"><div class="kpi-head"><div class="muted">概算コスト</div>' + (prevMonthTrend ? buildDeltaBadge(u.costJpy, prevMonthTrend.costJpy, true) : '') + '</div><div class="kpi"><span data-countup="' + u.costJpy + '" data-prefix="¥">¥' + u.costJpy.toLocaleString() + '</span> <span class="muted">($' + u.costUsd.toFixed(4) + ')</span></div>' + buildMiniSparklineSvg(dailyCostSeries, "var(--ok)") + '</div>' +
+      '<div class="card"><div class="kpi-head"><div class="muted">💡 Flash 節約試算</div>' + (saveRatePct > 0 ? '<span class="kpi-delta up">-' + saveRatePct + '%</span>' : '') + '</div><div class="kpi" data-countup="' + savedJpyVal + '" data-prefix="¥">¥' + savedJpyVal.toLocaleString() + '</div><div class="muted">全件Flashなら ¥' + (u.flashSavings?.flashEstJpy ?? 0).toLocaleString() + '</div></div>' +
     '</div>' +
     (u.budgetJpy ? '<div class="card"><div class="muted">月間予算進捗: ¥' + u.costJpy.toLocaleString() + ' / ¥' + u.budgetJpy.toLocaleString() + ' (' + u.budgetPercent + '%)</div><div class="bar-bg"><div class="bar-fill ' + budgetClass + '" style="width:' + pct + '%"></div></div></div>' : '') +
     renderGeminiBillingCard("us") +
     usageNotifyCardHtml +
     tokenAlertCardHtml +
-    '<div class="card"><div class="row" style="justify-content:space-between"><h2>🗓️ 日別コストカレンダー（' + esc(u.monthKey) + ' ヒートマップ）</h2>' + hmLegend + '</div><div class="cal-grid">' + hmHeads + hmEmptyCells + hmCells + '</div></div>' +
+    '<div class="card"><div class="row" style="justify-content:space-between"><h2>🟩 アクティビティ・ヒートマップ ＆ 日別コストカレンダー（' + esc(u.monthKey) + '）</h2>' + hmLegend + '</div>' + ghHeatmapHtml + '<div class="cal-grid">' + hmHeads + hmEmptyCells + hmCells + '</div></div>' +
     '<div class="card"><h3>⚖️ 入力 / 出力トークン比率</h3><div class="muted">入力 ' + inPct + '% (' + u.total.promptTokens.toLocaleString() + ') / 出力 ' + outPct + '% (' + u.total.candidatesTokens.toLocaleString() + ')</div><div class="split-bar"><div class="split-in" style="width:' + inPct + '%"></div><div class="split-out" style="width:' + outPct + '%"></div></div></div>' +
     '<div class="card"><h2>🩺 API 健全性レポート</h2>' + healthHtml + '</div>' +
     '<div class="grid-2">' +

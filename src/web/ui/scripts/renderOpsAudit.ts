@@ -215,6 +215,7 @@ function render() {
   enhanceEmptyStates();
   enhanceCopyableCode();
   highlightChangedKpis();
+  animateKpiCountups();
   if (prevFocusId && (prevFocusId === "log-search" || prevFocusId === "cmd-search" || prevFocusId === "mem-search" || prevFocusId === "audit-search")) {
     const restored = document.getElementById(prevFocusId);
     if (restored) {
@@ -240,7 +241,9 @@ let pendingRefreshAfterEdit = false;
 const EDIT_INPUT_IDS = new Set(["budget-input", "cmd-palette-input", "member-search-input", "ogiri-hof-search", "ov-gemini-reason", "us-gemini-reason", "mem-ch", "mem-text", "mem-search", "mem-edit-text", "mem-copy-ch", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "audit-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "ev-rem-msg", "bd-uid", "bd-name", "bd-m", "bd-d", "bd-note", "bdc-hour", "qc-threshold", "rc-hour", "tr-line", "cd-title", "cd-date", "cd-hour", "rem-msg", "rem-at", "dig-time", "dig-topic", "sched-edit-at", "sched-edit-content", "sched-edit-title", "sched-edit-desc", "rp-title", "rp-desc", "rp-label", "vp-title", "vp-desc", "tvc-lobby", "tvc-tpl", "tvc-limit", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-model-a", "pg-model-b", "pg-tpl-name", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave"]);
 
 function isEditingInput(el) {
-  if (!el || !el.id) return false;
+  if (!el) return false;
+  if (el.classList && el.classList.contains("table-filter-input")) return true;
+  if (!el.id) return false;
   return EDIT_INPUT_IDS.has(el.id) || el.id.startsWith("sug-note-");
 }
 
@@ -325,25 +328,58 @@ let cpQuery = "";
 let cpSelectedIndex = 0;
 let cpFilteredItems = [];
 
+const CP_TAB_MAP = {
+  overview: { title: "🩺 概要・障害監視", keywords: "overview status env health breaker 権限 環境変数" },
+  usage: { title: "📊 API使用量・健全性", keywords: "usage cost budget token heatmap コスト 予算 課金" },
+  logs: { title: "🪵 ログビューア", keywords: "logs error warn tail ログ エラー" },
+  audit: { title: "🕵️ 操作監査ログ", keywords: "audit history 監査 履歴" },
+  pets: { title: "🐾 ペット＆殿堂入り", keywords: "pets gif hall ペット" },
+  community: { title: "🏆 ランキング＆統計", keywords: "community coin xp level rank ランキング コイン 経験値" },
+  games: { title: "🎮 ゲーム・ガチャ・おみくじ", keywords: "games gacha fortune ogiri synchro ゲーム ガチャ" },
+  monitors: { title: "📡 /monitor 一覧", keywords: "monitors youtube twitch github rss steam weather price quake 監視" },
+  tasks: { title: "⏰ タスク・ミュート", keywords: "tasks remind digest announce mute リマインダー ダイジェスト 予約 アナウンス" },
+  ai: { title: "⚙️ AI設定・記憶メモ", keywords: "ai model persona thinking memory sticky bridge モデル キャラ 記憶 固定" },
+  playground: { title: "🧪 AI プレイグラウンド", keywords: "playground prompt ab compare 試運転 比較" },
+  guildadmin: { title: "🛡️ サーバー管理・投稿", keywords: "guildadmin matrix automod welcome ticket tempvc rolepanel verify birthday schedule event countdown 誕生日 日程 認証 チケット" },
+  commands: { title: "📚 コマンド一覧・ランキング", keywords: "commands analytics ranking コマンド 利用回数 未使用" },
+  ops: { title: "🧰 バックアップ・操作", keywords: "ops backup restore presence announce バックアップ 復元 ステータス" },
+};
+
 function buildCommandPaletteItems() {
-  const items = [
-    { cat: "タブ", title: "🩺 概要・障害監視", keywords: "overview status env health breaker 権限 環境変数", run: () => showTab("overview") },
-    { cat: "タブ", title: "📊 API使用量・健全性", keywords: "usage cost budget token heatmap コスト 予算 課金", run: () => showTab("usage") },
-    { cat: "タブ", title: "🪵 ログビューア", keywords: "logs error warn tail ログ エラー", run: () => showTab("logs") },
-    { cat: "タブ", title: "🕵️ 操作監査ログ", keywords: "audit history 監査 履歴", run: () => showTab("audit") },
-    { cat: "タブ", title: "🐾 ペット＆殿堂入り", keywords: "pets gif hall ペット", run: () => showTab("pets") },
-    { cat: "タブ", title: "🏆 ランキング＆統計", keywords: "community coin xp level rank ランキング コイン 経験値", run: () => showTab("community") },
-    { cat: "タブ", title: "🎮 ゲーム・ガチャ・おみくじ", keywords: "games gacha fortune ogiri synchro ゲーム ガチャ", run: () => showTab("games") },
-    { cat: "タブ", title: "📡 /monitor 一覧", keywords: "monitors youtube twitch github rss steam weather price quake 監視", run: () => showTab("monitors") },
-    { cat: "タブ", title: "⏰ タスク・ミュート", keywords: "tasks remind digest announce mute リマインダー ダイジェスト 予約 アナウンス", run: () => showTab("tasks") },
-    { cat: "タブ", title: "⚙️ AI設定・記憶メモ", keywords: "ai model persona thinking memory sticky bridge モデル キャラ 記憶 固定", run: () => showTab("ai") },
-    { cat: "タブ", title: "🧪 AI プレイグラウンド", keywords: "playground prompt ab compare 試運転 比較", run: () => showTab("playground") },
-    { cat: "タブ", title: "🛡️ サーバー管理・投稿", keywords: "guildadmin matrix automod welcome ticket tempvc rolepanel verify birthday schedule event countdown 誕生日 日程 認証 チケット", run: () => showTab("guildadmin") },
-    { cat: "タブ", title: "📚 コマンド一覧・ランキング", keywords: "commands analytics ranking コマンド 利用回数 未使用", run: () => showTab("commands") },
-    { cat: "タブ", title: "🧰 バックアップ・操作", keywords: "ops backup restore presence announce バックアップ 復元 ステータス", run: () => showTab("ops") },
+  const items = [];
+  if (!cpQuery.trim() && Array.isArray(recentTabs) && recentTabs.length > 0) {
+    for (const tabKey of recentTabs) {
+      const meta = CP_TAB_MAP[tabKey];
+      if (!meta || tabKey === activeTab) continue;
+      items.push({
+        cat: "最近開いたタブ",
+        title: "🕘 " + meta.title,
+        keywords: "recent " + meta.keywords,
+        run: () => showTab(tabKey),
+      });
+    }
+  }
+  for (const [tabKey, meta] of Object.entries(CP_TAB_MAP)) {
+    items.push({
+      cat: "タブ",
+      title: meta.title,
+      keywords: meta.keywords,
+      run: () => showTab(tabKey),
+    });
+  }
+  items.push(
     { cat: "クイック操作", title: "💳 Gemini API 課金機能の ON/OFF 切替", keywords: "gemini billing stop 課金 停止 再開", run: () => toggleGeminiBillingQuick() },
-    { cat: "クイック操作", title: "🔄 ダッシュボードを今すぐ再読込", keywords: "refresh reload 更新", run: () => refreshAll() },
-    { cat: "クイック操作", title: "🌓 ダーク／ライトテーマ切替", keywords: "theme dark light テーマ", run: () => toggleTheme() },
+    { cat: "クイック操作", title: "🔄 ダッシュボードを今すぐ再読込", keywords: "refresh reload 更新", run: () => { refreshAll(); showToast("データを更新しました", "ok"); } },
+    { cat: "クイック操作", title: "🔔 アラートセンターを開く", keywords: "alert bell notification アラート 通知 警告", run: () => toggleAlertCenter() },
+    { cat: "クイック操作", title: "⚙️ ダッシュボード表示設定を開く", keywords: "settings ui prefs 設定 外観 テーマ", run: () => openSettingsModal() },
+    { cat: "クイック操作", title: "⌨️ キーボードショートカット一覧", keywords: "shortcuts help keybind ショートカット", run: () => openShortcutsModal() },
+    { cat: "外観・テーマ", title: "🌓 ダーク／ライトテーマ切替", keywords: "theme dark light テーマ ダーク ライト", run: () => toggleTheme() },
+    { cat: "外観・テーマ", title: "📐 表示密度を切替（標準 / コンパクト）", keywords: "density compact normal 密度 コンパクト", run: () => toggleDensity() },
+    { cat: "外観・テーマ", title: "◀▶ サイドバー幅を切替（通常 / ミニ）", keywords: "sidebar mini collapse サイドバー", run: () => toggleSidebarMini() },
+    { cat: "外観・テーマ", title: "🔵 アクセントカラー: Ocean (青)", keywords: "accent color ocean blue カラー 青", run: () => setAccentTheme("ocean") },
+    { cat: "外観・テーマ", title: "🟢 アクセントカラー: Emerald (緑)", keywords: "accent color emerald green カラー 緑", run: () => setAccentTheme("emerald") },
+    { cat: "外観・テーマ", title: "🟠 アクセントカラー: Sunset (橙)", keywords: "accent color sunset orange カラー 橙", run: () => setAccentTheme("sunset") },
+    { cat: "外観・テーマ", title: "⚪ アクセントカラー: Mono (モノクロ)", keywords: "accent color mono gray カラー モノクロ", run: () => setAccentTheme("mono") },
     { cat: "機能ジャンプ", title: "🎂 誕生日登録＆自動お祝い設定", keywords: "birthday 誕生日 毎年 1回きり", run: () => openGuildAdminSubTab("community") },
     { cat: "機能ジャンプ", title: "📆 日程調整投票 (/schedule) 集計ビューア", keywords: "schedule poll 日程 投票", run: () => openGuildAdminSubTab("events") },
     { cat: "機能ジャンプ", title: "⚖️ ルール同意・認証パネル (/verify) ビルダー", keywords: "verify panel 認証 ルール", run: () => openGuildAdminSubTab("events") },
@@ -356,11 +392,24 @@ function buildCommandPaletteItems() {
     { cat: "機能ジャンプ", title: "📰 月間ハイライト新聞 (/recap) プレビュー＆発行", keywords: "recap 新聞 ハイライト", run: () => openGuildAdminSubTab("events") },
     { cat: "機能ジャンプ", title: "🚃 電車遅延アラート (/train) 設定", keywords: "train 電車 遅延", run: () => openGuildAdminSubTab("settings") },
     { cat: "機能ジャンプ", title: "📦 state.json ストレージ容量内訳", keywords: "storage size state.json 容量 肥大化 バックアップ", run: () => showTab("ops") },
-    { cat: "クイック操作", title: "🔔 アラートセンターを開く", keywords: "alert bell notification アラート 通知 警告", run: () => toggleAlertCenter() },
-  ];
+  );
 
-  const guilds = state.guildadmin?.guilds || [];
-  for (const g of guilds) {
+  const knownGuilds = typeof getAllKnownGuilds === "function" ? getAllKnownGuilds() : (state.guildadmin?.guilds || []);
+  if (globalGuildFilter) {
+    items.push({
+      cat: "サーバー絞り込み",
+      title: "🌐 全サーバー表示に戻す（絞り込み解除）",
+      keywords: "guild server all reset filter 全サーバー 解除",
+      run: () => setGlobalGuildFilter(""),
+    });
+  }
+  for (const g of knownGuilds) {
+    items.push({
+      cat: "サーバー絞り込み",
+      title: "🏠 「" + g.guildName + "」に全体を絞り込む",
+      keywords: "guild server filter " + g.guildName + " " + g.guildId,
+      run: () => setGlobalGuildFilter(g.guildId),
+    });
     items.push({
       cat: "サーバー",
       title: "🏆 " + g.guildName + " のランキング＆統計を開く",
@@ -381,6 +430,16 @@ function buildCommandPaletteItems() {
   return items;
 }
 
+function highlightCpText(text, query) {
+  const safe = esc(text);
+  const q = String(query || "").trim();
+  if (!q) return safe;
+  const idx = safe.toLowerCase().indexOf(esc(q).toLowerCase());
+  if (idx < 0) return safe;
+  const qLen = esc(q).length;
+  return safe.slice(0, idx) + '<mark class="cp-mark">' + safe.slice(idx, idx + qLen) + '</mark>' + safe.slice(idx + qLen);
+}
+
 function renderCommandPalette() {
   const listEl = document.getElementById("cmd-palette-list");
   const cntEl = document.getElementById("cmd-palette-count");
@@ -390,19 +449,29 @@ function renderCommandPalette() {
   cpFilteredItems = (q
     ? all.filter((it) => (it.title + " " + it.keywords + " " + it.cat).toLowerCase().includes(q))
     : all
-  ).slice(0, 30);
+  ).slice(0, 32);
   if (cpSelectedIndex >= cpFilteredItems.length) cpSelectedIndex = 0;
   if (cntEl) cntEl.textContent = cpFilteredItems.length + " 件ヒット";
   if (cpFilteredItems.length === 0) {
-    listEl.innerHTML = '<div class="muted" style="padding:14px;text-align:center">一致する項目がありません</div>';
+    listEl.innerHTML = '<div class="muted" style="padding:18px;text-align:center">一致する項目がありません</div>';
     return;
   }
-  listEl.innerHTML = cpFilteredItems.map((it, idx) =>
-    '<button type="button" class="cp-item' + (idx === cpSelectedIndex ? ' active' : '') + '" onclick="runCommandPaletteItem(' + idx + ')">' +
-      '<span>' + esc(it.title) + '</span>' +
-      '<span class="cp-cat">' + esc(it.cat) + '</span>' +
-    '</button>'
-  ).join("");
+  let lastCat = "";
+  const rows = [];
+  cpFilteredItems.forEach((it, idx) => {
+    if (it.cat !== lastCat) {
+      lastCat = it.cat;
+      rows.push('<div class="cp-group-hdr">' + esc(it.cat) + '</div>');
+    }
+    rows.push(
+      '<button type="button" class="cp-item' + (idx === cpSelectedIndex ? ' active' : '') + '" onclick="runCommandPaletteItem(' + idx + ')">' +
+        '<span>' + highlightCpText(it.title, q) + '</span>' +
+        '<span class="cp-cat">' + esc(it.cat) + '</span>' +
+      '</button>'
+    );
+  });
+  rows.push('<div class="cp-foot"><span><kbd>↑</kbd> <kbd>↓</kbd> 選択 / <kbd>Enter</kbd> 実行 / <kbd>Esc</kbd> 閉じる</span><span>Spotlight</span></div>');
+  listEl.innerHTML = rows.join("");
 }
 
 function openCommandPalette() {

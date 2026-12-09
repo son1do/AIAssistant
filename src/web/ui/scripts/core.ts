@@ -336,6 +336,46 @@ function enhanceFormDrawers() {
     }
   }
 }
+function parseTableCellSortKey(text) {
+  const s = String(text || "").replace(/\\s+/g, " ").trim();
+  if (!s || s === "-" || s === "なし") return { num: null, str: s };
+  const stripped = s.replace(/^[#¥$€£+]/, "").replace(/^(Lv\\.|LV\\.)\\s*/i, "");
+  const numMatch = stripped.match(/^(-?\\d{1,3}(?:,\\d{3})*(?:\\.\\d+)?|-?\\d+(?:\\.\\d+)?)/);
+  if (numMatch) {
+    const n = Number(numMatch[1].replace(/,/g, ""));
+    if (Number.isFinite(n)) return { num: n, str: s };
+  }
+  return { num: null, str: s };
+}
+function exportTableToCsv(tbl, filenameHint) {
+  const rows = [];
+  const headCells = Array.from(tbl.querySelectorAll("thead th"));
+  if (headCells.length > 0) {
+    rows.push(headCells.map((th) => String(th.getAttribute("data-col-label") || th.textContent || "").replace(/[▲▼⇅]/g, "").trim()));
+  }
+  const bodyRows = Array.from(tbl.querySelectorAll("tbody tr")).filter((tr) => tr.style.display !== "none" && !tr.classList.contains("empty-row"));
+  for (const tr of bodyRows) {
+    const cells = Array.from(tr.children).filter((c) => c.tagName === "TD");
+    rows.push(cells.map((td) => String(td.textContent || "").replace(/\\s+/g, " ").trim()));
+  }
+  const csv = "\\uFEFF" + rows.map((r) => r.map((v) => '"' + String(v).replace(/"/g, '""') + '"').join(",")).join("\\r\\n");
+  if (typeof Blob === "undefined" || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") {
+    showToast("CSV 出力はこの環境では利用できません", "warn");
+    return;
+  }
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  const safeName = String(filenameHint || activeTab || "table").replace(/[^a-zA-Z0-9_\\-\\u3040-\\u30ff\\u4e00-\\u9faf]+/g, "_").slice(0, 40) || "table";
+  a.href = url;
+  a.download = safeName + "_" + new Date().toISOString().slice(0, 10) + ".csv";
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => {
+    try { a.remove(); URL.revokeObjectURL(url); } catch {}
+  }, 100);
+  showToast("📥 CSV をダウンロードしました (" + bodyRows.length + "件)", "ok");
+}
 function enhanceTables(rootEl) {
   const root = rootEl || document.getElementById("app");
   if (!root) return;
@@ -348,8 +388,84 @@ function enhanceTables(rootEl) {
       tbl.parentNode.insertBefore(wrap, tbl);
       wrap.appendChild(tbl);
     }
-    const rowCount = tbl.querySelectorAll("tbody tr").length;
-    wrap.classList.toggle("table-tall", rowCount >= 10);
+    const tbody = tbl.querySelector("tbody");
+    const dataRows = tbody
+      ? Array.from(tbody.children).filter((tr) => tr.tagName === "TR" && !tr.classList.contains("empty-row") && !(tr.children.length === 1 && tr.children[0].hasAttribute("colspan")))
+      : [];
+    wrap.classList.toggle("table-tall", dataRows.length >= 10);
+    if (dataRows.length < 2 || tbl.getAttribute("data-enhanced-table") === "1") continue;
+    tbl.setAttribute("data-enhanced-table", "1");
+
+    const ths = Array.from(tbl.querySelectorAll("thead th"));
+    ths.forEach((th, colIdx) => {
+      const label = (th.textContent || "").trim();
+      if (!label || label === "操作" || label === "アクション" || label === "削除") return;
+      th.setAttribute("data-col-label", label);
+      th.classList.add("sortable");
+      const ind = document.createElement("span");
+      ind.className = "sort-ind";
+      ind.textContent = "⇅";
+      th.appendChild(ind);
+      th.onclick = () => {
+        const curDir = th.getAttribute("data-sort-dir") === "asc" ? "desc" : "asc";
+        ths.forEach((other) => {
+          other.removeAttribute("data-sort-dir");
+          other.classList.remove("sort-asc", "sort-desc");
+          const oi = other.querySelector(".sort-ind");
+          if (oi) oi.textContent = "⇅";
+        });
+        th.setAttribute("data-sort-dir", curDir);
+        th.classList.add(curDir === "asc" ? "sort-asc" : "sort-desc");
+        ind.textContent = curDir === "asc" ? "▲" : "▼";
+        const currentRows = Array.from(tbody.children).filter((tr) => tr.tagName === "TR" && !tr.classList.contains("empty-row"));
+        currentRows.sort((a, b) => {
+          const ka = parseTableCellSortKey(a.children[colIdx]?.textContent || "");
+          const kb = parseTableCellSortKey(b.children[colIdx]?.textContent || "");
+          let cmp = 0;
+          if (ka.num !== null && kb.num !== null) cmp = ka.num - kb.num;
+          else cmp = ka.str.localeCompare(kb.str, "ja");
+          return curDir === "asc" ? cmp : -cmp;
+        });
+        for (const r of currentRows) tbody.appendChild(r);
+      };
+    });
+
+    if (dataRows.length >= 5 && (!wrap.previousElementSibling || !wrap.previousElementSibling.classList.contains("table-toolbar"))) {
+      const cardH2 = wrap.closest(".card")?.querySelector("h2")?.textContent || activeTab;
+      const toolbar = document.createElement("div");
+      toolbar.className = "table-toolbar";
+      const left = document.createElement("div");
+      left.className = "table-toolbar-left";
+      const inp = document.createElement("input");
+      inp.type = "search";
+      inp.className = "table-filter-input";
+      inp.placeholder = "🔍 テーブル内を絞り込み...";
+      const cnt = document.createElement("span");
+      cnt.className = "table-count";
+      cnt.textContent = dataRows.length + " 件";
+      inp.oninput = () => {
+        const q = (inp.value || "").trim().toLowerCase();
+        let shown = 0;
+        const rowsNow = Array.from(tbody.children).filter((tr) => tr.tagName === "TR" && !tr.classList.contains("empty-row"));
+        for (const tr of rowsNow) {
+          const match = !q || String(tr.textContent || "").toLowerCase().includes(q);
+          tr.style.display = match ? "" : "none";
+          if (match) shown++;
+        }
+        cnt.textContent = q ? (shown + " / " + rowsNow.length + " 件") : (rowsNow.length + " 件");
+      };
+      left.appendChild(inp);
+      left.appendChild(cnt);
+      const csvBtn = document.createElement("button");
+      csvBtn.type = "button";
+      csvBtn.className = "table-csv-btn";
+      csvBtn.textContent = "📥 CSV";
+      csvBtn.title = "表示中のテーブルを CSV ダウンロード";
+      csvBtn.onclick = () => exportTableToCsv(tbl, cardH2);
+      toolbar.appendChild(left);
+      toolbar.appendChild(csvBtn);
+      wrap.parentNode.insertBefore(toolbar, wrap);
+    }
   }
 }
 function resolveEmptyStateMeta(rawText) {
@@ -1059,6 +1175,7 @@ function finishTopProgress() {
   }, 300);
 }
 const prevKpiValues = new Map();
+const prevCountupNumbers = new Map();
 function highlightChangedKpis() {
   const appEl = typeof document !== "undefined" ? document.getElementById("app") : null;
   if (!appEl) return;
@@ -1072,6 +1189,38 @@ function highlightChangedKpis() {
       el.classList.add("kpi-changed");
     }
     prevKpiValues.set(key, val);
+  });
+}
+function animateKpiCountups() {
+  if (typeof requestAnimationFrame !== "function" || typeof document === "undefined") return;
+  const appEl = document.getElementById("app");
+  if (!appEl) return;
+  const nodes = Array.from(appEl.querySelectorAll("[data-countup]"));
+  nodes.forEach((el, idx) => {
+    const target = Number(el.getAttribute("data-countup"));
+    if (!Number.isFinite(target)) return;
+    const prefix = el.getAttribute("data-prefix") || "";
+    const suffix = el.getAttribute("data-suffix") || "";
+    const decimals = Number(el.getAttribute("data-decimals") || "0") || 0;
+    const key = activeTab + "::cu::" + idx + "::" + prefix + suffix;
+    const prev = prevCountupNumbers.get(key);
+    prevCountupNumbers.set(key, target);
+    if (prev === target) return;
+    const startVal = prev !== undefined ? prev : 0;
+    const duration = 420;
+    const startTs = typeof performance !== "undefined" ? performance.now() : Date.now();
+    const fmt = (v) => {
+      const fixed = decimals > 0 ? Number(v.toFixed(decimals)) : Math.round(v);
+      return prefix + fixed.toLocaleString("ja-JP", decimals > 0 ? { minimumFractionDigits: decimals, maximumFractionDigits: decimals } : undefined) + suffix;
+    };
+    const tick = (now) => {
+      const t = Math.min(1, Math.max(0, ((now || Date.now()) - startTs) / duration));
+      const eased = 1 - Math.pow(1 - t, 3);
+      el.textContent = fmt(startVal + (target - startVal) * eased);
+      if (t < 1) requestAnimationFrame(tick);
+      else el.textContent = fmt(target);
+    };
+    requestAnimationFrame(tick);
   });
 }
 function openSettingsModal() {
@@ -1107,8 +1256,25 @@ function closeShortcutsModal() {
   document.getElementById("shortcuts-backdrop")?.classList.remove("open");
 }
 
+const RECENT_TABS_KEY = "dashboard-recent-tabs";
+let recentTabs = (() => {
+  try {
+    const raw = localStorage.getItem(RECENT_TABS_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr.filter((x) => typeof x === "string").slice(0, 5) : [];
+  } catch {
+    return [];
+  }
+})();
+function recordRecentTab(tab) {
+  if (!tab) return;
+  recentTabs = [tab].concat(recentTabs.filter((x) => x !== tab)).slice(0, 5);
+  try { localStorage.setItem(RECENT_TABS_KEY, JSON.stringify(recentTabs)); } catch {}
+}
+
 function showTab(tab) {
   activeTab = tab;
+  recordRecentTab(tab);
   closeDrawer();
   document.querySelectorAll("nav button").forEach((b) => b.classList.remove("active"));
   document.getElementById("tab-" + tab)?.classList.add("active");

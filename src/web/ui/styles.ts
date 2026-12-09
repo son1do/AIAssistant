@@ -192,4 +192,22 @@ export const DASHBOARD_STYLES = `<style>
   .spark-pt:hover .spark-dot { r: 4.8; opacity: 1; }
   .mini-bar-col { cursor: pointer; }
   .mini-bar-col:hover .mini-bar { filter: brightness(1.22); }
+  .toast-container { position: fixed; right: 18px; bottom: 18px; z-index: 1300; display: flex; flex-direction: column; gap: 8px; max-width: min(380px, calc(100vw - 32px)); pointer-events: none; }
+  .toast { pointer-events: auto; display: flex; align-items: flex-start; gap: 9px; padding: 11px 14px; border-radius: 10px; background: var(--glass-bg); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid var(--border); border-left: 4px solid var(--accent); color: var(--text); font-size: 0.84rem; line-height: 1.45; box-shadow: var(--shadow-md); cursor: pointer; white-space: pre-line; animation: toast-in .2s ease forwards; }
+  .toast.ok { border-left-color: var(--ok); }
+  .toast.warn { border-left-color: var(--warn); }
+  .toast.err { border-left-color: var(--err); }
+  .toast.leaving { animation: toast-out .18s ease forwards; }
+  @keyframes toast-in { from { opacity: 0; transform: translateY(10px) scale(.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+  @keyframes toast-out { from { opacity: 1; transform: translateY(0) scale(1); } to { opacity: 0; transform: translateY(6px) scale(.97); } }
+  button.is-loading { position: relative; opacity: .72; pointer-events: none; }
+  button.is-loading::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 6px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 999px; vertical-align: -2px; animation: btn-spin .65s linear infinite; }
+  @keyframes btn-spin { to { transform: rotate(360deg); } }
+  .skeleton-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 14px; }
+  .skeleton-card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 14px; }
+  .skeleton-line { height: 14px; border-radius: 6px; background: linear-gradient(90deg, var(--card2) 25%, var(--hover-bg) 50%, var(--card2) 75%); background-size: 200% 100%; animation: sk-shimmer 1.3s ease-in-out infinite; margin-bottom: 10px; }
+  .skeleton-line.lg { height: 26px; width: 55%; }
+  .skeleton-line.sm { height: 11px; width: 38%; }
+  .skeleton-line:last-child { margin-bottom: 0; }
+  @keyframes sk-shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
 </style>`;

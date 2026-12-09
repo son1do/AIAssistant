@@ -177,9 +177,22 @@ function renderAuditLog() {
   );
 }
 
+function renderLoadingSkeleton() {
+  return (
+    '<div class="skeleton-grid">' +
+      '<div class="skeleton-card"><div class="skeleton-line sm"></div><div class="skeleton-line lg"></div></div>' +
+      '<div class="skeleton-card"><div class="skeleton-line sm"></div><div class="skeleton-line lg"></div></div>' +
+      '<div class="skeleton-card"><div class="skeleton-line sm"></div><div class="skeleton-line lg"></div></div>' +
+      '<div class="skeleton-card"><div class="skeleton-line sm"></div><div class="skeleton-line lg"></div></div>' +
+    '</div>' +
+    '<div class="skeleton-card"><div class="skeleton-line sm" style="width:28%"></div><div class="skeleton-line" style="width:92%"></div><div class="skeleton-line" style="width:76%"></div><div class="skeleton-line" style="width:84%"></div></div>' +
+    '<div class="skeleton-card"><div class="skeleton-line sm" style="width:32%"></div><div class="skeleton-line" style="width:88%"></div><div class="skeleton-line" style="width:68%"></div></div>'
+  );
+}
+
 function render() {
   const el = document.getElementById("app");
-  if (!state.overview) { el.innerHTML = '<div class="card">読み込み中...</div>'; return; }
+  if (!state.overview) { el.innerHTML = renderLoadingSkeleton(); return; }
   const prevFocusId = document.activeElement?.id || "";
   const prevCaret = typeof document.activeElement?.selectionStart === "number" ? document.activeElement.selectionStart : null;
   if (activeTab === "overview") el.innerHTML = renderGlobalGuildBanner() + renderOverview();
@@ -215,6 +228,7 @@ function render() {
   }
 }
 
+render();
 refreshAll();
 
 // Server-Sent Events (SSE) で変更を検知したら自動更新

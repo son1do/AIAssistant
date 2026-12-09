@@ -3164,8 +3164,11 @@ describe("local web dashboard", () => {
     assert.match(DASHBOARD_HTML, /\.empty-state-icon/);
     assert.match(DASHBOARD_HTML, /rel="manifest" href="\/manifest\.webmanifest"/);
     assert.match(DASHBOARD_HTML, /id="chart-tooltip"/);
+    assert.match(DASHBOARD_HTML, /id="toast-container"/);
     assert.match(match[1], /serviceWorker\.register\("\/sw\.js"\)/);
     assert.match(match[1], /function buildDonutChartSvg\(/);
+    assert.match(match[1], /function showToast\(/);
+    assert.match(match[1], /function renderLoadingSkeleton\(/);
     assert.doesNotThrow(() => {
       new vm.Script(match[1], { filename: "dashboard-inline.js" });
     });

@@ -38,6 +38,53 @@ if (typeof document !== "undefined" && typeof document.addEventListener === "fun
     document.getElementById("chart-tooltip")?.classList.remove("show");
   });
 }
+let lastClickedButton = null;
+let lastClickedButtonAt = 0;
+let lastToastAt = 0;
+if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+  document.addEventListener("click", (ev) => {
+    const btn = ev.target && typeof ev.target.closest === "function"
+      ? ev.target.closest("button")
+      : null;
+    if (btn) {
+      lastClickedButton = btn;
+      lastClickedButtonAt = Date.now();
+    }
+  }, true);
+}
+function inferToastType(msg) {
+  const s = String(msg || "");
+  if (s.includes("エラー") || s.includes("失敗") || s.startsWith("❌")) return "err";
+  if (s.includes("してください") || s.includes("できません") || s.includes("以上") || s.includes("最大") || s.includes("すでに") || s.includes("対応していません") || s.includes("許可されませんでした") || s.includes("ブロックされています") || s.startsWith("⚠️")) return "warn";
+  return "ok";
+}
+function showToast(message, type) {
+  lastToastAt = Date.now();
+  const container = typeof document !== "undefined" ? document.getElementById("toast-container") : null;
+  if (!container || typeof document.createElement !== "function") return;
+  const text = String(message ?? "").trim();
+  if (!text) return;
+  const kind = type || inferToastType(text);
+  const hasEmoji = /^[✅❌⚠️ℹ️🎉📣📰📌🧪💹▶️🤖⚖️🗑️💾🔄]/u.test(text);
+  const icon = hasEmoji ? "" : (kind === "err" ? "❌ " : kind === "warn" ? "⚠️ " : "✅ ");
+  const el = document.createElement("div");
+  el.className = "toast " + kind;
+  el.textContent = icon + text;
+  const removeToast = () => {
+    if (!el.parentNode) return;
+    el.classList.add("leaving");
+    setTimeout(() => { try { el.remove(); } catch {} }, 190);
+  };
+  el.onclick = removeToast;
+  container.appendChild(el);
+  while (container.children && container.children.length > 4) {
+    try { container.children[0].remove(); } catch { break; }
+  }
+  setTimeout(removeToast, kind === "err" ? 5500 : 3600);
+}
+function alert(msg) {
+  showToast(msg);
+}
 let activeTab = "overview";
 let guildAdminSubTab = (() => {
   try {
@@ -665,16 +712,42 @@ function withToken(path) {
 }
 
 async function api(path, opts = {}) {
-  const res = await fetch(withToken(path), opts);
-  if (!res.ok) {
-    let detail = "HTTP " + res.status;
-    try {
-      const errJson = await res.json();
-      if (errJson && errJson.error) detail = errJson.error;
-    } catch {}
-    throw new Error(detail);
+  const method = String(opts.method || "GET").toUpperCase();
+  const isMutation = method === "POST" || method === "PATCH" || method === "DELETE";
+  const btn =
+    isMutation && lastClickedButton && Date.now() - lastClickedButtonAt < 1200
+      ? lastClickedButton
+      : null;
+  const startedAt = Date.now();
+  if (btn) {
+    btn.classList.add("is-loading");
+    btn.disabled = true;
   }
-  return res.json();
+  try {
+    const res = await fetch(withToken(path), opts);
+    if (!res.ok) {
+      let detail = "HTTP " + res.status;
+      try {
+        const errJson = await res.json();
+        if (errJson && errJson.error) detail = errJson.error;
+      } catch {}
+      throw new Error(detail);
+    }
+    const data = await res.json();
+    if (isMutation) {
+      setTimeout(() => {
+        if (lastToastAt < startedAt) {
+          showToast(method === "DELETE" ? "削除しました" : "保存・反映しました", "ok");
+        }
+      }, 160);
+    }
+    return data;
+  } finally {
+    if (btn) {
+      btn.classList.remove("is-loading");
+      btn.disabled = false;
+    }
+  }
 }
 
 function esc(s) {

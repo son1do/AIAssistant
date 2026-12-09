@@ -140,6 +140,71 @@ function buildDonutChartSvg(items, opts) {
   );
 }
 
+function buildMonthlyComboChartSvg(trend) {
+  const list = Array.isArray(trend) ? trend : [];
+  if (list.length === 0) return '<div class="muted" style="margin-bottom:8px">トレンドデータがありません</div>';
+  const w = 560, h = 175;
+  const padL = 48, padR = 44, padT = 16, padB = 28;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+  const maxCost = Math.max(1, ...list.map((t) => Number(t.costJpy || 0)));
+  const maxReq = Math.max(1, ...list.map((t) => Number(t.requests || 0)));
+  const step = plotW / Math.max(1, list.length);
+  const barW = Math.min(44, Math.max(16, step * 0.48));
+
+  const gridHtml = [0, 0.5, 1].map((ratio) => {
+    const y = padT + plotH * (1 - ratio);
+    const costLbl = "¥" + Math.round(maxCost * ratio).toLocaleString();
+    const reqLbl = Math.round(maxReq * ratio) + "回";
+    return '<line x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (w - padR) + '" y2="' + y.toFixed(1) + '" stroke="var(--border)" stroke-dasharray="2,3" />' +
+      '<text x="' + (padL - 5) + '" y="' + (y + 3).toFixed(1) + '" text-anchor="end" fill="var(--muted)" font-size="9.5">' + costLbl + '</text>' +
+      '<text x="' + (w - padR + 5) + '" y="' + (y + 3).toFixed(1) + '" text-anchor="start" fill="var(--accent2)" font-size="9.5">' + reqLbl + '</text>';
+  }).join("");
+
+  const pts = list.map((t, i) => {
+    const cx = padL + step * i + step / 2;
+    const cost = Number(t.costJpy || 0);
+    const req = Number(t.requests || 0);
+    const barH = Math.max(2, (cost / maxCost) * plotH);
+    const barY = padT + plotH - barH;
+    const lineY = padT + plotH - (req / maxReq) * plotH;
+    const tip = t.month + "\\n概算コスト: ¥" + cost.toLocaleString() + " ($" + Number(t.costUsd || 0).toFixed(4) + ")\\nリクエスト: " + req.toLocaleString() + " 回 / " + Number(t.totalTokens || 0).toLocaleString() + " tok";
+    return { cx, barY, barH, lineY, month: t.month, tip };
+  });
+
+  const barsHtml = pts.map((p) =>
+    '<rect x="' + (p.cx - barW / 2).toFixed(1) + '" y="' + p.barY.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + p.barH.toFixed(1) + '" rx="5" fill="url(#combo-bar-grad)" opacity="0.88" style="cursor:pointer" data-tip="' + esc(p.tip) + '" />'
+  ).join("");
+  const poly = pts.map((p) => p.cx.toFixed(1) + "," + p.lineY.toFixed(1)).join(" ");
+  const dotsHtml = pts.map((p) =>
+    '<g class="spark-pt">' +
+      '<circle class="spark-hit" cx="' + p.cx.toFixed(1) + '" cy="' + p.lineY.toFixed(1) + '" r="9" fill="transparent" data-tip="' + esc(p.tip) + '" />' +
+      '<circle class="spark-dot" cx="' + p.cx.toFixed(1) + '" cy="' + p.lineY.toFixed(1) + '" r="3.6" fill="var(--accent2)" stroke="var(--card)" stroke-width="1.5" />' +
+    '</g>'
+  ).join("");
+  const labelsHtml = pts.map((p) =>
+    '<text x="' + p.cx.toFixed(1) + '" y="' + (h - 8) + '" text-anchor="middle" fill="var(--muted)" font-size="10">' + esc(p.month) + '</text>'
+  ).join("");
+
+  return (
+    '<div style="margin-bottom:10px">' +
+      '<svg viewBox="0 0 ' + w + ' ' + h + '" style="width:100%;max-height:190px;display:block">' +
+        '<defs><linearGradient id="combo-bar-grad" x1="0" y1="0" x2="0" y2="1">' +
+          '<stop offset="0%" stop-color="var(--accent)" stop-opacity="0.95" />' +
+          '<stop offset="100%" stop-color="var(--accent)" stop-opacity="0.28" />' +
+        '</linearGradient></defs>' +
+        gridHtml + barsHtml +
+        (pts.length >= 2 ? '<polyline fill="none" stroke="var(--accent2)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" points="' + poly + '" />' : '') +
+        dotsHtml + labelsHtml +
+      '</svg>' +
+      '<div class="row muted" style="font-size:0.74rem;justify-content:flex-end;gap:12px">' +
+        '<span><span class="donut-dot" style="display:inline-block;background:var(--accent);margin-right:4px"></span>棒: 概算コスト (¥)</span>' +
+        '<span><span class="donut-dot" style="display:inline-block;background:var(--accent2);margin-right:4px"></span>線: リクエスト数</span>' +
+      '</div>' +
+    '</div>'
+  );
+}
+
 function renderOverview() {
   const o = state.overview;
   const cbRows = o.circuitBreakers.length === 0
@@ -452,6 +517,19 @@ function renderUsage() {
     ? '<tr><td colspan="3" class="muted">データなし</td></tr>'
     : u.topUsers.map((x, i) => '<tr><td>#' + (i + 1) + ' ' + renderUserLink(x.userId, x.name) + '</td><td>' + x.requests + '回</td><td>' + x.totalTokens.toLocaleString() + '</td></tr>').join("");
   const filteredByGuild = (u.byGuild || []).filter((x) => !globalGuildFilter || x.guildId === globalGuildFilter || x.name === getGlobalGuildName());
+  const guildDonutHtml = buildDonutChartSvg(
+    filteredByGuild.map((x) => ({
+      label: x.name,
+      value: x.totalTokens,
+      tip: x.name + "\\n" + x.requests.toLocaleString() + "回 / " + x.totalTokens.toLocaleString() + " tok",
+    })),
+    {
+      unit: "tok",
+      centerValue: filteredByGuild.length + " 鯖",
+      centerLabel: "サーバー比",
+    },
+  );
+  const trendComboHtml = buildMonthlyComboChartSvg(u.trend || []);
   const guildRows = filteredByGuild.length === 0
     ? '<tr><td colspan="3" class="muted">データなし</td></tr>'
     : filteredByGuild.map((x) => '<tr><td>' + esc(x.name) + '</td><td>' + x.requests + '回</td><td>' + x.totalTokens.toLocaleString() + '</td></tr>').join("");
@@ -603,9 +681,9 @@ function renderUsage() {
     '<div class="card"><h2>🕒 時間帯別アクティビティ（3時間ごと）</h2><div class="mini-bars">' + hourBars + '</div></div>' +
     '<div class="grid-2">' +
       '<div class="card"><h2>👤 ヘビーユーザー Top 10</h2><table><thead><tr><th>ユーザー</th><th>回数</th><th>総トークン</th></tr></thead><tbody>' + userRows + '</tbody></table></div>' +
-      '<div class="card"><h2>🏠 サーバー別内訳</h2><table><thead><tr><th>サーバー</th><th>回数</th><th>総トークン</th></tr></thead><tbody>' + guildRows + '</tbody></table></div>' +
+      '<div class="card"><h2>🏠 サーバー別内訳</h2>' + guildDonutHtml + '<table><thead><tr><th>サーバー</th><th>回数</th><th>総トークン</th></tr></thead><tbody>' + guildRows + '</tbody></table></div>' +
     '</div>' +
-    '<div class="card"><h2>📈 直近 6 ヶ月トレンド</h2><table><thead><tr><th>月</th><th>回数</th><th>総トークン</th><th>概算コスト</th></tr></thead><tbody>' + trendRows + '</tbody></table></div>'
+    '<div class="card"><h2>📈 直近 6 ヶ月トレンド</h2>' + trendComboHtml + '<table><thead><tr><th>月</th><th>回数</th><th>総トークン</th><th>概算コスト</th></tr></thead><tbody>' + trendRows + '</tbody></table></div>'
   );
 }
 `;

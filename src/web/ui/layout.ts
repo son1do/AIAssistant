@@ -1,5 +1,6 @@
 export const DASHBOARD_LAYOUT = `</head>
 <body>
+<div id="top-progress-bar" class="top-progress-bar" aria-hidden="true"></div>
 <header>
   <div class="row" style="gap:8px;flex-wrap:nowrap">
     <button id="drawer-toggle-btn" class="drawer-btn" type="button" onclick="toggleDrawer()" aria-label="メニューを開く">☰</button>
@@ -16,6 +17,7 @@ export const DASHBOARD_LAYOUT = `</head>
     <span id="live-badge" class="badge ok">🟢 自動更新 接続中...</span>
     <span id="status-line" class="muted">読み込み中...</span>
     <button id="theme-btn" onclick="toggleTheme()">☀️ ライト</button>
+    <button id="settings-btn" type="button" onclick="openSettingsModal()" title="ダッシュボード環境設定">⚙️</button>
     <button onclick="refreshAll()">🔄 更新</button>
   </div>
 </header>
@@ -107,4 +109,54 @@ export const DASHBOARD_LAYOUT = `</head>
     </div>
     <div class="muted" style="margin-top:10px;font-size:0.75rem">※ 1:概要 / 2:API使用量 / 3:ログ / 4:監査 / 5:ペット / 6:ランキング / 7:ゲーム / 8:監視 / 9:サーバー管理</div>
   </div>
-</div>`;
+</div>
+<div id="settings-backdrop" class="pin-editor" onclick="if(event.target===this)closeSettingsModal()">
+  <div class="pin-editor-box" style="width:min(480px,94vw)" role="dialog" aria-modal="true" aria-label="ダッシュボード環境設定">
+    <div class="row" style="justify-content:space-between;margin-bottom:12px">
+      <strong>⚙️ ダッシュボード環境設定</strong>
+      <button type="button" onclick="closeSettingsModal()">閉じる (Esc)</button>
+    </div>
+    <div class="shortcut-list">
+      <div class="shortcut-row">
+        <span>🌓 テーマ</span>
+        <button type="button" onclick="toggleTheme()">ライト / ダーク切替</button>
+      </div>
+      <div class="shortcut-row">
+        <span>🎨 アクセントカラー</span>
+        <div class="row" style="gap:6px">
+          <button type="button" class="accent-swatch" data-accent-pick="ocean" style="background:linear-gradient(135deg,#60a5fa,#a78bfa)" onclick="setAccentTheme('ocean')" title="オーシャン"></button>
+          <button type="button" class="accent-swatch" data-accent-pick="emerald" style="background:linear-gradient(135deg,#34d399,#06b6d4)" onclick="setAccentTheme('emerald')" title="エメラルド"></button>
+          <button type="button" class="accent-swatch" data-accent-pick="sunset" style="background:linear-gradient(135deg,#fb923c,#f472b6)" onclick="setAccentTheme('sunset')" title="サンセット"></button>
+          <button type="button" class="accent-swatch" data-accent-pick="mono" style="background:linear-gradient(135deg,#94a3b8,#e2e8f0)" onclick="setAccentTheme('mono')" title="モノクロ"></button>
+        </div>
+      </div>
+      <div class="shortcut-row">
+        <span>📐 表示密度</span>
+        <button type="button" onclick="toggleDensity()">標準 / コンパクト切替</button>
+      </div>
+      <div class="shortcut-row">
+        <span>📌 サイドバー表示</span>
+        <button type="button" onclick="toggleSidebarMini()">通常 / ミニ切替</button>
+      </div>
+      <div class="shortcut-row">
+        <span>🔊 エラー通知音テスト</span>
+        <button type="button" onclick="if(typeof playErrorBeep==='function'){playErrorBeep();showToast('🔔 通知音を再生しました','ok');}">テスト再生</button>
+      </div>
+      <div class="shortcut-row">
+        <span>🗂️ カード折りたたみ状態</span>
+        <button type="button" onclick="setAllVisibleCardsCollapsed(false);collapsedCardsMap={};persistCollapsedCards();showToast('カード開閉状態をリセットしました','ok')">すべて展開＆初期化</button>
+      </div>
+      <div class="shortcut-row">
+        <span>🧹 UI 設定を初期状態に戻す</span>
+        <button type="button" class="danger" onclick="resetDashboardUiPrefs()">一括リセット</button>
+      </div>
+    </div>
+  </div>
+</div>
+<nav id="mobile-tabbar" class="mobile-tabbar" aria-label="モバイルナビゲーション">
+  <button type="button" data-mtab="overview" class="active" onclick="showTab('overview')"><span class="mtab-ic">🩺</span><span>概要</span></button>
+  <button type="button" data-mtab="usage" onclick="showTab('usage')"><span class="mtab-ic">📊</span><span>使用量</span></button>
+  <button type="button" data-mtab="guildadmin" onclick="showTab('guildadmin')"><span class="mtab-ic">🛡️</span><span>管理</span></button>
+  <button type="button" data-mtab="monitors" onclick="showTab('monitors')"><span class="mtab-ic">📡</span><span>監視</span></button>
+  <button type="button" data-mtab="menu" onclick="toggleDrawer()"><span class="mtab-ic">☰</span><span>メニュー</span></button>
+</nav>`;

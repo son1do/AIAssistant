@@ -812,6 +812,7 @@ async function api(path, opts = {}) {
     btn.classList.add("is-loading");
     btn.disabled = true;
   }
+  startTopProgress();
   try {
     const res = await fetch(withToken(path), opts);
     if (!res.ok) {
@@ -832,6 +833,7 @@ async function api(path, opts = {}) {
     }
     return data;
   } finally {
+    finishTopProgress();
     if (btn) {
       btn.classList.remove("is-loading");
       btn.disabled = false;
@@ -1031,6 +1033,72 @@ function buildRolePicker(id, selectedId = "") {
   return '<select id="' + id + '" style="min-width:190px">' + opts + '</select>';
 }
 
+let topProgressCount = 0;
+let topProgressResetTimer = null;
+function startTopProgress() {
+  topProgressCount++;
+  const bar = typeof document !== "undefined" ? document.getElementById("top-progress-bar") : null;
+  if (!bar || !bar.classList) return;
+  if (topProgressResetTimer) {
+    clearTimeout(topProgressResetTimer);
+    topProgressResetTimer = null;
+  }
+  bar.classList.remove("done");
+  bar.classList.add("loading");
+}
+function finishTopProgress() {
+  topProgressCount = Math.max(0, topProgressCount - 1);
+  if (topProgressCount > 0) return;
+  const bar = typeof document !== "undefined" ? document.getElementById("top-progress-bar") : null;
+  if (!bar || !bar.classList) return;
+  bar.classList.remove("loading");
+  bar.classList.add("done");
+  topProgressResetTimer = setTimeout(() => {
+    bar.classList.remove("done");
+    topProgressResetTimer = null;
+  }, 300);
+}
+const prevKpiValues = new Map();
+function highlightChangedKpis() {
+  const appEl = typeof document !== "undefined" ? document.getElementById("app") : null;
+  if (!appEl) return;
+  const kpis = Array.from(appEl.querySelectorAll(".kpi"));
+  kpis.forEach((el, idx) => {
+    const label = (el.previousElementSibling?.textContent || "").trim();
+    const key = activeTab + "::" + idx + "::" + label;
+    const val = (el.textContent || "").trim();
+    const prev = prevKpiValues.get(key);
+    if (prev !== undefined && prev !== val && el.classList) {
+      el.classList.add("kpi-changed");
+    }
+    prevKpiValues.set(key, val);
+  });
+}
+function openSettingsModal() {
+  document.getElementById("settings-backdrop")?.classList.add("open");
+}
+function closeSettingsModal() {
+  document.getElementById("settings-backdrop")?.classList.remove("open");
+}
+function resetDashboardUiPrefs() {
+  try {
+    localStorage.removeItem("dashboard-theme");
+    localStorage.removeItem("dashboard-accent");
+    localStorage.removeItem("dashboard-density");
+    localStorage.removeItem("dashboard-sidebar-mini");
+    localStorage.removeItem("dashboard-collapsed-cards");
+    localStorage.removeItem("dashboard-guildadmin-subtab");
+  } catch {}
+  collapsedCardsMap = {};
+  guildAdminSubTab = "settings";
+  applyTheme("dark");
+  applyAccentTheme("ocean");
+  applyDensity("normal");
+  applySidebarMini(false);
+  closeSettingsModal();
+  render();
+  showToast("ダッシュボードの UI 設定を初期化しました", "ok");
+}
 function openShortcutsModal() {
   document.getElementById("shortcuts-backdrop")?.classList.add("open");
 }
@@ -1044,6 +1112,9 @@ function showTab(tab) {
   closeDrawer();
   document.querySelectorAll("nav button").forEach((b) => b.classList.remove("active"));
   document.getElementById("tab-" + tab)?.classList.add("active");
+  document.querySelectorAll("#mobile-tabbar button").forEach((b) => {
+    b.classList.toggle("active", b.getAttribute("data-mtab") === tab);
+  });
   render();
   const appEl = document.getElementById("app");
   if (appEl && appEl.classList) {

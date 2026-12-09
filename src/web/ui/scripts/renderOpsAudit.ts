@@ -214,6 +214,7 @@ function render() {
   enhanceTables();
   enhanceEmptyStates();
   enhanceCopyableCode();
+  highlightChangedKpis();
   if (prevFocusId && (prevFocusId === "log-search" || prevFocusId === "cmd-search" || prevFocusId === "mem-search" || prevFocusId === "audit-search")) {
     const restored = document.getElementById(prevFocusId);
     if (restored) {
@@ -445,6 +446,12 @@ document.addEventListener("keydown", (ev) => {
     return;
   }
   if (ev.key === "Escape") {
+    const stBd = document.getElementById("settings-backdrop");
+    if (stBd?.classList.contains("open")) {
+      ev.preventDefault();
+      closeSettingsModal();
+      return;
+    }
     const scBd = document.getElementById("shortcuts-backdrop");
     if (scBd?.classList.contains("open")) {
       ev.preventDefault();

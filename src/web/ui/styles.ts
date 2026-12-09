@@ -262,4 +262,17 @@ export const DASHBOARD_STYLES = `<style>
   .copyable-code:hover { background: rgba(96, 165, 250, .18); color: var(--accent); }
   .live-pulse-flash { animation: live-flash .75s ease-out; }
   @keyframes live-flash { 0% { box-shadow: 0 0 0 0 rgba(52, 211, 153, .75); } 100% { box-shadow: 0 0 0 12px rgba(52, 211, 153, 0); } }
+  .top-progress-bar { position: fixed; top: 0; left: 0; height: 3px; width: 0%; z-index: 1500; background: var(--accent-grad); opacity: 0; pointer-events: none; transition: width .25s ease, opacity .25s ease; box-shadow: 0 0 8px var(--accent); }
+  .top-progress-bar.loading { opacity: 1; width: 78%; }
+  .top-progress-bar.done { opacity: 0; width: 100%; }
+  .kpi-changed { animation: kpi-flash 1.1s ease-out; border-radius: 6px; }
+  @keyframes kpi-flash { 0% { color: var(--accent); text-shadow: 0 0 12px rgba(96, 165, 250, .55); } 100% { color: inherit; text-shadow: none; } }
+  .mobile-tabbar { display: none; }
+  @media (max-width: 900px) {
+    main { padding-bottom: calc(74px + env(safe-area-inset-bottom, 0px)); }
+    .mobile-tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 930; display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px)); background: var(--glass-bg); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-top: 1px solid var(--border); box-shadow: 0 -4px 18px rgba(0, 0, 0, .26); }
+    .mobile-tabbar button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 5px 2px; min-height: 46px; border: none; background: transparent; color: var(--muted); font-size: 0.68rem; font-weight: 600; border-radius: 8px; }
+    .mobile-tabbar button .mtab-ic { font-size: 1.08rem; line-height: 1; }
+    .mobile-tabbar button.active { color: var(--accent); background: rgba(96, 165, 250, .14); box-shadow: none; }
+  }
 </style>`;

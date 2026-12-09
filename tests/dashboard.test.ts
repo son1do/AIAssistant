@@ -3067,4 +3067,172 @@ describe("local web dashboard", () => {
       new vm.Script(match[1], { filename: "dashboard-inline.js" });
     });
   });
+
+  it("DASHBOARD_HTML のインラインスクリプトが実行時に全14タブと全サブタブを例外なく描画できる", async () => {
+    const match = DASHBOARD_HTML.match(/<script>([\s\S]*?)<\/script>/);
+    assert.ok(match?.[1]);
+    const running = await startDashboardServer({
+      port: 0,
+      getClientStats: () => ({
+        guilds: 1,
+        pingMs: 12,
+        botTag: "TestBot#0001",
+        guildNames: { g1: "テスト鯖" },
+        textChannels: [
+          { id: "ch1", name: "general", guildId: "g1", guildName: "テスト鯖" },
+        ],
+        voiceChannels: [],
+        roles: [{ id: "r1", name: "Member", guildId: "g1", guildName: "テスト鯖" }],
+      }),
+    });
+    try {
+      const makeEl = (id = "") => ({
+        id,
+        tagName: "DIV",
+        innerHTML: "",
+        textContent: "",
+        value: "",
+        style: {},
+        className: "",
+        children: [],
+        firstElementChild: null,
+        classList: {
+          add() {},
+          remove() {},
+          toggle() {},
+          contains() {
+            return false;
+          },
+        },
+        setAttribute() {},
+        getAttribute() {
+          return "";
+        },
+        querySelector() {
+          return null;
+        },
+        querySelectorAll() {
+          return [];
+        },
+        addEventListener() {},
+        appendChild() {},
+        insertBefore() {},
+        insertAdjacentElement() {},
+        remove() {},
+      });
+      const els = new Map<string, ReturnType<typeof makeEl>>();
+      const getEl = (id: string) => {
+        let el = els.get(id);
+        if (!el) {
+          el = makeEl(id);
+          els.set(id, el);
+        }
+        return el;
+      };
+      const storage = new Map<string, string>();
+      const sandbox: Record<string, unknown> = {
+        console,
+        URLSearchParams,
+        setTimeout,
+        clearTimeout,
+        setInterval: () => 0,
+        clearInterval: () => {},
+        encodeURIComponent,
+        decodeURIComponent,
+        JSON,
+        Math,
+        Date,
+        Number,
+        String,
+        Boolean,
+        Array,
+        Object,
+        Set,
+        Map,
+        RegExp,
+        Error,
+        Promise,
+        location: { search: "" },
+        localStorage: {
+          getItem: (k: string) => storage.get(k) ?? null,
+          setItem: (k: string, v: string) => storage.set(k, String(v)),
+        },
+        window: {
+          addEventListener() {},
+          matchMedia: () => ({ matches: false }),
+        },
+        document: {
+          documentElement: makeEl("html"),
+          activeElement: null,
+          getElementById: getEl,
+          querySelector: () => null,
+          querySelectorAll: () => [],
+          addEventListener() {},
+          createElement: (tag: string) => ({
+            ...makeEl(),
+            tagName: tag.toUpperCase(),
+          }),
+        },
+        EventSource: class {
+          addEventListener() {}
+          close() {}
+        },
+        fetch: async (url: string) => {
+          const full = url.startsWith("http") ? url : running.url + url;
+          const r = await fetch(full);
+          const t = await r.text();
+          return {
+            ok: r.ok,
+            status: r.status,
+            text: async () => t,
+            json: async () => JSON.parse(t),
+          };
+        },
+        alert: () => {},
+        confirm: () => true,
+      };
+      (sandbox.window as Record<string, unknown>).document = sandbox.document;
+      sandbox.globalThis = sandbox;
+
+      const ctx = vm.createContext(sandbox);
+      vm.runInContext(match[1], ctx, { filename: "dashboard-inline.js" });
+      await vm.runInContext("refreshAll()", ctx);
+
+      const tabs = [
+        "overview",
+        "usage",
+        "logs",
+        "audit",
+        "pets",
+        "community",
+        "games",
+        "monitors",
+        "tasks",
+        "ai",
+        "playground",
+        "guildadmin",
+        "commands",
+        "ops",
+      ];
+      for (const tab of tabs) {
+        vm.runInContext(`activeTab = "${tab}"; render();`, ctx);
+        assert.ok(
+          getEl("app").innerHTML.length > 0,
+          `tab ${tab} should render non-empty HTML`,
+        );
+      }
+      for (const sub of ["settings", "community", "events", "all"]) {
+        vm.runInContext(
+          `activeTab = "guildadmin"; setGuildAdminSubTab("${sub}");`,
+          ctx,
+        );
+        assert.ok(
+          getEl("app").innerHTML.includes("guildadmin-subtabs"),
+          `guildadmin sub-tab ${sub} should render`,
+        );
+      }
+    } finally {
+      await running.close();
+    }
+  });
 });

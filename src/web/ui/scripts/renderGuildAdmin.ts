@@ -376,7 +376,7 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
       '</tr>').join("");
   const bdCfgList = g.birthdayConfigs || [];
   const defaultBdGuildId =
-    (globalGuildId && isInGlobalGuild(globalGuildId) ? globalGuildId : "") ||
+    (globalGuildFilter && isInGlobalGuild(globalGuildFilter) ? globalGuildFilter : "") ||
     (g.guilds[0]?.guildId || "");
   const defaultBdCfg = bdCfgList.find((c) => c.guildId === defaultBdGuildId);
   const bdCfgSummary = bdCfgList.length === 0

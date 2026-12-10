@@ -63,6 +63,7 @@ import { rolepanelCommand } from "./rolepanel.js";
 import { rpgCommand } from "./rpg.js";
 import { scheduleCommand } from "./schedule.js";
 import { searchCommand } from "./search.js";
+import { sfxCommand } from "./sfx.js";
 import { statsCommand } from "./stats.js";
 import { statusCommand } from "./status.js";
 import { stickyCommand } from "./sticky.js";
@@ -118,6 +119,7 @@ const commandList: SlashCommand[] = [
   qaCommand,
   translateBridgeCommand,
   ttsCommand,
+  sfxCommand,
   threadCommand,
   threadKeeperCommand,
   quizCommand,

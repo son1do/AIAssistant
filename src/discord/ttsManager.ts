@@ -33,6 +33,10 @@ export interface TtsSessionInfo {
   connectedAt: number;
 }
 
+type TtsQueueItem =
+  | { kind: "text"; text: string }
+  | { kind: "pcm"; pcm: Buffer };
+
 interface TtsSession {
   guildId: string;
   voiceChannelId: string;
@@ -40,7 +44,7 @@ interface TtsSession {
   notifyChannelId: string;
   connection: VoiceConnection;
   player: AudioPlayer;
-  queue: string[];
+  queue: TtsQueueItem[];
   processing: boolean;
   connectedAt: number;
   destroyed: boolean;
@@ -91,26 +95,30 @@ async function processQueue(session: TtsSession): Promise<void> {
 
   try {
     while (!session.destroyed && session.queue.length > 0) {
-      const text = session.queue.shift();
-      if (!text) continue;
+      const item = session.queue.shift();
+      if (!item) continue;
 
-      const cfg = getGuildTtsConfig(session.guildId);
       let pcm48kStereo: Buffer;
-      try {
-        const result = await synthesizeTtsToDiscordPcm({
-          text,
-          engine: cfg.engine,
-          voice: cfg.voice,
-          speed: cfg.speed,
-          guildId: session.guildId,
-        });
-        pcm48kStereo = result.pcm48kStereo;
-      } catch (err) {
-        console.warn(
-          `[TTS] 音声合成エラー (guild=${session.guildId}):`,
-          err instanceof Error ? err.message : String(err),
-        );
-        continue;
+      if (item.kind === "pcm") {
+        pcm48kStereo = item.pcm;
+      } else {
+        const cfg = getGuildTtsConfig(session.guildId);
+        try {
+          const result = await synthesizeTtsToDiscordPcm({
+            text: item.text,
+            engine: cfg.engine,
+            voice: cfg.voice,
+            speed: cfg.speed,
+            guildId: session.guildId,
+          });
+          pcm48kStereo = result.pcm48kStereo;
+        } catch (err) {
+          console.warn(
+            `[TTS] 音声合成エラー (guild=${session.guildId}):`,
+            err instanceof Error ? err.message : String(err),
+          );
+          continue;
+        }
       }
 
       if (session.destroyed || pcm48kStereo.length === 0) continue;
@@ -156,7 +164,21 @@ export function enqueueTtsText(guildId: string, text: string): boolean {
   if (session.queue.length >= MAX_QUEUE_SIZE) {
     session.queue.shift();
   }
-  session.queue.push(trimmed);
+  session.queue.push({ kind: "text", text: trimmed });
+  void processQueue(session);
+  return true;
+}
+
+/**
+ * 効果音などの 48kHz Stereo PCM バッファをそのまま VC 再生キューへ投入する
+ */
+export function enqueueTtsPcm(guildId: string, pcm48kStereo: Buffer): boolean {
+  const session = sessions.get(guildId);
+  if (!session || session.destroyed || pcm48kStereo.length === 0) return false;
+  if (session.queue.length >= MAX_QUEUE_SIZE) {
+    session.queue.shift();
+  }
+  session.queue.push({ kind: "pcm", pcm: pcm48kStereo });
   void processQueue(session);
   return true;
 }

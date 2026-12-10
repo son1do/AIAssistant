@@ -76,6 +76,7 @@ import {
 } from "./rolePanel.js";
 import { handleRpgButton } from "./rpgGame.js";
 import { handleScheduleButton } from "./schedulePoll.js";
+import { SFX_BUTTON_PREFIX, handleSfxButton } from "./sfxManager.js";
 import { STATS_BUTTON_PREFIX, handleStatsButton } from "./statsManager.js";
 import {
   SUGGEST_BUTTON_PREFIX,
@@ -214,6 +215,7 @@ export const buttonRouter = createPrefixRouter<ButtonInteraction>([
   [PET_BUTTON_PREFIX, handlePetButton],
   [GACHA_BUTTON_PREFIX, handleGachaButton],
   [BET_BUTTON_PREFIX, handleBetButtonInteraction],
+  [SFX_BUTTON_PREFIX, handleSfxButton],
   [SUGGEST_BUTTON_PREFIX, handleSuggestButton],
   [QA_BUTTON_PREFIX, handleQaButton],
   [RECRUIT_BUTTON_PREFIX, handleRecruitButton],

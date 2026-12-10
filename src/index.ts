@@ -29,10 +29,7 @@ import {
 } from "./discord/auditLog.js";
 import { handleAutoModMessage } from "./discord/autoMod.js";
 import { startBirthdayScheduler } from "./discord/birthdayManager.js";
-import {
-  awardCommandCoins,
-  awardMessageCoins,
-} from "./discord/coinManager.js";
+import { awardCommandCoins, awardMessageCoins } from "./discord/coinManager.js";
 import { startCountdownScheduler } from "./discord/countdownManager.js";
 import { startDigestScheduler } from "./discord/digests.js";
 import {
@@ -102,10 +99,6 @@ import {
   refreshStickyMessage,
 } from "./discord/stickyManager.js";
 import {
-  buildVerifyPanelComponents,
-  buildVerifyPanelEmbed,
-} from "./discord/verifyPanel.js";
-import {
   buildSuggestionComponents,
   buildSuggestionEmbed,
   SUGGEST_STATUS_META,
@@ -122,6 +115,11 @@ import {
   sendUsageNotifyReport,
   startUsageNotifyScheduler,
 } from "./discord/usage.js";
+import { attachComponentsV2AutoUpgrade } from "./discord/v2AutoUpgrade.js";
+import {
+  buildVerifyPanelComponents,
+  buildVerifyPanelEmbed,
+} from "./discord/verifyPanel.js";
 import {
   runWatchPollCycle,
   startWatchNotifierScheduler,
@@ -150,8 +148,8 @@ import {
 } from "./state.js";
 import { runWithUsageUser } from "./usageContext.js";
 import {
-  startDashboardServer,
   type RunningDashboardServer,
+  startDashboardServer,
 } from "./web/dashboard.js";
 
 installFileLogger({
@@ -250,7 +248,9 @@ client.once(Events.ClientReady, async (readyClient) => {
               })),
           )
           .sort((a, b) =>
-            `${a.guildName}/${a.name}`.localeCompare(`${b.guildName}/${b.name}`),
+            `${a.guildName}/${a.name}`.localeCompare(
+              `${b.guildName}/${b.name}`,
+            ),
           ),
         voiceChannels: [...readyClient.guilds.cache.values()]
           .flatMap((g) =>
@@ -264,7 +264,9 @@ client.once(Events.ClientReady, async (readyClient) => {
               })),
           )
           .sort((a, b) =>
-            `${a.guildName}/${a.name}`.localeCompare(`${b.guildName}/${b.name}`),
+            `${a.guildName}/${a.name}`.localeCompare(
+              `${b.guildName}/${b.name}`,
+            ),
           ),
         roles: [...readyClient.guilds.cache.values()]
           .flatMap((g) =>
@@ -278,7 +280,9 @@ client.once(Events.ClientReady, async (readyClient) => {
               })),
           )
           .sort((a, b) =>
-            `${a.guildName}/${a.name}`.localeCompare(`${b.guildName}/${b.name}`),
+            `${a.guildName}/${a.name}`.localeCompare(
+              `${b.guildName}/${b.name}`,
+            ),
           ),
       }),
       onPresenceUpdated: () => {
@@ -327,17 +331,14 @@ client.once(Events.ClientReady, async (readyClient) => {
             guildName: "Dashboard",
           },
           () =>
-            generateWithRetry(
-              [{ role: "user", parts: [{ text: prompt }] }],
-              {
-                label: "DashboardPlayground",
-                model,
-                systemInstruction,
-                thinkingLevel: thinkingLevel
-                  ? levelMap[thinkingLevel]
-                  : undefined,
-              },
-            ),
+            generateWithRetry([{ role: "user", parts: [{ text: prompt }] }], {
+              label: "DashboardPlayground",
+              model,
+              systemInstruction,
+              thinkingLevel: thinkingLevel
+                ? levelMap[thinkingLevel]
+                : undefined,
+            }),
         );
         return {
           text: result.text,
@@ -387,13 +388,17 @@ client.once(Events.ClientReady, async (readyClient) => {
       onPostRolePanel: async ({ channelId, title, description, roles }) => {
         const ch = await readyClient.channels.fetch(channelId);
         if (!ch || !ch.isTextBased() || !("send" in ch) || !("guild" in ch)) {
-          throw new Error("送信可能なサーバーテキストチャンネルが見つかりません");
+          throw new Error(
+            "送信可能なサーバーテキストチャンネルが見つかりません",
+          );
         }
         const guild = ch.guild;
         const me =
           guild.members.me ?? (await guild.members.fetchMe().catch(() => null));
         if (!me) {
-          throw new Error("サーバー内の Bot メンバー情報を取得できませんでした");
+          throw new Error(
+            "サーバー内の Bot メンバー情報を取得できませんでした",
+          );
         }
         const botHighestPos = me.roles.highest.position;
         const resolvedItems = [];
@@ -440,19 +445,25 @@ client.once(Events.ClientReady, async (readyClient) => {
       }) => {
         const ch = await readyClient.channels.fetch(channelId);
         if (!ch || !ch.isTextBased() || !("send" in ch) || !("guild" in ch)) {
-          throw new Error("送信可能なサーバーテキストチャンネルが見つかりません");
+          throw new Error(
+            "送信可能なサーバーテキストチャンネルが見つかりません",
+          );
         }
         const guild = ch.guild;
         const me =
           guild.members.me ?? (await guild.members.fetchMe().catch(() => null));
         if (!me) {
-          throw new Error("サーバー内の Bot メンバー情報を取得できませんでした");
+          throw new Error(
+            "サーバー内の Bot メンバー情報を取得できませんでした",
+          );
         }
         const role =
           guild.roles.cache.get(roleId) ??
           (await guild.roles.fetch(roleId).catch(() => null));
         if (!role) {
-          throw new Error(`認証ロール (${roleId}) がサーバー内に見つかりません`);
+          throw new Error(
+            `認証ロール (${roleId}) がサーバー内に見つかりません`,
+          );
         }
         const botHighestPos = me.roles.highest.position;
         const check = validateRoleForPanel(
@@ -496,7 +507,9 @@ client.once(Events.ClientReady, async (readyClient) => {
       }) => {
         const ch = await readyClient.channels.fetch(channelId);
         if (!ch || !ch.isTextBased() || !("send" in ch) || !("guild" in ch)) {
-          throw new Error("送信可能なサーバーテキストチャンネルが見つかりません");
+          throw new Error(
+            "送信可能なサーバーテキストチャンネルが見つかりません",
+          );
         }
         const guild = ch.guild;
         const sampleUser = readyClient.user;
@@ -535,7 +548,8 @@ client.once(Events.ClientReady, async (readyClient) => {
           );
         }
         const sent = await ch.send({
-          content: "🧪 **ウェルカムメッセージ テスト送信（ダッシュボードより）**",
+          content:
+            "🧪 **ウェルカムメッセージ テスト送信（ダッシュボードより）**",
           embeds,
         });
         return { messageId: sent.id, embedCount: embeds.length };
@@ -552,8 +566,10 @@ client.once(Events.ClientReady, async (readyClient) => {
         }
         const mentions: string[] = [];
         for (const [uid, rec] of Object.entries(event.rsvps)) {
-          if (mentionJoined && rec.status === "join") mentions.push(`<@${uid}>`);
-          if (mentionMaybe && rec.status === "maybe") mentions.push(`<@${uid}>`);
+          if (mentionJoined && rec.status === "join")
+            mentions.push(`<@${uid}>`);
+          if (mentionMaybe && rec.status === "maybe")
+            mentions.push(`<@${uid}>`);
         }
         const unix = Math.floor(event.eventAt / 1000);
         const joinedNames = Object.values(event.rsvps)
@@ -567,7 +583,11 @@ client.once(Events.ClientReady, async (readyClient) => {
               `開催日時が近づいています！ご参加お待ちしています。`,
           )
           .addFields(
-            { name: "🕒 開催日時", value: `<t:${unix}:F>（<t:${unix}:R>）`, inline: true },
+            {
+              name: "🕒 開催日時",
+              value: `<t:${unix}:F>（<t:${unix}:R>）`,
+              inline: true,
+            },
             {
               name: "👥 参加予定",
               value:
@@ -634,7 +654,10 @@ client.once(Events.ClientReady, async (readyClient) => {
           `[Dashboard] ローカル管理画面を起動しました: ${running.url}${config.dashboardToken ? " (トークン認証有効)" : ""}`,
         );
         if (running.tailscaleUrls.length > 0) {
-          if (config.dashboardHost === "0.0.0.0" || config.dashboardHost === "::") {
+          if (
+            config.dashboardHost === "0.0.0.0" ||
+            config.dashboardHost === "::"
+          ) {
             console.log(
               `[Dashboard] Tailscale 経由アクセス: ${running.tailscaleUrls.join(", ")}`,
             );
@@ -701,6 +724,7 @@ function resolveInteractionFeature(
 client.on(Events.InteractionCreate, async (interaction) => {
   if (interaction.isRepliable()) {
     attachEphemeralAutoDelete(interaction);
+    attachComponentsV2AutoUpgrade(interaction);
   }
   const usageUser = {
     userId: interaction.user.id,
@@ -750,11 +774,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
           }
         }
         const sub = interaction.options.getSubcommand(false);
-        const cmdLabel = [
-          `/${interaction.commandName}`,
-          subcommandGroup,
-          sub,
-        ]
+        const cmdLabel = [`/${interaction.commandName}`, subcommandGroup, sub]
           .filter(Boolean)
           .join(" ");
         recordActivityEvent({
@@ -831,7 +851,9 @@ client.on(Events.InteractionCreate, async (interaction) => {
         if (interaction.deferred || interaction.replied) {
           await interaction.editReply(msg).catch(() => {});
         } else {
-          await interaction.reply({ content: msg, flags: MessageFlags.Ephemeral }).catch(() => {});
+          await interaction
+            .reply({ content: msg, flags: MessageFlags.Ephemeral })
+            .catch(() => {});
         }
       }
     }
@@ -868,7 +890,8 @@ client.on(Events.MessageReactionAdd, async (reaction, user) => {
   recordReactionEmojiUsage(reaction, user);
   const usageUser = {
     userId: user.id,
-    userName: ("displayName" in user && user.displayName) || user.username || user.id,
+    userName:
+      ("displayName" in user && user.displayName) || user.username || user.id,
     feature: "リアクション翻訳",
     guildId: reaction.message.guildId ?? "dm",
     guildName: reaction.message.guild?.name ?? "DM",

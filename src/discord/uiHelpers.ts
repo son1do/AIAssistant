@@ -16,18 +16,31 @@ export const DEFAULT_GUILD_UI_EMOJIS: GuildUiEmojis = {
   lock: "🔒",
 };
 
+export interface CustomEmojiObject {
+  id: string;
+  name?: string;
+  animated: boolean;
+}
+
+export interface GuildCustomEmojiOverrides {
+  quick?: CustomEmojiObject;
+  ok?: CustomEmojiObject;
+  wait?: CustomEmojiObject;
+  cancel?: CustomEmojiObject;
+  lock?: CustomEmojiObject;
+}
+
 /**
- * サーバーに登録されているカスタム絵文字／アニメーション絵文字を名前マッチでボタンアイコンへ自動解決する。
- * 未登録の場合は標準 Unicode 絵文字へフォールバックする。
+ * サーバーに実際に登録されているカスタム絵文字だけを返す（未登録カテゴリは undefined）。
  */
-export function resolveGuildUiEmojis(
+export function resolveGuildCustomEmojiOverrides(
   guild?: Pick<Guild, "emojis"> | null,
-): GuildUiEmojis {
+): GuildCustomEmojiOverrides {
   const cache = guild?.emojis?.cache;
-  if (!cache || cache.size === 0) return { ...DEFAULT_GUILD_UI_EMOJIS };
+  if (!cache || cache.size === 0) return {};
 
   const list = [...cache.values()];
-  const pick = (patterns: RegExp[]): ComponentEmojiResolvable | null => {
+  const pick = (patterns: RegExp[]): CustomEmojiObject | undefined => {
     for (const re of patterns) {
       const found = list.find((e) => e.name && re.test(e.name));
       if (found) {
@@ -38,19 +51,31 @@ export function resolveGuildUiEmojis(
         };
       }
     }
-    return null;
+    return undefined;
   };
 
   return {
-    quick:
-      pick([/^(join|go|ready|fire|party|apex|game)/i]) ??
-      DEFAULT_GUILD_UI_EMOJIS.quick,
-    ok: pick([/^(ok|yes|check|good|nice)/i]) ?? DEFAULT_GUILD_UI_EMOJIS.ok,
-    wait:
-      pick([/^(wait|clock|time|think|hold)/i]) ?? DEFAULT_GUILD_UI_EMOJIS.wait,
-    cancel:
-      pick([/^(no|cancel|leave|cross|ng|bye)/i]) ??
-      DEFAULT_GUILD_UI_EMOJIS.cancel,
-    lock: pick([/^(lock|close|stop|end)/i]) ?? DEFAULT_GUILD_UI_EMOJIS.lock,
+    quick: pick([/^(join|go|ready|fire|party|apex|game)/i]),
+    ok: pick([/^(ok|yes|check|good|nice)/i]),
+    wait: pick([/^(wait|clock|time|think|hold)/i]),
+    cancel: pick([/^(no|cancel|leave|cross|ng|bye)/i]),
+    lock: pick([/^(lock|close|stop|end)/i]),
+  };
+}
+
+/**
+ * サーバーに登録されているカスタム絵文字／アニメーション絵文字を名前マッチでボタンアイコンへ自動解決する。
+ * 未登録の場合は標準 Unicode 絵文字へフォールバックする。
+ */
+export function resolveGuildUiEmojis(
+  guild?: Pick<Guild, "emojis"> | null,
+): GuildUiEmojis {
+  const custom = resolveGuildCustomEmojiOverrides(guild);
+  return {
+    quick: custom.quick ?? DEFAULT_GUILD_UI_EMOJIS.quick,
+    ok: custom.ok ?? DEFAULT_GUILD_UI_EMOJIS.ok,
+    wait: custom.wait ?? DEFAULT_GUILD_UI_EMOJIS.wait,
+    cancel: custom.cancel ?? DEFAULT_GUILD_UI_EMOJIS.cancel,
+    lock: custom.lock ?? DEFAULT_GUILD_UI_EMOJIS.lock,
   };
 }

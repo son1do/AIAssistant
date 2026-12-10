@@ -26,6 +26,7 @@ import { estimateCounterCostUsd, formatMonthKey } from "../../discord/usage.js";
 import {
   buildGuildVcStatsSummary,
   formatVcMonthKey,
+  getGuildVcHourlySeconds,
 } from "../../discord/vcStatsManager.js";
 import {
   addGuildCoins,
@@ -46,7 +47,6 @@ import {
   getGuildPetHallOfFame,
   getGuildRankConfig,
   getGuildUserXp,
-  getGuildVcStatsMonthly,
   getGuildVcStatsMonths,
   getMonthlyUsage,
   removeOgiriHallOfFameEntry,
@@ -397,11 +397,7 @@ function buildCommunityResponse(
       ? vcMonthParam
       : availableVcMonths[0];
   const vcSummary = buildGuildVcStatsSummary(selectedGuildId, targetVcMonth);
-  const vcBucket = getGuildVcStatsMonthly(selectedGuildId, targetVcMonth);
-  const hourlySeconds = Array.from(
-    { length: 24 },
-    (_, h) => vcBucket?.byHour?.[String(h)] ?? 0,
-  );
+  const hourlySeconds = getGuildVcHourlySeconds(selectedGuildId, targetVcMonth);
   const vcStats = {
     ...vcSummary,
     availableMonths: availableVcMonths,

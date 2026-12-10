@@ -470,7 +470,9 @@ function renderCommunity() {
   const vcStatsCardHtml =
     '<div class="card">' +
       '<div class="row" style="justify-content:space-between;margin-bottom:10px">' +
-        '<h2 style="margin:0">🎙️ 通話（VC）統計＆月間 MVP レポート</h2>' +
+        '<h2 style="margin:0">🎙️ 通話（VC）統計＆月間 MVP レポート' +
+          ((vc.activeMemberCount || 0) > 0 ? ' <span class="badge ok" style="margin-left:6px">🟢 現在 ' + vc.activeMemberCount + '名通話中</span>' : '') +
+        '</h2>' +
         '<div class="row">' +
           (vcMonthOpts ? '<select onchange="selectedVcMonth=this.value;refreshAll()">' + vcMonthOpts + '</select>' : '') +
         '</div>' +

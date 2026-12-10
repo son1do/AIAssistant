@@ -4,6 +4,7 @@ import {
   recordVcPairDuration,
   recordVcUserDuration,
 } from "../state.js";
+import { registerInterval } from "./schedulerRegistry.js";
 
 interface ActiveVcMember {
   userId: string;
@@ -470,6 +471,12 @@ export function formatVcStatsReportText(summary: VcStatsSummary): string {
     "",
     `**🕒 盛り上がる時間帯**: ${peakText}`,
   ].join("\n");
+}
+
+export function startVcStatsFlushScheduler(): void {
+  registerInterval("vc-stats-flush", 60_000, () => {
+    flushAllActiveVcSessions();
+  });
 }
 
 export function resetActiveVcRoomsForTests(): void {

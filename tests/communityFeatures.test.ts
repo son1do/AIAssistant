@@ -14,11 +14,13 @@ import {
 } from "../src/discord/recruitManager.js";
 import {
   buildGuildVcStatsSummary,
+  flushAllActiveVcSessions,
   formatVcDurationJp,
   formatVcMonthKey,
   formatVcStatsReportText,
   handleVcStatsVoiceStateUpdate,
   resetActiveVcRoomsForTests,
+  syncActiveVcRoomsFromClient,
 } from "../src/discord/vcStatsManager.js";
 import {
   addKeptThread,
@@ -142,7 +144,7 @@ describe("community & utility features (recruit VC/templates, VC stats, event ca
     );
 
     const month = formatVcMonthKey(new Date(t0));
-    const summary = buildGuildVcStatsSummary("g-vc-1", month);
+    const summary = buildGuildVcStatsSummary("g-vc-1", month, t0 + 40 * 60_000);
     assert.equal(summary.topUsers[0]?.name, "Alice");
     assert.equal(summary.topUsers[0]?.seconds, 2400);
     assert.equal(summary.topUsers[1]?.name, "Bob");
@@ -151,6 +153,73 @@ describe("community & utility features (recruit VC/templates, VC stats, event ca
     assert.equal(summary.topPairs[0]?.seconds, 1200);
     assert.equal(formatVcDurationJp(3660), "1時間1分");
     assert.ok(formatVcStatsReportText(summary).includes("Alice"));
+
+    // 起動時スキャン + 通話中リアルタイム集計 + 定期フラッシュ後の退出で二重計上されないこと
+    resetCommunityExtrasForTests();
+    resetActiveVcRoomsForTests();
+    const fakeClient = {
+      guilds: {
+        cache: new Map([
+          [
+            "g-vc-live",
+            {
+              id: "g-vc-live",
+              voiceStates: {
+                cache: new Map([
+                  [
+                    "u-1",
+                    {
+                      id: "u-1",
+                      channelId: "vc-live",
+                      member: {
+                        displayName: "Carol",
+                        user: { id: "u-1", bot: false, displayName: "Carol", username: "carol" },
+                      },
+                    },
+                  ],
+                ]),
+              },
+              members: { cache: new Map() },
+            },
+          ],
+        ]),
+      },
+    };
+    const synced = syncActiveVcRoomsFromClient(fakeClient as never, t0);
+    assert.equal(synced, 1);
+    // 退出前（5分経過）でもリアルタイムに集計される
+    const liveSnap = buildGuildVcStatsSummary("g-vc-live", month, t0 + 300_000);
+    assert.equal(liveSnap.activeMemberCount, 1);
+    assert.equal(liveSnap.topUsers[0]?.name, "Carol");
+    assert.equal(liveSnap.topUsers[0]?.seconds, 300);
+    assert.equal(liveSnap.totalSessions, 1);
+    // 5分時点でフラッシュ -> さらに5分後に退出 -> 合計600秒・セッション数1回（二重計上なし）
+    flushAllActiveVcSessions(t0 + 300_000);
+    handleVcStatsVoiceStateUpdate(
+      {
+        id: "u-1",
+        guild: { id: "g-vc-live" },
+        channelId: "vc-live",
+        member: { displayName: "Carol", user: { id: "u-1", bot: false } },
+      } as unknown as VoiceState,
+      {
+        id: "u-1",
+        guild: { id: "g-vc-live" },
+        channelId: null,
+        member: { displayName: "Carol", user: { id: "u-1", bot: false } },
+      } as unknown as VoiceState,
+      t0 + 600_000,
+    );
+    const afterLeave = buildGuildVcStatsSummary("g-vc-live", month, t0 + 600_000);
+    assert.equal(afterLeave.activeMemberCount, 0);
+    assert.equal(afterLeave.topUsers[0]?.seconds, 600);
+    assert.equal(afterLeave.totalSessions, 1);
+
+    // 以降の既存検証のため g-vc-1 のデータを再投入
+    handleVcStatsVoiceStateUpdate(makeState("u-a", "Alice", null), makeState("u-a", "Alice", "vc-1"), t0);
+    handleVcStatsVoiceStateUpdate(makeState("u-b", "Bob", null), makeState("u-b", "Bob", "vc-1"), t0 + 10 * 60_000);
+    handleVcStatsVoiceStateUpdate(makeState("u-b", "Bob", "vc-1"), makeState("u-b", "Bob", null), t0 + 30 * 60_000);
+    handleVcStatsVoiceStateUpdate(makeState("u-a", "Alice", "vc-1"), makeState("u-a", "Alice", null), t0 + 40 * 60_000);
 
     const recap = collectMonthlyRecapData("g-vc-1", month);
     assert.equal(recap.vcStats?.totalSeconds, 3600);

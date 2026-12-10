@@ -124,7 +124,12 @@ import {
   startThreadKeeperScheduler,
 } from "./discord/threadKeeper.js";
 import { startTrainAlertScheduler } from "./discord/trainStatus.js";
-import { handleVcStatsVoiceStateUpdate } from "./discord/vcStatsManager.js";
+import {
+  flushAllActiveVcSessions,
+  handleVcStatsVoiceStateUpdate,
+  startVcStatsFlushScheduler,
+  syncActiveVcRoomsFromClient,
+} from "./discord/vcStatsManager.js";
 import {
   disconnectAllTtsSessions,
   handleTtsMessage,
@@ -728,6 +733,11 @@ client.once(Events.ClientReady, async (readyClient) => {
       });
   }
   void cleanupEmptyTempVcsOnStartup(readyClient);
+  const syncedVcMembers = syncActiveVcRoomsFromClient(readyClient);
+  if (syncedVcMembers > 0) {
+    console.log(`[VcStats] 起動時に通話中メンバー ${syncedVcMembers} 名を計測開始しました`);
+  }
+  startVcStatsFlushScheduler();
   logGuildPermissionSelfCheck(readyClient);
   try {
     const joinedGuildIds = [...readyClient.guilds.cache.keys()];
@@ -986,7 +996,10 @@ client.on(Events.GuildMemberRemove, async (member) => {
 
 const gracefulShutdown = createGracefulShutdown({
   stopAllSchedulers,
-  clearPendingTimers: clearAllPendingStickyTimers,
+  clearPendingTimers: () => {
+    flushAllActiveVcSessions();
+    return clearAllPendingStickyTimers();
+  },
   closeDashboard: async () => {
     if (dashboardServer) {
       await dashboardServer.close();

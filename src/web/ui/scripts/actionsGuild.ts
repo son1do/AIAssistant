@@ -430,6 +430,161 @@ async function saveRecapConfigDirect(enabled) {
   await refreshAll();
 }
 
+async function vcMixerPlaySfx(guildId, sfxId) {
+  try {
+    await api("/api/guild-admin/vc-mixer/sfx", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId, sfxId }),
+    });
+    showToast("🔊 効果音を VC へ送信しました", "ok");
+  } catch (err) {
+    alert("効果音再生エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function vcMixerAmbient(guildId, action, presetId, volumePct) {
+  try {
+    const vol = volumePct != null ? volumePct : Number(document.getElementById("vcm-amb-vol")?.value || 30);
+    await api("/api/guild-admin/vc-mixer/ambient", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId, action, presetId: presetId || undefined, volumePct: vol }),
+    });
+    showToast(action === "stop" ? "⏹️ 環境音を停止しました" : "🎧 環境音を更新しました", "ok");
+    await refreshAll();
+  } catch (err) {
+    alert("環境音操作エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function vcMixerSpeakTts(guildId) {
+  const input = document.getElementById("vcm-tts-text");
+  const text = input?.value?.trim() || "";
+  if (!text) return;
+  try {
+    await api("/api/guild-admin/vc-mixer/tts-speak", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId, text }),
+    });
+    if (input) input.value = "";
+    showToast("🗣️ 読み上げキューへ送信しました", "ok");
+  } catch (err) {
+    alert("読み上げ送信エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function vcMixerControl(guildId, action) {
+  try {
+    await api("/api/guild-admin/vc-mixer/vc-control", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId, action }),
+    });
+    showToast(action === "leave" ? "👋 VC から切断しました" : "⏭️ 再生をスキップしました", "ok");
+    await refreshAll();
+  } catch (err) {
+    alert("VC 操作エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function vcMixerPomodoro(guildId, action) {
+  try {
+    await api("/api/guild-admin/vc-mixer/pomodoro", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId, action }),
+    });
+    showToast("🍅 ポモドーロを更新しました", "ok");
+    await refreshAll();
+  } catch (err) {
+    alert("ポモドーロ操作エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function vcMixerAddDict(guildId) {
+  const wEl = document.getElementById("vcm-dict-word");
+  const rEl = document.getElementById("vcm-dict-read");
+  const word = wEl?.value?.trim() || "";
+  const reading = rEl?.value?.trim() || "";
+  if (!word || !reading) { alert("単語と読み方を入力してください"); return; }
+  try {
+    await api("/api/guild-admin/vc-mixer/tts-dict", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId, action: "add", word, reading }),
+    });
+    if (wEl) wEl.value = "";
+    if (rEl) rEl.value = "";
+    showToast("📖 辞書へ登録しました", "ok");
+    await refreshAll();
+  } catch (err) {
+    alert("辞書登録エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function vcMixerRemoveDict(guildId, word) {
+  try {
+    await api("/api/guild-admin/vc-mixer/tts-dict", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId, action: "remove", word }),
+    });
+    showToast("🗑️ 辞書から削除しました", "ok");
+    await refreshAll();
+  } catch (err) {
+    alert("辞書削除エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function vcMixerImportDictCsv(guildId) {
+  const el = document.getElementById("vcm-dict-csv");
+  const csv = el?.value?.trim() || "";
+  if (!csv) { alert("インポートする CSV を入力してください"); return; }
+  try {
+    const res = await api("/api/guild-admin/vc-mixer/tts-dict", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId, action: "import_csv", csv }),
+    });
+    if (el) el.value = "";
+    showToast("📥 " + (res.imported || 0) + " 件の辞書を一括インポートしました", "ok");
+    await refreshAll();
+  } catch (err) {
+    alert("CSV インポートエラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+function vcMixerExportDictCsv(guildId) {
+  const g = (state.guildadmin?.vcMixer?.guilds || []).find((x) => x.guildId === guildId);
+  const dict = (g && g.ttsConfig && g.ttsConfig.dictionary) || {};
+  const lines = ["word,reading", ...Object.entries(dict).map(([w, r]) => '"' + String(w).replace(/"/g, '""') + '","' + String(r).replace(/"/g, '""') + '"')];
+  const blob = new Blob([lines.join("\\n")], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "tts-dict-" + guildId + ".csv";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 3000);
+}
+
+async function vcMixerToggleJingle(guildId, userId, enabled) {
+  try {
+    await api("/api/guild-admin/vc-mixer/jingle-toggle", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId, userId, enabled }),
+    });
+    showToast(enabled ? "🎵 入室ジングルを有効化しました" : "🔇 入室ジングルを無効化しました", "ok");
+    await refreshAll();
+  } catch (err) {
+    alert("ジングル切替エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
 async function loadRecapPreviewDirect() {
   const guildId = document.getElementById("rc-guild")?.value?.trim() || state.guildadmin?.guilds?.[0]?.guildId || "";
   const monthKey = document.getElementById("rc-month")?.value?.trim() || recapPreviewMonth;

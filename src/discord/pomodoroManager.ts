@@ -61,6 +61,30 @@ export function getPomodoroSession(guildId: string): PomodoroSession | null {
   return sessions.get(guildId) ?? null;
 }
 
+export function getAllPomodoroSessions(): PomodoroSession[] {
+  return [...sessions.values()];
+}
+
+export function cyclePomodoroAmbientPreset(
+  guildId: string,
+): PomodoroSession | null {
+  const session = sessions.get(guildId);
+  if (!session || session.phase === "completed") return null;
+  session.ambientPreset = getNextAmbientPreset(session.ambientPreset);
+  if (session.phase === "work" && !session.paused) {
+    if (session.ambientPreset !== "none") {
+      startAmbientLoop(
+        session.guildId,
+        session.ambientPreset,
+        session.volumePct,
+      );
+    } else {
+      stopAmbientLoop(session.guildId);
+    }
+  }
+  return session;
+}
+
 export function clearAllPomodoroSessionsForTests(): void {
   for (const s of sessions.values()) {
     if (s.timer) clearTimeout(s.timer);

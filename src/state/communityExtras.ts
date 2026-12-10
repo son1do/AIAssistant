@@ -305,6 +305,13 @@ export function removeGuildUserVcJingle(
   return removed;
 }
 
+export function getAllGuildUserVcJingles(): GuildUserVcJingleEntry[] {
+  return [...guildUserVcJingleStore.values()].map((e) => ({
+    ...e,
+    unlockedSfxIds: [...e.unlockedSfxIds],
+  }));
+}
+
 // --- メンバー間「ありがとう（サンクス）」チップ ---
 const guildThanksMonthlyStore = new Map<string, GuildThanksMonthlyBucket>();
 

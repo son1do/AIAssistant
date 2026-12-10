@@ -1035,9 +1035,159 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
       vpPreviewHtml +
     '</div>';
 
+  const vcMixerData = rawGa.vcMixer || { sfxPresets: [], ambientPresets: [], guilds: [] };
+  const mixerGuilds = globalGuildFilter
+    ? (vcMixerData.guilds || []).filter((x) => isInGlobalGuild(x.guildId))
+    : (vcMixerData.guilds || []);
+  const activeMixerGuild =
+    mixerGuilds.find((x) => x.guildId === vcMixerGuildId) ||
+    mixerGuilds.find((x) => x.ttsSession) ||
+    mixerGuilds[0] ||
+    null;
+  if (activeMixerGuild && vcMixerGuildId !== activeMixerGuild.guildId) {
+    vcMixerGuildId = activeMixerGuild.guildId;
+  }
+  const activeVcCount = mixerGuilds.filter((x) => x.ttsSession).length;
+  const activePomoCount = mixerGuilds.filter((x) => x.pomodoro).length;
+
+  const vcMixerSectionHtml = (() => {
+    if (!activeMixerGuild) {
+      return '<div class="card"><h2>🎙️ VC・オーディオ Web ミキサー＆リモコン</h2><div class="muted">管理対象のサーバーがまだありません。</div></div>';
+    }
+    const mg = activeMixerGuild;
+    const gidEsc = esc(mg.guildId);
+    const isConnected = Boolean(mg.ttsSession);
+    const amb = mg.ambient;
+    const ambVol = amb ? amb.volumePct : 30;
+    const pomo = mg.pomodoro;
+    const sfxMap = {};
+    (vcMixerData.sfxPresets || []).forEach((p) => { sfxMap[p.id] = p; });
+
+    const guildSelectHtml =
+      '<select id="vcm-guild" onchange="vcMixerGuildId=this.value;render()" style="min-width:190px">' +
+      mixerGuilds.map((x) =>
+        '<option value="' + esc(x.guildId) + '"' + (x.guildId === mg.guildId ? " selected" : "") + '>' +
+        (x.ttsSession ? "🟢 " : "⚪ ") + esc(x.guildName) + (x.pomodoro ? " 🍅" : "") +
+        '</option>',
+      ).join("") +
+      '</select>';
+
+    const sfxButtonsHtml = (vcMixerData.sfxPresets || []).map((p) =>
+      '<button type="button" ' + (!isConnected ? 'disabled ' : '') +
+      'title="' + esc(p.description || "") + '" ' +
+      'onclick="vcMixerPlaySfx(\\'' + gidEsc + '\\',\\'' + esc(p.id) + '\\')">' +
+      esc(p.emoji) + ' ' + esc(p.label) + '</button>',
+    ).join("");
+
+    const ambButtonsHtml = (vcMixerData.ambientPresets || []).map((p) =>
+      '<button type="button" ' + (!isConnected ? 'disabled ' : '') +
+      'class="' + (amb && amb.presetId === p.id ? 'active' : '') + '" ' +
+      'onclick="vcMixerAmbient(\\'' + gidEsc + '\\',\\'play\\',\\'' + esc(p.id) + '\\')">' +
+      esc(p.emoji) + ' ' + esc(p.label) + '</button>',
+    ).join("");
+
+    const pomoCardHtml = !pomo
+      ? '<div class="muted">現在進行中のポモドーロタイマーはありません（Discord で <code>/pomodoro start</code> を実行するとここにライブ表示されます）。</div>'
+      : (() => {
+          const remSec = Math.max(0, Math.floor((pomo.remainingMs || 0) / 1000));
+          const mm = String(Math.floor(remSec / 60)).padStart(2, "0");
+          const ss = String(remSec % 60).padStart(2, "0");
+          const phaseLabel = pomo.paused
+            ? "⏸️ 一時停止中"
+            : pomo.phase === "work"
+              ? "🍅 集中作業中"
+              : "☕ 休憩タイム";
+          return '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap">' +
+            '<div><span class="badge ' + (pomo.paused ? "warn" : "ok") + '">' + phaseLabel + '</span> ' +
+            '<strong>第 ' + pomo.currentCycle + ' / ' + pomo.totalCycles + ' サイクル</strong> ' +
+            '<span class="muted">(作業 ' + pomo.workMinutes + '分 / 休憩 ' + pomo.breakMinutes + '分)</span></div>' +
+            '<div style="font-size:1.4rem;font-weight:800;font-variant-numeric:tabular-nums">⏱️ ' + mm + ':' + ss + '</div>' +
+          '</div>' +
+          '<div class="row" style="flex-wrap:wrap;gap:6px">' +
+            '<button type="button" onclick="vcMixerPomodoro(\\'' + gidEsc + '\\',\\'toggle\\')">' + (pomo.paused ? "▶️ 再開" : "⏸️ 一時停止") + '</button>' +
+            '<button type="button" onclick="vcMixerPomodoro(\\'' + gidEsc + '\\',\\'skip\\')">⏭️ 次のフェーズへ</button>' +
+            '<button type="button" onclick="vcMixerPomodoro(\\'' + gidEsc + '\\',\\'bgm\\')">🎧 BGM切替 (' + esc(pomo.ambientPreset) + ')</button>' +
+            '<button type="button" class="danger" onclick="vcMixerPomodoro(\\'' + gidEsc + '\\',\\'stop\\')">⏹️ 終了</button>' +
+          '</div>';
+        })();
+
+    const dictEntries = Object.entries((mg.ttsConfig && mg.ttsConfig.dictionary) || {});
+    const dictRowsHtml = dictEntries.length === 0
+      ? '<tr><td colspan="3" class="muted">読み上げ辞書はまだ登録されていません</td></tr>'
+      : dictEntries.map(([w, r]) =>
+          '<tr><td><strong>' + esc(w) + '</strong></td><td>' + esc(r) + '</td><td><button type="button" class="danger" onclick="vcMixerRemoveDict(\\'' + gidEsc + '\\',\\'' + esc(w) + '\\')">削除</button></td></tr>',
+        ).join("");
+
+    const jingleList = mg.jingles || [];
+    const jingleRowsHtml = jingleList.length === 0
+      ? '<tr><td colspan="4" class="muted">個人専用 VC 入室ジングルを設定しているメンバーはまだいません（Discord で <code>/sfx jingle</code> から設定できます）</td></tr>'
+      : jingleList.map((j) => {
+          const sp = sfxMap[j.sfxId];
+          const sfxLabel = sp ? (sp.emoji + " " + sp.label) : j.sfxId;
+          return '<tr>' +
+            '<td><code>' + esc(j.userId) + '</code></td>' +
+            '<td>' + esc(sfxLabel) + ' <span class="muted">(解放 ' + (j.unlockedCount || 3) + '種)</span></td>' +
+            '<td><span class="badge ' + (j.enabled ? "ok" : "warn") + '">' + (j.enabled ? "ON" : "OFF") + '</span></td>' +
+            '<td><button type="button" onclick="vcMixerToggleJingle(\\'' + gidEsc + '\\',\\'' + esc(j.userId) + '\\',' + (!j.enabled) + ')">' + (j.enabled ? "無効化" : "有効化") + '</button></td>' +
+          '</tr>';
+        }).join("");
+
+    return '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap">' +
+        '<h2>🎙️ VC・オーディオ Web ミキサー＆リモコン</h2>' +
+        '<div class="row" style="flex-wrap:wrap">' +
+          guildSelectHtml +
+          '<span class="badge ' + (isConnected ? "ok" : "warn") + '">' + (isConnected ? "🟢 VC接続中 (" + esc(getChannelLabel(mg.ttsSession.voiceChannelId)) + ")" : "⚪ VC未接続") + '</span>' +
+          (isConnected ? '<button type="button" onclick="vcMixerControl(\\'' + gidEsc + '\\',\\'skip\\')">⏭️ 再生スキップ</button><button type="button" class="danger" onclick="vcMixerControl(\\'' + gidEsc + '\\',\\'leave\\')">👋 VC切断</button>' : '') +
+        '</div>' +
+      '</div>' +
+      (!isConnected ? '<div class="muted" style="margin-bottom:10px">※ 効果音・環境音・読み上げの遠隔再生は、Discord 側で Bot を VC に接続（<code>/tts join</code> や <code>/sfx panel</code>）すると有効になります。</div>' : '') +
+      '<div style="margin-bottom:12px">' +
+        '<div style="font-size:0.84rem;font-weight:700;margin-bottom:6px">🔊 サウンドボード（ワンタップ効果音 /sfx）</div>' +
+        '<div class="row" style="flex-wrap:wrap;gap:6px">' + sfxButtonsHtml + '</div>' +
+      '</div>' +
+      '<div style="margin-bottom:12px;padding-top:10px;border-top:1px dashed var(--border)">' +
+        '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap">' +
+          '<strong style="font-size:0.84rem">🎧 環境音ミキサー (/ambient)</strong>' +
+          '<div class="row" style="align-items:center;gap:6px">' +
+            '<span class="muted" style="font-size:0.8rem">音量: <strong id="vcm-vol-label">' + ambVol + '%</strong></span>' +
+            '<input id="vcm-amb-vol" type="range" min="10" max="100" step="5" value="' + ambVol + '" ' + (!isConnected ? 'disabled ' : '') + 'oninput="document.getElementById(\\'vcm-vol-label\\').textContent=this.value+\\'%\\'" onchange="vcMixerAmbient(\\'' + gidEsc + '\\',\\'volume\\',null,Number(this.value))" style="width:130px" />' +
+            '<button type="button" ' + (!isConnected || !amb ? 'disabled ' : '') + 'onclick="vcMixerAmbient(\\'' + gidEsc + '\\',\\'stop\\')">⏹️ 停止</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="row" style="flex-wrap:wrap;gap:6px">' + ambButtonsHtml + '</div>' +
+      '</div>' +
+      '<div style="padding-top:10px;border-top:1px dashed var(--border)">' +
+        '<div style="font-size:0.84rem;font-weight:700;margin-bottom:6px">🗣️ TTS テキスト即時読み上げ送信</div>' +
+        '<div class="row">' +
+          '<input id="vcm-tts-text" placeholder="VC で今すぐ読み上げたいテキストを入力（最大200文字）" style="flex:1;min-width:200px" ' + (!isConnected ? 'disabled ' : '') + 'onkeydown="if(event.key===\\'Enter\\'){vcMixerSpeakTts(\\'' + gidEsc + '\\')}" />' +
+          '<button type="button" ' + (!isConnected ? 'disabled ' : '') + 'onclick="vcMixerSpeakTts(\\'' + gidEsc + '\\')">🔊 読み上げ送信</button>' +
+        '</div>' +
+      '</div>' +
+    '</div>' +
+    '<div class="card"><h2>🍅 ポモドーロタイマー ライブモニター＆遠隔操作</h2>' + pomoCardHtml + '</div>' +
+    '<div class="card"><h2>📖 TTS 読み上げ辞書（' + dictEntries.length + '件）＆ CSV 一括インポート</h2>' +
+      '<div class="row" style="margin-bottom:8px;flex-wrap:wrap">' +
+        '<input id="vcm-dict-word" placeholder="単語 (例: 草 / w / URL)" style="min-width:140px" />' +
+        '<input id="vcm-dict-read" placeholder="読み方 (例: わら)" style="flex:1;min-width:160px" />' +
+        '<button type="button" onclick="vcMixerAddDict(\\'' + gidEsc + '\\')">＋ 辞書登録</button>' +
+        '<button type="button" onclick="vcMixerExportDictCsv(\\'' + gidEsc + '\\')">📤 CSV 書き出し</button>' +
+      '</div>' +
+      '<div style="margin-bottom:10px">' +
+        '<textarea id="vcm-dict-csv" rows="3" placeholder="CSV 一括インポート（1行ごとに 単語,読み方）&#10;例:&#10;草,わら&#10;Discord,ディスコード" style="width:100%;font-family:monospace;font-size:0.8rem"></textarea>' +
+        '<div class="row" style="justify-content:flex-end;margin-top:4px"><button type="button" onclick="vcMixerImportDictCsv(\\'' + gidEsc + '\\')">📥 CSV 一括インポート</button></div>' +
+      '</div>' +
+      '<table><thead><tr><th>単語</th><th>読み方</th><th>操作</th></tr></thead><tbody>' + dictRowsHtml + '</tbody></table>' +
+    '</div>' +
+    '<div class="card"><h2>🎵 個人専用 VC 入室ジングル一覧（' + jingleList.length + '人）</h2>' +
+      '<table><thead><tr><th>ユーザー ID</th><th>設定ジングル</th><th>状態</th><th>操作</th></tr></thead><tbody>' + jingleRowsHtml + '</tbody></table>' +
+    '</div>';
+  })();
+
   const subTabBarHtml =
     '<div id="guildadmin-subtabs" class="subtabs" role="tablist" aria-label="サーバー管理・投稿カテゴリ">' +
       '<button type="button" role="tab" aria-selected="' + (guildAdminSubTab === "settings") + '" class="subtab-btn' + (guildAdminSubTab === "settings" ? " active" : "") + '" onclick="setGuildAdminSubTab(\\'settings\\')">🛡️ 基本設定・権限<span class="subtab-badge">' + coveragePct + '%</span></button>' +
+      '<button type="button" role="tab" aria-selected="' + (guildAdminSubTab === "vcmixer") + '" class="subtab-btn' + (guildAdminSubTab === "vcmixer" ? " active" : "") + '" onclick="setGuildAdminSubTab(\\'vcmixer\\')">🎙️ VCミキサー<span class="subtab-badge">' + (activeVcCount + activePomoCount) + '</span></button>' +
       '<button type="button" role="tab" aria-selected="' + (guildAdminSubTab === "community") + '" class="subtab-btn' + (guildAdminSubTab === "community" ? " active" : "") + '" onclick="setGuildAdminSubTab(\\'community\\')">🎂 コミュニティ（誕生日・意見箱・名言）<span class="subtab-badge">' + (g.birthdays.length + sugStats.pendingCount) + '</span></button>' +
       '<button type="button" role="tab" aria-selected="' + (guildAdminSubTab === "events") + '" class="subtab-btn' + (guildAdminSubTab === "events" ? " active" : "") + '" onclick="setGuildAdminSubTab(\\'events\\')">📣 投稿・イベント・パネル<span class="subtab-badge">' + (g.events.length + openPollCount) + '</span></button>' +
       '<button type="button" role="tab" aria-selected="' + (guildAdminSubTab === "all") + '" class="subtab-btn' + (guildAdminSubTab === "all" ? " active" : "") + '" onclick="setGuildAdminSubTab(\\'all\\')">📋 すべて表示</button>' +
@@ -1046,11 +1196,13 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
   const bodyHtml =
     guildAdminSubTab === "settings"
       ? settingsSectionHtml
-      : guildAdminSubTab === "community"
-        ? communitySectionHtml
-        : guildAdminSubTab === "events"
-          ? eventsSectionHtml
-          : settingsSectionHtml + communitySectionHtml + eventsSectionHtml;
+      : guildAdminSubTab === "vcmixer"
+        ? vcMixerSectionHtml
+        : guildAdminSubTab === "community"
+          ? communitySectionHtml
+          : guildAdminSubTab === "events"
+            ? eventsSectionHtml
+            : settingsSectionHtml + vcMixerSectionHtml + communitySectionHtml + eventsSectionHtml;
 
   return subTabBarHtml + bodyHtml;
 }

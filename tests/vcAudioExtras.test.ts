@@ -38,9 +38,11 @@ import {
   addGuildCoins,
   clearGuildCoins,
   getGuildCoinUser,
+  getGuildTtsConfig,
   getGuildUserVcJingle,
   resetCommunityExtrasForTests,
 } from "../src/state.js";
+import { startDashboardServer } from "../src/web/dashboard.js";
 
 function createTestWavBuffer(sampleRate = 48_000, frames = 4800): Buffer {
   const channels = 2;
@@ -250,5 +252,106 @@ describe("VC オーディオ拡張（イントロVC再生・ポモドーロ・�
     const jinglePcm = buildVcJinglePcm("fanfare");
     assert.ok(jinglePcm.length > 0);
     assert.ok(jinglePcm.length <= Math.ceil(JINGLE_MAX_SECONDS * 48_000 * 4));
+  });
+
+  it("ダッシュボード VC ミキサー API: スナップショット・TTS辞書追加/CSVインポート/削除・ジングルON/OFF・未接続409が一貫動作する", async () => {
+    resetCommunityExtrasForTests();
+    const gid = "g-vcmixer-api";
+    equipUserVcJingle({
+      guildId: gid,
+      userId: "u-mix-1",
+      userName: "Alice",
+      sfxId: "bell",
+    });
+
+    const running = await startDashboardServer({
+      port: 0,
+      host: "127.0.0.1",
+      getClientStats: () => ({
+        guilds: 1,
+        pingMs: 10,
+        guildNames: { [gid]: "ミキサー鯖" },
+      }),
+    });
+    try {
+      // 1. スナップショットに vcMixer データが含まれる
+      const gaRes = await fetch(`${running.url}/api/guild-admin`);
+      assert.equal(gaRes.status, 200);
+      const gaJson = (await gaRes.json()) as {
+        vcMixer: {
+          sfxPresets: Array<{ id: string }>;
+          ambientPresets: Array<{ id: string }>;
+          guilds: Array<{
+            guildId: string;
+            jingles: Array<{ userId: string; sfxId: string; enabled: boolean }>;
+          }>;
+        };
+      };
+      assert.ok(gaJson.vcMixer.sfxPresets.length >= 10);
+      assert.ok(gaJson.vcMixer.ambientPresets.length >= 5);
+      const mg = gaJson.vcMixer.guilds.find((x) => x.guildId === gid);
+      assert.ok(mg);
+      assert.equal(mg.jingles[0]?.userId, "u-mix-1");
+      assert.equal(mg.jingles[0]?.sfxId, "bell");
+
+      // 2. VC未接続時の効果音再生は 409 を返す
+      const sfxRes = await fetch(`${running.url}/api/guild-admin/vc-mixer/sfx`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ guildId: gid, sfxId: "bell" }),
+      });
+      assert.equal(sfxRes.status, 409);
+
+      // 3. TTS 辞書の追加・CSV 一括インポート・削除
+      const addRes = await fetch(`${running.url}/api/guild-admin/vc-mixer/tts-dict`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          guildId: gid,
+          action: "add",
+          word: "草",
+          reading: "わら",
+        }),
+      });
+      assert.equal(addRes.status, 200);
+      assert.equal(getGuildTtsConfig(gid).dictionary["草"], "わら");
+
+      const csvRes = await fetch(`${running.url}/api/guild-admin/vc-mixer/tts-dict`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          guildId: gid,
+          action: "import_csv",
+          csv: "word,reading\nDiscord,ディスコード\nVC,ぶいしー\n",
+        }),
+      });
+      assert.equal(csvRes.status, 200);
+      const csvJson = (await csvRes.json()) as { ok: boolean; imported: number };
+      assert.equal(csvJson.imported, 2);
+      assert.equal(getGuildTtsConfig(gid).dictionary.Discord, "ディスコード");
+      assert.equal(getGuildTtsConfig(gid).dictionary.VC, "ぶいしー");
+
+      const rmRes = await fetch(`${running.url}/api/guild-admin/vc-mixer/tts-dict`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ guildId: gid, action: "remove", word: "草" }),
+      });
+      assert.equal(rmRes.status, 200);
+      assert.equal(getGuildTtsConfig(gid).dictionary["草"], undefined);
+
+      // 4. 入室ジングル ON/OFF 切替
+      const offRes = await fetch(
+        `${running.url}/api/guild-admin/vc-mixer/jingle-toggle`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ guildId: gid, userId: "u-mix-1", enabled: false }),
+        },
+      );
+      assert.equal(offRes.status, 200);
+      assert.equal(getGuildUserVcJingle(gid, "u-mix-1")?.enabled, false);
+    } finally {
+      await running.close();
+    }
   });
 });

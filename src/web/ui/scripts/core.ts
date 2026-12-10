@@ -188,18 +188,19 @@ let activeTab = "overview";
 let guildAdminSubTab = (() => {
   try {
     const v = localStorage.getItem("dashboard-guildadmin-subtab");
-    if (v === "settings" || v === "community" || v === "events" || v === "all") return v;
+    if (v === "settings" || v === "community" || v === "events" || v === "vcmixer" || v === "all") return v;
   } catch {}
   return "settings";
 })();
+let vcMixerGuildId = "";
 function setGuildAdminSubTab(sub) {
-  if (sub !== "settings" && sub !== "community" && sub !== "events" && sub !== "all") return;
+  if (sub !== "settings" && sub !== "community" && sub !== "events" && sub !== "vcmixer" && sub !== "all") return;
   guildAdminSubTab = sub;
   try { localStorage.setItem("dashboard-guildadmin-subtab", sub); } catch {}
   render();
 }
 function openGuildAdminSubTab(sub) {
-  if (sub === "settings" || sub === "community" || sub === "events" || sub === "all") {
+  if (sub === "settings" || sub === "community" || sub === "events" || sub === "vcmixer" || sub === "all") {
     guildAdminSubTab = sub;
     try { localStorage.setItem("dashboard-guildadmin-subtab", sub); } catch {}
   }

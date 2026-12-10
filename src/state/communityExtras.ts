@@ -84,6 +84,7 @@ export function getOrCreateGuildVcStatsMonthly(
     bucket = {
       guildId,
       month,
+      totalRoomSeconds: 0,
       users: {},
       pairs: {},
       byHour: {},
@@ -93,13 +94,27 @@ export function getOrCreateGuildVcStatsMonthly(
   return bucket;
 }
 
+export function recordVcRoomDuration(input: {
+  guildId: string;
+  month: string;
+  seconds: number;
+  hourKey: string;
+}): void {
+  const sec = Math.max(0, Math.round(input.seconds));
+  if (sec <= 0) return;
+  const bucket = getOrCreateGuildVcStatsMonthly(input.guildId, input.month);
+  bucket.totalRoomSeconds = (bucket.totalRoomSeconds ?? 0) + sec;
+  bucket.byHour[input.hourKey] = (bucket.byHour[input.hourKey] ?? 0) + sec;
+  persistState();
+}
+
 export function recordVcUserDuration(input: {
   guildId: string;
   month: string;
   userId: string;
   userName: string;
   seconds: number;
-  hourKey: string;
+  hourKey?: string;
   incrementSession?: boolean;
 }): void {
   const sec = Math.max(0, Math.round(input.seconds));
@@ -114,7 +129,6 @@ export function recordVcUserDuration(input: {
   prev.seconds += sec;
   if (input.incrementSession) prev.sessions += 1;
   bucket.users[input.userId] = prev;
-  bucket.byHour[input.hourKey] = (bucket.byHour[input.hourKey] ?? 0) + sec;
   persistState();
 }
 
@@ -334,6 +348,10 @@ registerStateSlice({
           vcStatsMonthlyStore.set(k, {
             guildId: v.guildId,
             month: v.month,
+            totalRoomSeconds:
+              typeof v.totalRoomSeconds === "number" && Number.isFinite(v.totalRoomSeconds)
+                ? v.totalRoomSeconds
+                : undefined,
             users: { ...(v.users ?? {}) },
             pairs: { ...(v.pairs ?? {}) },
             byHour: { ...(v.byHour ?? {}) },

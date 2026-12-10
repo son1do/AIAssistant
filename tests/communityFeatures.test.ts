@@ -222,7 +222,8 @@ describe("community & utility features (recruit VC/templates, VC stats, event ca
     handleVcStatsVoiceStateUpdate(makeState("u-a", "Alice", "vc-1"), makeState("u-a", "Alice", null), t0 + 40 * 60_000);
 
     const recap = collectMonthlyRecapData("g-vc-1", month);
-    assert.equal(recap.vcStats?.totalSeconds, 3600);
+    // Alice(0-40分) と Bob(10-30分) の同時滞在は重複加算せず、実通話時間 40分 (2400秒)
+    assert.equal(recap.vcStats?.totalSeconds, 2400);
 
     // ダッシュボード /api/community から vcStats が取得できること
     const running = await startDashboardServer({
@@ -249,10 +250,11 @@ describe("community & utility features (recruit VC/templates, VC stats, event ca
         };
       };
       assert.equal(json.vcStats.month, month);
-      assert.equal(json.vcStats.totalSeconds, 3600);
+      assert.equal(json.vcStats.totalSeconds, 2400);
       assert.equal(json.vcStats.topUsers[0]?.name, "Alice");
       assert.equal(json.vcStats.topPairs[0]?.seconds, 1200);
       assert.equal(json.vcStats.hourlySeconds.length, 24);
+      assert.equal(json.vcStats.hourlySeconds[21], 2400);
     } finally {
       await running.close();
     }

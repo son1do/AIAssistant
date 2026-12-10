@@ -844,6 +844,8 @@ export interface VcStatsPairEntry {
 export interface GuildVcStatsMonthly {
   guildId: string;
   month: string; // YYYY-MM
+  /** 重複なしの実通話時間（VC に 1 人以上滞在していた合計秒数） */
+  totalRoomSeconds?: number;
   users: Record<string, VcStatsUserEntry>;
   pairs: Record<string, VcStatsPairEntry>;
   byHour: Record<string, number>; // "0".."23" -> seconds

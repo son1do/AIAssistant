@@ -2,6 +2,7 @@ import type { Client, VoiceState } from "discord.js";
 import {
   getGuildVcStatsMonthly,
   recordVcPairDuration,
+  recordVcRoomDuration,
   recordVcUserDuration,
 } from "../state.js";
 import { registerInterval } from "./schedulerRegistry.js";
@@ -14,8 +15,18 @@ interface ActiveVcMember {
   sessionCounted: boolean;
 }
 
+interface ActiveVcRoom {
+  guildId: string;
+  channelId: string;
+  /** この VC ルームに 1 人以上滞在している区間の前回フラッシュ時刻 */
+  roomLastFlushedAt: number;
+  /** このルームが 1 回以上フラッシュ済みか */
+  roomFlushedOnce: boolean;
+  members: Map<string, ActiveVcMember>;
+}
+
 // key = `${guildId}:${channelId}`
-const activeVcRooms = new Map<string, Map<string, ActiveVcMember>>();
+const activeVcRooms = new Map<string, ActiveVcRoom>();
 
 export function formatVcMonthKey(date = new Date()): string {
   const jst = new Date(date.getTime() + 9 * 60 * 60 * 1000);
@@ -46,22 +57,39 @@ function leaveActiveRoom(
   const roomKey = `${guildId}:${channelId}`;
   const room = activeVcRooms.get(roomKey);
   if (!room) return;
-  const member = room.get(userId);
-  room.delete(userId);
-  if (room.size === 0) activeVcRooms.delete(roomKey);
+  const member = room.members.get(userId);
+  room.members.delete(userId);
+
+  const nowDate = new Date(nowMs);
+  const month = formatVcMonthKey(nowDate);
+  const hourKey = formatVcHourKey(nowDate);
+
+  // ルームが空になったら、重複なしの実通話時間（roomSeconds）を確定して削除
+  if (room.members.size === 0) {
+    const roomElapsedSec = Math.min(
+      12 * 3600,
+      Math.max(0, Math.floor((nowMs - room.roomLastFlushedAt) / 1000)),
+    );
+    if (roomElapsedSec >= 5 || (room.roomFlushedOnce && roomElapsedSec > 0)) {
+      recordVcRoomDuration({
+        guildId,
+        month,
+        seconds: roomElapsedSec,
+        hourKey,
+      });
+    }
+    activeVcRooms.delete(roomKey);
+  }
+
   if (!member) return;
 
   const durationSec = Math.min(
     12 * 3600,
     Math.max(0, Math.floor((nowMs - member.lastFlushedAt) / 1000)),
   );
-  // 未カウントかつ合計滞在5秒未満の瞬間入退出のみスキップ
   const totalStaySec = Math.max(0, Math.floor((nowMs - member.joinedAt) / 1000));
   if (!member.sessionCounted && totalStaySec < 5) return;
 
-  const nowDate = new Date(nowMs);
-  const month = formatVcMonthKey(nowDate);
-  const hourKey = formatVcHourKey(nowDate);
   const displayName = fallbackName || member.name;
 
   if (durationSec > 0) {
@@ -71,14 +99,13 @@ function leaveActiveRoom(
       userId,
       userName: displayName,
       seconds: durationSec,
-      hourKey,
       incrementSession: !member.sessionCounted,
     });
     member.sessionCounted = true;
   }
 
   // 同席していたメンバーとの未フラッシュペア通話時間を集計
-  for (const other of room.values()) {
+  for (const other of room.members.values()) {
     const overlapStart = Math.max(member.lastFlushedAt, other.lastFlushedAt);
     const overlapSec = Math.min(
       12 * 3600,
@@ -108,11 +135,17 @@ function joinActiveRoom(
   const roomKey = `${guildId}:${channelId}`;
   let room = activeVcRooms.get(roomKey);
   if (!room) {
-    room = new Map<string, ActiveVcMember>();
+    room = {
+      guildId,
+      channelId,
+      roomLastFlushedAt: nowMs,
+      roomFlushedOnce: false,
+      members: new Map<string, ActiveVcMember>(),
+    };
     activeVcRooms.set(roomKey, room);
   }
-  if (!room.has(userId)) {
-    room.set(userId, {
+  if (!room.members.has(userId)) {
+    room.members.set(userId, {
       userId,
       name,
       joinedAt: nowMs,
@@ -156,11 +189,26 @@ export function flushAllActiveVcSessions(nowMs = Date.now()): void {
   const month = formatVcMonthKey(nowDate);
   const hourKey = formatVcHourKey(nowDate);
 
-  for (const [roomKey, room] of activeVcRooms.entries()) {
-    const sep = roomKey.indexOf(":");
-    if (sep <= 0) continue;
-    const guildId = roomKey.slice(0, sep);
-    const members = [...room.values()];
+  for (const room of activeVcRooms.values()) {
+    const guildId = room.guildId;
+    const members = [...room.members.values()];
+    if (members.length === 0) continue;
+
+    // 0. ルーム単位の実通話時間（複数人同時でも 1 倍で加算）
+    const roomElapsedSec = Math.min(
+      12 * 3600,
+      Math.max(0, Math.floor((nowMs - room.roomLastFlushedAt) / 1000)),
+    );
+    if (roomElapsedSec >= 5) {
+      recordVcRoomDuration({
+        guildId,
+        month,
+        seconds: roomElapsedSec,
+        hourKey,
+      });
+      room.roomLastFlushedAt = nowMs;
+      room.roomFlushedOnce = true;
+    }
 
     // 1. 各メンバーの未フラッシュ個人時間を記録
     for (const m of members) {
@@ -175,7 +223,6 @@ export function flushAllActiveVcSessions(nowMs = Date.now()): void {
         userId: m.userId,
         userName: m.name,
         seconds: elapsedSec,
-        hourKey,
         incrementSession: !m.sessionCounted,
       });
       m.sessionCounted = true;
@@ -215,11 +262,10 @@ export function flushAllActiveVcSessions(nowMs = Date.now()): void {
 }
 
 export function getGuildActiveVcMemberCount(guildId: string): number {
-  const prefix = `${guildId}:`;
   let count = 0;
-  for (const [roomKey, room] of activeVcRooms.entries()) {
-    if (roomKey.startsWith(prefix)) {
-      count += room.size;
+  for (const room of activeVcRooms.values()) {
+    if (room.guildId === guildId) {
+      count += room.members.size;
     }
   }
   return count;
@@ -267,6 +313,7 @@ export function handleVcStatsVoiceStateUpdate(
 
 export interface VcStatsSummary {
   month: string;
+  /** 重複なしの実通話時間（VC に 1 人以上いた合計秒数） */
   totalSeconds: number;
   totalSessions: number;
   activeMemberCount: number;
@@ -292,6 +339,8 @@ function buildMergedMonthlySnapshot(
   month: string,
   nowMs = Date.now(),
 ): {
+  totalRoomSeconds: number;
+  hasRoomSeconds: boolean;
   users: Record<string, { name: string; seconds: number; sessions: number }>;
   pairs: Record<string, { nameA: string; nameB: string; seconds: number }>;
   byHour: Record<string, number>;
@@ -301,6 +350,8 @@ function buildMergedMonthlySnapshot(
   const users: Record<string, { name: string; seconds: number; sessions: number }> = {};
   const pairs: Record<string, { nameA: string; nameB: string; seconds: number }> = {};
   const byHour: Record<string, number> = { ...(bucket?.byHour ?? {}) };
+  let totalRoomSeconds = bucket?.totalRoomSeconds ?? 0;
+  let hasRoomSeconds = typeof bucket?.totalRoomSeconds === "number";
 
   if (bucket) {
     for (const [uid, u] of Object.entries(bucket.users)) {
@@ -315,11 +366,22 @@ function buildMergedMonthlySnapshot(
   const curMonth = formatVcMonthKey(new Date(nowMs));
   if (month === curMonth) {
     const curHour = formatVcHourKey(new Date(nowMs));
-    const prefix = `${guildId}:`;
-    for (const [roomKey, room] of activeVcRooms.entries()) {
-      if (!roomKey.startsWith(prefix)) continue;
-      const members = [...room.values()];
+    for (const room of activeVcRooms.values()) {
+      if (room.guildId !== guildId) continue;
+      const members = [...room.members.values()];
+      if (members.length === 0) continue;
       activeMemberCount += members.length;
+
+      // ルーム単位の実通話時間を加算（複数人いても 1 倍）
+      const roomElapsedSec = Math.min(
+        12 * 3600,
+        Math.max(0, Math.floor((nowMs - room.roomLastFlushedAt) / 1000)),
+      );
+      if (roomElapsedSec >= 5) {
+        totalRoomSeconds += roomElapsedSec;
+        hasRoomSeconds = true;
+        byHour[curHour] = (byHour[curHour] ?? 0) + roomElapsedSec;
+      }
 
       for (const m of members) {
         const elapsedSec = Math.min(
@@ -332,7 +394,6 @@ function buildMergedMonthlySnapshot(
         prev.seconds += elapsedSec;
         if (!m.sessionCounted) prev.sessions += 1;
         users[m.userId] = prev;
-        byHour[curHour] = (byHour[curHour] ?? 0) + elapsedSec;
       }
 
       for (let i = 0; i < members.length; i++) {
@@ -364,7 +425,7 @@ function buildMergedMonthlySnapshot(
     }
   }
 
-  return { users, pairs, byHour, activeMemberCount };
+  return { totalRoomSeconds, hasRoomSeconds, users, pairs, byHour, activeMemberCount };
 }
 
 export function getGuildVcHourlySeconds(
@@ -391,10 +452,14 @@ export function buildGuildVcStatsSummary(
     }))
     .sort((a, b) => b.seconds - a.seconds)
     .slice(0, 5);
-  const totalSeconds = Object.values(snap.users).reduce(
-    (s, u) => s + u.seconds,
+  // 重複なしの実通話時間を優先（旧データ互換のみ最大個人時間へフォールバック）
+  const fallbackMaxUserSec = Object.values(snap.users).reduce(
+    (mx, u) => Math.max(mx, u.seconds),
     0,
   );
+  const totalSeconds = snap.hasRoomSeconds
+    ? snap.totalRoomSeconds
+    : fallbackMaxUserSec;
   const totalSessions = Object.values(snap.users).reduce(
     (s, u) => s + u.sessions,
     0,

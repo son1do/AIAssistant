@@ -9,6 +9,7 @@ import type {
   GuildThanksUserEntry,
   GuildThreadKeeperConfig,
   GuildTtsConfig,
+  GuildUserVcJingleEntry,
   GuildVcStatsMonthly,
   WebDiffWatchEntry,
 } from "./types.js";
@@ -267,6 +268,41 @@ export function resetCommunityExtrasForTests(): void {
   automationRuleStore.clear();
   guildIntroStatsStore.clear();
   guildThanksMonthlyStore.clear();
+  guildUserVcJingleStore.clear();
+}
+
+// --- 個人専用 VC 入室ジングル ---
+const guildUserVcJingleStore = new Map<string, GuildUserVcJingleEntry>();
+
+function vcJingleKey(guildId: string, userId: string): string {
+  return `${guildId}:${userId}`;
+}
+
+export function getGuildUserVcJingle(
+  guildId: string,
+  userId: string,
+): GuildUserVcJingleEntry | undefined {
+  const entry = guildUserVcJingleStore.get(vcJingleKey(guildId, userId));
+  return entry
+    ? { ...entry, unlockedSfxIds: [...entry.unlockedSfxIds] }
+    : undefined;
+}
+
+export function setGuildUserVcJingle(entry: GuildUserVcJingleEntry): void {
+  guildUserVcJingleStore.set(vcJingleKey(entry.guildId, entry.userId), {
+    ...entry,
+    unlockedSfxIds: [...new Set(entry.unlockedSfxIds)],
+  });
+  persistState();
+}
+
+export function removeGuildUserVcJingle(
+  guildId: string,
+  userId: string,
+): boolean {
+  const removed = guildUserVcJingleStore.delete(vcJingleKey(guildId, userId));
+  if (removed) persistState();
+  return removed;
 }
 
 // --- メンバー間「ありがとう（サンクス）」チップ ---
@@ -611,6 +647,7 @@ registerStateSlice({
     guildAutomationRules: [...automationRuleStore.values()],
     guildIntroStats: Object.fromEntries(guildIntroStatsStore),
     guildThanksMonthly: Object.fromEntries(guildThanksMonthlyStore),
+    guildUserVcJingles: Object.fromEntries(guildUserVcJingleStore),
   }),
   hydrate: (parsed) => {
     if (Array.isArray(parsed.recruitTemplates)) {
@@ -767,6 +804,30 @@ registerStateSlice({
             month: b.month,
             totalThanks: Number(b.totalThanks) || 0,
             users: b.users && typeof b.users === "object" ? { ...b.users } : {},
+          });
+        }
+      }
+    }
+    if (
+      parsed.guildUserVcJingles &&
+      typeof parsed.guildUserVcJingles === "object"
+    ) {
+      for (const [k, j] of Object.entries(parsed.guildUserVcJingles)) {
+        if (
+          j &&
+          typeof j.guildId === "string" &&
+          typeof j.userId === "string" &&
+          typeof j.sfxId === "string"
+        ) {
+          guildUserVcJingleStore.set(k, {
+            guildId: j.guildId,
+            userId: j.userId,
+            sfxId: j.sfxId,
+            enabled: Boolean(j.enabled),
+            unlockedSfxIds: Array.isArray(j.unlockedSfxIds)
+              ? j.unlockedSfxIds.filter((x): x is string => typeof x === "string")
+              : [],
+            updatedAt: Number(j.updatedAt) || Date.now(),
           });
         }
       }

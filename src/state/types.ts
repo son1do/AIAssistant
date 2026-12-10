@@ -848,6 +848,15 @@ export interface GuildThanksMonthlyBucket {
   users: Record<string, GuildThanksUserEntry>;
 }
 
+export interface GuildUserVcJingleEntry {
+  guildId: string;
+  userId: string;
+  sfxId: string;
+  enabled: boolean;
+  unlockedSfxIds: string[];
+  updatedAt: number;
+}
+
 export type GuildSuggestStatus = "open" | "reviewing" | "accepted" | "declined";
 
 export interface GuildSuggestConfig {
@@ -1146,6 +1155,7 @@ export interface PersistedState {
   guildAutomationRules?: GuildAutomationRule[];
   guildIntroStats?: Record<string, Record<string, GuildIntroStatsEntry>>;
   guildThanksMonthly?: Record<string, GuildThanksMonthlyBucket>;
+  guildUserVcJingles?: Record<string, GuildUserVcJingleEntry>;
   guildFaqs?: GuildFaqEntry[];
   autoModelRoutingChannels?: string[];
   personaSchedules?: Record<string, PersonaScheduleRule[]>;

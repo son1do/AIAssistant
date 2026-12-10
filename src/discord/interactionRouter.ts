@@ -12,6 +12,10 @@ import {
   handleAmbientButton,
 } from "./ambientManager.js";
 import {
+  handlePomodoroButton,
+  POMODORO_BUTTON_PREFIX,
+} from "./pomodoroManager.js";
+import {
   handleAnisonButton,
   handleAnisonModal,
   handleAnisonSelectMenu,
@@ -225,6 +229,7 @@ export const buttonRouter = createPrefixRouter<ButtonInteraction>([
   [BET_BUTTON_PREFIX, handleBetButtonInteraction],
   [SFX_BUTTON_PREFIX, handleSfxButton],
   [AMBIENT_BUTTON_PREFIX, handleAmbientButton],
+  [POMODORO_BUTTON_PREFIX, handlePomodoroButton],
   [SUGGEST_BUTTON_PREFIX, handleSuggestButton],
   [QA_BUTTON_PREFIX, handleQaButton],
   [RECRUIT_BUTTON_PREFIX, handleRecruitButton],

@@ -140,6 +140,7 @@ import {
   handleTtsMessage,
   handleTtsVoiceStateUpdate,
 } from "./discord/ttsManager.js";
+import { handleVcJingleVoiceStateUpdate } from "./discord/vcJingleManager.js";
 import {
   sendUsageNotifyReport,
   startUsageNotifyScheduler,
@@ -1000,6 +1001,7 @@ client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
   handleVcStatsVoiceStateUpdate(oldState, newState);
   await handleTempVcVoiceStateUpdate(oldState, newState);
   await handleTtsVoiceStateUpdate(oldState, newState);
+  handleVcJingleVoiceStateUpdate(oldState, newState);
   await handleAutomationVoiceStateUpdate(oldState, newState);
 });
 

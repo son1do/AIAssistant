@@ -5,6 +5,7 @@ import {
   ButtonBuilder,
   ButtonStyle,
   EmbedBuilder,
+  GuildMember,
   ModalBuilder,
   StringSelectMenuBuilder,
   TextInputBuilder,
@@ -20,12 +21,14 @@ import {
   type AnisonEra,
   type IntroDifficulty,
 } from "../gemini.js";
+import { playIntroAudioInVc } from "./audioDecoder.js";
 import {
   fetchNextAnisonQuestion,
   type ResolvedAnisonQuestion,
 } from "./anisonFetcher.js";
 import { recordIntroWinAndUnlockTitles } from "./introRanking.js";
 import { formatErrorMessage } from "./stream.js";
+import { skipTtsCurrent } from "./ttsManager.js";
 
 const LABELS = ["A", "B", "C", "D"] as const;
 
@@ -49,6 +52,9 @@ export interface AnisonSession {
   timer?: ReturnType<typeof setTimeout>;
   boardMessage?: Message;
   busy: boolean;
+  vcMode?: boolean;
+  vcChannelId?: string;
+  cachedPcm?: Buffer | null;
 }
 
 const sessions = new Map<string, AnisonSession>();
@@ -172,12 +178,16 @@ export function buildAnisonBoardEmbed(session: AnisonSession): EmbedBuilder {
     (name, idx) => `**${LABELS[idx]}.** ${name}`,
   );
 
+  const listenGuide = session.vcMode
+    ? `🎙️ **VC 直接再生モード**（${session.vcChannelId ? `<#${session.vcChannelId}>` : "接続中 VC"}）— 通話で流れている曲を聴いて全員で早押し！`
+    : "上の再生ボタン ▶ で 30 秒試聴音源を聴いて、どのアニメの曲か当てよう！";
+
   return new EmbedBuilder()
     .setColor(0x9b59b6)
     .setTitle(`🎧 アニソン当てクイズ！（Round ${session.round}）`)
     .setDescription(
       [
-        "上の再生ボタン ▶ で 30 秒試聴音源を聴いて、どのアニメの曲か当てよう！",
+        listenGuide,
         "",
         ...choiceLines,
         "",
@@ -204,13 +214,23 @@ export function buildAnisonButtons(
     ),
   );
 
-  const row2 = new ActionRowBuilder<ButtonBuilder>().addComponents(
+  const row2Buttons: ButtonBuilder[] = [
     new ButtonBuilder()
       .setCustomId("anison_reveal")
       .setLabel("📢 締切って答え合わせ（主催者）")
       .setStyle(ButtonStyle.Success)
       .setDisabled(disabled),
-  );
+  ];
+  if (session.vcMode) {
+    row2Buttons.push(
+      new ButtonBuilder()
+        .setCustomId("anison_replay")
+        .setLabel("🔊 VCでもう一度流す")
+        .setStyle(ButtonStyle.Secondary)
+        .setDisabled(disabled),
+    );
+  }
+  const row2 = new ActionRowBuilder<ButtonBuilder>().addComponents(row2Buttons);
 
   return [row1, row2];
 }
@@ -244,6 +264,9 @@ export async function revealAnisonAnswer(session: AnisonSession): Promise<void> 
   if (session.timer) {
     clearTimeout(session.timer);
     session.timer = undefined;
+  }
+  if (session.vcMode && session.guildId) {
+    skipTtsCurrent(session.guildId);
   }
 
   try {
@@ -435,6 +458,41 @@ export async function handleAnisonButton(
     return true;
   }
 
+  // 3.5. VC でもう一度流す
+  if (interaction.customId === "anison_replay") {
+    if (!session.vcMode || !interaction.guild) {
+      await interaction.reply({
+        content: "このセッションは VC 直接再生モードではありません。",
+        flags: MessageFlags.Ephemeral,
+      });
+      return true;
+    }
+    if (session.phase !== "answering") {
+      await interaction.reply({
+        content: "すでに解答公開済みです。",
+        flags: MessageFlags.Ephemeral,
+      });
+      return true;
+    }
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    const member =
+      interaction.member instanceof GuildMember ? interaction.member : null;
+    const playRes = await playIntroAudioInVc({
+      guild: interaction.guild,
+      member,
+      audioBuffer: session.question.audioBuffer,
+      cachedPcm: session.cachedPcm,
+      ext: "m4a",
+    });
+    if (playRes.pcm) session.cachedPcm = playRes.pcm;
+    await interaction.editReply(
+      playRes.ok
+        ? "🔊 VC で試聴音源をもう一度再生しました！"
+        : `⚠️ ${playRes.error ?? "VC 再生に失敗しました"}`,
+    );
+    return true;
+  }
+
   // 4. 次の曲へ！
   if (interaction.customId === "anison_next") {
     if (session.phase !== "revealed" || session.busy) {
@@ -462,6 +520,7 @@ export async function handleAnisonButton(
       session.question = nextQuestion;
       session.choices = choices;
       session.correctIndex = correctIndex;
+      session.cachedPcm = null;
       session.previousSongs.push(
         `${nextQuestion.candidate.songTitle} (${nextQuestion.candidate.animeTitle})`,
       );
@@ -469,11 +528,28 @@ export async function handleAnisonButton(
       session.phase = "answering";
       session.endUnix = Math.floor(Date.now() / 1000) + session.durationSec;
 
+      let attachFiles: AttachmentBuilder[] = [buildAnisonAudioAttachment(session)];
+      if (session.vcMode && interaction.guild) {
+        const member =
+          interaction.member instanceof GuildMember ? interaction.member : null;
+        const playRes = await playIntroAudioInVc({
+          guild: interaction.guild,
+          member,
+          audioBuffer: session.question.audioBuffer,
+          ext: "m4a",
+        });
+        if (playRes.ok) {
+          session.vcChannelId = playRes.vcId ?? session.vcChannelId;
+          session.cachedPcm = playRes.pcm ?? null;
+          attachFiles = [];
+        }
+      }
+
       if (session.boardMessage && "send" in session.boardMessage.channel) {
         const nextMsg = await session.boardMessage.channel.send({
           embeds: [buildAnisonBoardEmbed(session)],
           components: buildAnisonButtons(session, false),
-          files: [buildAnisonAudioAttachment(session)],
+          files: attachFiles,
         });
         session.boardMessage = nextMsg;
       }

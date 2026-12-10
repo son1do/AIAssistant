@@ -1,8 +1,10 @@
 import {
+  GuildMember,
   MessageFlags,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
 } from "discord.js";
+import { playIntroAudioInVc } from "../discord/audioDecoder.js";
 import { fetchNextIntroQuestion } from "../discord/introFetcher.js";
 import {
   buildIntroAudioAttachment,
@@ -87,6 +89,12 @@ export const introCommand: SlashCommand = {
             .setDescription("1問あたりの制限時間（15〜120秒・省略時は45秒）")
             .setMinValue(15)
             .setMaxValue(120)
+            .setRequired(false),
+        )
+        .addBooleanOption((option) =>
+          option
+            .setName("vc")
+            .setDescription("試聴音源をチャット添付せず VC で直接流す（通話メンバー同時早押し）")
             .setRequired(false),
         ),
     )
@@ -181,6 +189,7 @@ export const introCommand: SlashCommand = {
         "normal";
       const durationSec =
         interaction.options.getInteger("seconds") ?? DEFAULT_DURATION_SEC;
+      const vcMode = interaction.options.getBoolean("vc") ?? false;
 
       await interaction.deferReply();
 
@@ -216,13 +225,36 @@ export const introCommand: SlashCommand = {
           endUnix,
           phase: "answering",
           busy: false,
+          vcMode,
         };
+
+        let files = [buildIntroAudioAttachment(session)];
+        let vcFallbackNote = "";
+        if (vcMode && interaction.guild) {
+          const member =
+            interaction.member instanceof GuildMember ? interaction.member : null;
+          const playRes = await playIntroAudioInVc({
+            guild: interaction.guild,
+            member,
+            audioBuffer: question.audioBuffer,
+            ext: "m4a",
+          });
+          if (playRes.ok) {
+            session.vcChannelId = playRes.vcId;
+            session.cachedPcm = playRes.pcm ?? null;
+            files = [];
+          } else {
+            session.vcMode = false;
+            vcFallbackNote = `⚠️ VC 直接再生できなかったためチャット添付へ切り替えました（${playRes.error ?? "不明なエラー"}）`;
+          }
+        }
 
         startIntroSession(session);
         const msg = await interaction.editReply({
+          content: vcFallbackNote || undefined,
           embeds: [buildIntroBoardEmbed(session)],
           components: buildIntroButtons(session, false),
-          files: [buildIntroAudioAttachment(session)],
+          files,
         });
         session.boardMessage = msg;
 

@@ -426,9 +426,14 @@ function renderLoadingSkeleton() {
   );
 }
 
+let lastRenderedTab = "";
 function render() {
   const el = document.getElementById("app");
   if (!state.overview) { el.innerHTML = renderLoadingSkeleton(); return; }
+  const isSameTab = lastRenderedTab === activeTab;
+  const prevScrollX = typeof window !== "undefined" ? window.scrollX : 0;
+  const prevScrollY = typeof window !== "undefined" ? window.scrollY : 0;
+  lastRenderedTab = activeTab;
   const prevFocusId = document.activeElement?.id || "";
   const prevCaret = typeof document.activeElement?.selectionStart === "number" ? document.activeElement.selectionStart : null;
   if (activeTab === "overview") el.innerHTML = renderGlobalGuildBanner() + renderOverview();
@@ -465,6 +470,11 @@ function render() {
   if (activeTab === "logs" && logFollow) {
     const lb = document.getElementById("log-stream-box");
     if (lb) lb.scrollTop = lb.scrollHeight;
+  }
+  if (isSameTab && typeof window !== "undefined" && typeof window.scrollTo === "function") {
+    if (Math.abs(window.scrollY - prevScrollY) > 2 || Math.abs(window.scrollX - prevScrollX) > 2) {
+      window.scrollTo(prevScrollX, prevScrollY);
+    }
   }
 }
 
@@ -506,7 +516,7 @@ function connectEvents() {
   es.onopen = () => {
     sseConnected = true;
     if (badge) {
-      badge.className = "badge ok";
+      badge.className = "badge ok hdr-live-badge";
       badge.textContent = "🟢 自動更新 ON";
     }
   };
@@ -546,7 +556,7 @@ function connectEvents() {
   es.onerror = () => {
     sseConnected = false;
     if (badge) {
-      badge.className = "badge open";
+      badge.className = "badge open hdr-live-badge";
       badge.textContent = "🟠 再接続中...";
     }
   };

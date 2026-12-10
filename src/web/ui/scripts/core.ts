@@ -2167,12 +2167,13 @@ function updateHeaderBillingButton() {
   const btn = document.getElementById("gemini-billing-btn");
   const cfg = state.overview?.geminiBilling || state.usage?.geminiBilling;
   if (!btn || !cfg) return;
+  btn.classList.add("hdr-billing-btn");
   if (cfg.enabled) {
-    btn.className = "";
+    btn.classList.remove("danger");
     btn.textContent = "🟢 Gemini API: ON";
     btn.title = "クリックして Gemini API 課金機能を停止 (OFF)";
   } else {
-    btn.className = "danger";
+    btn.classList.add("danger");
     btn.textContent = "⏸️ Gemini API: OFF";
     btn.title = "クリックして Gemini API 課金機能を再開 (ON)";
   }

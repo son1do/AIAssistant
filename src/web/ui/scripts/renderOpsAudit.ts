@@ -227,8 +227,8 @@ export const DASHBOARD_SCRIPT_RENDER_OPS_AUDIT = `function renderOps() {
         '</div>' +
         (acc.role === "admin"
           ? '<div class="row" style="margin-bottom:8px">' +
-              '<input id="ro-token-label" style="min-width:200px" placeholder="共有トークン名 (例: 運営メンバー閲覧用)" />' +
-              '<input id="ro-token-days" type="number" min="0" max="365" style="width:120px" placeholder="有効日数 (空=無期限)" />' +
+              '<input id="ro-token-label" style="flex:1;min-width:240px" placeholder="共有トークン名 (例: 運営メンバー閲覧用)" />' +
+              '<input id="ro-token-days" type="number" min="0" max="365" style="width:165px" placeholder="有効日数 (空=無期限)" />' +
               '<button type="button" onclick="createReadOnlyTokenDirect()">＋ 閲覧専用トークン発行</button>' +
             '</div>' +
             issuedBox +

@@ -96,7 +96,7 @@ export const DASHBOARD_STYLES = `<style>
     .health-gauge-card { gap: 12px; }
     .donut-wrap { gap: 12px; }
     .donut-svg { width: 124px; height: 124px; }
-    .hbar-row { grid-template-columns: 94px 1fr 48px; gap: 6px; font-size: 0.76rem; }
+    .hbar-row { grid-template-columns: minmax(86px, 120px) 1fr auto; gap: 6px; font-size: 0.76rem; }
     .gh-hm-wrap { padding: 10px; gap: 12px; }
     .gh-hm-grid { overflow-x: auto; max-width: 100%; }
     .cal-grid { gap: 3px; }
@@ -129,9 +129,11 @@ export const DASHBOARD_STYLES = `<style>
     .kpi { font-size: 1.12rem; }
     .hdr-billing-btn { padding: 0 8px; font-size: 0.72rem; }
   }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 14px; }
-  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; margin-bottom: 14px; }
-  .card { position: relative; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 14px; box-shadow: var(--shadow-sm), inset 0 1px 0 rgba(255, 255, 255, .04); transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 12px; margin-bottom: 14px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 14px; margin-bottom: 14px; }
+  .grid > *, .grid-2 > * { min-width: 0; }
+  .card { position: relative; min-width: 0; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 14px; box-shadow: var(--shadow-sm), inset 0 1px 0 rgba(255, 255, 255, .04); transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease; }
+  .card code { overflow-wrap: anywhere; max-width: 100%; }
   .card:hover { border-color: rgba(96, 165, 250, .38); box-shadow: var(--shadow-md); }
   .grid > .card { overflow: hidden; margin-bottom: 0; border-top: 3px solid var(--accent); }
   .grid > .card:nth-child(4n+2) { border-top-color: var(--accent2); }
@@ -162,7 +164,7 @@ export const DASHBOARD_STYLES = `<style>
   .split-bar { display: flex; height: 11px; border-radius: 999px; overflow: hidden; background: rgba(127, 127, 127, .18); margin: 6px 0; }
   .split-in { background: var(--accent); }
   .split-out { background: var(--ok); }
-  input, select, textarea { background: var(--input-bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px; font-size: 0.84rem; transition: border-color .15s ease, box-shadow .15s ease; }
+  input, select, textarea { background: var(--input-bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px; font-size: 0.84rem; max-width: 100%; transition: border-color .15s ease, box-shadow .15s ease; }
   input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(96, 165, 250, .18); }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .pet-card { display: grid; grid-template-columns: 240px 1fr; gap: 14px; background: var(--card2); border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
@@ -413,7 +415,7 @@ export const DASHBOARD_STYLES = `<style>
   .log-tag { color: var(--accent2); font-weight: 600; margin-right: 4px; }
   .log-hl { background: rgba(251, 191, 36, .35); color: var(--text); border-radius: 3px; padding: 0 2px; }
   .hbar-list { display: flex; flex-direction: column; gap: 7px; margin-bottom: 12px; }
-  .hbar-row { display: grid; grid-template-columns: 118px 1fr 56px; align-items: center; gap: 8px; font-size: 0.8rem; }
+  .hbar-row { display: grid; grid-template-columns: minmax(110px, 160px) 1fr minmax(56px, auto); align-items: center; gap: 8px; font-size: 0.8rem; }
   .hbar-lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
   .hbar-track { height: 10px; border-radius: 999px; background: rgba(127, 127, 127, .16); overflow: hidden; }
   .hbar-fill { height: 100%; border-radius: 999px; background: var(--accent-grad); transition: width .3s ease; }
@@ -442,7 +444,7 @@ export const DASHBOARD_STYLES = `<style>
   .readonly-badge { display: none; align-items: center; gap: 4px; padding: 3px 9px; font-size: 0.74rem; font-weight: 700; border-radius: 999px; background: rgba(251, 191, 36, .18); border: 1px solid var(--warn); color: var(--warn); }
   body.readonly-mode .readonly-badge { display: inline-flex; }
   body.readonly-mode .ro-disabled, body.readonly-mode button[disabled] { opacity: 0.42 !important; cursor: not-allowed !important; }
-  .ro-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 14px; border-radius: 10px; background: rgba(251, 191, 36, .12); border: 1px solid var(--warn); color: var(--text); margin-bottom: 12px; font-size: 0.84rem; }
+  .ro-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 9px 14px; border-radius: 10px; background: rgba(251, 191, 36, .12); border: 1px solid var(--warn); color: var(--text); margin-bottom: 12px; font-size: 0.84rem; }
   .dc-v2-card { background: #232428; border: 1px solid #3f4147; border-left: 4px solid #5865f2; border-radius: 10px; padding: 12px 14px; max-width: 540px; }
   .dc-v2-sep { height: 1px; background: #3f4147; margin: 9px 0; }
   .dc-v2-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }

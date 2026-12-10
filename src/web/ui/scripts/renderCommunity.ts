@@ -462,7 +462,7 @@ function renderCommunity() {
   const vcHourBarsHtml = vcHourly.map((sec, hr) => {
     const h = Math.max(3, Math.round((sec / vcMaxHourSec) * 76));
     const tip = hr + "時台\\n通話合計: " + fmtVcDur(sec);
-    return '<div class="mini-bar" data-tip="' + esc(tip) + '" title="' + esc(hr + "時台: " + fmtVcDur(sec)) + '"><div class="mini-bar-col" style="height:' + h + 'px;opacity:' + (sec > 0 ? "1" : "0.22") + '"></div><div class="mini-bar-lbl">' + (hr % 3 === 0 ? hr : "") + '</div></div>';
+    return '<div class="mini-bar-col" data-tip="' + esc(tip) + '" title="' + esc(hr + "時台: " + fmtVcDur(sec)) + '"><div class="mini-bar" style="height:' + h + 'px;opacity:' + (sec > 0 ? "1" : "0.22") + '"></div><div class="mini-bar-lbl">' + (hr % 3 === 0 ? hr : "") + '</div></div>';
   }).join("");
   const vcPeakLabel = (vc.peakHours || []).length > 0
     ? vc.peakHours[0].hour + "時台 (" + fmtVcDur(vc.peakHours[0].seconds) + ")"

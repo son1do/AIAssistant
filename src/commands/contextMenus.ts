@@ -5,6 +5,7 @@ import {
   type MessageContextMenuCommandInteraction,
 } from "discord.js";
 import { createStreamUpdater, formatErrorMessage } from "../discord/stream.js";
+import { handleThanksContextMenu } from "../discord/thanksManager.js";
 import {
   runMessageActionStream,
   transcribeAndSummarizeAudioStream,
@@ -142,6 +143,17 @@ export const messageContextCommands: MessageContextCommand[] = [
         console.error("Gemini API error (context: audio transcribe):", error);
         await interaction.editReply(formatErrorMessage(error));
       }
+    },
+  },
+  {
+    data: new ContextMenuCommandBuilder()
+      .setName("🙏 ありがとうを送る")
+      .setType(ApplicationCommandType.Message),
+
+    async execute(
+      interaction: MessageContextMenuCommandInteraction,
+    ): Promise<void> {
+      await handleThanksContextMenu(interaction);
     },
   },
 ];

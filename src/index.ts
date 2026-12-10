@@ -167,6 +167,7 @@ import {
 } from "./discord/welcomeManager.js";
 import { generateWithRetry } from "./gemini.js";
 import { handleMessage } from "./handlers/message.js";
+import { handleThanksReaction } from "./discord/thanksManager.js";
 import { handleQuoteReaction } from "./handlers/quoteReaction.js";
 import { handleReactionTranslate } from "./handlers/reaction.js";
 import { installFileLogger } from "./logger.js";
@@ -975,6 +976,7 @@ client.on(Events.MessageReactionAdd, async (reaction, user) => {
   await runWithUsageUser(usageUser, async () => {
     await handleReactionTranslate(reaction, user);
     await handleQuoteReaction(reaction, user);
+    await handleThanksReaction(reaction, user);
   });
 });
 

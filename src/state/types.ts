@@ -821,6 +821,20 @@ export interface GuildIntroStatsEntry {
   updatedAt: number;
 }
 
+export interface GuildThanksUserEntry {
+  userId: string;
+  userName: string;
+  count: number;
+  coinsReceived: number;
+}
+
+export interface GuildThanksMonthlyBucket {
+  guildId: string;
+  month: string; // YYYY-MM
+  totalThanks: number;
+  users: Record<string, GuildThanksUserEntry>;
+}
+
 export type GuildSuggestStatus = "open" | "reviewing" | "accepted" | "declined";
 
 export interface GuildSuggestConfig {
@@ -1118,6 +1132,7 @@ export interface PersistedState {
   webDiffWatches?: WebDiffWatchEntry[];
   guildAutomationRules?: GuildAutomationRule[];
   guildIntroStats?: Record<string, Record<string, GuildIntroStatsEntry>>;
+  guildThanksMonthly?: Record<string, GuildThanksMonthlyBucket>;
   guildFaqs?: GuildFaqEntry[];
   autoModelRoutingChannels?: string[];
   personaSchedules?: Record<string, PersonaScheduleRule[]>;

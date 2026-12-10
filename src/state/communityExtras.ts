@@ -5,6 +5,8 @@ import type {
   GuildBetEvent,
   GuildIntroStatsEntry,
   GuildRecruitTemplate,
+  GuildThanksMonthlyBucket,
+  GuildThanksUserEntry,
   GuildThreadKeeperConfig,
   GuildTtsConfig,
   GuildVcStatsMonthly,
@@ -264,6 +266,79 @@ export function resetCommunityExtrasForTests(): void {
   webDiffWatchStore.clear();
   automationRuleStore.clear();
   guildIntroStatsStore.clear();
+  guildThanksMonthlyStore.clear();
+}
+
+// --- メンバー間「ありがとう（サンクス）」チップ ---
+const guildThanksMonthlyStore = new Map<string, GuildThanksMonthlyBucket>();
+
+function thanksKey(guildId: string, month: string): string {
+  return `${guildId}:${month}`;
+}
+
+export function recordGuildThanks(input: {
+  guildId: string;
+  month: string;
+  toUserId: string;
+  toUserName: string;
+  coinReward: number;
+}): GuildThanksUserEntry {
+  const key = thanksKey(input.guildId, input.month);
+  let bucket = guildThanksMonthlyStore.get(key);
+  if (!bucket) {
+    bucket = {
+      guildId: input.guildId,
+      month: input.month,
+      totalThanks: 0,
+      users: {},
+    };
+    guildThanksMonthlyStore.set(key, bucket);
+  }
+  const prev = bucket.users[input.toUserId] ?? {
+    userId: input.toUserId,
+    userName: input.toUserName,
+    count: 0,
+    coinsReceived: 0,
+  };
+  const next: GuildThanksUserEntry = {
+    userId: input.toUserId,
+    userName: input.toUserName || prev.userName,
+    count: prev.count + 1,
+    coinsReceived: prev.coinsReceived + Math.max(0, Math.floor(input.coinReward)),
+  };
+  bucket.users[input.toUserId] = next;
+  bucket.totalThanks += 1;
+  persistState();
+  return { ...next };
+}
+
+export function getGuildThanksMonthly(
+  guildId: string,
+  month: string,
+): GuildThanksMonthlyBucket | undefined {
+  const b = guildThanksMonthlyStore.get(thanksKey(guildId, month));
+  if (!b) return undefined;
+  return {
+    guildId: b.guildId,
+    month: b.month,
+    totalThanks: b.totalThanks,
+    users: Object.fromEntries(
+      Object.entries(b.users).map(([k, v]) => [k, { ...v }]),
+    ),
+  };
+}
+
+export function getGuildThanksTop(
+  guildId: string,
+  month: string,
+  limit = 5,
+): GuildThanksUserEntry[] {
+  const b = guildThanksMonthlyStore.get(thanksKey(guildId, month));
+  if (!b) return [];
+  return Object.values(b.users)
+    .sort((a, b2) => b2.count - a.count || b2.coinsReceived - a.coinsReceived)
+    .slice(0, limit)
+    .map((u) => ({ ...u }));
 }
 
 // --- サーバー別イントロドン累計正解数ランキング ---
@@ -535,6 +610,7 @@ registerStateSlice({
     webDiffWatches: [...webDiffWatchStore.values()],
     guildAutomationRules: [...automationRuleStore.values()],
     guildIntroStats: Object.fromEntries(guildIntroStatsStore),
+    guildThanksMonthly: Object.fromEntries(guildThanksMonthlyStore),
   }),
   hydrate: (parsed) => {
     if (Array.isArray(parsed.recruitTemplates)) {
@@ -680,6 +756,18 @@ registerStateSlice({
         }
         if (Object.keys(clean).length > 0) {
           guildIntroStatsStore.set(gid, clean);
+        }
+      }
+    }
+    if (parsed.guildThanksMonthly && typeof parsed.guildThanksMonthly === "object") {
+      for (const [k, b] of Object.entries(parsed.guildThanksMonthly)) {
+        if (b && typeof b.guildId === "string" && typeof b.month === "string") {
+          guildThanksMonthlyStore.set(k, {
+            guildId: b.guildId,
+            month: b.month,
+            totalThanks: Number(b.totalThanks) || 0,
+            users: b.users && typeof b.users === "object" ? { ...b.users } : {},
+          });
         }
       }
     }

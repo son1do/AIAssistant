@@ -4,10 +4,13 @@ import { generateMonthlyRecapEditorial } from "../gemini.js";
 import {
   getAllGuildRecapConfigs,
   getGuildQuotes,
+  getGuildThanksMonthly,
+  getGuildThanksTop,
   getMonthlyUsage,
   setGuildRecapConfig,
   type GuildQuoteEntry,
   type GuildRecapConfig,
+  type GuildThanksUserEntry,
 } from "../state.js";
 import {
   buildGuildVcStatsSummary,
@@ -61,6 +64,8 @@ export interface MonthlyRecapData {
   topQuotes: GuildQuoteEntry[];
   quotesAreAllTimeFallback: boolean;
   vcStats?: VcStatsSummary;
+  thanksTop?: GuildThanksUserEntry[];
+  totalThanks?: number;
 }
 
 export function collectMonthlyRecapData(
@@ -108,6 +113,8 @@ export function collectMonthlyRecapData(
     topQuotes,
     quotesAreAllTimeFallback,
     vcStats: buildGuildVcStatsSummary(guildId, monthKey),
+    thanksTop: getGuildThanksTop(guildId, monthKey, 5),
+    totalThanks: getGuildThanksMonthly(guildId, monthKey)?.totalThanks ?? 0,
   };
 }
 
@@ -197,6 +204,22 @@ export function buildMonthlyRecapEmbed(
         ]
       : [];
 
+  const thanksSection =
+    data.thanksTop && data.thanksTop.length > 0
+      ? [
+          {
+            name: `🙏 今月のサンクス（ありがとう）MVP（計 ${data.totalThanks ?? 0} 回）`,
+            value: data.thanksTop
+              .slice(0, 3)
+              .map(
+                (u, i) =>
+                  `${medals[i] ?? "•"} **${u.userName}** — **${u.count} 回**（+${u.coinsReceived.toLocaleString()} C）`,
+              )
+              .join("\n"),
+          },
+        ]
+      : [];
+
   return new EmbedBuilder()
     .setColor(0xf59e0b)
     .setTitle(`📰 ${guildName} 月間ハイライト新聞（${monthLabel}）`)
@@ -213,6 +236,7 @@ export function buildMonthlyRecapEmbed(
         inline: true,
       },
       ...vcSection,
+      ...thanksSection,
       {
         name: data.quotesAreAllTimeFallback
           ? "⭐ 殿堂入り名言ピックアップ（通算）"

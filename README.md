@@ -35,6 +35,7 @@ Discord上で Google Gemini に問い合わせできる Bot です（TypeScript 
   - `/translate-bridge on|off|status` — 指定チャンネルの投稿を自動双方向翻訳（日⇔英 / 日⇔韓 / 日⇔中 / 英⇔韓）。**Webhook による元ユーザーのアイコン＆表示名風での翻訳投稿**（権限不足時は自動リプライへフォールバック）に対応
   - `/tts join|leave|skip|voice|config|dict|status` — Bot をボイスチャンネル（VC）へ接続し、**その VC 内のテキストチャット**（任意で別テキストチャンネルも併用可）に書かれたメッセージを自動音声読み上げ。デフォルトは API コスト 0 円・低遅延の **Windows 標準音声**、コマンドで **Gemini AI 音声（`gemini-2.5-flash-preview-tts`）** やローカル **VOICEVOX Engine**（`VOICEVOX_URL` 任意設定）にも切替可能（課金停止・未起動時は自動で無料ローカル音声へフォールバック）。入退出読み上げ・発言者名読み上げ・話者プリセット・速度調整・サーバー別読み方辞書・VC 無人時の自動退出に対応
   - `/sfx panel|play` — 拍手・ドラムロール・ファンファーレ・クイズ正解/不正解音・レベルアップ・コイン・じゃじゃーん・ガーン・ベルの全 10 種の効果音を、FFmpeg 不要の純粋 TypeScript PCM シンセサイザーで生成し、Components V2 サウンドボードパネルからボタン 1 つで VC に再生（`/tts` の VC 接続＆再生キューと共有・未接続時は自動接続）
+  - `/ambient panel|play|stop` — 雨音・焚き火・カフェ雑音・Lo-Fi Chill・波の音の全 5 種をシームレス・クロスフェード済み 48kHz Stereo PCM で無限ループ再生する作業通話向け環境音プレイヤー（音量 10〜100% 調整・Components V2 コントロールパネル・`/tts` 読み上げや `/sfx` 効果音が入ると自動で一時停止＆終了後に自動再開）
   - `/thread [title:<タイトル>] [prompt:<最初の質問>]` — メンション不要で連続会話できる専用スレッドを作成
   - `/quiz topic:<テーマ> [difficulty:<難易度>] [seconds:<秒数>]` — 複数人参加できるボタン付き 4 択クイズを出題（結果発表・解説付き）
   - `/akinator start|hint|giveup` — AI が思い浮かべたお題を 20 の質問で当て合う推理ゲーム

@@ -18,6 +18,12 @@ import type {
 } from "discord.js";
 import { getGuildTtsConfig } from "../state.js";
 import {
+  DEFAULT_AMBIENT_VOLUME,
+  scalePcmVolume,
+  synthesizeAmbientLoopPcm,
+  type AmbientPresetId,
+} from "./ambientSynth.js";
+import {
   normalizeTtsText,
   synthesizeTtsToDiscordPcm,
 } from "./ttsEngine.js";
@@ -37,6 +43,13 @@ type TtsQueueItem =
   | { kind: "text"; text: string }
   | { kind: "pcm"; pcm: Buffer };
 
+interface AmbientLoopState {
+  presetId: AmbientPresetId;
+  volumePct: number;
+  active: boolean;
+  stream?: Readable;
+}
+
 interface TtsSession {
   guildId: string;
   voiceChannelId: string;
@@ -46,6 +59,7 @@ interface TtsSession {
   player: AudioPlayer;
   queue: TtsQueueItem[];
   processing: boolean;
+  ambient?: AmbientLoopState;
   connectedAt: number;
   destroyed: boolean;
 }
@@ -71,10 +85,59 @@ export function isTtsActiveInGuild(guildId: string): boolean {
   return Boolean(s && !s.destroyed);
 }
 
+function stopAmbientStreamOnly(session: TtsSession): void {
+  if (session.ambient?.stream) {
+    try {
+      session.ambient.stream.destroy();
+    } catch {}
+    session.ambient.stream = undefined;
+  }
+}
+
+function createLoopingPcmStream(pcm: Buffer): Readable {
+  const chunkSize = 19_200; // 0.1秒分 (48kHz * 4bytes * 0.1)
+  let offset = 0;
+  return new Readable({
+    read() {
+      if (pcm.length === 0) {
+        this.push(null);
+        return;
+      }
+      const end = Math.min(offset + chunkSize, pcm.length);
+      this.push(pcm.subarray(offset, end));
+      offset = end >= pcm.length ? 0 : end;
+    },
+  });
+}
+
+function playAmbientLoopIfIdle(session: TtsSession): void {
+  if (
+    session.destroyed ||
+    session.processing ||
+    session.queue.length > 0 ||
+    !session.ambient?.active
+  ) {
+    return;
+  }
+  stopAmbientStreamOnly(session);
+  const basePcm = synthesizeAmbientLoopPcm(session.ambient.presetId);
+  const scaled = scalePcmVolume(basePcm, session.ambient.volumePct);
+  const stream = createLoopingPcmStream(scaled);
+  session.ambient.stream = stream;
+  const resource = createAudioResource(stream, {
+    inputType: StreamType.Raw,
+  });
+  session.player.play(resource);
+}
+
 function cleanupSession(guildId: string, destroyConn = true): void {
   const s = sessions.get(guildId);
   if (!s) return;
   s.destroyed = true;
+  if (s.ambient) {
+    s.ambient.active = false;
+    stopAmbientStreamOnly(s);
+  }
   s.queue.length = 0;
   try {
     s.player.stop(true);
@@ -92,6 +155,14 @@ function cleanupSession(guildId: string, destroyConn = true): void {
 async function processQueue(session: TtsSession): Promise<void> {
   if (session.processing || session.destroyed) return;
   session.processing = true;
+
+  // 環境音ループが再生中なら一時停止してキュー再生を優先
+  if (session.ambient?.stream) {
+    stopAmbientStreamOnly(session);
+    try {
+      session.player.stop(true);
+    } catch {}
+  }
 
   try {
     while (!session.destroyed && session.queue.length > 0) {
@@ -153,7 +224,74 @@ async function processQueue(session: TtsSession): Promise<void> {
     }
   } finally {
     session.processing = false;
+    if (!session.destroyed && session.queue.length > 0) {
+      void processQueue(session);
+    } else if (!session.destroyed && session.ambient?.active) {
+      playAmbientLoopIfIdle(session);
+    }
   }
+}
+
+export function startAmbientLoop(
+  guildId: string,
+  presetId: AmbientPresetId,
+  volumePct = DEFAULT_AMBIENT_VOLUME,
+): boolean {
+  const session = sessions.get(guildId);
+  if (!session || session.destroyed) return false;
+  const vol = Math.max(10, Math.min(100, Math.round(volumePct)));
+  stopAmbientStreamOnly(session);
+  session.ambient = {
+    presetId,
+    volumePct: vol,
+    active: true,
+  };
+  if (!session.processing && session.queue.length === 0) {
+    try {
+      session.player.stop(true);
+    } catch {}
+    playAmbientLoopIfIdle(session);
+  }
+  return true;
+}
+
+export function stopAmbientLoop(guildId: string): boolean {
+  const session = sessions.get(guildId);
+  if (!session || !session.ambient?.active) return false;
+  session.ambient.active = false;
+  stopAmbientStreamOnly(session);
+  if (!session.processing) {
+    try {
+      session.player.stop(true);
+    } catch {}
+  }
+  return true;
+}
+
+export function setAmbientVolume(guildId: string, volumePct: number): number | null {
+  const session = sessions.get(guildId);
+  if (!session || !session.ambient?.active) return null;
+  const vol = Math.max(10, Math.min(100, Math.round(volumePct)));
+  session.ambient.volumePct = vol;
+  if (!session.processing && session.queue.length === 0) {
+    stopAmbientStreamOnly(session);
+    try {
+      session.player.stop(true);
+    } catch {}
+    playAmbientLoopIfIdle(session);
+  }
+  return vol;
+}
+
+export function getAmbientState(
+  guildId: string,
+): { presetId: AmbientPresetId; volumePct: number } | null {
+  const session = sessions.get(guildId);
+  if (!session || session.destroyed || !session.ambient?.active) return null;
+  return {
+    presetId: session.ambient.presetId,
+    volumePct: session.ambient.volumePct,
+  };
 }
 
 export function enqueueTtsText(guildId: string, text: string): boolean {

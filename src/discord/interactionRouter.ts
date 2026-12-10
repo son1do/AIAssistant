@@ -7,6 +7,10 @@ import {
   HELP_SELECT_CUSTOM_ID,
   handleHelpSelectMenu,
 } from "../commands/help.js";
+import {
+  AMBIENT_BUTTON_PREFIX,
+  handleAmbientButton,
+} from "./ambientManager.js";
 import { handleAnisonButton } from "./anisonGame.js";
 import {
   BET_BUTTON_PREFIX,
@@ -216,6 +220,7 @@ export const buttonRouter = createPrefixRouter<ButtonInteraction>([
   [GACHA_BUTTON_PREFIX, handleGachaButton],
   [BET_BUTTON_PREFIX, handleBetButtonInteraction],
   [SFX_BUTTON_PREFIX, handleSfxButton],
+  [AMBIENT_BUTTON_PREFIX, handleAmbientButton],
   [SUGGEST_BUTTON_PREFIX, handleSuggestButton],
   [QA_BUTTON_PREFIX, handleQaButton],
   [RECRUIT_BUTTON_PREFIX, handleRecruitButton],

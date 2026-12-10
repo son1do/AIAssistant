@@ -10,6 +10,7 @@ import { config } from "../config.js";
 import { getGeminiBillingConfig } from "../state.js";
 import { adminCommand } from "./admin.js";
 import { akinatorCommand } from "./akinator.js";
+import { ambientCommand } from "./ambient.js";
 import { anisonCommand } from "./anison.js";
 import { appraiseCommand } from "./appraise.js";
 import { askCommand } from "./ask.js";
@@ -120,6 +121,7 @@ const commandList: SlashCommand[] = [
   translateBridgeCommand,
   ttsCommand,
   sfxCommand,
+  ambientCommand,
   threadCommand,
   threadKeeperCommand,
   quizCommand,

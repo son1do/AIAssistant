@@ -10,10 +10,12 @@ import {
   getChannelThinkingLevel,
   getChannelThinkingLevelKey,
   getHistory,
+  isAutoModelRoutingEnabled,
   saveHistory,
   type DailyFortuneEntry,
   type FortuneRank,
 } from "../state.js";
+import { selectOptimalGeminiModel } from "./modelRouter.js";
 import {
   appendFallbackNotice,
   buildChannelSystemInstruction,
@@ -39,7 +41,14 @@ export async function askGemini(
   const contents: Content[] = [...history, { role: "user", parts: userParts }];
   const { personaLabel, systemInstruction } =
     buildChannelSystemInstruction(channelId);
-  const primaryModel = getChannelModel(channelId);
+  const baseModel = getChannelModel(channelId);
+  const primaryModel = isAutoModelRoutingEnabled(channelId)
+    ? selectOptimalGeminiModel({
+        prompt,
+        attachmentsCount: attachments.length,
+        baseModel,
+      }).model
+    : baseModel;
   const { text, usedModel } = await generateWithRetry(contents, {
     label: `Gemini (${personaLabel}, ${getChannelThinkingLevelKey(channelId)})`,
     model: primaryModel,
@@ -74,7 +83,14 @@ export async function askGeminiStream(
   const contents: Content[] = [...history, { role: "user", parts: userParts }];
   const { personaLabel, systemInstruction } =
     buildChannelSystemInstruction(channelId);
-  const primaryModel = getChannelModel(channelId);
+  const baseModel = getChannelModel(channelId);
+  const primaryModel = isAutoModelRoutingEnabled(channelId)
+    ? selectOptimalGeminiModel({
+        prompt,
+        attachmentsCount: attachments.length,
+        baseModel,
+      }).model
+    : baseModel;
   const { text, usedModel } = await streamWithRetry(
     contents,
     {
@@ -104,10 +120,16 @@ export async function transcribeAndSummarizeAudioStream(
   onText?: (accumulatedText: string) => void,
 ): Promise<string> {
   const instruction = [
-    "添付された音声ファイル（またはボイスメッセージ）を正確に文字起こしし、続けて要点をわかりやすく整理してください。",
-    "出力は次の見出し形式にしてください（日本語で回答、英語等の音声の場合は原文文字起こし＋日本語要約）：",
+    "添付された音声ファイル（会議・打ち合わせ録音やボイスメッセージ）を正確に文字起こしし、議事録・要約として分かりやすく整理してください。",
+    "出力は次の見出し形式にしてください（日本語で回答、英語等の音声の場合は原文文字起こし＋日本語要約。該当がない項目は省略可）：",
     "### 📝 要点まとめ",
     "（箇条書き 2〜5 点。非常に短い音声なら 1 行で簡潔に）",
+    "",
+    "### ✅ 決定事項",
+    "（会話内で決まった方針・合意事項があれば箇条書き）",
+    "",
+    "### 📌 TODO・アクションアイテム",
+    "（やるべきタスク・担当者・期限があれば `- [ ] 担当: 内容 (期限)` 形式で箇条書き）",
     "",
     "### 🎙️ 文字起こし",
     "（話された内容を自然な句読点付きで書き起こし。聞き取れない箇所は [聞き取り不可] と明記）",

@@ -29,6 +29,7 @@ import { diceCommand } from "./dice.js";
 import { digestCommand } from "./digest.js";
 import { emojistatsCommand } from "./emojistats.js";
 import { eventCommand } from "./event.js";
+import { faqCommand } from "./faq.js";
 import { fortuneCommand } from "./fortune.js";
 import { gachaCommand } from "./gacha.js";
 import { geminiCommand } from "./gemini.js";
@@ -151,6 +152,7 @@ const commandList: SlashCommand[] = [
   quoteCommand,
   scheduleCommand,
   eventCommand,
+  faqCommand,
   recruitCommand,
   tripCommand,
   birthdayCommand,

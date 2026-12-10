@@ -854,6 +854,26 @@ export interface GuildThreadKeeperConfig {
   autoCloseChannelHours: Record<string, number>; // parentChannelId -> hours
 }
 
+export interface GuildFaqEntry {
+  id: string;
+  guildId: string;
+  title: string;
+  content: string;
+  tags: string[];
+  createdBy: string;
+  createdAt: number;
+}
+
+export interface PersonaScheduleRule {
+  id: string;
+  channelId: string;
+  label: string;
+  instruction: string;
+  startHour: number; // 0..23 (JST)
+  endHour: number; // 0..23 (JST, start > end は日またぎ)
+  daysOfWeek?: number[]; // 0(日)..6(土) 省略時は全曜日
+}
+
 export interface GuildEmojiUsageEntry {
   id: string;
   name: string;
@@ -976,4 +996,7 @@ export interface PersistedState {
   recruitTemplates?: GuildRecruitTemplate[];
   vcStatsMonthly?: Record<string, GuildVcStatsMonthly>;
   threadKeeperConfigs?: Record<string, GuildThreadKeeperConfig>;
+  guildFaqs?: GuildFaqEntry[];
+  autoModelRoutingChannels?: string[];
+  personaSchedules?: Record<string, PersonaScheduleRule[]>;
 }

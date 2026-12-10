@@ -7,6 +7,11 @@ import {
   type ChatInputCommandInteraction,
 } from "discord.js";
 import {
+  buildMemorySuggestionV2Payload,
+  extractMemoryCandidatesFromConversation,
+  registerPendingMemorySuggestion,
+} from "../discord/memorySuggest.js";
+import {
   addChannelMemory,
   clearChannelMemories,
   getChannelMemories,
@@ -75,6 +80,21 @@ export const memoryCommand: SlashCommand = {
             .setDescription("/memory list で確認できるメモID（候補から選択可）")
             .setAutocomplete(true)
             .setRequired(true),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("suggest")
+        .setDescription(
+          "直近の会話から大事な決定事項・予定・ルール変更を AI が抽出し、ボタン1つで保存提案します",
+        )
+        .addIntegerOption((opt) =>
+          opt
+            .setName("count")
+            .setDescription("分析する直近メッセージ数（10〜50・省略時 30）")
+            .setMinValue(10)
+            .setMaxValue(50)
+            .setRequired(false),
         ),
     )
     .addSubcommand((sub) =>
@@ -157,6 +177,48 @@ export const memoryCommand: SlashCommand = {
       await interaction.reply({
         content: `🗑️ メモ \`${removed.id}\`（「${removed.text}」）を削除しました。`,
         flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
+    if (sub === "suggest") {
+      const ch = interaction.channel;
+      if (!ch || !ch.isTextBased() || !("messages" in ch)) {
+        await interaction.reply({
+          content: "⚠️ このチャンネルのメッセージ履歴を取得できません。",
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
+      const limit = interaction.options.getInteger("count") ?? 30;
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      const fetched = await ch.messages.fetch({ limit }).catch(() => null);
+      if (!fetched || fetched.size === 0) {
+        await interaction.editReply("📭 分析できるメッセージが見つかりませんでした。");
+        return;
+      }
+      const lines = [...fetched.values()]
+        .reverse()
+        .filter((m) => !m.author.bot && m.content.trim().length > 0)
+        .map((m) => `${m.member?.displayName || m.author.username}: ${m.content.trim().slice(0, 200)}`);
+      const candidates = await extractMemoryCandidatesFromConversation(
+        interaction.channelId,
+        lines,
+      );
+      if (candidates.length === 0) {
+        await interaction.editReply(
+          "📭 直近の会話から記憶メモとして保存すべき決定事項・予定は見つかりませんでした。",
+        );
+        return;
+      }
+      const entry = registerPendingMemorySuggestion(
+        interaction.channelId,
+        candidates,
+      );
+      const payload = buildMemorySuggestionV2Payload(entry);
+      await interaction.editReply({
+        flags: payload.flags,
+        components: payload.components,
       });
       return;
     }

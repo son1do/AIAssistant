@@ -5,6 +5,7 @@ import {
   type Part,
   type Tool,
 } from "@google/genai";
+import { resolveScheduledPersona } from "../discord/personaScheduler.js";
 import { config } from "../config.js";
 import { getCurrentUsageUser } from "../usageContext.js";
 import { getErrorStatus, isLongQuotaLimit } from "../discord/stream.js";
@@ -376,7 +377,10 @@ export function buildChannelSystemInstruction(channelId: string): {
   personaLabel: string;
   systemInstruction: string;
 } {
-  const persona = getChannelPersona(channelId);
+  const scheduled = resolveScheduledPersona(channelId);
+  const persona = scheduled
+    ? { label: `⏰ ${scheduled.label}`, instruction: scheduled.instruction }
+    : getChannelPersona(channelId);
   const memories = getChannelMemories(channelId);
   if (memories.length === 0) {
     return {

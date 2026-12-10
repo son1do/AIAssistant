@@ -26,6 +26,10 @@ import {
   handlePetSelectMenu,
 } from "./petManager.js";
 import {
+  handleMemorySuggestButton,
+  MEMSUG_BUTTON_PREFIX,
+} from "./memorySuggest.js";
+import {
   handleOnboardingButton,
   handleOnboardingModal,
   handleOnboardingSelect,
@@ -201,6 +205,7 @@ export const buttonRouter = createPrefixRouter<ButtonInteraction>([
   [QA_BUTTON_PREFIX, handleQaButton],
   [RECRUIT_BUTTON_PREFIX, handleRecruitButton],
   [ONBOARD_BUTTON_PREFIX, handleOnboardingButton],
+  [MEMSUG_BUTTON_PREFIX, handleMemorySuggestButton],
   ["intro_", handleIntroButton],
 ]);
 

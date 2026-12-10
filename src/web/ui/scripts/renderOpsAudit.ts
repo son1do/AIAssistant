@@ -170,7 +170,7 @@ export const DASHBOARD_SCRIPT_RENDER_OPS_AUDIT = `function renderOps() {
         : roTokens.map((t) =>
             '<tr>' +
               '<td><strong>' + esc(t.label) + '</strong></td>' +
-              '<td><code>' + esc(t.tokenPrefix) + '…</code></td>' +
+              '<td><span class="muted" style="font-family:monospace" title="識別用の先頭10文字（トークン本体は発行時のみ表示）">' + esc(t.tokenPrefix) + '…</span></td>' +
               '<td>' + (t.active ? '<span class="badge ok">有効</span>' : '<span class="badge open">失効 / 期限切</span>') + '</td>' +
               '<td class="muted">' + (t.expiresAt ? new Date(t.expiresAt).toLocaleDateString("ja-JP") + " まで" : "無期限") + (t.lastUsedAt ? ' / 最終利用 ' + new Date(t.lastUsedAt).toLocaleTimeString("ja-JP") : '') + '</td>' +
               '<td>' + (t.active ? '<button type="button" class="danger" onclick="revokeReadOnlyTokenDirect(\\'' + esc(t.id) + '\\',\\'' + esc(t.label) + '\\')">失効</button>' : '<span class="muted">-</span>') + '</td>' +
@@ -190,7 +190,7 @@ export const DASHBOARD_SCRIPT_RENDER_OPS_AUDIT = `function renderOps() {
       const issuedBox = lastIssuedReadOnlyUrl
         ? '<div class="row" style="margin-bottom:8px;padding:8px 10px;border-radius:8px;background:rgba(52,211,153,0.12);border:1px solid var(--ok)">' +
             '<span style="font-size:0.8rem">✅ <strong>新規発行 URL（一度のみ表示）:</strong></span>' +
-            '<code style="flex:1;word-break:break-all">' + esc(lastIssuedReadOnlyUrl) + '</code>' +
+            '<code data-copy="' + esc(lastIssuedReadOnlyUrl) + '" style="flex:1;word-break:break-all">' + esc(lastIssuedReadOnlyUrl) + '</code>' +
             '<button type="button" onclick="copyTextWithToast(lastIssuedReadOnlyUrl)">📋 コピー</button>' +
           '</div>'
         : '';

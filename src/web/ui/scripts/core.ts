@@ -650,7 +650,12 @@ function enhanceEmptyStates(rootEl) {
 function copyTextWithToast(text) {
   const val = String(text ?? "").trim();
   if (!val) return;
-  const done = () => showToast("📋 コピーしました: " + (val.length > 40 ? val.slice(0, 40) + "…" : val), "ok");
+  const done = () =>
+    showToast(
+      "📋 コピーしました" +
+        (val.length > 48 ? "（全" + val.length + "文字）: " + val.slice(0, 40) + "…" : ": " + val),
+      "ok",
+    );
   if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
     navigator.clipboard.writeText(val).then(done).catch(() => {
       showToast("コピーに失敗しました", "err");
@@ -677,13 +682,17 @@ function enhanceCopyableCode(rootEl) {
   const codes = Array.from(root.querySelectorAll("code"));
   for (const el of codes) {
     if (el.classList.contains("copyable-code")) continue;
-    const txt = (el.textContent || "").trim();
-    if (txt.length < 4 || txt.length > 260) continue;
+    if (el.hasAttribute("data-no-copy")) continue;
+    const fullVal = (el.getAttribute("data-copy") || el.textContent || "").trim();
+    if (!el.hasAttribute("data-copy") && (fullVal.endsWith("…") || fullVal.endsWith("..."))) {
+      continue;
+    }
+    if (fullVal.length < 4 || fullVal.length > 260) continue;
     el.classList.add("copyable-code");
-    el.setAttribute("data-tip", "📋 クリックでコピー");
+    el.setAttribute("data-tip", "📋 クリックで全文コピー");
     el.onclick = (ev) => {
       ev.stopPropagation();
-      copyTextWithToast(txt);
+      copyTextWithToast(fullVal);
     };
   }
 }

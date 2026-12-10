@@ -10,6 +10,7 @@ import {
   parseTwitchLiveHtml,
   parseWatchInput,
   parseYouTubeAtomFeed,
+  resetWatchDedupCacheForTests,
 } from "../src/discord/watchNotifier.js";
 import {
   getChannelWatchSubscriptions,
@@ -285,6 +286,92 @@ describe("watchNotifier", () => {
       );
     } finally {
       removeWatchSubscription(subId);
+    }
+  });
+
+  it("YouTube Atom Feed の順序揺れや同一チャンネル重複登録でも同じ動画が複数回投稿されない", async () => {
+    resetWatchDedupCacheForTests();
+    const chId = `test-watch-dedup-${Date.now()}`;
+    const subId1 = `wsub-dedup-1-${Date.now()}`;
+    const subId2 = `wsub-dedup-2-${Date.now()}`;
+    let sentCount = 0;
+
+    const mockClient = {
+      channels: {
+        fetch: async () => ({
+          isTextBased: () => true,
+          send: async () => {
+            sentCount += 1;
+          },
+        }),
+      },
+    } as unknown as Client;
+
+    const makeFeed = (ids: string[]) =>
+      `<feed><title>テストch</title>${ids
+        .map(
+          (id) =>
+            `<entry><yt:videoId>${id}</yt:videoId><title>動画 ${id}</title><link rel="alternate" href="https://www.youtube.com/watch?v=${id}"/><author><name>テストch</name></author></entry>`,
+        )
+        .join("")}</feed>`;
+
+    try {
+      const sub1: WatchSubscription = {
+        id: subId1,
+        channelId: chId,
+        platform: "youtube",
+        targetId: "UC1234567890123456789012",
+        displayName: "テストch",
+        url: "https://www.youtube.com/channel/UC1234567890123456789012",
+        lastItemId: "OLD_0",
+        seenItemIds: ["OLD_0"],
+        createdAt: Date.now(),
+      };
+      saveWatchSubscription(sub1);
+
+      // 1回目: 新着 VID_A 検知 → 通知 1 回
+      const r1 = await checkSingleWatchSubscription(
+        mockClient,
+        getChannelWatchSubscriptions(chId).find((s) => s.id === subId1)!,
+        { fetchText: async () => makeFeed(["VID_A", "OLD_0"]) },
+      );
+      assert.equal(r1.notified, true);
+      assert.equal(sentCount, 1);
+
+      // 2回目: フィード先頭が過去動画 OLD_0 へ揺れる → seenItemIds に含まれるため通知しない
+      const r2 = await checkSingleWatchSubscription(
+        mockClient,
+        getChannelWatchSubscriptions(chId).find((s) => s.id === subId1)!,
+        { fetchText: async () => makeFeed(["OLD_0", "VID_A"]) },
+      );
+      assert.equal(r2.notified, false);
+      assert.equal(sentCount, 1);
+
+      // 3回目: 再び VID_A が先頭に戻っても再通知しない
+      const r3 = await checkSingleWatchSubscription(
+        mockClient,
+        getChannelWatchSubscriptions(chId).find((s) => s.id === subId1)!,
+        { fetchText: async () => makeFeed(["VID_A", "OLD_0"]) },
+      );
+      assert.equal(r3.notified, false);
+      assert.equal(sentCount, 1);
+
+      // 同一チャンネルに別IDで重複登録された購読から同じ VID_A が来ても抑止
+      const sub2: WatchSubscription = {
+        ...sub1,
+        id: subId2,
+        lastItemId: "OLD_0",
+        seenItemIds: ["OLD_0"],
+      };
+      saveWatchSubscription(sub2);
+      const r4 = await checkSingleWatchSubscription(mockClient, sub2, {
+        fetchText: async () => makeFeed(["VID_A", "OLD_0"]),
+      });
+      assert.equal(r4.notified, false);
+      assert.equal(sentCount, 1);
+    } finally {
+      removeWatchSubscription(subId1);
+      removeWatchSubscription(subId2);
     }
   });
 });

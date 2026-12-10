@@ -472,6 +472,9 @@ registerStateSlice({
         ) {
           watchSubscriptionStore.set(w.id, {
             ...w,
+            seenItemIds: Array.isArray(w.seenItemIds)
+              ? w.seenItemIds.filter((x): x is string => typeof x === "string")
+              : undefined,
             createdAt:
               typeof w.createdAt === "number" ? w.createdAt : Date.now(),
           });

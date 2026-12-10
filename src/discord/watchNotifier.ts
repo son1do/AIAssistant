@@ -10,6 +10,51 @@ import {
 import { fetchTextWithTimeout as fetchTextShared } from "../utils/http.js";
 
 const CHECK_INTERVAL_MS = 3 * 60 * 1000; // 3分おき
+const MAX_SEEN_VIDEO_IDS = 30;
+const RECENT_NOTIFY_DEDUP_MS = 24 * 60 * 60 * 1000;
+const recentlyNotifiedChannelVideos = new Map<string, number>();
+
+export function resetWatchDedupCacheForTests(): void {
+  recentlyNotifiedChannelVideos.clear();
+}
+
+function mergeSeenItemIds(
+  existing: string[] | undefined,
+  ...ids: Array<string | undefined>
+): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const add = (id?: string) => {
+    const clean = id?.trim();
+    if (!clean || seen.has(clean)) return;
+    seen.add(clean);
+    out.push(clean);
+  };
+  for (const id of ids) add(id);
+  for (const id of existing ?? []) add(id);
+  return out.slice(0, MAX_SEEN_VIDEO_IDS);
+}
+
+function markAndCheckChannelVideoDedup(
+  channelId: string,
+  videoId: string,
+  nowMs = Date.now(),
+): boolean {
+  const key = `${channelId}:${videoId}`;
+  const prev = recentlyNotifiedChannelVideos.get(key);
+  if (prev && nowMs - prev < RECENT_NOTIFY_DEDUP_MS) {
+    return true; // すでに同一チャンネルへ通知済み
+  }
+  recentlyNotifiedChannelVideos.set(key, nowMs);
+  if (recentlyNotifiedChannelVideos.size > 500) {
+    for (const [k, ts] of recentlyNotifiedChannelVideos.entries()) {
+      if (nowMs - ts >= RECENT_NOTIFY_DEDUP_MS) {
+        recentlyNotifiedChannelVideos.delete(k);
+      }
+    }
+  }
+  return false;
+}
 
 export interface YouTubeFeedItem {
   videoId: string;
@@ -164,39 +209,36 @@ export function parseWatchInput(
 export function parseYouTubeAtomFeed(xml: string): {
   channelTitle?: string;
   latest?: YouTubeFeedItem;
+  items: YouTubeFeedItem[];
 } {
   const channelTitleMatch = /<feed[\s\S]*?<title>([\s\S]*?)<\/title>/i.exec(xml);
   const channelTitle = channelTitleMatch
     ? decodeXmlEntities(channelTitleMatch[1].trim())
     : undefined;
 
-  const entryMatch = /<entry>([\s\S]*?)<\/entry>/i.exec(xml);
-  if (!entryMatch) {
-    return { channelTitle };
-  }
+  const entryRegex = /<entry>([\s\S]*?)<\/entry>/gi;
+  const items: YouTubeFeedItem[] = [];
+  const seenIds = new Set<string>();
+  for (const match of xml.matchAll(entryRegex)) {
+    const entry = match[1];
+    const videoIdMatch = /<yt:videoId>([^<]+)<\/yt:videoId>/i.exec(entry);
+    if (!videoIdMatch) continue;
+    const videoId = videoIdMatch[1].trim();
+    if (!videoId || seenIds.has(videoId)) continue;
+    seenIds.add(videoId);
+    const titleMatch = /<title>([\s\S]*?)<\/title>/i.exec(entry);
+    const linkMatch = /<link[^>]+href="([^"]+)"/i.exec(entry);
+    const authorMatch = /<author>[\s\S]*?<name>([\s\S]*?)<\/name>/i.exec(entry);
+    const publishedMatch = /<published>([^<]+)<\/published>/i.exec(entry);
 
-  const entry = entryMatch[1];
-  const videoIdMatch = /<yt:videoId>([^<]+)<\/yt:videoId>/i.exec(entry);
-  const titleMatch = /<title>([\s\S]*?)<\/title>/i.exec(entry);
-  const linkMatch = /<link[^>]+href="([^"]+)"/i.exec(entry);
-  const authorMatch = /<author>[\s\S]*?<name>([\s\S]*?)<\/name>/i.exec(entry);
-  const publishedMatch = /<published>([^<]+)<\/published>/i.exec(entry);
+    const title = titleMatch ? decodeXmlEntities(titleMatch[1].trim()) : "(無題)";
+    const link =
+      linkMatch?.[1]?.trim() || `https://www.youtube.com/watch?v=${videoId}`;
+    const author = authorMatch
+      ? decodeXmlEntities(authorMatch[1].trim())
+      : channelTitle || "YouTube チャンネル";
 
-  if (!videoIdMatch) {
-    return { channelTitle };
-  }
-
-  const videoId = videoIdMatch[1].trim();
-  const title = titleMatch ? decodeXmlEntities(titleMatch[1].trim()) : "(無題)";
-  const link =
-    linkMatch?.[1]?.trim() || `https://www.youtube.com/watch?v=${videoId}`;
-  const author = authorMatch
-    ? decodeXmlEntities(authorMatch[1].trim())
-    : channelTitle || "YouTube チャンネル";
-
-  return {
-    channelTitle,
-    latest: {
+    items.push({
       videoId,
       title,
       link,
@@ -204,7 +246,14 @@ export function parseYouTubeAtomFeed(xml: string): {
       published: publishedMatch?.[1]?.trim(),
       thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
       isShort: isYouTubeShortsLink(link),
-    },
+    });
+    if (items.length >= 15) break;
+  }
+
+  return {
+    channelTitle,
+    latest: items[0],
+    items,
   };
 }
 
@@ -347,16 +396,45 @@ export async function checkSingleWatchSubscription(
     const latest = feed.latest;
     if (!latest) return { notified: false, detail: "動画なし" };
 
-    if (!sub.lastItemId) {
-      saveWatchSubscription({ ...sub, lastItemId: latest.videoId });
+    const feedVideoIds = feed.items.map((item) => item.videoId);
+    const knownSeenSet = new Set<string>([
+      ...(sub.seenItemIds ?? []),
+      ...(sub.lastItemId ? [sub.lastItemId] : []),
+    ]);
+
+    if (knownSeenSet.size === 0) {
+      saveWatchSubscription({
+        ...sub,
+        lastItemId: latest.videoId,
+        seenItemIds: mergeSeenItemIds(sub.seenItemIds, ...feedVideoIds),
+      });
       return { notified: false, detail: "初期ID同期" };
     }
 
-    if (latest.videoId === sub.lastItemId) {
+    // すでに通知済み・既知の動画 ID（Atom Feed の順序揺れ・過去動画更新による再浮上を完全防止）
+    if (knownSeenSet.has(latest.videoId)) {
+      if (!sub.seenItemIds || sub.seenItemIds.length < feedVideoIds.length) {
+        saveWatchSubscription({
+          ...sub,
+          lastItemId: sub.lastItemId || latest.videoId,
+          seenItemIds: mergeSeenItemIds(
+            sub.seenItemIds,
+            sub.lastItemId,
+            ...feedVideoIds,
+          ),
+        });
+      }
       return { notified: false, detail: "新着なし" };
     }
 
-    // Shorts 除外設定（includeShorts === false）の場合は通知をスキップして lastItemId のみ更新
+    const nextSeenIds = mergeSeenItemIds(
+      sub.seenItemIds,
+      latest.videoId,
+      sub.lastItemId,
+      ...feedVideoIds,
+    );
+
+    // Shorts 除外設定（includeShorts === false）の場合は通知をスキップして履歴のみ更新
     if (sub.includeShorts === false) {
       const isShort =
         Boolean(latest.isShort) ||
@@ -366,12 +444,13 @@ export async function checkSingleWatchSubscription(
           ...sub,
           displayName: latest.author || sub.displayName,
           lastItemId: latest.videoId,
+          seenItemIds: nextSeenIds,
         });
         return { notified: false, detail: `Shorts のためスキップ: ${latest.title}` };
       }
     }
 
-    // 配信除外設定（includeLive === false）の場合は通知をスキップして lastItemId のみ更新
+    // 配信除外設定（includeLive === false）の場合は通知をスキップして履歴のみ更新
     if (sub.includeLive === false) {
       const isLive = await checkLive(latest.videoId);
       if (isLive) {
@@ -379,17 +458,23 @@ export async function checkSingleWatchSubscription(
           ...sub,
           displayName: latest.author || sub.displayName,
           lastItemId: latest.videoId,
+          seenItemIds: nextSeenIds,
         });
         return { notified: false, detail: `配信のためスキップ: ${latest.title}` };
       }
     }
 
-    // 新着動画・配信を検知！
+    // 新着動画・配信を検知！送信前に必ず履歴保存＋同一チャンネル重複送信ガード
     saveWatchSubscription({
       ...sub,
       displayName: latest.author || sub.displayName,
       lastItemId: latest.videoId,
+      seenItemIds: nextSeenIds,
     });
+
+    if (markAndCheckChannelVideoDedup(sub.channelId, latest.videoId)) {
+      return { notified: false, detail: `重複通知を抑止: ${latest.title}` };
+    }
 
     const channel = await client.channels.fetch(sub.channelId);
     if (channel && channel.isTextBased() && "send" in channel) {

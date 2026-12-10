@@ -258,6 +258,7 @@ export interface WatchSubscription {
   displayName: string;
   url: string;
   lastItemId?: string;
+  seenItemIds?: string[];
   isLive?: boolean;
   includeShorts?: boolean;
   includeLive?: boolean;

@@ -684,11 +684,16 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
         vc_threshold: "🎙️ VC 人数到達",
         image_posted: "🖼️ 画像が投稿された",
         keyword_match: "💬 キーワード発言",
+        reaction_count: "⭐ リアクション件数到達",
+        schedule_time: "⏰ 毎日定時実行 (JST)",
       };
       const actLabels = {
         send_message: "📣 チャンネルへ告知",
         create_thread: "🧵 自動スレッド作成",
         add_reaction: "👍 リアクション付与",
+        remove_role: "🚫 ロール剥奪",
+        send_dm: "✉️ DM 送信",
+        grant_coins: "🪙 コイン付与",
       };
       const ruleRows = allRules.length === 0
         ? '<tr><td colspan="6" class="muted">まだ自動化ルールは登録されていません（上のテンプレートボタンから 1 クリックで作成できます）</td></tr>'
@@ -697,9 +702,13 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
             if (r.triggerRoleId) condParts.push("ロール: " + esc(getRoleLabel(r.triggerRoleId)));
             if (r.triggerChannelId) condParts.push("CH: " + esc(formatChannelDisplay(r.triggerChannelId)));
             if (r.triggerType === "vc_threshold") condParts.push((r.triggerCount || 3) + "人以上");
+            if (r.triggerType === "reaction_count") condParts.push((r.triggerEmoji ? esc(r.triggerEmoji) + " " : "") + (r.triggerCount || 3) + "件以上");
+            if (r.triggerType === "schedule_time" && r.triggerTimeJst) condParts.push("毎日 " + esc(r.triggerTimeJst) + " JST");
             if (r.triggerKeyword) condParts.push("KW: " + esc(r.triggerKeyword));
             const actParts = [actLabels[r.actionType] || r.actionType];
             if (r.actionChannelId) actParts.push("→ " + esc(formatChannelDisplay(r.actionChannelId)));
+            if (r.actionRoleId) actParts.push("ロール: " + esc(getRoleLabel(r.actionRoleId)));
+            if (r.actionType === "grant_coins") actParts.push("+" + (r.actionCoins || 50) + "C");
             if (r.actionThreadName) actParts.push("「" + esc(r.actionThreadName) + "」");
             if (r.actionEmoji) actParts.push(esc(r.actionEmoji));
             return '<tr>' +
@@ -718,6 +727,8 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
             '<button type="button" onclick="fillAutomationPreset(\\'role\\')">🎭 ロール付与→告知</button>' +
             '<button type="button" onclick="fillAutomationPreset(\\'vc\\')">🎙️ VC3人→募集告知</button>' +
             '<button type="button" onclick="fillAutomationPreset(\\'image\\')">🖼️ 画像→自動スレッド</button>' +
+            '<button type="button" onclick="fillAutomationPreset(\\'reaction\\')">⭐ リアクション3件→コイン</button>' +
+            '<button type="button" onclick="fillAutomationPreset(\\'schedule\\')">⏰ 毎日定時告知</button>' +
           '</div>' +
         '</div>' +
         '<div class="row" style="margin-bottom:6px">' +
@@ -728,25 +739,34 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
             '<option value="role_added">🎭 もし: 特定ロールが付与されたら</option>' +
             '<option value="image_posted">🖼️ もし: 画像が投稿されたら</option>' +
             '<option value="keyword_match">💬 もし: 特定ワードが発言されたら</option>' +
+            '<option value="reaction_count">⭐ もし: リアクションが指定件数ついたら</option>' +
+            '<option value="schedule_time">⏰ もし: 毎日指定時刻(JST)になったら</option>' +
           '</select>' +
           '<select id="ifttt-act-type">' +
             '<option value="send_message">📣 なら: チャンネルへ告知送信</option>' +
             '<option value="create_thread">🧵 なら: 自動スレッド作成</option>' +
             '<option value="add_reaction">👍 なら: 絵文字リアクション</option>' +
+            '<option value="grant_coins">🪙 なら: コインを付与</option>' +
+            '<option value="send_dm">✉️ なら: 対象者へ DM 送信</option>' +
+            '<option value="remove_role">🚫 なら: 指定ロールを剥奪</option>' +
           '</select>' +
         '</div>' +
         '<div class="row" style="margin-bottom:6px">' +
-          buildChannelPicker("ifttt-trig-ch", "条件チャンネル (任意/画像・VC・KW)") +
+          buildChannelPicker("ifttt-trig-ch", "条件チャンネル (任意)") +
           buildRolePicker("ifttt-trig-role") +
-          '<input id="ifttt-trig-cnt" type="number" min="2" max="50" value="3" style="width:74px" title="VC到達人数 (2〜50)" />' +
-          '<input id="ifttt-trig-kw" placeholder="条件キーワード (KW時)" style="width:150px" />' +
+          '<input id="ifttt-trig-cnt" type="number" min="1" max="100" value="3" style="width:74px" title="VC人数 / リアクション件数" />' +
+          '<input id="ifttt-trig-kw" placeholder="条件キーワード" style="width:130px" />' +
+          '<input id="ifttt-trig-emoji" placeholder="条件絵文字 (例: ⭐)" style="width:125px" />' +
+          '<input id="ifttt-trig-time" placeholder="JST時刻 (例: 09:00)" style="width:130px" />' +
         '</div>' +
         '<div class="row" style="margin-bottom:8px">' +
-          buildChannelPicker("ifttt-act-ch", "告知先チャンネル (告知時)") +
-          '<input id="ifttt-act-msg" placeholder="告知本文 ({user} {role} {channel} {count} 可)" style="flex:1;min-width:220px" />' +
-          '<input id="ifttt-act-thread" placeholder="スレッド名 (例: {userName}の投稿)" style="width:180px" />' +
-          '<input id="ifttt-act-emoji" placeholder="絵文字 (例: 🔥)" style="width:95px" />' +
-          '<input id="ifttt-cd" type="number" min="0" max="3600" value="60" style="width:72px" title="クールダウン秒" />' +
+          buildChannelPicker("ifttt-act-ch", "告知先チャンネル (任意)") +
+          buildRolePicker("ifttt-act-role") +
+          '<input id="ifttt-act-coins" type="number" min="1" max="10000" value="50" style="width:82px" title="付与コイン数" />' +
+          '<input id="ifttt-act-msg" placeholder="本文 / DM ({user} {role} {channel} {count} {coins} 可)" style="flex:1;min-width:210px" />' +
+          '<input id="ifttt-act-thread" placeholder="スレッド名" style="width:140px" />' +
+          '<input id="ifttt-act-emoji" placeholder="絵文字" style="width:80px" />' +
+          '<input id="ifttt-cd" type="number" min="0" max="3600" value="60" style="width:70px" title="クールダウン秒" />' +
           '<button type="button" onclick="addAutomationRuleDirect()">＋ 自動化ルール追加</button>' +
         '</div>' +
         '<table><thead><tr><th>ルール名</th><th>もし（トリガー）</th><th>なら（アクション）</th><th>状態</th><th>発動</th><th>操作</th></tr></thead><tbody>' + ruleRows + '</tbody></table>' +

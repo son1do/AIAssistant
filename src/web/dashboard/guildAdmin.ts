@@ -2076,13 +2076,29 @@ export async function handleGuildAdminRoutes(
     const body = (await readJsonBody(req)) as {
       guildId?: string;
       name?: string;
-      triggerType?: "role_added" | "vc_threshold" | "image_posted" | "keyword_match";
+      triggerType?:
+        | "role_added"
+        | "vc_threshold"
+        | "image_posted"
+        | "keyword_match"
+        | "reaction_count"
+        | "schedule_time";
       triggerChannelId?: string;
       triggerRoleId?: string;
       triggerCount?: number;
       triggerKeyword?: string;
-      actionType?: "send_message" | "create_thread" | "add_reaction";
+      triggerEmoji?: string;
+      triggerTimeJst?: string;
+      actionType?:
+        | "send_message"
+        | "create_thread"
+        | "add_reaction"
+        | "remove_role"
+        | "send_dm"
+        | "grant_coins";
       actionChannelId?: string;
+      actionRoleId?: string;
+      actionCoins?: number;
       actionMessage?: string;
       actionThreadName?: string;
       actionEmoji?: string;
@@ -2097,10 +2113,31 @@ export async function handleGuildAdminRoutes(
       !name ||
       !triggerType ||
       !actionType ||
-      !["role_added", "vc_threshold", "image_posted", "keyword_match"].includes(triggerType) ||
-      !["send_message", "create_thread", "add_reaction"].includes(actionType)
+      ![
+        "role_added",
+        "vc_threshold",
+        "image_posted",
+        "keyword_match",
+        "reaction_count",
+        "schedule_time",
+      ].includes(triggerType) ||
+      ![
+        "send_message",
+        "create_thread",
+        "add_reaction",
+        "remove_role",
+        "send_dm",
+        "grant_coins",
+      ].includes(actionType)
     ) {
       sendJson(res, 400, { error: "guildId, name, triggerType, actionType が必要です" });
+      return true;
+    }
+    const rawTime = body.triggerTimeJst?.trim();
+    const validTime =
+      rawTime && /^([01]\d|2[0-3]):[0-5]\d$/.test(rawTime) ? rawTime : undefined;
+    if (triggerType === "schedule_time" && !validTime) {
+      sendJson(res, 400, { error: "時刻は HH:MM（例: 09:00）形式で入力してください" });
       return true;
     }
     const id = crypto.randomBytes(4).toString("hex");
@@ -2114,11 +2151,18 @@ export async function handleGuildAdminRoutes(
       triggerRoleId: body.triggerRoleId?.trim() || undefined,
       triggerCount:
         typeof body.triggerCount === "number" && Number.isFinite(body.triggerCount)
-          ? Math.max(2, Math.min(50, Math.round(body.triggerCount)))
+          ? Math.max(1, Math.min(100, Math.round(body.triggerCount)))
           : undefined,
       triggerKeyword: body.triggerKeyword?.trim().slice(0, 60) || undefined,
+      triggerEmoji: body.triggerEmoji?.trim().slice(0, 32) || undefined,
+      triggerTimeJst: validTime,
       actionType,
       actionChannelId: body.actionChannelId?.trim() || undefined,
+      actionRoleId: body.actionRoleId?.trim() || undefined,
+      actionCoins:
+        typeof body.actionCoins === "number" && Number.isFinite(body.actionCoins)
+          ? Math.max(1, Math.min(10_000, Math.round(body.actionCoins)))
+          : undefined,
       actionMessage: body.actionMessage?.trim().slice(0, 500) || undefined,
       actionThreadName: body.actionThreadName?.trim().slice(0, 80) || undefined,
       actionEmoji: body.actionEmoji?.trim().slice(0, 40) || undefined,

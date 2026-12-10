@@ -1,15 +1,27 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { GuildMember, Message, VoiceState } from "discord.js";
+import type {
+  Client,
+  GuildMember,
+  Message,
+  MessageReaction,
+  User,
+  VoiceState,
+} from "discord.js";
 import {
   expandAutomationTemplate,
+  formatJstDateAndTime,
   handleAutomationMessageCreate,
+  handleAutomationReactionAdd,
   handleAutomationRoleUpdate,
   handleAutomationVoiceStateUpdate,
+  pollScheduledAutomationRules,
   resetAutomationCooldownsForTests,
 } from "../src/discord/automationRuleEngine.js";
 import {
+  clearGuildCoins,
   getAutomationRuleById,
+  getGuildCoinUser,
   resetCommunityExtrasForTests,
   upsertAutomationRule,
 } from "../src/state.js";
@@ -213,8 +225,215 @@ describe("ノーコード自動化ルール（簡易 IFTTT）", () => {
       );
       assert.equal(delRes.status, 200);
       assert.equal(getAutomationRuleById(created.rule.id), undefined);
+
+      // schedule_time の不正時刻は 400 で拒否される
+      const badScheduleRes = await fetch(
+        `${running.url}/api/guild-admin/automation-rules`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            guildId: "g-ifttt-api",
+            name: "不正時刻ルール",
+            triggerType: "schedule_time",
+            triggerTimeJst: "25:99",
+            actionType: "send_message",
+            actionChannelId: "ch-daily",
+            actionMessage: "おはよう",
+          }),
+        },
+      );
+      assert.equal(badScheduleRes.status, 400);
+
+      // schedule_time の正常登録
+      const okScheduleRes = await fetch(
+        `${running.url}/api/guild-admin/automation-rules`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            guildId: "g-ifttt-api",
+            name: "毎日09:00告知",
+            triggerType: "schedule_time",
+            triggerTimeJst: "09:00",
+            actionType: "send_message",
+            actionChannelId: "ch-daily",
+            actionMessage: "☀️ {date} おはようございます！",
+          }),
+        },
+      );
+      assert.equal(okScheduleRes.status, 200);
+      const okScheduleJson = (await okScheduleRes.json()) as {
+        ok: boolean;
+        rule: { triggerTimeJst?: string };
+      };
+      assert.equal(okScheduleJson.ok, true);
+      assert.equal(okScheduleJson.rule.triggerTimeJst, "09:00");
     } finally {
       await running.close();
     }
+  });
+
+  it("リアクション件数到達でコイン付与・DM送信・ロール剥奪が動作し、定時実行は同日二重実行されない", async () => {
+    resetCommunityExtrasForTests();
+    resetAutomationCooldownsForTests();
+    clearGuildCoins("g-ifttt-ext");
+
+    const dmLogs: string[] = [];
+    const removedRoles: string[] = [];
+    const sentLogs: Array<{ ch: string; text: string }> = [];
+
+    const fakeGuild = {
+      id: "g-ifttt-ext",
+      name: "拡張テスト鯖",
+      channels: {
+        cache: new Map(),
+        fetch: async (id: string) => ({
+          isTextBased: () => true,
+          send: async (text: string) => {
+            sentLogs.push({ ch: id, text });
+          },
+        }),
+      },
+    };
+
+    // 1. ⭐リアクション3件 -> コイン付与 +50C
+    upsertAutomationRule({
+      id: "r-react-coins",
+      guildId: "g-ifttt-ext",
+      name: "スター3件コイン",
+      enabled: true,
+      triggerType: "reaction_count",
+      triggerEmoji: "⭐",
+      triggerCount: 3,
+      actionType: "grant_coins",
+      actionCoins: 50,
+      actionChannelId: "ch-log",
+      actionMessage: "🪙 {user} さんに {coins}C を付与しました！",
+      cooldownSec: 60,
+      hitCount: 0,
+      createdAt: Date.now(),
+    });
+
+    // 2. ⭐リアクション3件 -> DM送信
+    upsertAutomationRule({
+      id: "r-react-dm",
+      guildId: "g-ifttt-ext",
+      name: "スター3件DM",
+      enabled: true,
+      triggerType: "reaction_count",
+      triggerEmoji: "⭐",
+      triggerCount: 3,
+      actionType: "send_dm",
+      actionMessage: "⭐ {guild} で {count} 件のリアクションがつきました！",
+      cooldownSec: 60,
+      hitCount: 0,
+      createdAt: Date.now(),
+    });
+
+    // 3. ⭐リアクション3件 -> ロール剥奪
+    upsertAutomationRule({
+      id: "r-react-unrole",
+      guildId: "g-ifttt-ext",
+      name: "スター3件ロール剥奪",
+      enabled: true,
+      triggerType: "reaction_count",
+      triggerEmoji: "⭐",
+      triggerCount: 3,
+      actionType: "remove_role",
+      actionRoleId: "role-trial",
+      cooldownSec: 60,
+      hitCount: 0,
+      createdAt: Date.now(),
+    });
+
+    const fakeAuthor = {
+      id: "u-author",
+      bot: false,
+      displayName: "Bob",
+      username: "bob",
+      send: async (txt: string) => {
+        dmLogs.push(txt);
+      },
+    };
+    const fakeMember = {
+      id: "u-author",
+      displayName: "Bob",
+      roles: {
+        cache: new Map([["role-trial", { id: "role-trial", name: "体験中" }]]),
+        remove: async (roleId: string) => {
+          removedRoles.push(roleId);
+        },
+      },
+    };
+    const fakeReaction = {
+      partial: false,
+      count: 3,
+      emoji: { name: "⭐" },
+      message: {
+        id: "m-1",
+        partial: false,
+        guildId: "g-ifttt-ext",
+        guild: fakeGuild,
+        channelId: "ch-general",
+        author: fakeAuthor,
+        member: fakeMember,
+      },
+    } as unknown as MessageReaction;
+    const reactor = { id: "u-reactor", bot: false } as unknown as User;
+
+    const now = Date.UTC(2026, 11, 11, 0, 0, 0); // JST 2026-12-11 09:00
+    assert.deepEqual(formatJstDateAndTime(now), {
+      dateJst: "2026-12-11",
+      timeJst: "09:00",
+    });
+
+    const reactHits = await handleAutomationReactionAdd(fakeReaction, reactor, now);
+    assert.equal(reactHits, 3);
+    assert.equal(getGuildCoinUser("g-ifttt-ext", "u-author")?.balance, 50);
+    assert.equal(sentLogs.length, 1);
+    assert.ok(sentLogs[0]?.text.includes("50C"));
+    assert.equal(dmLogs.length, 1);
+    assert.ok(dmLogs[0]?.includes("3 件"));
+    assert.deepEqual(removedRoles, ["role-trial"]);
+
+    // 4. schedule_time（毎日 JST 09:00）-> 告知送信 & 同日二重実行防止
+    upsertAutomationRule({
+      id: "r-sched",
+      guildId: "g-ifttt-ext",
+      name: "朝9時告知",
+      enabled: true,
+      triggerType: "schedule_time",
+      triggerTimeJst: "09:00",
+      actionType: "send_message",
+      actionChannelId: "ch-daily",
+      actionMessage: "☀️ {date} の定時お知らせ！",
+      cooldownSec: 0,
+      hitCount: 0,
+      createdAt: Date.now(),
+    });
+
+    const fakeClient = {
+      guilds: {
+        cache: new Map([["g-ifttt-ext", fakeGuild]]),
+        fetch: async () => fakeGuild,
+      },
+    } as unknown as Client;
+
+    const firstPoll = await pollScheduledAutomationRules(fakeClient, now);
+    assert.equal(firstPoll, 1);
+    assert.equal(sentLogs[1]?.ch, "ch-daily");
+    assert.ok(sentLogs[1]?.text.includes("2026-12-11"));
+    assert.equal(getAutomationRuleById("r-sched")?.lastRunDateJst, "2026-12-11");
+
+    // 同日同じ時刻の2回目ポーリングは二重実行されない
+    const secondPoll = await pollScheduledAutomationRules(fakeClient, now + 10_000);
+    assert.equal(secondPoll, 0);
+
+    // 翌日の 09:00 なら再実行される
+    const nextDay = now + 24 * 60 * 60 * 1000;
+    const thirdPoll = await pollScheduledAutomationRules(fakeClient, nextDay);
+    assert.equal(thirdPoll, 1);
+    assert.equal(getAutomationRuleById("r-sched")?.lastRunDateJst, "2026-12-12");
   });
 });

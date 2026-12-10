@@ -784,12 +784,17 @@ export type AutomationTriggerType =
   | "role_added"
   | "vc_threshold"
   | "image_posted"
-  | "keyword_match";
+  | "keyword_match"
+  | "reaction_count"
+  | "schedule_time";
 
 export type AutomationActionType =
   | "send_message"
   | "create_thread"
-  | "add_reaction";
+  | "add_reaction"
+  | "remove_role"
+  | "send_dm"
+  | "grant_coins";
 
 export interface GuildAutomationRule {
   id: string;
@@ -801,14 +806,22 @@ export interface GuildAutomationRule {
   triggerRoleId?: string;
   triggerCount?: number;
   triggerKeyword?: string;
+  /** reaction_count 用絵文字（空なら全絵文字対象） */
+  triggerEmoji?: string;
+  /** schedule_time 用 JST 時刻 ("HH:MM") */
+  triggerTimeJst?: string;
   actionType: AutomationActionType;
   actionChannelId?: string;
+  actionRoleId?: string;
+  actionCoins?: number;
   actionMessage?: string;
   actionThreadName?: string;
   actionEmoji?: string;
   cooldownSec: number;
   hitCount: number;
   lastTriggeredAt?: number;
+  /** schedule_time の同日二重実行防止用 ("YYYY-MM-DD") */
+  lastRunDateJst?: string;
   createdAt: number;
 }
 

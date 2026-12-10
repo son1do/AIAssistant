@@ -935,6 +935,9 @@ function fillAutomationPreset(kind) {
   const trigEl = document.getElementById("ifttt-trig-type");
   const actEl = document.getElementById("ifttt-act-type");
   const cntEl = document.getElementById("ifttt-trig-cnt");
+  const emoEl = document.getElementById("ifttt-trig-emoji");
+  const timeEl = document.getElementById("ifttt-trig-time");
+  const coinsEl = document.getElementById("ifttt-act-coins");
   const msgEl = document.getElementById("ifttt-act-msg");
   const thEl = document.getElementById("ifttt-act-thread");
   const cdEl = document.getElementById("ifttt-cd");
@@ -958,6 +961,22 @@ function fillAutomationPreset(kind) {
     if (thEl) thEl.value = "🖼️ {userName} さんの作品 ({date})";
     if (msgEl) msgEl.value = "感想やコメントはこちらのスレッドへどうぞ！";
     if (cdEl) cdEl.value = "10";
+  } else if (kind === "reaction") {
+    if (nameEl) nameEl.value = "⭐リアクション3件で投稿者へコイン付与";
+    if (trigEl) trigEl.value = "reaction_count";
+    if (actEl) actEl.value = "grant_coins";
+    if (cntEl) cntEl.value = "3";
+    if (emoEl) emoEl.value = "⭐";
+    if (coinsEl) coinsEl.value = "50";
+    if (msgEl) msgEl.value = "🌟 {user} さんの投稿に ⭐ が {count}件 ついたため **+{coins} C** を付与しました！";
+    if (cdEl) cdEl.value = "300";
+  } else if (kind === "schedule") {
+    if (nameEl) nameEl.value = "毎日朝9時のあいさつ定時告知";
+    if (trigEl) trigEl.value = "schedule_time";
+    if (actEl) actEl.value = "send_message";
+    if (timeEl) timeEl.value = "09:00";
+    if (msgEl) msgEl.value = "☀️ おはようございます！今日（{date}）もよい一日を！";
+    if (cdEl) cdEl.value = "60";
   }
   showToast("🧩 テンプレートを入力しました。チャンネル／ロールを選んで「追加」を押してください", "ok");
 }
@@ -971,7 +990,11 @@ async function addAutomationRuleDirect() {
   const triggerRoleId = (document.getElementById("ifttt-trig-role")?.value || "").trim();
   const triggerCount = Number(document.getElementById("ifttt-trig-cnt")?.value || 3);
   const triggerKeyword = (document.getElementById("ifttt-trig-kw")?.value || "").trim();
+  const triggerEmoji = (document.getElementById("ifttt-trig-emoji")?.value || "").trim();
+  const triggerTimeJst = (document.getElementById("ifttt-trig-time")?.value || "").trim();
   const actionChannelId = (document.getElementById("ifttt-act-ch")?.value || "").trim();
+  const actionRoleId = (document.getElementById("ifttt-act-role")?.value || "").trim();
+  const actionCoins = Number(document.getElementById("ifttt-act-coins")?.value || 50);
   const actionMessage = (document.getElementById("ifttt-act-msg")?.value || "").trim();
   const actionThreadName = (document.getElementById("ifttt-act-thread")?.value || "").trim();
   const actionEmoji = (document.getElementById("ifttt-act-emoji")?.value || "").trim();
@@ -985,8 +1008,16 @@ async function addAutomationRuleDirect() {
     showToast("ロール付与トリガーでは対象ロールを選択してください", "warn");
     return;
   }
+  if (triggerType === "schedule_time" && !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(triggerTimeJst)) {
+    showToast("定時実行では JST 時刻を HH:MM（例: 09:00）で入力してください", "warn");
+    return;
+  }
   if (actionType === "send_message" && !actionChannelId) {
     showToast("告知送信アクションでは告知先チャンネルを選択してください", "warn");
+    return;
+  }
+  if (actionType === "remove_role" && !actionRoleId) {
+    showToast("ロール剥奪アクションでは対象ロールを選択してください", "warn");
     return;
   }
 
@@ -1001,8 +1032,12 @@ async function addAutomationRuleDirect() {
       triggerRoleId,
       triggerCount,
       triggerKeyword,
+      triggerEmoji,
+      triggerTimeJst,
       actionType,
       actionChannelId,
+      actionRoleId,
+      actionCoins,
       actionMessage,
       actionThreadName,
       actionEmoji,

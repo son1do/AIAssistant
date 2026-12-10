@@ -29,8 +29,10 @@ import {
 } from "./discord/auditLog.js";
 import {
   handleAutomationMessageCreate,
+  handleAutomationReactionAdd,
   handleAutomationRoleUpdate,
   handleAutomationVoiceStateUpdate,
+  startAutomationScheduleRunner,
 } from "./discord/automationRuleEngine.js";
 import { handleAutoModMessage } from "./discord/autoMod.js";
 import {
@@ -240,6 +242,7 @@ client.once(Events.ClientReady, async (readyClient) => {
   startPriceAlertScheduler(readyClient);
   startBlueskyWatchScheduler(readyClient);
   startWebDiffWatchScheduler(readyClient);
+  startAutomationScheduleRunner(readyClient);
   startQuakeAlertScheduler(readyClient);
   startTrainAlertScheduler(readyClient);
   startEventReminderScheduler(readyClient);
@@ -977,6 +980,7 @@ client.on(Events.MessageReactionAdd, async (reaction, user) => {
     await handleReactionTranslate(reaction, user);
     await handleQuoteReaction(reaction, user);
     await handleThanksReaction(reaction, user);
+    await handleAutomationReactionAdd(reaction, user);
   });
 });
 

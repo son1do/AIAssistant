@@ -60,6 +60,7 @@ Discord上で Google Gemini に問い合わせできる Bot です（TypeScript 
   - `/coin daily|work|flip|slot|guide|balance|top|pay|shop|buy|equip|custom-title|custom-role` — サーバー内通貨システム（稼ぎ方＆使い道一覧`/coin guide`・連続ログインボーナス付きデイリー報酬・30分おきのお仕事`/coin work`・コイントス倍賭け`/coin flip`・3リールミニスロット`/coin slot`・通常発言／コマンド利用／おみくじ／レベルアップ／ペットお世話／クイズ＆謎解き正解の自動コイン獲得・メンバー間送金・富豪ランキング Top 10・称号ショップ購入＆装備・**好きな文字で作れる専用カスタム称号（3,000C）**・**好きな色で作れる専用カスタムロール（初回 5,000C / 変更 500C）**）
   - `/bet create|list|resolve|cancel` — 試合や大会・イベントの結果にサーバーコインを賭けるボタン式勝敗予想（Components V2 パネル・リアルタイム予想倍率表示・的中者で総プール山分け・的中者0人／中止時は全額返金）
   - `/gacha single|multi|collection|rates` — サーバー内コインで回せるランダムガチャ（単発 100C / 10 連 900C で SR 以上 1 枠確定・**50 連 UR 天井確定カウンター**・ダブり還元ボーナス・UR 初獲得時の限定称号解放・図鑑コンプリート率表示・連続ガチャボタン付き）
+  - `/appraise [image] [message] [appraiser] [note]` — AI なんでも鑑定団。添付画像だけでなく、**すでに誰かが投稿した画像のメッセージリンク／ID 指定**、または**引数省略でチャンネル直近の投稿画像を自動取得**して 100 点採点＆査定額つきで鑑定
   - `/fortune [focus] [public]` — 1日1回引ける AI おみくじ（超大吉〜大凶・仕事/対人/金運・ラッキーアイテム＆カラー・ひとこと助言を毎回生成）
   - `/team split|order|pick` — ボイスチャンネル参加者や指定メンバーのランダムチーム分け・順番決め・抽選
   - `/dice [expression] [reason] [secret]` — 高機能ダイスロール（`2d6+3` / `4d6kh3` / `1d100<=60`・クリティカル/ファンブル判定・シークレットダイス対応）

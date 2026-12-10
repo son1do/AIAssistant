@@ -72,6 +72,7 @@ import {
 import { listStateBackups } from "../../statePersistence.js";
 import { estimateCounterCostUsd } from "../../discord/usage.js";
 import {
+  detectTailscaleHttpsInfo,
   detectTailscaleIpv4s,
   formatLocalDateKey,
   readJsonBody,
@@ -808,6 +809,7 @@ function buildOpsResponse() {
   const stateSizeKb = storage.totalKb;
 
   const tailscaleIps = detectTailscaleIpv4s();
+  const tailscaleHttps = detectTailscaleHttpsInfo();
   const port = config.dashboardPort ?? 3456;
   const host = config.dashboardHost;
   const tailscaleUrls = tailscaleIps.map((ip) => `http://${ip}:${port}`);
@@ -825,7 +827,12 @@ function buildOpsResponse() {
       tokenEnabled: Boolean(config.dashboardToken),
       tailscaleIps,
       tailscaleUrls,
+      tailscaleDnsName: tailscaleHttps.dnsName,
+      tailscaleHttpsUrl: tailscaleHttps.httpsUrl,
+      tailscaleFunnelActive: tailscaleHttps.funnelActive,
+      tailscaleServeActive: tailscaleHttps.serveActive,
       tailscaleServeCmd: `tailscale serve --bg http://127.0.0.1:${port}`,
+      tailscaleFunnelCmd: `tailscale funnel --bg http://127.0.0.1:${port}`,
     },
   };
 }

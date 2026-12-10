@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import os from "node:os";
@@ -31,6 +32,99 @@ export function detectTailscaleIpv4s(): string[] {
     }
   }
   return [...found];
+}
+
+export interface TailscaleHttpsInfo {
+  dnsName: string | null;
+  httpsUrl: string | null;
+  funnelActive: boolean;
+  serveActive: boolean;
+}
+
+export function parseTailscaleDnsName(rawJson: string): string | null {
+  try {
+    const parsed = JSON.parse(rawJson) as {
+      Self?: { DNSName?: string };
+    };
+    const dns = parsed.Self?.DNSName?.trim().replace(/\.$/, "");
+    return dns && dns.includes(".") ? dns : null;
+  } catch {
+    return null;
+  }
+}
+
+export function parseTailscaleServeStatus(rawJson: string): {
+  funnelActive: boolean;
+  serveActive: boolean;
+} {
+  try {
+    const parsed = JSON.parse(rawJson) as {
+      AllowFunnel?: Record<string, boolean>;
+      Web?: Record<string, unknown>;
+      TCP?: Record<string, unknown>;
+    };
+    const funnelActive = Object.values(parsed.AllowFunnel ?? {}).some(Boolean);
+    const serveActive =
+      funnelActive ||
+      Object.keys(parsed.Web ?? {}).length > 0 ||
+      Object.keys(parsed.TCP ?? {}).length > 0;
+    return { funnelActive, serveActive };
+  } catch {
+    return { funnelActive: false, serveActive: false };
+  }
+}
+
+let cachedTsHttps: { ts: number; info: TailscaleHttpsInfo } | null = null;
+
+export function detectTailscaleHttpsInfo(
+  forceRefresh = false,
+): TailscaleHttpsInfo {
+  if (
+    !forceRefresh &&
+    cachedTsHttps &&
+    Date.now() - cachedTsHttps.ts < 60_000
+  ) {
+    return cachedTsHttps.info;
+  }
+  let dnsName: string | null = null;
+  let funnelActive = false;
+  let serveActive = false;
+  try {
+    const statusOut = execFileSync("tailscale", ["status", "--json"], {
+      encoding: "utf8",
+      timeout: 2000,
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    dnsName = parseTailscaleDnsName(statusOut);
+  } catch {
+    // tailscale CLI 未導入・未起動環境では静かにフォールバック
+  }
+  if (dnsName) {
+    try {
+      const serveOut = execFileSync(
+        "tailscale",
+        ["serve", "status", "--json"],
+        {
+          encoding: "utf8",
+          timeout: 2000,
+          stdio: ["ignore", "pipe", "ignore"],
+        },
+      );
+      const st = parseTailscaleServeStatus(serveOut);
+      funnelActive = st.funnelActive;
+      serveActive = st.serveActive;
+    } catch {
+      // ignore
+    }
+  }
+  const info: TailscaleHttpsInfo = {
+    dnsName,
+    httpsUrl: dnsName ? `https://${dnsName}` : null,
+    funnelActive,
+    serveActive,
+  };
+  cachedTsHttps = { ts: Date.now(), info };
+  return info;
 }
 
 function safeTokenEquals(a: string, b: string): boolean {

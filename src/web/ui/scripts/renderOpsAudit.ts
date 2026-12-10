@@ -65,20 +65,37 @@ export const DASHBOARD_SCRIPT_RENDER_OPS_AUDIT = `function renderOps() {
   const net = o.networkAccess || {};
   const tsUrls = net.tailscaleUrls || [];
   const isBindAll = net.host === "0.0.0.0" || net.host === "::";
+  const tsHttpsUrl = net.tailscaleHttpsUrl || "";
+  const tsModeBadge = net.tailscaleFunnelActive
+    ? '<span class="badge ok">🌐 Funnel 公開中（外部アクセス可）</span>'
+    : net.tailscaleServeActive
+      ? '<span class="badge ok">🔒 Serve 公開中（Tailnet 限定）</span>'
+      : '<span class="badge">⚪ HTTPS 未公開</span>';
   const tsCardHtml =
     '<div class="card"><h2>🌐 外部アクセス（Tailscale）</h2>' +
       '<div class="row" style="margin-bottom:8px;gap:8px">' +
-        '<span class="badge ' + (tsUrls.length > 0 ? "ok" : "warn") + '">Tailscale: ' + (tsUrls.length > 0 ? "検出済み (" + tsUrls.length + "件)" : "未検出") + '</span>' +
+        '<span class="badge ' + (tsUrls.length > 0 || tsHttpsUrl ? "ok" : "warn") + '">Tailscale: ' + (tsUrls.length > 0 || tsHttpsUrl ? "検出済み" : "未検出") + '</span>' +
+        tsModeBadge +
         '<span class="badge ' + (isBindAll ? "ok" : "") + '">Listen: ' + esc((net.host || "127.0.0.1") + ":" + (net.port || 3456)) + '</span>' +
         '<span class="badge ' + (net.tokenEnabled ? "ok" : "warn") + '">トークン認証: ' + (net.tokenEnabled ? "ON (Cookie対応)" : "OFF（外部利用時は設定推奨）") + '</span>' +
       '</div>' +
+      (tsHttpsUrl
+        ? '<div class="row" style="margin-bottom:8px;padding:8px 10px;border-radius:8px;background:var(--bg);border:1px solid var(--border);flex-wrap:wrap">' +
+            '<strong style="font-size:0.84rem">🔒 HTTPS URL:</strong>' +
+            '<code data-copy="' + esc(tsHttpsUrl) + '">' + esc(tsHttpsUrl) + '</code>' +
+            '<a href="' + esc(tsHttpsUrl) + '" target="_blank" rel="noopener noreferrer"><button type="button">↗️ 開く</button></a>' +
+          '</div>'
+        : '') +
       (tsUrls.length > 0
         ? '<div class="row" style="margin-bottom:8px;flex-wrap:wrap">' +
-            tsUrls.map((u) => '<code>' + esc(u) + '</code>').join(" ") +
-            (!isBindAll ? '<span class="muted">※ DASHBOARD_HOST=0.0.0.0 または下の tailscale serve で外部端末から開けます</span>' : '') +
+            '<span class="muted" style="font-size:0.8rem">Tailscale IP:</span>' +
+            tsUrls.map((u) => '<code data-copy="' + esc(u) + '">' + esc(u) + '</code>').join(" ") +
+            (!isBindAll ? '<span class="muted">※ DASHBOARD_HOST=0.0.0.0 または下の tailscale serve/funnel で外部端末から開けます</span>' : '') +
           '</div>'
-        : '<div class="muted" style="margin-bottom:8px">このサーバーで Tailscale IP (100.64.0.0/10) が見つかりませんでした。サーバーとスマホ/PC に Tailscale を導入すると外出先から安全にアクセスできます。</div>') +
-      '<div class="muted" style="font-size:0.78rem">HTTPS 公開コマンド例: <code>' + esc(net.tailscaleServeCmd || "tailscale serve --bg http://127.0.0.1:3456") + '</code></div>' +
+        : !tsHttpsUrl
+          ? '<div class="muted" style="margin-bottom:8px">このサーバーで Tailscale IP (100.64.0.0/10) が見つかりませんでした。サーバーとスマホ/PC に Tailscale を導入すると外出先から安全にアクセスできます。</div>'
+          : '') +
+      '<div class="muted" style="font-size:0.78rem">Tailnet 限定 HTTPS: <code data-copy="' + esc(net.tailscaleServeCmd || "tailscale serve --bg http://127.0.0.1:3456") + '">' + esc(net.tailscaleServeCmd || "tailscale serve --bg http://127.0.0.1:3456") + '</code> / 外部公開 (Funnel): <code data-copy="' + esc(net.tailscaleFunnelCmd || "tailscale funnel --bg http://127.0.0.1:3456") + '">' + esc(net.tailscaleFunnelCmd || "tailscale funnel --bg http://127.0.0.1:3456") + '</code></div>' +
     '</div>';
 
   const ephSec = Number(o.ephemeralAutoDeleteSec || 0);
@@ -188,10 +205,19 @@ export const DASHBOARD_SCRIPT_RENDER_OPS_AUDIT = `function renderOps() {
             '</tr>'
           ).join("");
       const issuedBox = lastIssuedReadOnlyUrl
-        ? '<div class="row" style="margin-bottom:8px;padding:8px 10px;border-radius:8px;background:rgba(52,211,153,0.12);border:1px solid var(--ok)">' +
-            '<span style="font-size:0.8rem">✅ <strong>新規発行 URL（一度のみ表示）:</strong></span>' +
-            '<code data-copy="' + esc(lastIssuedReadOnlyUrl) + '" style="flex:1;word-break:break-all">' + esc(lastIssuedReadOnlyUrl) + '</code>' +
-            '<button type="button" onclick="copyTextWithToast(lastIssuedReadOnlyUrl)">📋 コピー</button>' +
+        ? '<div style="margin-bottom:8px;padding:8px 10px;border-radius:8px;background:rgba(52,211,153,0.12);border:1px solid var(--ok)">' +
+            '<div class="row" style="margin-bottom:' + (lastIssuedReadOnlyPublicUrl ? "6px" : "0") + '">' +
+              '<span style="font-size:0.8rem">✅ <strong>新規発行 URL（一度のみ表示）:</strong></span>' +
+              '<code data-copy="' + esc(lastIssuedReadOnlyUrl) + '" style="flex:1;word-break:break-all">' + esc(lastIssuedReadOnlyUrl) + '</code>' +
+              '<button type="button" onclick="copyTextWithToast(lastIssuedReadOnlyUrl)">📋 コピー</button>' +
+            '</div>' +
+            (lastIssuedReadOnlyPublicUrl
+              ? '<div class="row">' +
+                  '<span style="font-size:0.8rem">🌐 <strong>外部共有用 HTTPS URL:</strong></span>' +
+                  '<code data-copy="' + esc(lastIssuedReadOnlyPublicUrl) + '" style="flex:1;word-break:break-all">' + esc(lastIssuedReadOnlyPublicUrl) + '</code>' +
+                  '<button type="button" onclick="copyTextWithToast(lastIssuedReadOnlyPublicUrl)">📋 外部URLをコピー</button>' +
+                '</div>'
+              : '') +
           '</div>'
         : '';
       return '<div class="card">' +

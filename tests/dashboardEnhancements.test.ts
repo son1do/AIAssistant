@@ -10,6 +10,10 @@ import {
   resetWebPushForTests,
   startDashboardServer,
 } from "../src/web/dashboard.js";
+import {
+  parseTailscaleDnsName,
+  parseTailscaleServeStatus,
+} from "../src/web/dashboard/http.js";
 import { DASHBOARD_HTML } from "../src/web/dashboardHtml.js";
 
 describe("dashboard enhancements (modals, undo, readonly tokens, compare, v2 builder, web push)", () => {
@@ -20,6 +24,18 @@ describe("dashboard enhancements (modals, undo, readonly tokens, compare, v2 bui
     assert.ok(DASHBOARD_HTML.includes("toast-undo-btn"));
     assert.ok(!/\bconfirm\(/.test(DASHBOARD_HTML));
     assert.ok(!/\bprompt\(/.test(DASHBOARD_HTML));
+    assert.equal(
+      parseTailscaleDnsName(
+        JSON.stringify({ Self: { DNSName: "my-box.tail1234.ts.net." } }),
+      ),
+      "my-box.tail1234.ts.net",
+    );
+    assert.deepEqual(
+      parseTailscaleServeStatus(
+        JSON.stringify({ AllowFunnel: { "my-box.tail1234.ts.net:443": true } }),
+      ),
+      { funnelActive: true, serveActive: true },
+    );
   });
 
   it("buildAnnouncementPayload が Components V2 モードで IsComponentsV2 コンテナとリンクボタンを生成する", () => {

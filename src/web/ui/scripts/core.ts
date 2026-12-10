@@ -974,6 +974,7 @@ const state = {
 };
 let editingPostedAnnouncementId = "";
 let lastIssuedReadOnlyUrl = "";
+let lastIssuedReadOnlyPublicUrl = "";
 
 function applyTheme(theme) {
   document.documentElement.setAttribute("data-theme", theme);
@@ -1950,7 +1951,12 @@ async function createReadOnlyTokenDirect() {
       body: JSON.stringify({ label, expiresInDays }),
     });
     const shareUrl = location.origin + "/?token=" + encodeURIComponent(res.token);
+    const tsHttps = state.ops?.networkAccess?.tailscaleHttpsUrl || "";
     lastIssuedReadOnlyUrl = shareUrl;
+    lastIssuedReadOnlyPublicUrl =
+      tsHttps && tsHttps !== location.origin
+        ? tsHttps + "/?token=" + encodeURIComponent(res.token)
+        : "";
     const lblEl = document.getElementById("ro-token-label");
     if (lblEl) lblEl.value = "";
     showToast("🔐 閲覧専用トークンを発行しました（共有 URL をコピーできます）", "ok");

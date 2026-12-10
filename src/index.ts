@@ -148,6 +148,8 @@ import {
   runWatchPollCycle,
   startWatchNotifierScheduler,
 } from "./discord/watchNotifier.js";
+import { startBlueskyWatchScheduler } from "./discord/blueskyWatcher.js";
+import { startWebDiffWatchScheduler } from "./discord/webDiffWatcher.js";
 import { startWeatherAlertScheduler } from "./discord/weatherAlert.js";
 import {
   buildLeaveEmbed,
@@ -230,6 +232,8 @@ client.once(Events.ClientReady, async (readyClient) => {
   startSteamWatchScheduler(readyClient);
   startWeatherAlertScheduler(readyClient);
   startPriceAlertScheduler(readyClient);
+  startBlueskyWatchScheduler(readyClient);
+  startWebDiffWatchScheduler(readyClient);
   startQuakeAlertScheduler(readyClient);
   startTrainAlertScheduler(readyClient);
   startEventReminderScheduler(readyClient);

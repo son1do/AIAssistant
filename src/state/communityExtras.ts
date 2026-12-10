@@ -1,10 +1,12 @@
 import { persistState, registerStateSlice } from "./persistence.js";
 import type {
+  BlueskyWatchEntry,
   GuildBetEvent,
   GuildRecruitTemplate,
   GuildThreadKeeperConfig,
   GuildTtsConfig,
   GuildVcStatsMonthly,
+  WebDiffWatchEntry,
 } from "./types.js";
 
 // --- /recruit テンプレート ---
@@ -256,6 +258,68 @@ export function resetCommunityExtrasForTests(): void {
   threadKeeperStore.clear();
   ttsConfigStore.clear();
   guildBetStore.clear();
+  blueskyWatchStore.clear();
+  webDiffWatchStore.clear();
+}
+
+// --- Bluesky 投稿監視 (/monitor bluesky) ---
+const blueskyWatchStore = new Map<string, BlueskyWatchEntry>();
+
+export function getAllBlueskyWatches(): BlueskyWatchEntry[] {
+  return [...blueskyWatchStore.values()].map((e) => ({
+    ...e,
+    keywords: [...e.keywords],
+    seenPostUris: [...e.seenPostUris],
+  }));
+}
+
+export function getBlueskyWatchesByChannel(channelId: string): BlueskyWatchEntry[] {
+  return getAllBlueskyWatches().filter((e) => e.channelId === channelId);
+}
+
+export function upsertBlueskyWatch(entry: BlueskyWatchEntry): void {
+  blueskyWatchStore.set(entry.id, {
+    ...entry,
+    keywords: [...entry.keywords],
+    seenPostUris: entry.seenPostUris.slice(-30),
+  });
+  persistState();
+}
+
+export function removeBlueskyWatch(id: string): boolean {
+  const ok = blueskyWatchStore.delete(id);
+  if (ok) persistState();
+  return ok;
+}
+
+// --- Web ページ差分監視 (/monitor webdiff) ---
+const webDiffWatchStore = new Map<string, WebDiffWatchEntry>();
+
+export function getAllWebDiffWatches(): WebDiffWatchEntry[] {
+  return [...webDiffWatchStore.values()].map((e) => ({
+    ...e,
+    keywords: [...e.keywords],
+    lastMatchedKeywords: e.lastMatchedKeywords ? [...e.lastMatchedKeywords] : undefined,
+  }));
+}
+
+export function getWebDiffWatchesByChannel(channelId: string): WebDiffWatchEntry[] {
+  return getAllWebDiffWatches().filter((e) => e.channelId === channelId);
+}
+
+export function upsertWebDiffWatch(entry: WebDiffWatchEntry): void {
+  webDiffWatchStore.set(entry.id, {
+    ...entry,
+    keywords: [...entry.keywords],
+    lastMatchedKeywords: entry.lastMatchedKeywords ? [...entry.lastMatchedKeywords] : undefined,
+  });
+  persistState();
+}
+
+export function removeWebDiffWatch(id: string): boolean {
+  const ok = webDiffWatchStore.delete(id);
+  if (ok) persistState();
+  return ok;
 }
 
 // --- イベント勝敗予想 (/bet) ---
@@ -369,6 +433,8 @@ registerStateSlice({
     threadKeeperConfigs: Object.fromEntries(threadKeeperStore),
     ttsConfigs: Object.fromEntries(ttsConfigStore),
     guildBets: Object.fromEntries(guildBetStore),
+    blueskyWatches: [...blueskyWatchStore.values()],
+    webDiffWatches: [...webDiffWatchStore.values()],
   }),
   hydrate: (parsed) => {
     if (Array.isArray(parsed.recruitTemplates)) {
@@ -455,6 +521,31 @@ registerStateSlice({
             ...b,
             options: [...b.options],
             bets: b.bets && typeof b.bets === "object" ? { ...b.bets } : {},
+          });
+        }
+      }
+    }
+    if (Array.isArray(parsed.blueskyWatches)) {
+      for (const w of parsed.blueskyWatches) {
+        if (w && typeof w.id === "string" && typeof w.channelId === "string" && typeof w.handle === "string") {
+          blueskyWatchStore.set(w.id, {
+            ...w,
+            keywords: Array.isArray(w.keywords) ? [...w.keywords] : [],
+            excludeReposts: typeof w.excludeReposts === "boolean" ? w.excludeReposts : true,
+            seenPostUris: Array.isArray(w.seenPostUris) ? w.seenPostUris.slice(-30) : [],
+          });
+        }
+      }
+    }
+    if (Array.isArray(parsed.webDiffWatches)) {
+      for (const w of parsed.webDiffWatches) {
+        if (w && typeof w.id === "string" && typeof w.channelId === "string" && typeof w.url === "string") {
+          webDiffWatchStore.set(w.id, {
+            ...w,
+            keywords: Array.isArray(w.keywords) ? [...w.keywords] : [],
+            lastMatchedKeywords: Array.isArray(w.lastMatchedKeywords)
+              ? [...w.lastMatchedKeywords]
+              : undefined,
           });
         }
       }

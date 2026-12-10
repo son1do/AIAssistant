@@ -752,6 +752,34 @@ export interface GuildBetEvent {
   resolvedAt?: number;
 }
 
+export interface BlueskyWatchEntry {
+  id: string;
+  channelId: string;
+  userId: string;
+  handle: string;
+  displayName?: string;
+  keywords: string[];
+  excludeReposts: boolean;
+  mentionRoleId?: string;
+  seenPostUris: string[];
+  createdAt: number;
+}
+
+export interface WebDiffWatchEntry {
+  id: string;
+  channelId: string;
+  userId: string;
+  url: string;
+  label: string;
+  keywords: string[];
+  mentionRoleId?: string;
+  lastHash?: string;
+  lastSnippet?: string;
+  lastMatchedKeywords?: string[];
+  lastCheckedAt?: number;
+  createdAt: number;
+}
+
 export type GuildSuggestStatus = "open" | "reviewing" | "accepted" | "declined";
 
 export interface GuildSuggestConfig {
@@ -1045,6 +1073,8 @@ export interface PersistedState {
   threadKeeperConfigs?: Record<string, GuildThreadKeeperConfig>;
   ttsConfigs?: Record<string, GuildTtsConfig>;
   guildBets?: Record<string, GuildBetEvent>;
+  blueskyWatches?: BlueskyWatchEntry[];
+  webDiffWatches?: WebDiffWatchEntry[];
   guildFaqs?: GuildFaqEntry[];
   autoModelRoutingChannels?: string[];
   personaSchedules?: Record<string, PersonaScheduleRule[]>;

@@ -79,6 +79,8 @@ Discord上で Google Gemini に問い合わせできる Bot です（TypeScript 
   - `/monitor quake latest|alert-set|alert-status|alert-off` — P2P地震情報／気象庁から最新地震の確認および震度しきい値・都道府県フィルタ付きリアルタイム地震速報通知（30 秒おき監視・津波情報表示・API キー不要）
   - `/monitor train now|alert-add|alert-list|alert-remove` — 指定路線（または全国）の電車遅延・運転見合わせ確認と、朝の通勤時間帯（6:00〜10:00・終日切替可）の異常発生時のみ自動通知（10 分おき監視・API キー不要）
   - `/monitor price now|alert-add|alert-list|alert-remove` — 為替（ドル円等）・日本株・米国株・仮想通貨（BTC/ETH 等）の現在価格確認と目標価格到達アラート（5 分おき監視・API キー不要）
+  - `/monitor bluesky add|list|remove|check` — Bluesky アカウント（ハンドル／プロフィール URL）の新着投稿を 5 分おきに自動通知（キーワード絞り込み・リポスト除外・ロールメンション対応・API キー不要）
+  - `/monitor webdiff add|list|remove|check` — 指定 Web ページ（公式サイト・チケット販売・在庫ページ等）の本文差分または指定キーワードの新規出現を 10 分おきに自動検知して通知（SSRF 対策・差分抜粋表示・API キー不要）
   - `/reset` — そのチャンネル / スレッドの会話履歴をリセット
   - `/stats [view] [period] [public]` — サーバー統計ダッシュボード（過去 7 日／30 日のチャンネル別発言数・アクティブ時間帯グラフに加え、`view:vc` で**今月の通話（VC）MVP Top 5・よく一緒に話すペア Top 5・ピーク時間帯**を表示・`/recap` 月間新聞へも自動統合）
   - `/emojistats ranking|unused|reset [type]` — サーバー内のカスタム絵文字・スタンプ利用回数（メッセージ＋リアクション）を自動集計し、人気ランキング Top 15 および枠整理に便利な未使用絵文字・スタンプ一覧を表示

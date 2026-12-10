@@ -32,6 +32,7 @@ import {
   setThreadAutoCloseRule,
   upsertGuildRecruitTemplate,
 } from "../src/state.js";
+import { startDashboardServer } from "../src/web/dashboard.js";
 
 describe("community & utility features (recruit VC/templates, VC stats, event calendar, onboarding, thread keeper, webhook translate)", () => {
   it("/recruit テンプレート保存・検索・V2パネルの専用VCボタンが正しく構築される", () => {
@@ -99,7 +100,7 @@ describe("community & utility features (recruit VC/templates, VC stats, event ca
     assert.ok(json.includes(`event_ics_${ev.id}`));
   });
 
-  it("通話（VC）統計が個人通話時間・ペア同席時間・時間帯を集計し /recap へ統合される", () => {
+  it("通話（VC）統計が個人通話時間・ペア同席時間・時間帯を集計し /recap へ統合される", async () => {
     resetCommunityExtrasForTests();
     resetActiveVcRoomsForTests();
 
@@ -153,6 +154,39 @@ describe("community & utility features (recruit VC/templates, VC stats, event ca
 
     const recap = collectMonthlyRecapData("g-vc-1", month);
     assert.equal(recap.vcStats?.totalSeconds, 3600);
+
+    // ダッシュボード /api/community から vcStats が取得できること
+    const running = await startDashboardServer({
+      port: 0,
+      host: "127.0.0.1",
+      getClientStats: () => ({
+        guilds: 1,
+        pingMs: 15,
+        guildNames: { "g-vc-1": "VCテスト鯖" },
+      }),
+    });
+    try {
+      const res = await fetch(
+        `${running.url}/api/community?guildId=g-vc-1&vcMonth=${encodeURIComponent(month)}`,
+      );
+      assert.equal(res.status, 200);
+      const json = (await res.json()) as {
+        vcStats: {
+          month: string;
+          totalSeconds: number;
+          topUsers: Array<{ name: string; seconds: number }>;
+          topPairs: Array<{ seconds: number }>;
+          hourlySeconds: number[];
+        };
+      };
+      assert.equal(json.vcStats.month, month);
+      assert.equal(json.vcStats.totalSeconds, 3600);
+      assert.equal(json.vcStats.topUsers[0]?.name, "Alice");
+      assert.equal(json.vcStats.topPairs[0]?.seconds, 1200);
+      assert.equal(json.vcStats.hourlySeconds.length, 24);
+    } finally {
+      await running.close();
+    }
   });
 
   it("オンボーディング V2 カード・スレッド保護設定・翻訳ブリッジ Webhook 設定が正しく動作する", () => {

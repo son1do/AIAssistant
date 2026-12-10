@@ -63,6 +63,16 @@ export function getGuildVcStatsMonthly(
   return vcStatsMonthlyStore.get(vcStatsKey(guildId, month));
 }
 
+export function getGuildVcStatsMonths(guildId: string): string[] {
+  const months: string[] = [];
+  for (const entry of vcStatsMonthlyStore.values()) {
+    if (entry.guildId === guildId) {
+      months.push(entry.month);
+    }
+  }
+  return months.sort((a, b) => b.localeCompare(a));
+}
+
 export function getOrCreateGuildVcStatsMonthly(
   guildId: string,
   month: string,

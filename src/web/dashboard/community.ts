@@ -24,6 +24,10 @@ import {
 } from "../../discord/rankSystem.js";
 import { estimateCounterCostUsd, formatMonthKey } from "../../discord/usage.js";
 import {
+  buildGuildVcStatsSummary,
+  formatVcMonthKey,
+} from "../../discord/vcStatsManager.js";
+import {
   addGuildCoins,
   getAllActivityGuildIds,
   getAllGuildPets,
@@ -42,6 +46,8 @@ import {
   getGuildPetHallOfFame,
   getGuildRankConfig,
   getGuildUserXp,
+  getGuildVcStatsMonthly,
+  getGuildVcStatsMonths,
   getMonthlyUsage,
   removeOgiriHallOfFameEntry,
   setGuildRankConfig,
@@ -257,6 +263,7 @@ export function buildRankCurveSummary(
 function buildCommunityResponse(
   guildIdParam: string | null,
   guildNames: Record<string, string>,
+  vcMonthParam?: string | null,
 ) {
   const allGuildIds = [
     ...new Set([
@@ -286,6 +293,7 @@ function buildCommunityResponse(
       rankCurve: null,
       activity14d: [],
       totalMessages14d: 0,
+      vcStats: null,
     };
   }
 
@@ -379,6 +387,27 @@ function buildCommunityResponse(
 
   const rankCurve = buildRankCurveSummary(rankConfig.roleRewards, allXpUsers);
 
+  const curVcMonth = formatVcMonthKey();
+  const storedVcMonths = getGuildVcStatsMonths(selectedGuildId);
+  const availableVcMonths = [
+    ...new Set([curVcMonth, ...storedVcMonths]),
+  ].sort((a, b) => b.localeCompare(a));
+  const targetVcMonth =
+    vcMonthParam && /^\d{4}-\d{2}$/.test(vcMonthParam)
+      ? vcMonthParam
+      : availableVcMonths[0];
+  const vcSummary = buildGuildVcStatsSummary(selectedGuildId, targetVcMonth);
+  const vcBucket = getGuildVcStatsMonthly(selectedGuildId, targetVcMonth);
+  const hourlySeconds = Array.from(
+    { length: 24 },
+    (_, h) => vcBucket?.byHour?.[String(h)] ?? 0,
+  );
+  const vcStats = {
+    ...vcSummary,
+    availableMonths: availableVcMonths,
+    hourlySeconds,
+  };
+
   return {
     guilds,
     selectedGuildId,
@@ -389,6 +418,7 @@ function buildCommunityResponse(
     rankCurve,
     activity14d,
     totalMessages14d,
+    vcStats,
   };
 }
 
@@ -1386,6 +1416,7 @@ export async function handleCommunityRoutes(
     const comm = buildCommunityResponse(
       url.searchParams.get("guildId"),
       guildNames,
+      url.searchParams.get("vcMonth"),
     );
     sendJson(res, 200, {
       ...comm,

@@ -410,9 +410,90 @@ function renderCommunity() {
       '</div>' +
     '</div>';
 
+  const fmtVcDur = (sec) => {
+    const s = Math.max(0, Math.round(Number(sec) || 0));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    if (h > 0) return h + "時間" + m + "分";
+    if (m > 0) return m + "分";
+    return s + "秒";
+  };
+  const vc = c.vcStats || {
+    month: "",
+    availableMonths: [],
+    totalSeconds: 0,
+    totalSessions: 0,
+    topUsers: [],
+    topPairs: [],
+    peakHours: [],
+    hourlySeconds: Array(24).fill(0),
+  };
+  const vcMedals = ["🥇", "🥈", "🥉", "4️⃣", "5️⃣"];
+  const vcMonthOpts = (vc.availableMonths || [vc.month].filter(Boolean))
+    .map((m) => '<option value="' + esc(m) + '"' + (m === vc.month ? " selected" : "") + '>' + esc(m) + '</option>')
+    .join("");
+  const vcMaxUserSec = Math.max(1, ...(vc.topUsers || []).map((u) => u.seconds || 0));
+  const vcUsersHtml = !(vc.topUsers || []).length
+    ? '<div class="muted" style="font-size:0.84rem">まだこの月の通話記録はありません</div>'
+    : '<div class="hbar-list">' + vc.topUsers.map((u, i) => {
+        const pct = Math.max(6, Math.round(((u.seconds || 0) / vcMaxUserSec) * 100));
+        const tip = u.name + "\\n累計: " + fmtVcDur(u.seconds) + " (" + (u.sessions || 0) + "回)";
+        return '<div class="hbar-row" data-tip="' + esc(tip) + '">' +
+          '<div class="hbar-lbl">' + (vcMedals[i] || "#" + (i + 1)) + ' ' + renderUserLink(u.userId, u.name) + '</div>' +
+          '<div class="hbar-track"><div class="bar-fill" style="width:' + pct + '%;height:100%"></div></div>' +
+          '<div class="hbar-val" style="white-space:nowrap">' + esc(fmtVcDur(u.seconds)) + '</div>' +
+        '</div>';
+      }).join("") + '</div>';
+  const vcMaxPairSec = Math.max(1, ...(vc.topPairs || []).map((p) => p.seconds || 0));
+  const vcPairsHtml = !(vc.topPairs || []).length
+    ? '<div class="muted" style="font-size:0.84rem">まだ2人以上の同席記録はありません</div>'
+    : '<div class="hbar-list">' + vc.topPairs.map((p, i) => {
+        const pct = Math.max(6, Math.round(((p.seconds || 0) / vcMaxPairSec) * 100));
+        const label = p.nameA + " × " + p.nameB;
+        const tip = label + "\\n同席通話: " + fmtVcDur(p.seconds);
+        return '<div class="hbar-row" data-tip="' + esc(tip) + '">' +
+          '<div class="hbar-lbl">' + (vcMedals[i] || "#" + (i + 1)) + ' ' + esc(label) + '</div>' +
+          '<div class="hbar-track"><div class="bar-fill ok" style="width:' + pct + '%;height:100%"></div></div>' +
+          '<div class="hbar-val" style="white-space:nowrap">' + esc(fmtVcDur(p.seconds)) + '</div>' +
+        '</div>';
+      }).join("") + '</div>';
+  const vcHourly = Array.isArray(vc.hourlySeconds) && vc.hourlySeconds.length === 24 ? vc.hourlySeconds : Array(24).fill(0);
+  const vcMaxHourSec = Math.max(1, ...vcHourly);
+  const vcHourBarsHtml = vcHourly.map((sec, hr) => {
+    const h = Math.max(3, Math.round((sec / vcMaxHourSec) * 76));
+    const tip = hr + "時台\\n通話合計: " + fmtVcDur(sec);
+    return '<div class="mini-bar" data-tip="' + esc(tip) + '" title="' + esc(hr + "時台: " + fmtVcDur(sec)) + '"><div class="mini-bar-col" style="height:' + h + 'px;opacity:' + (sec > 0 ? "1" : "0.22") + '"></div><div class="mini-bar-lbl">' + (hr % 3 === 0 ? hr : "") + '</div></div>';
+  }).join("");
+  const vcPeakLabel = (vc.peakHours || []).length > 0
+    ? vc.peakHours[0].hour + "時台 (" + fmtVcDur(vc.peakHours[0].seconds) + ")"
+    : "-";
+  const vcStatsCardHtml =
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;margin-bottom:10px">' +
+        '<h2 style="margin:0">🎙️ 通話（VC）統計＆月間 MVP レポート</h2>' +
+        '<div class="row">' +
+          (vcMonthOpts ? '<select onchange="selectedVcMonth=this.value;refreshAll()">' + vcMonthOpts + '</select>' : '') +
+        '</div>' +
+      '</div>' +
+      '<div class="grid" style="margin-bottom:12px">' +
+        '<div class="card" style="margin:0;padding:10px"><div class="kpi-label">合計通話時間</div><div class="kpi" style="font-size:1.3rem">' + esc(fmtVcDur(vc.totalSeconds)) + '</div><div class="muted" style="font-size:0.76rem">対象月: ' + esc(vc.month || "-") + '</div></div>' +
+        '<div class="card" style="margin:0;padding:10px"><div class="kpi-label">延べセッション数</div><div class="kpi" style="font-size:1.3rem">' + (vc.totalSessions || 0).toLocaleString() + ' 回</div><div class="muted" style="font-size:0.76rem">上位 ' + (vc.topUsers || []).length + ' 名を集計</div></div>' +
+        '<div class="card" style="margin:0;padding:10px"><div class="kpi-label">ピーク時間帯</div><div class="kpi" style="font-size:1.25rem;color:var(--accent)">' + esc(vcPeakLabel) + '</div><div class="muted" style="font-size:0.76rem">JST 0〜23時</div></div>' +
+      '</div>' +
+      '<div class="grid-2" style="margin-bottom:12px">' +
+        '<div><div style="font-weight:700;font-size:0.86rem;margin-bottom:6px">🏆 通話時間 MVP Top 5</div>' + vcUsersHtml + '</div>' +
+        '<div><div style="font-weight:700;font-size:0.86rem;margin-bottom:6px">🤝 よく一緒に話す仲良しペア Top 5</div>' + vcPairsHtml + '</div>' +
+      '</div>' +
+      '<div>' +
+        '<div style="font-weight:700;font-size:0.84rem;margin-bottom:6px">🕒 時間帯別（0〜23時 JST）通話アクティビティ</div>' +
+        '<div class="mini-bars">' + vcHourBarsHtml + '</div>' +
+      '</div>' +
+    '</div>';
+
   return (
     memberSearchHtml +
     '<div class="card row"><strong>対象サーバー:</strong><select onchange="selectedGuildId=this.value;refreshAll()">' + opts + '</select><span class="muted">直近14日間 合計発言: ' + c.totalMessages14d.toLocaleString() + '件</span></div>' +
+    vcStatsCardHtml +
     '<div class="card"><h2>🎖️ ランク報酬（/rank）レベル曲線＆XPシミュレーター</h2>' +
       '<div class="row" style="margin-bottom:8px">' +
         '<input id="rr-level" type="number" min="1" max="500" placeholder="達成Lv (例: 5)" style="width:130px" />' +

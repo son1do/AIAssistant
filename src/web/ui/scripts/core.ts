@@ -738,6 +738,7 @@ try {
 } catch {}
 let selectedMonth = "";
 let selectedGuildId = "";
+let selectedVcMonth = "";
 let logLevel = "WARN";
 let logDate = "";
 let logLines = 50;
@@ -1590,7 +1591,10 @@ async function refreshLogs() {
 async function refreshAll() {
   try {
     const qMonth = selectedMonth ? "?month=" + encodeURIComponent(selectedMonth) : "";
-    const qGuild = selectedGuildId ? "?guildId=" + encodeURIComponent(selectedGuildId) : "";
+    const commParams = new URLSearchParams();
+    if (selectedGuildId) commParams.set("guildId", selectedGuildId);
+    if (selectedVcMonth) commParams.set("vcMonth", selectedVcMonth);
+    const qGuild = commParams.toString() ? "?" + commParams.toString() : "";
     const logParams = new URLSearchParams({ level: logLevel, lines: String(logLines) });
     if (logDate) logParams.set("date", logDate);
 

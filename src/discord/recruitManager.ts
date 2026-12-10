@@ -62,42 +62,12 @@ const DEFAULT_RECRUIT_EMOJIS: RecruitButtonEmojis = {
 };
 
 /**
- * サーバーにカスタム絵文字があれば名前マッチでボタンアイコンへ自動適用し、なければ標準絵文字を使う。
+ * 募集パネルのボタンアイコンに標準 Unicode 絵文字を返す（サーバーカスタム絵文字は使用しない）。
  */
 export function resolveRecruitButtonEmojis(
-  guild?: Pick<Guild, "emojis"> | null,
+  _guild?: Pick<Guild, "emojis"> | null,
 ): RecruitButtonEmojis {
-  const cache = guild?.emojis?.cache;
-  if (!cache || cache.size === 0) return { ...DEFAULT_RECRUIT_EMOJIS };
-
-  const list = [...cache.values()];
-  const pick = (patterns: RegExp[]): ComponentEmojiResolvable | null => {
-    for (const re of patterns) {
-      const found = list.find((e) => e.name && re.test(e.name));
-      if (found) {
-        return {
-          id: found.id,
-          name: found.name ?? undefined,
-          animated: Boolean(found.animated),
-        };
-      }
-    }
-    return null;
-  };
-
-  return {
-    quick:
-      pick([/^(join|go|ready|fire|party|apex|game)/i]) ??
-      DEFAULT_RECRUIT_EMOJIS.quick,
-    join:
-      pick([/^(ok|yes|check|join|good|nice)/i]) ?? DEFAULT_RECRUIT_EMOJIS.join,
-    wait:
-      pick([/^(wait|clock|time|think|hold)/i]) ?? DEFAULT_RECRUIT_EMOJIS.wait,
-    leave:
-      pick([/^(no|cancel|leave|cross|ng|bye)/i]) ??
-      DEFAULT_RECRUIT_EMOJIS.leave,
-    close: pick([/^(lock|close|stop|end)/i]) ?? DEFAULT_RECRUIT_EMOJIS.close,
-  };
+  return { ...DEFAULT_RECRUIT_EMOJIS };
 }
 
 export function createRecruitEntry(params: {

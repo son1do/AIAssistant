@@ -30,13 +30,15 @@ describe("Components V2 payloads", () => {
     },
   };
 
-  it("全 V2 パネルが IsComponentsV2 フラグと有効な JSON コンポーネントを生成しカスタム絵文字を反映する", () => {
+  it("全 V2 パネルが IsComponentsV2 フラグと有効な JSON コンポーネントを生成し標準 Unicode 絵文字を使用する", () => {
     const verify = buildVerifyPanelV2Payload(
       { roleId: "r-1", challenge: true },
       fakeGuild as never,
     );
     assert.equal(verify.flags, MessageFlags.IsComponentsV2);
-    assert.ok(JSON.stringify(verify.components[0].toJSON()).includes("102"));
+    const verifyJson = JSON.stringify(verify.components[0].toJSON());
+    assert.ok(verifyJson.includes("✅"));
+    assert.equal(verifyJson.includes("102"), false);
 
     const ticket = buildTicketPanelV2Payload(
       "問い合わせ",
@@ -44,7 +46,9 @@ describe("Components V2 payloads", () => {
       fakeGuild as never,
     );
     assert.equal(ticket.flags, MessageFlags.IsComponentsV2);
-    assert.ok(JSON.stringify(ticket.components[0].toJSON()).includes("101"));
+    const ticketJson = JSON.stringify(ticket.components[0].toJSON());
+    assert.ok(ticketJson.includes("⚡"));
+    assert.equal(ticketJson.includes("101"), false);
 
     const rolePanel = buildRolePanelV2Payload(
       "ロール選択",

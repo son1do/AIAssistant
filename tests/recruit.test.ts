@@ -123,7 +123,7 @@ describe("recruitManager", () => {
     }
   });
 
-  it("Components V2 ペイロード・3タブ切替・管理セレクトメニュー・定員増減・タイトル編集・カスタム絵文字解決が動作する", () => {
+  it("Components V2 ペイロード・3タブ切替・管理セレクトメニュー・定員増減・タイトル編集・標準絵文字解決が動作する", () => {
     const entry = createRecruitEntry({
       guildId: `g-recruit-v2-${Date.now()}`,
       channelId: "ch-v2",
@@ -135,7 +135,7 @@ describe("recruitManager", () => {
       includeHost: true,
     });
     try {
-      // カスタム絵文字マッチ解決
+      // サーバーカスタム絵文字があっても標準 Unicode 絵文字を返す
       const fakeGuild = {
         emojis: {
           cache: new Map([
@@ -145,16 +145,8 @@ describe("recruitManager", () => {
         },
       };
       const emojis = resolveRecruitButtonEmojis(fakeGuild as never);
-      assert.deepEqual(emojis.join, {
-        id: "111",
-        name: "ok_cat",
-        animated: true,
-      });
-      assert.deepEqual(emojis.wait, {
-        id: "222",
-        name: "wait_spin",
-        animated: false,
-      });
+      assert.equal(emojis.join, "✅");
+      assert.equal(emojis.wait, "🕒");
 
       // Components V2 ペイロード検証 (members / waitlist / manage)
       const pMembers = buildRecruitV2Payload(entry, {

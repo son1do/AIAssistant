@@ -27,7 +27,7 @@ function createFakeGuildWithCustomEmojis() {
 }
 
 describe("v2AutoUpgrade", () => {
-  it("Embed + Thumbnail + Fields + Image + ActionRow を Components V2 コンテナへ変換しカスタム絵文字を反映する", () => {
+  it("Embed + Thumbnail + Fields + Image + ActionRow を Components V2 コンテナへ変換し標準絵文字を維持する", () => {
     const guild = createFakeGuildWithCustomEmojis();
     const embed = new EmbedBuilder()
       .setColor(0x00b894)
@@ -84,8 +84,10 @@ describe("v2AutoUpgrade", () => {
     assert.ok(json.includes("<@12345>"));
     assert.ok(json.includes("https://example.com/thumb.png"));
     assert.ok(json.includes("attachment://result.png"));
-    assert.ok(json.includes('"id":"102"')); // ok カスタム絵文字
-    assert.ok(json.includes('"id":"103"')); // cancel カスタム絵文字
+    assert.ok(json.includes("✅"));
+    assert.ok(json.includes("✖️"));
+    assert.equal(json.includes('"id":"102"'), false);
+    assert.equal(json.includes('"id":"103"'), false);
     // ボタン重複が増えていないこと（元の2個のみ）
     const buttonMatches = json.match(/"custom_id":"test_/g) ?? [];
     assert.equal(buttonMatches.length, 2);

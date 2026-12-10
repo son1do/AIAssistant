@@ -50,7 +50,7 @@ async function bulkToggleMatrixFeature(feature, enabled) {
   const guilds = state.guildadmin?.guilds || [];
   if (guilds.length === 0) return;
   const label = feature === "guard" ? "Guard" : feature === "automod" ? "AutoMod" : "Ticket";
-  if (!confirm("全 " + guilds.length + " サーバーの " + label + " を一括 " + (enabled ? "ON" : "OFF") + " にしますか？")) return;
+  if (!(await showConfirmDialog("全 " + guilds.length + " サーバーの " + label + " を一括 " + (enabled ? "ON" : "OFF") + " にしますか？", { title: "🛡️ 一括設定変更", okLabel: "一括適用", danger: !enabled }))) return;
   await Promise.all(
     guilds.map((g) =>
       api("/api/guild-admin/matrix-toggle", {
@@ -146,13 +146,27 @@ async function saveRankRoleReward() {
 
 async function removeRankRoleReward(level) {
   const guildId = state.community?.selectedGuildId || "";
-  if (!guildId || !confirm("Lv." + level + " のロール報酬を削除しますか？")) return;
+  if (!guildId || !(await showConfirmDialog("Lv." + level + " のロール報酬を削除しますか？", { title: "🗑️ ロール報酬の削除", okLabel: "削除する" }))) return;
+  const prev = (state.community?.rankConfig?.roleRewards || []).find((r) => Number(r.level) === Number(level));
   await api("/api/community/rank-rewards", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ guildId, action: "remove", level }),
   });
   await refreshAll();
+  if (prev?.roleId) {
+    showToast("🗑️ Lv." + level + " のロール報酬を削除しました", "ok", {
+      onUndo: async () => {
+        await api("/api/community/rank-rewards", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ guildId, action: "upsert", level, roleId: prev.roleId }),
+        });
+        await refreshAll();
+        showToast("↩️ Lv." + level + " のロール報酬を元に戻しました", "ok");
+      },
+    });
+  }
 }
 
 async function saveRankNotifyConfig() {
@@ -210,7 +224,7 @@ async function toggleEventClosed(id, nextClosed) {
 }
 
 async function removeEventDirect(id) {
-  if (!confirm("このイベントを削除しますか？")) return;
+  if (!(await showConfirmDialog("このイベントを削除しますか？", { title: "🗑️ イベント削除", okLabel: "削除する" }))) return;
   await api("/api/guild-admin/events/" + encodeURIComponent(id), { method: "DELETE" });
   await refreshAll();
 }
@@ -239,7 +253,7 @@ async function toggleSchedulePollCloseDirect(id) {
 }
 
 async function removeSchedulePollDirect(id) {
-  if (!confirm("この日程調整投票を削除しますか？")) return;
+  if (!(await showConfirmDialog("この日程調整投票を削除しますか？", { title: "🗑️ 日程調整削除", okLabel: "削除する" }))) return;
   await api("/api/guild-admin/schedule-polls/" + encodeURIComponent(id), { method: "DELETE" });
   await refreshAll();
 }
@@ -283,7 +297,11 @@ async function toggleBirthdayRepeatDirect(guildId, userId, currentRepeat) {
 }
 
 async function editBirthdayNoteDirect(guildId, userId, currentNote) {
-  const next = prompt("お祝いメッセージに反映するメモを入力（空欄で削除）:", currentNote || "");
+  const next = await showPromptDialog("お祝いメッセージに反映するメモを入力（空欄で削除）:", currentNote || "", {
+    title: "✏️ 誕生日メモ編集",
+    placeholder: "例: ラーメン好き / 今年から社会人",
+    okLabel: "保存する",
+  });
   if (next === null) return;
   await api("/api/guild-admin/birthdays/" + encodeURIComponent(guildId) + "/" + encodeURIComponent(userId), {
     method: "PATCH",
@@ -439,7 +457,7 @@ async function publishRecapDirect() {
     alert("サーバーと配信チャンネルを選択してください");
     return;
   }
-  if (!confirm(monthKey + " の月間ハイライト新聞を指定チャンネルへ即時発行しますか？")) return;
+  if (!(await showConfirmDialog(monthKey + " の月間ハイライト新聞を指定チャンネルへ即時発行しますか？", { title: "📰 月間新聞の発行", okLabel: "発行する", danger: false }))) return;
   try {
     const res = await api("/api/guild-admin/recap/publish", {
       method: "POST",
@@ -487,15 +505,56 @@ async function toggleTrainCommuteDirect(id, currentCommute) {
 }
 
 async function removeTrainAlertDirect(id) {
-  if (!confirm("この電車遅延アラートを削除しますか？")) return;
+  if (!(await showConfirmDialog("この電車遅延アラートを削除しますか？", { title: "🗑️ 電車遅延アラート削除", okLabel: "削除する" }))) return;
+  const prev = (state.guildadmin?.trainAlerts || []).find((t) => t.id === id);
   await api("/api/guild-admin/train-alerts/" + encodeURIComponent(id), { method: "DELETE" });
   await refreshAll();
+  if (prev) {
+    showToast("🗑️ 「" + prev.lineName + "」の遅延アラートを削除しました", "ok", {
+      onUndo: async () => {
+        await api("/api/guild-admin/train-alerts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            channelId: prev.channelId,
+            lineName: prev.lineName,
+            commuteOnly: Boolean(prev.commuteOnly),
+            mentionRoleId: prev.mentionRoleId || null,
+          }),
+        });
+        await refreshAll();
+        showToast("↩️ 電車遅延アラートを元に戻しました", "ok");
+      },
+    });
+  }
 }
 
 async function removeBirthdayDirect(guildId, userId) {
-  if (!confirm("この誕生日登録を削除しますか？")) return;
+  if (!(await showConfirmDialog("この誕生日登録を削除しますか？", { title: "🗑️ 誕生日登録の削除", okLabel: "削除する" }))) return;
+  const prev = (state.guildadmin?.birthdays || []).find((b) => b.guildId === guildId && b.userId === userId);
   await api("/api/guild-admin/birthdays/" + encodeURIComponent(guildId) + "/" + encodeURIComponent(userId), { method: "DELETE" });
   await refreshAll();
+  if (prev) {
+    showToast("🗑️ " + (prev.userName || prev.userId) + " の誕生日を削除しました", "ok", {
+      onUndo: async () => {
+        await api("/api/guild-admin/birthdays", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            guildId: prev.guildId,
+            userId: prev.userId,
+            userName: prev.userName || "",
+            month: prev.month,
+            day: prev.day,
+            repeat: prev.repeat === "once" ? "once" : "yearly",
+            note: prev.note || "",
+          }),
+        });
+        await refreshAll();
+        showToast("↩️ 誕生日登録を元に戻しました", "ok");
+      },
+    });
+  }
 }
 
 function exportGuildConfigDirect() {
@@ -520,7 +579,7 @@ async function importGuildConfigFile(inputEl) {
       throw new Error("不正な JSON 形式です");
     }
     const srcLabel = parsed.sourceGuildName || parsed.sourceGuildId || file.name;
-    if (!confirm("「" + srcLabel + "」の設定をサーバーへインポート（上書き・追加）しますか？")) {
+    if (!(await showConfirmDialog("「" + srcLabel + "」の設定をサーバーへインポート（上書き・追加）しますか？", { title: "📤 サーバー設定インポート", okLabel: "インポートする" }))) {
       inputEl.value = "";
       return;
     }
@@ -576,9 +635,29 @@ async function createCountdownDirect() {
 }
 
 async function removeCountdownDirect(id) {
-  if (!confirm("このカウントダウンを削除しますか？")) return;
+  if (!(await showConfirmDialog("このカウントダウンを削除しますか？", { title: "🗑️ カウントダウン削除", okLabel: "削除する" }))) return;
+  const prev = (state.guildadmin?.countdowns || []).find((c) => c.id === id);
   await api("/api/guild-admin/countdowns/" + encodeURIComponent(id), { method: "DELETE" });
   await refreshAll();
+  if (prev) {
+    showToast("🗑️ カウントダウン「" + prev.title + "」を削除しました", "ok", {
+      onUndo: async () => {
+        await api("/api/guild-admin/countdowns", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            channelId: prev.channelId,
+            title: prev.title,
+            targetDate: prev.targetDate,
+            mode: prev.notifyMode || "milestones",
+            hour: prev.hour ?? 8,
+          }),
+        });
+        await refreshAll();
+        showToast("↩️ カウントダウンを元に戻しました", "ok");
+      },
+    });
+  }
 }
 
 function onRolePanelChannelChange(chId) {
@@ -706,7 +785,7 @@ async function closeRecruitDirect(id) {
 }
 
 async function removeRecruitDirect(id) {
-  if (!confirm("この募集データを削除しますか？")) return;
+  if (!(await showConfirmDialog("この募集データを削除しますか？", { title: "🗑️ 募集データ削除", okLabel: "削除する" }))) return;
   await api("/api/guild-admin/recruits/" + encodeURIComponent(id), { method: "DELETE" });
   await refreshAll();
 }
@@ -717,7 +796,7 @@ async function dismissQaDirect(id) {
 }
 
 async function removeQaDirect(id) {
-  if (!confirm("このマシュマロデータを削除しますか？")) return;
+  if (!(await showConfirmDialog("このマシュマロデータを削除しますか？", { title: "🗑️ マシュマロ削除", okLabel: "削除する" }))) return;
   await api("/api/guild-admin/qa/" + encodeURIComponent(id), { method: "DELETE" });
   await refreshAll();
 }
@@ -755,9 +834,30 @@ async function toggleKeywordTriggerDirect(guildId, id) {
 }
 
 async function removeKeywordTriggerDirect(guildId, id) {
-  if (!confirm("このキーワードトリガーを削除しますか？")) return;
+  if (!(await showConfirmDialog("このキーワードトリガーを削除しますか？", { title: "🗑️ トリガー削除", okLabel: "削除する" }))) return;
+  const prev = (state.guildadmin?.keywordTriggers || []).find((t) => t.guildId === guildId && t.id === id);
   await api("/api/guild-admin/triggers/" + encodeURIComponent(guildId) + "/" + encodeURIComponent(id), { method: "DELETE" });
   await refreshAll();
+  if (prev) {
+    showToast("🗑️ トリガー「" + prev.keyword + "」を削除しました", "ok", {
+      onUndo: async () => {
+        await api("/api/guild-admin/triggers", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            guildId: prev.guildId,
+            keyword: prev.keyword,
+            matchMode: prev.matchMode || "contains",
+            reaction: prev.reaction || "",
+            reply: prev.reply || "",
+            cooldownSec: prev.cooldownSec ?? 15,
+          }),
+        });
+        await refreshAll();
+        showToast("↩️ キーワードトリガーを元に戻しました", "ok");
+      },
+    });
+  }
 }
 
 let pendingLeaveGuild = null;

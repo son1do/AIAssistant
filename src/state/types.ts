@@ -755,12 +755,20 @@ export interface UsageNotifyConfig {
   skipIfEmpty?: boolean;
 }
 
+export interface ScheduledAnnouncementButton {
+  label: string;
+  url: string;
+}
+
 export interface ScheduledAnnouncementEmbed {
+  mode?: "embed" | "v2";
   title?: string;
   description?: string;
   color?: string; // "#58a6ff" 形式
   footer?: string;
   imageUrl?: string;
+  thumbnailUrl?: string;
+  buttons?: ScheduledAnnouncementButton[];
 }
 
 export interface ScheduledAnnouncementEntry {
@@ -770,6 +778,16 @@ export interface ScheduledAnnouncementEntry {
   content?: string;
   embed?: ScheduledAnnouncementEmbed;
   createdAt: number;
+}
+
+export interface PostedAnnouncementEntry {
+  id: string;
+  channelId: string;
+  messageId: string;
+  content?: string;
+  embed?: ScheduledAnnouncementEmbed;
+  postedAt: number;
+  updatedAt?: number;
 }
 
 export interface GuildRecruitEntry {
@@ -908,4 +926,5 @@ export interface PersistedState {
   guildQaEntries?: Record<string, GuildQaEntry>;
   guildKeywordTriggers?: Record<string, GuildKeywordTriggerEntry[]>;
   scheduledAnnouncements?: ScheduledAnnouncementEntry[];
+  postedAnnouncements?: PostedAnnouncementEntry[];
 }

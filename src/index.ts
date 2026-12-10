@@ -300,7 +300,17 @@ client.once(Events.ClientReady, async (readyClient) => {
           throw new Error("送信可能なテキストチャンネルが見つかりません");
         }
         const payload = buildAnnouncementPayload({ content, embed });
-        await ch.send(payload);
+        const sent = await ch.send(payload);
+        return { messageId: sent.id };
+      },
+      onEditAnnouncement: async ({ channelId, messageId, content, embed }) => {
+        const ch = await readyClient.channels.fetch(channelId);
+        if (!ch || !ch.isTextBased() || !("messages" in ch)) {
+          throw new Error("編集可能なテキストチャンネルが見つかりません");
+        }
+        const msg = await ch.messages.fetch(messageId);
+        const payload = buildAnnouncementPayload({ content, embed });
+        await msg.edit(payload);
       },
       onResyncCommands: async () => {
         const guildIds = [...readyClient.guilds.cache.keys()];

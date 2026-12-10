@@ -3,6 +3,7 @@ import type {
   CountdownEntry,
   DigestConfig,
   GitHubWatchEntry,
+  PostedAnnouncementEntry,
   PriceAlertEntry,
   QuakeAlertConfig,
   ReminderEntry,
@@ -357,6 +358,45 @@ export function removeScheduledAnnouncement(
   return existing;
 }
 
+const postedAnnouncementStore = new Map<string, PostedAnnouncementEntry>();
+
+export function getAllPostedAnnouncements(): PostedAnnouncementEntry[] {
+  return [...postedAnnouncementStore.values()].sort(
+    (a, b) => (b.updatedAt ?? b.postedAt) - (a.updatedAt ?? a.postedAt),
+  );
+}
+
+export function getPostedAnnouncement(
+  id: string,
+): PostedAnnouncementEntry | undefined {
+  return postedAnnouncementStore.get(id);
+}
+
+export function savePostedAnnouncement(entry: PostedAnnouncementEntry): void {
+  postedAnnouncementStore.set(entry.id, {
+    ...entry,
+    embed: entry.embed
+      ? {
+          ...entry.embed,
+          buttons: entry.embed.buttons?.map((b) => ({ ...b })),
+        }
+      : undefined,
+  });
+  if (postedAnnouncementStore.size > 50) {
+    const oldest = [...postedAnnouncementStore.values()]
+      .sort((a, b) => a.postedAt - b.postedAt)
+      .slice(0, postedAnnouncementStore.size - 50);
+    for (const o of oldest) postedAnnouncementStore.delete(o.id);
+  }
+  persistState();
+}
+
+export function removePostedAnnouncement(id: string): boolean {
+  const deleted = postedAnnouncementStore.delete(id);
+  if (deleted) persistState();
+  return deleted;
+}
+
 
 export function getAlertStateCounts() {
   return {
@@ -379,8 +419,31 @@ registerStateSlice({
     steamWatches: [...steamWatchStore.values()],
     trainAlerts: [...trainAlertStore.values()],
     scheduledAnnouncements: [...scheduledAnnouncementStore.values()],
+    postedAnnouncements: [...postedAnnouncementStore.values()],
   }),
   hydrate: (parsed) => {
+    if (Array.isArray(parsed.postedAnnouncements)) {
+      for (const p of parsed.postedAnnouncements) {
+        if (
+          p &&
+          typeof p.id === "string" &&
+          typeof p.channelId === "string" &&
+          typeof p.messageId === "string"
+        ) {
+          postedAnnouncementStore.set(p.id, {
+            ...p,
+            embed: p.embed
+              ? {
+                  ...p.embed,
+                  buttons: Array.isArray(p.embed.buttons)
+                    ? p.embed.buttons.map((b) => ({ ...b }))
+                    : undefined,
+                }
+              : undefined,
+          });
+        }
+      }
+    }
     if (Array.isArray(parsed.scheduledAnnouncements)) {
       for (const s of parsed.scheduledAnnouncements) {
         if (

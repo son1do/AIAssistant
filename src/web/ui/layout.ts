@@ -8,6 +8,7 @@ export const DASHBOARD_LAYOUT = `</head>
       <img src="/icon.svg?v=2" alt="" width="24" height="24" class="hdr-logo" />
       <h1 class="hdr-title-pc">Discord Gemini Bot 管理ダッシュボード</h1>
       <span id="mobile-page-title" class="hdr-title-mobile">🩺 概要・障害監視</span>
+      <span id="readonly-badge" class="readonly-badge" title="閲覧専用トークンで接続中です（設定変更は不可）">👁️ 閲覧専用</span>
     </div>
     <div class="hdr-actions">
       <select id="global-guild-select" class="hdr-guild-select" onchange="onGlobalGuildFilterChange(this.value)" title="全タブの表示を特定サーバーだけに絞り込み">
@@ -181,6 +182,22 @@ export const DASHBOARD_LAYOUT = `</head>
     <div class="row" style="justify-content:flex-end;gap:8px">
       <button type="button" id="leave-guild-cancel-btn" onclick="closeLeaveGuildModal()">キャンセル</button>
       <button type="button" id="leave-guild-confirm-btn" class="danger" onclick="confirmLeaveGuildFromModal()">🚪 脱退する</button>
+    </div>
+  </div>
+</div>
+<div id="app-dialog-backdrop" class="pin-editor" onclick="if(event.target===this)resolveAppDialog(null)">
+  <div class="pin-editor-box" style="width:min(440px,94vw)" role="alertdialog" aria-modal="true" aria-labelledby="app-dialog-title">
+    <div class="row" style="justify-content:space-between;margin-bottom:10px">
+      <strong id="app-dialog-title">⚠️ 確認</strong>
+      <button type="button" onclick="resolveAppDialog(null)">閉じる (Esc)</button>
+    </div>
+    <div id="app-dialog-message" style="font-size:0.88rem;line-height:1.6;white-space:pre-wrap;margin-bottom:12px"></div>
+    <div id="app-dialog-input-wrap" style="display:none;margin-bottom:12px">
+      <input id="app-dialog-input" style="width:100%" onkeydown="if(event.key==='Enter'){event.preventDefault();confirmAppDialog();}" />
+    </div>
+    <div class="row" style="justify-content:flex-end;gap:8px">
+      <button type="button" id="app-dialog-cancel-btn" onclick="resolveAppDialog(null)">キャンセル</button>
+      <button type="button" id="app-dialog-ok-btn" class="danger" onclick="confirmAppDialog()">実行する</button>
     </div>
   </div>
 </div>

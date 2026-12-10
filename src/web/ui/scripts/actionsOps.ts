@@ -1,11 +1,11 @@
 export const DASHBOARD_SCRIPT_ACTIONS_OPS = `async function removeMonitor(kind, id) {
-  if (!confirm("この監視登録 (" + kind + " / " + id + ") を削除しますか？")) return;
+  if (!(await showConfirmDialog("この監視登録 (" + kind + " / " + id + ") を削除しますか？", { title: "🗑️ 監視登録の削除", okLabel: "削除する" }))) return;
   await api("/api/monitors/" + encodeURIComponent(kind) + "/" + encodeURIComponent(id), { method: "DELETE" });
   await refreshAll();
 }
 
 async function removeTask(kind, id) {
-  if (!confirm("この項目 (" + kind + " / " + id + ") を削除/解除しますか？")) return;
+  if (!(await showConfirmDialog("この項目 (" + kind + " / " + id + ") を削除/解除しますか？", { title: "🗑️ タスク・ミュートの削除", okLabel: "削除する" }))) return;
   await api("/api/tasks/" + encodeURIComponent(kind) + "/" + encodeURIComponent(id), { method: "DELETE" });
   await refreshAll();
 }
@@ -92,7 +92,7 @@ async function saveScheduledEdit(id) {
 }
 
 async function sendScheduledNow(id) {
-  if (!confirm("この予約投稿を今すぐ Discord へ繰り上げ送信しますか？")) return;
+  if (!(await showConfirmDialog("この予約投稿を今すぐ Discord へ繰り上げ送信しますか？", { title: "📣 予約投稿の即時送信", okLabel: "今すぐ送信", danger: false }))) return;
   try {
     await api("/api/tasks/scheduled/" + encodeURIComponent(id) + "/send-now", {
       method: "POST",
@@ -119,9 +119,23 @@ async function addMemory() {
 }
 
 async function removeMemory(channelId, id) {
-  if (!confirm("この記憶メモを削除しますか？")) return;
+  if (!(await showConfirmDialog("この記憶メモを削除しますか？", { title: "🗑️ 記憶メモ削除", okLabel: "削除する" }))) return;
+  const prev = (state.ai?.memories || []).find((m) => m.channelId === channelId && m.id === id);
   await api("/api/memories/" + encodeURIComponent(channelId) + "/" + encodeURIComponent(id), { method: "DELETE" });
   await refreshAll();
+  if (prev?.text) {
+    showToast("🗑️ 記憶メモを削除しました", "ok", {
+      onUndo: async () => {
+        await api("/api/memories", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ channelId: prev.channelId, text: prev.text }),
+        });
+        await refreshAll();
+        showToast("↩️ 記憶メモを元に戻しました", "ok");
+      },
+    });
+  }
 }
 
 async function saveMemoryInlineEdit(channelId, id) {
@@ -192,7 +206,7 @@ async function submitSuggestionReview(id) {
 }
 
 async function removeQuote(scopeId, id) {
-  if (!confirm("この名言を削除しますか？")) return;
+  if (!(await showConfirmDialog("この名言を削除しますか？", { title: "🗑️ 名言削除", okLabel: "削除する" }))) return;
   await api("/api/quotes/" + encodeURIComponent(scopeId) + "/" + encodeURIComponent(id), { method: "DELETE" });
   await refreshAll();
 }
@@ -204,7 +218,7 @@ async function runManualBackup() {
 }
 
 async function restoreBackup(fileName) {
-  if (!confirm("バックアップ「" + fileName + "」から復元しますか？\\n（現在の状態は自動で事前退避されます）")) return;
+  if (!(await showConfirmDialog("バックアップ「" + fileName + "」から復元しますか？\\n（現在の状態は自動で事前退避されます）", { title: "♻️ バックアップ復元", okLabel: "復元する" }))) return;
   const res = await api("/api/ops/backup/restore", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -266,7 +280,7 @@ async function runSchedulerNowDirect(name) {
 }
 
 async function resetErrorSummaryDirect(clear) {
-  if (!clear && !confirm("全エラー履歴サマリーの集計を現在時刻からリセットしますか？\\n（ログファイル本体は削除されません）")) return;
+  if (!clear && !(await showConfirmDialog("全エラー履歴サマリーの集計を現在時刻からリセットしますか？\\n（ログファイル本体は削除されません）", { title: "🧹 エラー集計リセット", okLabel: "リセット" }))) return;
   try {
     await api("/api/logs/error-summary/reset", {
       method: "POST",
@@ -280,7 +294,7 @@ async function resetErrorSummaryDirect(clear) {
 }
 
 async function clearAuditLogs() {
-  if (!confirm("ダッシュボード操作監査ログをすべてクリアしますか？")) return;
+  if (!(await showConfirmDialog("ダッシュボード操作監査ログをすべてクリアしますか？", { title: "🗑️ 監査ログクリア", okLabel: "すべてクリア" }))) return;
   await api("/api/audit-log", { method: "DELETE" });
   await refreshAll();
 }

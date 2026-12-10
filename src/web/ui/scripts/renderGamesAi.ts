@@ -1,5 +1,5 @@
 export const DASHBOARD_SCRIPT_RENDER_GAMES_AI = `async function removeOgiriHofDirect(scopeId, createdAt, userId) {
-  if (!confirm("この大喜利 殿堂入り回答を削除しますか？")) return;
+  if (!(await showConfirmDialog("この大喜利 殿堂入り回答を削除しますか？", { title: "🗑️ 殿堂入り回答の削除", okLabel: "削除する" }))) return;
   await api(
     "/api/games/ogiri-hof/" +
       encodeURIComponent(scopeId) +

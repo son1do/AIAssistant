@@ -51,6 +51,12 @@ export interface DashboardOptions {
     channelId: string;
     content?: string;
     embed?: ScheduledAnnouncementEmbed;
+  }) => Promise<{ messageId?: string } | undefined | void>;
+  onEditAnnouncement?: (input: {
+    channelId: string;
+    messageId: string;
+    content?: string;
+    embed?: ScheduledAnnouncementEmbed;
   }) => Promise<void>;
   onResyncCommands?: () => Promise<{
     guildCount: number;
@@ -211,4 +217,7 @@ export interface DashboardRouteContext {
   guildNames: Record<string, string>;
   metricsHistory: MetricsHistoryPoint[];
   adjustmentLogs: AdjustmentLogEntry[];
+  authRole?: "admin" | "readonly";
+  authLabel?: string;
+  sessionId?: string;
 }

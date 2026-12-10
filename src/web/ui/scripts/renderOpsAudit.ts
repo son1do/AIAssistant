@@ -118,21 +118,134 @@ export const DASHBOARD_SCRIPT_RENDER_OPS_AUDIT = `function renderOps() {
       '<button onclick="triggerPoll(\\'steam\\')">🎮 Steam</button>' +
       '<button onclick="resyncCommands()">🔄 スラッシュコマンド再登録</button>' +
     '</div></div>' +
-    '<div class="card"><h2>📢 リッチ Embed アナウンス＆予約投稿ビルダー</h2>' +
+    '<div id="ann-builder-card" class="card"><h2>🎨 Components V2 / Embed メッセージビルダー＆予約・事後編集</h2>' +
+      (editingPostedAnnouncementId
+        ? '<div class="row" style="justify-content:space-between;padding:8px 10px;border-radius:8px;background:rgba(96,165,250,0.14);border:1px solid var(--accent);margin-bottom:8px"><span>✏️ 投稿済みメッセージ (<code>' + esc(editingPostedAnnouncementId) + '</code>) を編集中です</span><button type="button" onclick="cancelPostedAnnouncementEdit()">✕ 編集をキャンセル</button></div>'
+        : '') +
       '<div class="row" style="margin-bottom:8px">' +
         buildChannelPicker("ann-ch", "送信先チャンネルID") +
-        '<input id="ann-msg" style="flex:1;min-width:200px" placeholder="通常メッセージ本文 (任意)" oninput="updateEmbedPreview()" />' +
+        '<select id="ann-emb-mode" onchange="updateEmbedPreview()" title="表示形式">' +
+          '<option value="v2">🎨 Components V2 カード</option>' +
+          '<option value="embed">📝 従来 Embed</option>' +
+        '</select>' +
+        '<input id="ann-msg" style="flex:1;min-width:180px" placeholder="通常メッセージ本文 (任意)" oninput="updateEmbedPreview()" />' +
         '<input id="ann-send-at" type="datetime-local" title="予約送信日時（空なら即時送信）" oninput="updateEmbedPreview()" />' +
       '</div>' +
       '<div class="row" style="margin-bottom:8px">' +
-        '<input id="ann-emb-title" style="flex:1;min-width:180px" placeholder="Embed タイトル" oninput="updateEmbedPreview()" />' +
-        '<input id="ann-emb-color" type="color" value="#58a6ff" title="Embed カラー" oninput="updateEmbedPreview()" />' +
+        '<input id="ann-emb-title" style="flex:1;min-width:170px" placeholder="タイトル" oninput="updateEmbedPreview()" />' +
+        '<input id="ann-emb-color" type="color" value="#5865f2" title="アクセントカラー" oninput="updateEmbedPreview()" />' +
         '<input id="ann-emb-footer" placeholder="フッター (任意)" oninput="updateEmbedPreview()" />' +
         '<input id="ann-emb-img" placeholder="画像URL (https://...)" oninput="updateEmbedPreview()" />' +
+        '<input id="ann-emb-thumb" placeholder="サムネイルURL (任意)" oninput="updateEmbedPreview()" />' +
       '</div>' +
-      '<div class="row"><textarea id="ann-emb-desc" rows="3" style="flex:1;min-width:260px" placeholder="Embed 説明文（改行・Markdown対応）" oninput="updateEmbedPreview()"></textarea><button onclick="sendAnnouncement()">📤 送信 / 予約登録</button></div>' +
-      '<div id="ann-preview-box" class="embed-preview"><div class="muted">Embed タイトルや説明を入力するとここに Discord 風プレビューが表示されます</div></div>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        '<textarea id="ann-emb-desc" rows="3" style="flex:2;min-width:240px" placeholder="説明文（改行・Markdown対応）" oninput="updateEmbedPreview()"></textarea>' +
+        '<textarea id="ann-emb-btns" rows="3" style="flex:1;min-width:200px" placeholder="リンクボタン (任意・1行1個)\\n例: 公式サイト | https://example.com" oninput="updateEmbedPreview()"></textarea>' +
+        '<button onclick="sendAnnouncement()">' + (editingPostedAnnouncementId ? '💾 投稿を更新' : '📤 送信 / 予約登録') + '</button>' +
+      '</div>' +
+      '<div id="ann-preview-box" class="embed-preview"><div class="muted">タイトルや説明を入力するとここに Discord 風ライブプレビューが表示されます</div></div>' +
+      (() => {
+        const posted = state.overview?.postedAnnouncements || [];
+        if (posted.length === 0) return "";
+        const rows = posted.slice(0, 15).map((item) =>
+          '<tr>' +
+            '<td><span class="badge">' + (item.embed?.mode === "v2" ? "V2" : "Embed") + '</span> <strong>' + esc(item.embed?.title || (item.content || "").slice(0, 36) || item.id) + '</strong></td>' +
+            '<td class="muted">' + esc(getChannelLabel(item.channelId)) + '</td>' +
+            '<td class="muted">' + new Date(item.updatedAt || item.postedAt).toLocaleString() + (item.updatedAt ? ' (編集済)' : '') + '</td>' +
+            '<td class="row"><button type="button" onclick="loadPostedAnnouncementForEdit(\\'' + esc(item.id) + '\\')">✏️ 編集</button><button type="button" class="danger" onclick="removePostedAnnouncementDirect(\\'' + esc(item.id) + '\\')">履歴削除</button></td>' +
+          '</tr>'
+        ).join("");
+        return '<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border)">' +
+          '<div style="font-weight:700;font-size:0.86rem;margin-bottom:6px">📌 投稿済みメッセージ履歴（後から Discord 上の投稿を直接編集可能・' + posted.length + '件）</div>' +
+          '<table><thead><tr><th>形式 / タイトル</th><th>チャンネル</th><th>投稿・更新日時</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+        '</div>';
+      })() +
     '</div>' +
+    (() => {
+      const acc = state.access || { role: "admin", authEnabled: false, readOnlyTokens: [], sessions: [] };
+      const roTokens = acc.readOnlyTokens || [];
+      const activeSessions = acc.sessions || [];
+      const roRows = roTokens.length === 0
+        ? '<tr><td colspan="5" class="muted">発行済みの閲覧専用トークンはありません</td></tr>'
+        : roTokens.map((t) =>
+            '<tr>' +
+              '<td><strong>' + esc(t.label) + '</strong></td>' +
+              '<td><code>' + esc(t.tokenPrefix) + '…</code></td>' +
+              '<td>' + (t.active ? '<span class="badge ok">有効</span>' : '<span class="badge open">失効 / 期限切</span>') + '</td>' +
+              '<td class="muted">' + (t.expiresAt ? new Date(t.expiresAt).toLocaleDateString("ja-JP") + " まで" : "無期限") + (t.lastUsedAt ? ' / 最終利用 ' + new Date(t.lastUsedAt).toLocaleTimeString("ja-JP") : '') + '</td>' +
+              '<td>' + (t.active ? '<button type="button" class="danger" onclick="revokeReadOnlyTokenDirect(\\'' + esc(t.id) + '\\',\\'' + esc(t.label) + '\\')">失効</button>' : '<span class="muted">-</span>') + '</td>' +
+            '</tr>'
+          ).join("");
+      const sessRows = activeSessions.length === 0
+        ? '<tr><td colspan="5" class="muted">アクティブセッションはありません</td></tr>'
+        : activeSessions.map((s) =>
+            '<tr>' +
+              '<td><span class="badge ' + (s.role === "admin" ? "ok" : "warn") + '">' + (s.role === "admin" ? "管理者" : "閲覧専用") + '</span> <strong>' + esc(s.label) + '</strong>' + (acc.sessionId === s.id ? ' <span class="badge">この端末</span>' : '') + '</td>' +
+              '<td class="muted">' + esc(s.userAgent) + '</td>' +
+              '<td><code>' + esc(s.ip) + '</code></td>' +
+              '<td class="muted">' + new Date(s.lastSeenAt).toLocaleString() + '</td>' +
+              '<td><button type="button" class="danger" onclick="revokeSessionDirect(\\'' + esc(s.id) + '\\',\\'' + esc(s.label) + '\\')">強制ログアウト</button></td>' +
+            '</tr>'
+          ).join("");
+      const issuedBox = lastIssuedReadOnlyUrl
+        ? '<div class="row" style="margin-bottom:8px;padding:8px 10px;border-radius:8px;background:rgba(52,211,153,0.12);border:1px solid var(--ok)">' +
+            '<span style="font-size:0.8rem">✅ <strong>新規発行 URL（一度のみ表示）:</strong></span>' +
+            '<code style="flex:1;word-break:break-all">' + esc(lastIssuedReadOnlyUrl) + '</code>' +
+            '<button type="button" onclick="copyTextWithToast(lastIssuedReadOnlyUrl)">📋 コピー</button>' +
+          '</div>'
+        : '';
+      return '<div class="card">' +
+        '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
+          '<h2 style="margin:0">🔐 セッション管理＆閲覧専用トークン（現在: ' + (acc.role === "readonly" ? "👁️ 閲覧専用" : "🛡️ 管理者") + '）</h2>' +
+          '<button type="button" class="danger" onclick="logoutDashboardSession()">🚪 この端末からログアウト</button>' +
+        '</div>' +
+        (acc.role === "admin"
+          ? '<div class="row" style="margin-bottom:8px">' +
+              '<input id="ro-token-label" style="min-width:200px" placeholder="共有トークン名 (例: 運営メンバー閲覧用)" />' +
+              '<input id="ro-token-days" type="number" min="0" max="365" style="width:120px" placeholder="有効日数 (空=無期限)" />' +
+              '<button type="button" onclick="createReadOnlyTokenDirect()">＋ 閲覧専用トークン発行</button>' +
+            '</div>' +
+            issuedBox +
+            '<div style="font-weight:700;font-size:0.84rem;margin:6px 0">🔑 発行済み閲覧専用トークン (' + roTokens.length + '件)</div>' +
+            '<table><thead><tr><th>ラベル</th><th>先頭プレフィックス</th><th>状態</th><th>有効期限 / 利用</th><th>操作</th></tr></thead><tbody>' + roRows + '</tbody></table>' +
+            '<div style="font-weight:700;font-size:0.84rem;margin:12px 0 6px">💻 アクティブセッション一覧 (' + activeSessions.length + '件)</div>' +
+            '<table><thead><tr><th>権限 / ラベル</th><th>端末</th><th>IP</th><th>最終アクセス</th><th>操作</th></tr></thead><tbody>' + sessRows + '</tbody></table>'
+          : '<div class="muted">閲覧専用モードではトークン・セッション管理は表示されません。</div>') +
+      '</div>';
+    })() +
+    (() => {
+      const pc = state.pushConfig || { preferences: { budget: true, error: true, monitor: true, breaker: true }, subscriptionCount: 0, subscriptions: [] };
+      const prefs = pc.preferences || {};
+      const subs = pc.subscriptions || [];
+      const subRows = subs.length === 0
+        ? '<tr><td colspan="4" class="muted">登録済みのプッシュ通知端末はありません</td></tr>'
+        : subs.map((s) =>
+            '<tr>' +
+              '<td><code>' + esc(s.endpointHost) + '</code></td>' +
+              '<td class="muted">' + esc(s.userAgent || "-") + '</td>' +
+              '<td class="muted">' + new Date(s.createdAt).toLocaleString() + '</td>' +
+              '<td><button type="button" class="danger" onclick="removeWebPushSubById(\\'' + esc(s.id) + '\\')">解除</button></td>' +
+            '</tr>'
+          ).join("");
+      return '<div class="card">' +
+        '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
+          '<h2 style="margin:0">📲 PWA Web Push 通知（登録端末 ' + (pc.subscriptionCount || 0) + '台）</h2>' +
+          '<div class="row">' +
+            '<button type="button" onclick="enableWebPushThisDevice()">🔔 この端末で通知を有効化</button>' +
+            '<button type="button" onclick="disableWebPushThisDevice()">🔕 この端末を解除</button>' +
+            '<button type="button" onclick="sendWebPushTestDirect()">🧪 テスト通知送信</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="muted" style="font-size:0.8rem;margin-bottom:8px">ダッシュボードを閉じていても、HTTPS / PWA 環境のスマホや PC へリアルタイムにプッシュ通知を届けます。</div>' +
+        '<div class="settings-checks" style="margin-bottom:10px">' +
+          '<label><input type="checkbox" ' + (prefs.budget ? "checked" : "") + ' onchange="updateWebPushPrefDirect(\\'budget\\',this.checked)" /> 💰 月間予算アラート</label>' +
+          '<label><input type="checkbox" ' + (prefs.error ? "checked" : "") + ' onchange="updateWebPushPrefDirect(\\'error\\',this.checked)" /> 🚨 Bot エラーログ検知</label>' +
+          '<label><input type="checkbox" ' + (prefs.monitor ? "checked" : "") + ' onchange="updateWebPushPrefDirect(\\'monitor\\',this.checked)" /> 📡 /monitor 新着検知</label>' +
+          '<label><input type="checkbox" ' + (prefs.breaker ? "checked" : "") + ' onchange="updateWebPushPrefDirect(\\'breaker\\',this.checked)" /> ⚡ サーキットブレーカー発動</label>' +
+        '</div>' +
+        '<table><thead><tr><th>Push サービス</th><th>端末</th><th>登録日時</th><th>操作</th></tr></thead><tbody>' + subRows + '</tbody></table>' +
+      '</div>';
+    })() +
     '<div class="card">' +
       '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
         '<h2>📦 state.json ストレージ容量内訳（肥大化診断）</h2>' +
@@ -257,7 +370,7 @@ refreshAll();
 let sseConnected = false;
 let pendingRefreshAfterEdit = false;
 
-const EDIT_INPUT_IDS = new Set(["budget-input", "cmd-palette-input", "member-search-input", "ogiri-hof-search", "ov-gemini-reason", "us-gemini-reason", "mem-ch", "mem-text", "mem-search", "mem-edit-text", "mem-copy-ch", "presence-text", "ann-ch", "ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at", "log-search", "cmd-search", "audit-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "ev-rem-msg", "bd-uid", "bd-name", "bd-m", "bd-d", "bd-note", "bdc-hour", "qc-threshold", "rc-hour", "tr-line", "cd-title", "cd-date", "cd-hour", "rem-msg", "rem-at", "dig-time", "dig-topic", "sched-edit-at", "sched-edit-content", "sched-edit-title", "sched-edit-desc", "rp-title", "rp-desc", "rp-label", "vp-title", "vp-desc", "tvc-lobby", "tvc-tpl", "tvc-limit", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-model-a", "pg-model-b", "pg-tpl-name", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave", "trig-kw", "trig-react", "trig-reply", "trig-cd"]);
+const EDIT_INPUT_IDS = new Set(["budget-input", "cmd-palette-input", "member-search-input", "ogiri-hof-search", "ov-gemini-reason", "us-gemini-reason", "mem-ch", "mem-text", "mem-search", "mem-edit-text", "mem-copy-ch", "presence-text", "ann-ch", "ann-msg", "ann-emb-mode", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-emb-thumb", "ann-emb-btns", "ann-send-at", "ro-token-label", "ro-token-days", "log-search", "cmd-search", "audit-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "ev-rem-msg", "bd-uid", "bd-name", "bd-m", "bd-d", "bd-note", "bdc-hour", "qc-threshold", "rc-hour", "tr-line", "cd-title", "cd-date", "cd-hour", "rem-msg", "rem-at", "dig-time", "dig-topic", "sched-edit-at", "sched-edit-content", "sched-edit-title", "sched-edit-desc", "rp-title", "rp-desc", "rp-label", "vp-title", "vp-desc", "tvc-lobby", "tvc-tpl", "tvc-limit", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-model-a", "pg-model-b", "pg-tpl-name", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave", "trig-kw", "trig-react", "trig-reply", "trig-cd"]);
 
 function isEditingInput(el) {
   if (!el) return false;
@@ -534,6 +647,12 @@ document.addEventListener("keydown", (ev) => {
     return;
   }
   if (ev.key === "Escape") {
+    const dlgBd = document.getElementById("app-dialog-backdrop");
+    if (dlgBd?.classList.contains("open")) {
+      ev.preventDefault();
+      resolveAppDialog(null);
+      return;
+    }
     const lgBd = document.getElementById("leave-guild-backdrop");
     if (lgBd?.classList.contains("open")) {
       ev.preventDefault();

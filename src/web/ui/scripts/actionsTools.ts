@@ -11,7 +11,7 @@ export const DASHBOARD_SCRIPT_ACTIONS_TOOLS = `async function savePresence(mode)
 }
 
 async function clearChannelHistory(channelId) {
-  if (!confirm("チャンネル (" + channelId + ") の会話履歴をリセットしますか？")) return;
+  if (!(await showConfirmDialog("チャンネル (" + channelId + ") の会話履歴をリセットしますか？", { title: "🗑️ 会話履歴リセット", okLabel: "リセットする" }))) return;
   await api("/api/history/" + encodeURIComponent(channelId), { method: "DELETE" });
   await refreshAll();
 }
@@ -54,24 +54,99 @@ async function triggerBatchPoll() {
   await refreshAll();
 }
 
+function parseAnnouncementButtons(raw) {
+  return String(raw || "")
+    .split(/\\r?\\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const sep = line.indexOf("|");
+      if (sep <= 0) return null;
+      const label = line.slice(0, sep).trim();
+      const url = line.slice(sep + 1).trim();
+      if (!label || !/^https?:\\/\\//i.test(url)) return null;
+      return { label: label.slice(0, 80), url };
+    })
+    .filter(Boolean)
+    .slice(0, 5);
+}
+
+function loadPostedAnnouncementForEdit(id) {
+  const item = (state.overview?.postedAnnouncements || []).find((x) => x.id === id);
+  if (!item) return;
+  editingPostedAnnouncementId = id;
+  render();
+  setTimeout(() => {
+    const setVal = (elId, val) => { const el = document.getElementById(elId); if (el) el.value = val ?? ""; };
+    setVal("ann-ch", item.channelId || "");
+    setVal("ann-msg", item.content || "");
+    setVal("ann-emb-mode", item.embed?.mode === "v2" ? "v2" : "embed");
+    setVal("ann-emb-title", item.embed?.title || "");
+    setVal("ann-emb-color", item.embed?.color || "#58a6ff");
+    setVal("ann-emb-footer", item.embed?.footer || "");
+    setVal("ann-emb-img", item.embed?.imageUrl || "");
+    setVal("ann-emb-thumb", item.embed?.thumbnailUrl || "");
+    setVal("ann-emb-desc", item.embed?.description || "");
+    setVal("ann-emb-btns", (item.embed?.buttons || []).map((b) => b.label + " | " + b.url).join("\\n"));
+    setVal("ann-send-at", "");
+    updateEmbedPreview();
+    document.getElementById("ann-builder-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, 0);
+}
+
+function cancelPostedAnnouncementEdit() {
+  editingPostedAnnouncementId = "";
+  render();
+}
+
+async function removePostedAnnouncementDirect(id) {
+  if (!(await showConfirmDialog("この投稿済みメッセージ履歴を一覧から削除しますか？（Discord 上のメッセージ自体は消えません）", { title: "🗑️ 投稿履歴の削除", okLabel: "履歴から削除" }))) return;
+  await api("/api/ops/announcements/posted/" + encodeURIComponent(id), { method: "DELETE" });
+  if (editingPostedAnnouncementId === id) editingPostedAnnouncementId = "";
+  await refreshAll();
+}
+
 async function sendAnnouncement() {
   const channelId = document.getElementById("ann-ch")?.value?.trim() || "";
   const message = document.getElementById("ann-msg")?.value?.trim() || "";
+  const mode = document.getElementById("ann-emb-mode")?.value === "v2" ? "v2" : "embed";
   const title = document.getElementById("ann-emb-title")?.value?.trim() || "";
   const description = document.getElementById("ann-emb-desc")?.value?.trim() || "";
   const color = document.getElementById("ann-emb-color")?.value || "#58a6ff";
   const footer = document.getElementById("ann-emb-footer")?.value?.trim() || "";
   const imageUrl = document.getElementById("ann-emb-img")?.value?.trim() || "";
+  const thumbnailUrl = document.getElementById("ann-emb-thumb")?.value?.trim() || "";
+  const buttons = parseAnnouncementButtons(document.getElementById("ann-emb-btns")?.value || "");
   const sendAtRaw = document.getElementById("ann-send-at")?.value?.trim() || "";
-  const hasEmbed = Boolean(title || description || footer || imageUrl);
-  if (!channelId || (!message && !hasEmbed)) {
-    alert("送信先チャンネルと本文または Embed 内容を入力してください");
+  const hasEmbed = Boolean(title || description || footer || imageUrl || thumbnailUrl || buttons.length > 0 || mode === "v2");
+  if (!editingPostedAnnouncementId && !channelId) {
+    alert("送信先チャンネルを選択してください");
     return;
   }
+  if (!message && !hasEmbed) {
+    alert("本文または Embed / Components V2 の内容を入力してください");
+    return;
+  }
+  const embedPayload = hasEmbed
+    ? { mode, title, description, color, footer, imageUrl, thumbnailUrl, buttons }
+    : undefined;
+
+  if (editingPostedAnnouncementId) {
+    await api("/api/ops/announcements/posted/" + encodeURIComponent(editingPostedAnnouncementId), {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: message || undefined, embed: embedPayload }),
+    });
+    editingPostedAnnouncementId = "";
+    showToast("💾 Discord 上の投稿済みメッセージを更新しました！", "ok");
+    await refreshAll();
+    return;
+  }
+
   const body = {
     channelId,
     message: message || undefined,
-    embed: hasEmbed ? { title, description, color, footer, imageUrl } : undefined,
+    embed: embedPayload,
     sendAt: sendAtRaw ? new Date(sendAtRaw).toISOString() : undefined,
   };
   const res = await api("/api/ops/announce", {
@@ -79,7 +154,7 @@ async function sendAnnouncement() {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  ["ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-send-at"].forEach((id) => {
+  ["ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-emb-thumb", "ann-emb-btns", "ann-send-at"].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.value = "";
   });
@@ -98,40 +173,67 @@ function updateEmbedPreview() {
   if (!box) return;
   const msg = document.getElementById("ann-msg")?.value?.trim() || "";
   const sendAt = document.getElementById("ann-send-at")?.value?.trim() || "";
+  const mode = document.getElementById("ann-emb-mode")?.value === "v2" ? "v2" : "embed";
   const title = document.getElementById("ann-emb-title")?.value?.trim() || "";
   const desc = document.getElementById("ann-emb-desc")?.value?.trim() || "";
   const color = document.getElementById("ann-emb-color")?.value || "#58a6ff";
   const footer = document.getElementById("ann-emb-footer")?.value?.trim() || "";
   const img = document.getElementById("ann-emb-img")?.value?.trim() || "";
+  const thumb = document.getElementById("ann-emb-thumb")?.value?.trim() || "";
+  const buttons = parseAnnouncementButtons(document.getElementById("ann-emb-btns")?.value || "");
   box.style.borderLeftColor = "transparent";
-  if (!msg && !title && !desc && !footer && !img) {
-    box.innerHTML = '<div class="muted">通常メッセージや Embed の内容を入力するとここに Discord 風ライブプレビューが表示されます</div>';
+  if (!msg && !title && !desc && !footer && !img && !thumb && buttons.length === 0) {
+    box.innerHTML = '<div class="muted">通常メッセージや Components V2 / Embed の内容を入力するとここに Discord 風ライブプレビューが表示されます</div>';
     return;
   }
   const botName = state.overview?.client?.botTag?.split("#")[0] || "Discord Gemini Bot";
-  const timeText = sendAt ? "⏰ 予約: " + sendAt.replace("T", " ") : "今日 " + new Date().toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" });
-  const hasEmbed = Boolean(title || desc || footer || img);
-  const embedHtml = hasEmbed
-    ? '<div class="dc-embed" style="border-left-color:' + esc(color) + '">' +
+  const timeText = editingPostedAnnouncementId
+    ? "✏️ 既存メッセージ編集中"
+    : sendAt
+      ? "⏰ 予約: " + sendAt.replace("T", " ")
+      : "今日 " + new Date().toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" });
+  const btnsHtml = buttons.length > 0
+    ? '<div class="dc-v2-btns">' + buttons.map((b) => '<span class="dc-v2-btn">🔗 ' + esc(b.label) + '</span>').join("") + '</div>'
+    : '';
+  let contentBlock = "";
+  if (mode === "v2") {
+    contentBlock =
+      '<div class="dc-v2-card" style="border-left-color:' + esc(color) + '">' +
+        (msg ? '<div class="dc-msg">' + formatDiscordMiniMd(msg) + '</div>' : '') +
         (title ? '<div class="dc-embed-title">' + formatDiscordMiniMd(title) + '</div>' : '') +
+        ((msg || title) && desc ? '<div class="dc-v2-sep"></div>' : '') +
         (desc ? '<div class="dc-embed-desc">' + formatDiscordMiniMd(desc) + '</div>' : '') +
         (img && /^https?:\\/\\//i.test(img) ? '<img src="' + esc(img) + '" style="max-width:100%;max-height:180px;border-radius:6px;margin-top:8px" />' : '') +
-        (footer ? '<div class="dc-embed-footer">' + esc(footer) + '</div>' : '') +
-      '</div>'
-    : '';
+        (thumb && /^https?:\\/\\//i.test(thumb) ? '<img src="' + esc(thumb) + '" style="max-width:96px;max-height:96px;border-radius:8px;margin-top:8px" />' : '') +
+        btnsHtml +
+        (footer ? '<div class="dc-v2-sep"></div><div class="dc-embed-footer">' + esc(footer) + '</div>' : '') +
+      '</div>';
+  } else {
+    const hasEmbed = Boolean(title || desc || footer || img || thumb);
+    contentBlock =
+      (msg ? '<div class="dc-msg">' + formatDiscordMiniMd(msg) + '</div>' : '') +
+      (hasEmbed
+        ? '<div class="dc-embed" style="border-left-color:' + esc(color) + '">' +
+            (title ? '<div class="dc-embed-title">' + formatDiscordMiniMd(title) + '</div>' : '') +
+            (desc ? '<div class="dc-embed-desc">' + formatDiscordMiniMd(desc) + '</div>' : '') +
+            (img && /^https?:\\/\\//i.test(img) ? '<img src="' + esc(img) + '" style="max-width:100%;max-height:180px;border-radius:6px;margin-top:8px" />' : '') +
+            (footer ? '<div class="dc-embed-footer">' + esc(footer) + '</div>' : '') +
+          '</div>'
+        : '') +
+      btnsHtml;
+  }
   box.innerHTML =
     '<div class="dc-preview">' +
       '<div class="dc-av">🤖</div>' +
       '<div class="dc-body">' +
-        '<div class="dc-head"><span class="dc-name">' + esc(botName) + '</span><span class="dc-bot-tag">APP</span><span class="dc-time">' + esc(timeText) + '</span></div>' +
-        (msg ? '<div class="dc-msg">' + formatDiscordMiniMd(msg) + '</div>' : '') +
-        embedHtml +
+        '<div class="dc-head"><span class="dc-name">' + esc(botName) + '</span><span class="dc-bot-tag">APP</span><span class="badge" style="font-size:0.65rem">' + (mode === "v2" ? "Components V2" : "Embed") + '</span><span class="dc-time">' + esc(timeText) + '</span></div>' +
+        contentBlock +
       '</div>' +
     '</div>';
 }
 
 async function resyncCommands() {
-  if (!confirm("参加中の全サーバーへスラッシュコマンドを再登録しますか？")) return;
+  if (!(await showConfirmDialog("参加中の全サーバーへスラッシュコマンドを再登録しますか？", { title: "🔄 コマンド再同期", okLabel: "再同期する", danger: false }))) return;
   const res = await api("/api/ops/resync-commands", { method: "POST" });
   alert("スラッシュコマンドを再登録しました (" + res.commandCount + "コマンド / " + res.guildCount + "サーバー)");
 }
@@ -255,11 +357,22 @@ function applyPgTemplate(id) {
   render();
 }
 
-function deletePgTemplate(id) {
-  if (!confirm("このテンプレートを削除しますか？")) return;
+async function deletePgTemplate(id) {
+  if (!(await showConfirmDialog("このテンプレートを削除しますか？", { title: "🗑️ テンプレート削除", okLabel: "削除する" }))) return;
+  const prev = customPgTemplates.find((t) => t.id === id);
   customPgTemplates = customPgTemplates.filter((t) => t.id !== id);
   persistPgTemplates(customPgTemplates);
   render();
+  if (prev) {
+    showToast("🗑️ テンプレート「" + prev.name + "」を削除しました", "ok", {
+      onUndo: async () => {
+        customPgTemplates = [prev, ...customPgTemplates].slice(0, 30);
+        persistPgTemplates(customPgTemplates);
+        render();
+        showToast("↩️ テンプレートを元に戻しました", "ok");
+      },
+    });
+  }
 }
 
 async function setChannelMuteDirect(muted) {

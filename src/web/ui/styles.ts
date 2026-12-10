@@ -436,4 +436,13 @@ export const DASHBOARD_STYLES = `<style>
   .settings-section-title { font-size: 0.78rem; font-weight: 700; color: var(--muted); margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
   .settings-checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 6px; padding: 6px 0; }
   .settings-checks label { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; padding: 5px 8px; border-radius: 7px; background: var(--card2); border: 1px solid var(--border); cursor: pointer; }
+  .toast-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .toast-undo-btn { padding: 3px 9px; font-size: 0.76rem; font-weight: 700; border-radius: 6px; background: rgba(96, 165, 250, .2); border: 1px solid var(--accent); color: var(--text); white-space: nowrap; flex-shrink: 0; }
+  .toast-undo-btn:hover { background: var(--accent); color: #fff; }
+  .readonly-badge { display: none; align-items: center; gap: 4px; padding: 3px 9px; font-size: 0.74rem; font-weight: 700; border-radius: 999px; background: rgba(251, 191, 36, .18); border: 1px solid var(--warn); color: var(--warn); }
+  body.readonly-mode .readonly-badge { display: inline-flex; }
+  .dc-v2-card { background: #232428; border: 1px solid #3f4147; border-left: 4px solid #5865f2; border-radius: 10px; padding: 12px 14px; max-width: 540px; }
+  .dc-v2-sep { height: 1px; background: #3f4147; margin: 9px 0; }
+  .dc-v2-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .dc-v2-btn { display: inline-flex; align-items: center; gap: 5px; padding: 5px 12px; border-radius: 5px; background: #4e5058; color: #f2f3f5; font-size: 0.78rem; font-weight: 600; text-decoration: none; }
 </style>`;

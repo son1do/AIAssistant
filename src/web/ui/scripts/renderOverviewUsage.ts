@@ -577,10 +577,40 @@ function renderHealthScoreCard(o) {
       ) +
     '</div>';
 
+  const cmp = o.guildComparison || { month: "", guilds: [] };
+  const cmpGuilds = cmp.guilds || [];
+  const cmpMaxReq = Math.max(1, ...cmpGuilds.map((g) => g.monthlyRequests || 0));
+  const cmpRows = cmpGuilds.length === 0
+    ? '<tr><td colspan="7" class="muted">比較対象のサーバーがありません</td></tr>'
+    : cmpGuilds.map((g) => {
+        const reqPct = Math.round(((g.monthlyRequests || 0) / cmpMaxReq) * 100);
+        const covBadge = g.configCoveragePct === 100 ? "ok" : g.configCoveragePct >= 50 ? "warn" : "open";
+        const aiBadge = g.aiDisabled ? '<span class="badge open">⏸️ 停止</span>' : '<span class="badge ok">🟢 ON</span>';
+        const permBadge = g.missingPermissions > 0 ? '<span class="badge open">⚠️ 不足 ' + g.missingPermissions + '</span>' : '<span class="badge ok">✅ OK</span>';
+        return '<tr>' +
+          '<td><button type="button" style="padding:2px 8px;font-size:0.8rem" title="クリックでこのサーバーに絞り込み" onclick="onGlobalGuildFilterChange(\\'' + esc(g.guildId) + '\\')"><strong>' + esc(g.guildName) + '</strong></button><div class="muted" style="font-size:0.72rem"><code>' + esc(g.guildId) + '</code></div></td>' +
+          '<td><strong>' + (g.monthlyRequests || 0).toLocaleString() + '</strong> 回 <span class="muted">(' + (g.activeUsers || 0) + '人)</span><div class="bar-bg" style="margin-top:4px"><div class="bar-fill" style="width:' + reqPct + '%"></div></div></td>' +
+          '<td style="white-space:nowrap"><strong>¥' + (g.monthlyCostJpy || 0).toLocaleString() + '</strong><div class="muted" style="font-size:0.72rem">' + (g.monthlyTokens || 0).toLocaleString() + ' tok</div></td>' +
+          '<td><span class="badge ' + covBadge + '">' + g.configEnabled + '/' + g.configTotal + ' (' + g.configCoveragePct + '%)</span></td>' +
+          '<td class="muted" style="font-size:0.78rem">🎂' + g.birthdays + ' / ⚡' + g.triggers + ' / 📅' + g.events + ' / 📮' + g.suggestions + ' / ⭐' + g.quotes + '</td>' +
+          '<td>' + aiBadge + '</td>' +
+          '<td>' + permBadge + '</td>' +
+        '</tr>';
+      }).join("");
+  const guildCompareCardHtml =
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
+        '<h2 style="margin:0">🏢 複数サーバー横並び比較 (' + cmpGuilds.length + 'サーバー' + (cmp.month ? ' / ' + esc(cmp.month) : '') + ')</h2>' +
+        '<span class="muted" style="font-size:0.78rem">サーバー名クリックで全タブをそのサーバーに絞り込み</span>' +
+      '</div>' +
+      '<table><thead><tr><th>サーバー</th><th>今月 AI 利用 / 人数</th><th>推定コスト / トークン</th><th>機能設定充足率</th><th>コミュニティ</th><th>AI課金</th><th>権限</th></tr></thead><tbody>' + cmpRows + '</tbody></table>' +
+    '</div>';
+
   return (
     (isOverviewWidgetVisible("hero") ? renderOverviewHero(o) : "") +
     (isOverviewWidgetVisible("health") ? renderHealthScoreCard(o) : "") +
     (isOverviewWidgetVisible("billing") ? renderGeminiBillingCard("ov") : "") +
+    guildCompareCardHtml +
     (isOverviewWidgetVisible("kpi") ? (
     '<div class="grid">' +
       '<div class="card kpi-drill" onclick="showTab(\\'ops\\')" title="クリックしてバックアップ・操作タブへ"><div class="kpi-head"><div class="muted">稼働時間</div><span class="kpi-drill-hint">操作タブ →</span></div><div class="kpi" data-countup="' + Math.floor(o.uptimeSec / 60) + '" data-suffix=" 分">' + Math.floor(o.uptimeSec / 60).toLocaleString() + ' 分</div><div class="muted" style="margin-top:4px">' + esc(formatUptimeHuman(o.uptimeSec)) + '</div></div>' +

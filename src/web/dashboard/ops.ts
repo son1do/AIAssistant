@@ -39,23 +39,35 @@ import {
   getAllCommandUsageDaily,
   getAllCommandUsageTotal,
   getAllDailyUsage,
+  getAllGuildEvents,
   getAllMonthlyUsage,
+  getAllPostedAnnouncements,
   getBotPresenceConfig,
+  getDashboardChatSettingsSnapshot,
+  getDashboardCommunityPostsSnapshot,
+  getDashboardModerationSnapshot,
   getEphemeralAutoDeleteSeconds,
   getGeminiBillingConfig,
+  getGuildBirthdays,
+  getGuildKeywordTriggers,
+  getPostedAnnouncement,
+  removePostedAnnouncement,
+  savePostedAnnouncement,
   saveScheduledAnnouncement,
   setBotPresenceConfig,
   setEphemeralAutoDeleteSeconds,
 } from "../../state.js";
 import { listStateBackups } from "../../statePersistence.js";
+import { estimateCounterCostUsd } from "../../discord/usage.js";
 import {
   detectTailscaleIpv4s,
   formatLocalDateKey,
   readJsonBody,
   sendJson,
+  USD_TO_JPY,
 } from "./http.js";
 import { monitorLastCheckMap } from "./monitorsTasks.js";
-import type { DashboardRouteContext } from "./types.js";
+import type { DashboardClientStats, DashboardRouteContext } from "./types.js";
 
 export function buildEnvChecklist() {
   const maskSecret = (present: boolean) => (present ? "••••••••" : "未設定");
@@ -832,6 +844,119 @@ function createManualBackupNow(prefix = "state-manual"): {
   return { fileName, sizeKb };
 }
 
+export interface GuildComparisonRow {
+  guildId: string;
+  guildName: string;
+  monthlyRequests: number;
+  monthlyTokens: number;
+  monthlyCostJpy: number;
+  activeUsers: number;
+  configEnabled: number;
+  configTotal: number;
+  configCoveragePct: number;
+  features: {
+    guard: boolean;
+    automod: boolean;
+    audit: boolean;
+    welcome: boolean;
+    ticket: boolean;
+    tempvc: boolean;
+  };
+  birthdays: number;
+  triggers: number;
+  events: number;
+  suggestions: number;
+  quotes: number;
+  missingPermissions: number;
+  aiDisabled: boolean;
+}
+
+export function buildGuildComparison(
+  clientStats: DashboardClientStats,
+): { month: string; guilds: GuildComparisonRow[] } {
+  const guildNames = clientStats.guildNames ?? {};
+  const permMap = new Map<string, number>();
+  for (const p of clientStats.permissionChecks ?? []) {
+    permMap.set(p.guildId, p.missing?.length ?? 0);
+  }
+  const chat = getDashboardChatSettingsSnapshot();
+  const mod = getDashboardModerationSnapshot();
+  const posts = getDashboardCommunityPostsSnapshot();
+  const guardSet = new Set(chat.adminGuardGuildIds);
+  const billing = getGeminiBillingConfig();
+  const disabledGuilds = billing.disabledGuilds ?? {};
+
+  const now = new Date();
+  const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const curMonth = getAllMonthlyUsage().find(([m]) => m === monthKey)?.[1];
+
+  const guildIds = new Set<string>([
+    ...Object.keys(guildNames),
+    ...(clientStats.permissionChecks ?? []).map((p) => p.guildId),
+    ...Object.keys(curMonth?.byGuild ?? {}),
+  ]);
+
+  const eventsAll = getAllGuildEvents();
+  const rows: GuildComparisonRow[] = [];
+
+  for (const guildId of guildIds) {
+    if (!guildId || guildId === "dm") continue;
+    const gUsage = curMonth?.byGuild?.[guildId];
+    const monthlyRequests = gUsage?.requests ?? 0;
+    const monthlyTokens = gUsage?.totalTokens ?? 0;
+    const monthlyCostJpy = gUsage
+      ? Math.round(
+          estimateCounterCostUsd(config.geminiModel, gUsage) * USD_TO_JPY,
+        )
+      : 0;
+    const activeUsers =
+      monthlyRequests > 0
+        ? Math.min(monthlyRequests, Object.keys(curMonth?.byUser ?? {}).length)
+        : 0;
+
+    const features = {
+      guard: guardSet.has(guildId),
+      automod: Boolean(mod.autoMods[guildId]),
+      audit: Boolean(mod.auditLogs[guildId]?.logChannelId),
+      welcome: Boolean(mod.welcomes[guildId]?.channelId),
+      ticket: Boolean(mod.ticketConfigs[guildId]),
+      tempvc: Boolean(mod.tempVcs[guildId]?.lobbyChannelId),
+    };
+    const configEnabled = Object.values(features).filter(Boolean).length;
+    const configTotal = 6;
+    const configCoveragePct = Math.round((configEnabled / configTotal) * 100);
+
+    rows.push({
+      guildId,
+      guildName: guildNames[guildId] ?? guildId,
+      monthlyRequests,
+      monthlyTokens,
+      monthlyCostJpy,
+      activeUsers,
+      configEnabled,
+      configTotal,
+      configCoveragePct,
+      features,
+      birthdays: getGuildBirthdays(guildId).length,
+      triggers: getGuildKeywordTriggers(guildId).length,
+      events: eventsAll.filter((e) => e.guildId === guildId).length,
+      suggestions: posts.suggestions.filter((s) => s.guildId === guildId).length,
+      quotes: posts.quotes[guildId]?.length ?? 0,
+      missingPermissions: permMap.get(guildId) ?? 0,
+      aiDisabled: Boolean(!billing.enabled || disabledGuilds[guildId]),
+    });
+  }
+
+  rows.sort(
+    (a, b) =>
+      b.monthlyRequests - a.monthlyRequests ||
+      b.configCoveragePct - a.configCoveragePct ||
+      a.guildName.localeCompare(b.guildName, "ja"),
+  );
+
+  return { month: monthKey, guilds: rows };
+}
+
 export async function handleOpsRoutes(
   ctx: DashboardRouteContext,
 ): Promise<boolean> {
@@ -861,6 +986,13 @@ export async function handleOpsRoutes(
         checklist: buildEnvChecklist(),
       },
       guildNames: clientStats.guildNames ?? {},
+      guildComparison: buildGuildComparison(clientStats),
+      postedAnnouncements: getAllPostedAnnouncements().slice(0, 30),
+      auth: {
+        role: ctx.authRole ?? "admin",
+        label: ctx.authLabel ?? "管理者",
+        sessionId: ctx.sessionId ?? null,
+      },
       permissionChecks: clientStats.permissionChecks ?? [],
       textChannels: clientStats.textChannels ?? [],
       voiceChannels: clientStats.voiceChannels ?? [],
@@ -1184,6 +1316,111 @@ export async function handleOpsRoutes(
     return true;
   }
 
+  if (method === "GET" && url.pathname === "/api/guilds/compare") {
+    sendJson(res, 200, buildGuildComparison(clientStats));
+    return true;
+  }
+
+  if (method === "GET" && url.pathname === "/api/ops/announcements/posted") {
+    sendJson(res, 200, { items: getAllPostedAnnouncements() });
+    return true;
+  }
+
+  if (
+    method === "PATCH" &&
+    url.pathname.startsWith("/api/ops/announcements/posted/")
+  ) {
+    if (!options.onEditAnnouncement) {
+      sendJson(res, 501, { error: "Announcement editor is not configured" });
+      return true;
+    }
+    const id = decodeURIComponent(
+      url.pathname.slice("/api/ops/announcements/posted/".length),
+    );
+    const existing = getPostedAnnouncement(id);
+    if (!existing) {
+      sendJson(res, 404, { error: "Posted announcement not found" });
+      return true;
+    }
+    const body = (await readJsonBody(req)) as {
+      message?: string;
+      embed?: ScheduledAnnouncementEmbed;
+    };
+    const content = body.message?.trim() || undefined;
+    const rawEmbed = body.embed;
+    const cleanEmbed: ScheduledAnnouncementEmbed | undefined = rawEmbed
+      ? {
+          mode: rawEmbed.mode === "v2" ? "v2" : "embed",
+          title: rawEmbed.title?.trim() || undefined,
+          description: rawEmbed.description?.trim() || undefined,
+          color: rawEmbed.color?.trim() || undefined,
+          footer: rawEmbed.footer?.trim() || undefined,
+          imageUrl: rawEmbed.imageUrl?.trim() || undefined,
+          thumbnailUrl: rawEmbed.thumbnailUrl?.trim() || undefined,
+          buttons: Array.isArray(rawEmbed.buttons)
+            ? rawEmbed.buttons
+                .filter(
+                  (b) =>
+                    b &&
+                    typeof b.label === "string" &&
+                    b.label.trim() &&
+                    typeof b.url === "string" &&
+                    /^https?:\/\//i.test(b.url.trim()),
+                )
+                .slice(0, 5)
+                .map((b) => ({
+                  label: b.label.trim().slice(0, 80),
+                  url: b.url.trim(),
+                }))
+            : undefined,
+        }
+      : undefined;
+    const hasEmbed = Boolean(
+      cleanEmbed &&
+        (cleanEmbed.title ||
+          cleanEmbed.description ||
+          cleanEmbed.footer ||
+          cleanEmbed.imageUrl ||
+          cleanEmbed.thumbnailUrl ||
+          (cleanEmbed.buttons && cleanEmbed.buttons.length > 0)),
+    );
+    if (!content && !hasEmbed) {
+      sendJson(res, 400, { error: "message or embed content is required" });
+      return true;
+    }
+    await options.onEditAnnouncement({
+      channelId: existing.channelId,
+      messageId: existing.messageId,
+      content: content?.slice(0, 1900),
+      embed: hasEmbed ? cleanEmbed : undefined,
+    });
+    const updated = {
+      ...existing,
+      content: content?.slice(0, 1900),
+      embed: hasEmbed ? cleanEmbed : undefined,
+      updatedAt: Date.now(),
+    };
+    savePostedAnnouncement(updated);
+    sendJson(res, 200, { ok: true, item: updated });
+    return true;
+  }
+
+  if (
+    method === "DELETE" &&
+    url.pathname.startsWith("/api/ops/announcements/posted/")
+  ) {
+    const id = decodeURIComponent(
+      url.pathname.slice("/api/ops/announcements/posted/".length),
+    );
+    const removed = removePostedAnnouncement(id);
+    if (!removed) {
+      sendJson(res, 404, { error: "Posted announcement not found" });
+      return true;
+    }
+    sendJson(res, 200, { ok: true, id });
+    return true;
+  }
+
   if (method === "POST" && url.pathname === "/api/ops/announce") {
     const body = (await readJsonBody(req)) as {
       channelId?: string;
@@ -1193,13 +1430,42 @@ export async function handleOpsRoutes(
     };
     const channelId = body.channelId?.trim();
     const content = body.message?.trim() || undefined;
-    const embed = body.embed;
+    const rawEmbed = body.embed;
+    const embed: ScheduledAnnouncementEmbed | undefined = rawEmbed
+      ? {
+          mode: rawEmbed.mode === "v2" ? "v2" : "embed",
+          title: rawEmbed.title?.trim() || undefined,
+          description: rawEmbed.description?.trim() || undefined,
+          color: rawEmbed.color?.trim() || undefined,
+          footer: rawEmbed.footer?.trim() || undefined,
+          imageUrl: rawEmbed.imageUrl?.trim() || undefined,
+          thumbnailUrl: rawEmbed.thumbnailUrl?.trim() || undefined,
+          buttons: Array.isArray(rawEmbed.buttons)
+            ? rawEmbed.buttons
+                .filter(
+                  (b) =>
+                    b &&
+                    typeof b.label === "string" &&
+                    b.label.trim() &&
+                    typeof b.url === "string" &&
+                    /^https?:\/\//i.test(b.url.trim()),
+                )
+                .slice(0, 5)
+                .map((b) => ({
+                  label: b.label.trim().slice(0, 80),
+                  url: b.url.trim(),
+                }))
+            : undefined,
+        }
+      : undefined;
     const hasEmbed = Boolean(
       embed &&
-        (embed.title?.trim() ||
-          embed.description?.trim() ||
-          embed.footer?.trim() ||
-          embed.imageUrl?.trim()),
+        (embed.title ||
+          embed.description ||
+          embed.footer ||
+          embed.imageUrl ||
+          embed.thumbnailUrl ||
+          (embed.buttons && embed.buttons.length > 0)),
     );
     if (!channelId || (!content && !hasEmbed)) {
       sendJson(res, 400, {
@@ -1236,12 +1502,34 @@ export async function handleOpsRoutes(
       sendJson(res, 501, { error: "Announcement sender not configured" });
       return true;
     }
-    await options.onSendAnnouncement({
+    const sendResult = await options.onSendAnnouncement({
       channelId,
       content: content?.slice(0, 1900),
       embed: hasEmbed ? embed : undefined,
     });
-    sendJson(res, 200, { ok: true, scheduled: false, channelId });
+    const messageId =
+      sendResult && typeof sendResult.messageId === "string"
+        ? sendResult.messageId
+        : undefined;
+    let postedId: string | undefined;
+    if (messageId) {
+      postedId = `post-${crypto.randomBytes(4).toString("hex")}`;
+      savePostedAnnouncement({
+        id: postedId,
+        channelId,
+        messageId,
+        content: content?.slice(0, 1900),
+        embed: hasEmbed ? embed : undefined,
+        postedAt: Date.now(),
+      });
+    }
+    sendJson(res, 200, {
+      ok: true,
+      scheduled: false,
+      channelId,
+      messageId,
+      postedId,
+    });
     return true;
   }
 

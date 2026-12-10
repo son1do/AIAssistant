@@ -3,15 +3,30 @@ import { subscribeActivityFeed } from "../discord/activityFeed.js";
 import { externalApiBreaker } from "../discord/circuitBreaker.js";
 import { subscribeLogLine } from "../logger.js";
 import { subscribeStateChange } from "../state/persistence.js";
+import { getAllMonthlyUsage, getUsageBudgetConfig } from "../state.js";
+import { estimateUsageCostUsd } from "../discord/usage.js";
+import {
+  authenticateDashboardRequest,
+  buildClearAuthCookies,
+  buildSessionCookieHeader,
+  createReadOnlyToken,
+  findValidReadOnlyToken,
+  listActiveSessions,
+  listReadOnlyTokens,
+  revokeReadOnlyToken,
+  revokeSession,
+  touchDashboardSession,
+} from "./dashboard/accessControl.js";
 import { handleAiRoutes } from "./dashboard/ai.js";
 import { handleCommunityRoutes } from "./dashboard/community.js";
 import { handleGuildAdminRoutes } from "./dashboard/guildAdmin.js";
 import {
   buildAuthCookieHeader,
-  checkAuth,
   describeDashboardAuditAction,
   detectTailscaleIpv4s,
+  readJsonBody,
   sendJson,
+  USD_TO_JPY,
 } from "./dashboard/http.js";
 import { handleMonitorsTasksRoutes } from "./dashboard/monitorsTasks.js";
 import { handleOpsRoutes } from "./dashboard/ops.js";
@@ -31,7 +46,33 @@ import type {
   RunningDashboardServer,
 } from "./dashboard/types.js";
 import { handleUsageRoutes } from "./dashboard/usage.js";
+import {
+  getWebPushConfig,
+  removeWebPushSubscription,
+  sendWebPushNotification,
+  updateWebPushPreferences,
+  upsertWebPushSubscription,
+} from "./dashboard/webPush.js";
 import { DASHBOARD_HTML } from "./dashboardHtml.js";
+
+export {
+  createReadOnlyToken,
+  listActiveSessions,
+  listReadOnlyTokens,
+  resetAccessControlForTests,
+  revokeReadOnlyToken,
+  revokeSession,
+} from "./dashboard/accessControl.js";
+export {
+  buildVapidAuthHeader,
+  encryptWebPushPayload,
+  getWebPushConfig,
+  removeWebPushSubscription,
+  resetWebPushForTests,
+  sendWebPushNotification,
+  updateWebPushPreferences,
+  upsertWebPushSubscription,
+} from "./dashboard/webPush.js";
 
 export {
   buildRankCurveSummary,
@@ -108,12 +149,27 @@ export function createDashboardServer(
   };
 
   const unsubState = subscribeStateChange(() => broadcastUpdate("state"));
-  const unsubBreaker = externalApiBreaker.subscribe(() =>
-    broadcastUpdate("circuit-breaker"),
-  );
-  const unsubActivity = subscribeActivityFeed(() =>
-    broadcastUpdate("activity"),
-  );
+  const unsubBreaker = externalApiBreaker.subscribe((key) => {
+    broadcastUpdate("circuit-breaker");
+    const snap = externalApiBreaker.getAllStatuses().find((s) => s.key === key);
+    if (snap?.state === "open") {
+      void sendWebPushNotification("breaker", {
+        title: "⚡ サーキットブレーカー発動",
+        body: `${snap.key} で連続エラーが発生し一時遮断されました`,
+        tag: "dashboard-breaker",
+      });
+    }
+  });
+  const unsubActivity = subscribeActivityFeed((ev) => {
+    broadcastUpdate("activity");
+    if (ev?.kind === "monitor" && ev.summary) {
+      void sendWebPushNotification("monitor", {
+        title: "📡 /monitor 新着検知",
+        body: `${ev.guildName ? `[${ev.guildName}] ` : ""}${ev.summary}`,
+        tag: "dashboard-monitor",
+      });
+    }
+  });
   const unsubLog = subscribeLogLine((ev) => {
     const payload = `event: log\ndata: ${JSON.stringify(ev)}\n\n`;
     for (const clientRes of [...sseClients]) {
@@ -122,6 +178,13 @@ export function createDashboardServer(
       } catch {
         sseClients.delete(clientRes);
       }
+    }
+    if (ev?.level === "ERROR") {
+      void sendWebPushNotification("error", {
+        title: "🚨 Bot エラー検知",
+        body: String(ev.line || "エラーログが記録されました").slice(0, 140),
+        tag: "dashboard-error",
+      });
     }
   });
   const keepAliveTimer = setInterval(() => {
@@ -138,6 +201,7 @@ export function createDashboardServer(
   const metricsHistory: MetricsHistoryPoint[] = [];
   const adjustmentLogs: AdjustmentLogEntry[] = [];
   const dashboardAuditLogs: DashboardAuditLogEntry[] = [];
+  const notifiedBudgetKeys = new Set<string>();
   const sampleMetrics = () => {
     const mem = process.memoryUsage();
     const cs = options.getClientStats?.();
@@ -150,6 +214,31 @@ export function createDashboardServer(
     if (metricsHistory.length > 60) {
       metricsHistory.splice(0, metricsHistory.length - 60);
     }
+    const budget = getUsageBudgetConfig();
+    if (budget && budget.monthlyBudgetJpy > 0) {
+      const now = new Date();
+      const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+      const cur = getAllMonthlyUsage().find(([m]) => m === monthKey)?.[1];
+      const costJpy = cur
+        ? Math.round(estimateUsageCostUsd(cur) * USD_TO_JPY)
+        : 0;
+      const pct = Math.round((costJpy / budget.monthlyBudgetJpy) * 100);
+      const threshold = pct >= 100 ? 100 : pct >= 80 ? 80 : 0;
+      if (threshold > 0) {
+        const key = `${monthKey}:${threshold}`;
+        if (!notifiedBudgetKeys.has(key)) {
+          notifiedBudgetKeys.add(key);
+          void sendWebPushNotification("budget", {
+            title:
+              threshold >= 100
+                ? "🚨 月間 AI 予算 100% 到達"
+                : "⚠️ 月間 AI 予算 80% 到達",
+            body: `今月 (${monthKey}) の推定利用額が ¥${costJpy.toLocaleString()} / ¥${budget.monthlyBudgetJpy.toLocaleString()} (${pct}%) に達しました`,
+            tag: `dashboard-budget-${monthKey}`,
+          });
+        }
+      }
+    }
   };
   sampleMetrics();
   const metricsTimer = setInterval(sampleMetrics, 30_000);
@@ -160,11 +249,170 @@ export function createDashboardServer(
       const method = req.method ?? "GET";
       const url = new URL(req.url ?? "/", "http://127.0.0.1");
 
+      let authRole: "admin" | "readonly" = "admin";
+      let authLabel = "管理者";
+      let sessionId: string | undefined;
+
+      if (url.pathname.startsWith("/api/")) {
+        const auth = authenticateDashboardRequest(req, url, options.token);
+        if (!auth.ok) {
+          sendJson(res, 401, { error: "Unauthorized" });
+          return;
+        }
+        authRole = auth.role;
+        authLabel = auth.label;
+        sessionId = auth.sessionId;
+        if (
+          authRole === "readonly" &&
+          method !== "GET" &&
+          url.pathname !== "/api/auth/logout"
+        ) {
+          sendJson(res, 403, {
+            error: "閲覧専用トークンでは変更操作を実行できません",
+          });
+          return;
+        }
+      }
+
+      if (method === "POST" && url.pathname === "/api/auth/logout") {
+        if (sessionId) revokeSession(sessionId);
+        res.writeHead(200, {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store",
+          "Set-Cookie": buildClearAuthCookies(),
+        });
+        res.end(JSON.stringify({ ok: true }));
+        return;
+      }
+
+      if (method === "GET" && url.pathname === "/api/auth/access") {
+        sendJson(res, 200, {
+          role: authRole,
+          label: authLabel,
+          sessionId: sessionId ?? null,
+          authEnabled: Boolean(options.token),
+          readOnlyTokens: authRole === "admin" ? listReadOnlyTokens() : [],
+          sessions: authRole === "admin" ? listActiveSessions() : [],
+        });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/auth/readonly-tokens") {
+        const body = (await readJsonBody(req)) as {
+          label?: string;
+          expiresInDays?: number;
+        };
+        const label =
+          typeof body.label === "string" && body.label.trim()
+            ? body.label.trim()
+            : "メンバー閲覧用";
+        const { record, rawToken } = createReadOnlyToken({
+          label,
+          expiresInDays:
+            typeof body.expiresInDays === "number"
+              ? body.expiresInDays
+              : undefined,
+        });
+        const { tokenHash: _omit, ...safeRecord } = record;
+        sendJson(res, 200, {
+          ok: true,
+          token: rawToken,
+          record: { ...safeRecord, active: true },
+        });
+        return;
+      }
+
       if (
-        url.pathname.startsWith("/api/") &&
-        !checkAuth(req, url, options.token)
+        method === "DELETE" &&
+        url.pathname.startsWith("/api/auth/readonly-tokens/")
       ) {
-        sendJson(res, 401, { error: "Unauthorized" });
+        const id = decodeURIComponent(
+          url.pathname.slice("/api/auth/readonly-tokens/".length),
+        );
+        const revoked = revokeReadOnlyToken(id);
+        if (!revoked) {
+          sendJson(res, 404, { error: "Token not found" });
+          return;
+        }
+        sendJson(res, 200, { ok: true, id });
+        return;
+      }
+
+      if (
+        method === "DELETE" &&
+        url.pathname.startsWith("/api/auth/sessions/")
+      ) {
+        const id = decodeURIComponent(
+          url.pathname.slice("/api/auth/sessions/".length),
+        );
+        revokeSession(id);
+        sendJson(res, 200, { ok: true, id });
+        return;
+      }
+
+      if (method === "GET" && url.pathname === "/api/push/config") {
+        sendJson(res, 200, getWebPushConfig());
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/push/subscribe") {
+        const body = (await readJsonBody(req)) as {
+          endpoint?: string;
+          keys?: { p256dh?: string; auth?: string };
+        };
+        if (
+          !body.endpoint ||
+          !body.keys?.p256dh ||
+          !body.keys?.auth ||
+          !/^https?:\/\//i.test(body.endpoint)
+        ) {
+          sendJson(res, 400, { error: "Invalid push subscription" });
+          return;
+        }
+        const entry = upsertWebPushSubscription({
+          endpoint: body.endpoint,
+          keys: { p256dh: body.keys.p256dh, auth: body.keys.auth },
+          userAgent: String(req.headers["user-agent"] || "").slice(0, 80),
+        });
+        sendJson(res, 200, { ok: true, id: entry.id });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/push/unsubscribe") {
+        const body = (await readJsonBody(req)) as {
+          endpoint?: string;
+          id?: string;
+        };
+        const target = body.endpoint || body.id || "";
+        if (!target) {
+          sendJson(res, 400, { error: "endpoint or id is required" });
+          return;
+        }
+        const removed = removeWebPushSubscription(target);
+        sendJson(res, 200, { ok: true, removed });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/push/preferences") {
+        const body = (await readJsonBody(req)) as {
+          budget?: boolean;
+          error?: boolean;
+          monitor?: boolean;
+          breaker?: boolean;
+        };
+        const preferences = updateWebPushPreferences(body);
+        sendJson(res, 200, { ok: true, preferences });
+        return;
+      }
+
+      if (method === "POST" && url.pathname === "/api/push/test") {
+        const result = await sendWebPushNotification("test", {
+          title: "🔔 テスト通知 (Discord Gemini Bot)",
+          body: "PWA Web Push 通知が正常に動作しています！",
+          url: "/",
+          tag: "dashboard-test",
+        });
+        sendJson(res, 200, { ok: true, ...result });
         return;
       }
 
@@ -265,12 +513,33 @@ export function createDashboardServer(
         method === "GET" &&
         (url.pathname === "/" || url.pathname === "/index.html")
       ) {
-        const headers: Record<string, string> = {
+        const headers: Record<string, string | string[]> = {
           "Content-Type": "text/html; charset=utf-8",
           "Cache-Control": "no-store",
         };
-        if (options.token && url.searchParams.get("token") === options.token) {
-          headers["Set-Cookie"] = buildAuthCookieHeader(options.token);
+        const qToken = url.searchParams.get("token")?.trim();
+        if (qToken) {
+          if (options.token && qToken === options.token) {
+            const sess = touchDashboardSession(req, "admin", "管理者");
+            headers["Set-Cookie"] = [
+              buildAuthCookieHeader(options.token),
+              buildSessionCookieHeader(sess.id),
+            ];
+          } else {
+            const ro = findValidReadOnlyToken(qToken);
+            if (ro) {
+              const sess = touchDashboardSession(
+                req,
+                "readonly",
+                ro.label,
+                ro.id,
+              );
+              headers["Set-Cookie"] = [
+                buildAuthCookieHeader(qToken),
+                buildSessionCookieHeader(sess.id),
+              ];
+            }
+          }
         }
         res.writeHead(200, headers);
         res.end(DASHBOARD_HTML);
@@ -294,6 +563,9 @@ export function createDashboardServer(
         guildNames,
         metricsHistory,
         adjustmentLogs,
+        authRole,
+        authLabel,
+        sessionId,
       };
 
       for (const handle of ROUTE_HANDLERS) {
@@ -344,6 +616,7 @@ export async function startDashboardServer(
     onPresenceUpdated: options.onPresenceUpdated,
     onTriggerMonitorPoll: options.onTriggerMonitorPoll,
     onSendAnnouncement: options.onSendAnnouncement,
+    onEditAnnouncement: options.onEditAnnouncement,
     onResyncCommands: options.onResyncCommands,
     onRunPlayground: options.onRunPlayground,
     resolveWatchTargetFn: options.resolveWatchTargetFn,

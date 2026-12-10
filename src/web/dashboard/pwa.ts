@@ -63,7 +63,7 @@ export const DASHBOARD_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewB
   <rect x="328" y="328" width="48" height="112" rx="16" fill="#34d399"/>
 </svg>`;
 
-export const DASHBOARD_SERVICE_WORKER_JS = `const SW_CACHE = "dashboard-pwa-v3";
+export const DASHBOARD_SERVICE_WORKER_JS = `const SW_CACHE = "dashboard-pwa-v4";
 const PRECACHE_URLS = ["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (event) => {
@@ -97,6 +97,49 @@ self.addEventListener("fetch", (event) => {
         return res;
       })
       .catch(() => caches.match(event.request).then((hit) => hit || caches.match("/"))),
+  );
+});
+
+self.addEventListener("push", (event) => {
+  let data = { title: "Discord Gemini Bot", body: "新しい通知があります", url: "/", tag: "dashboard-push" };
+  try {
+    if (event.data) {
+      const parsed = event.data.json();
+      if (parsed && typeof parsed === "object") {
+        data = { ...data, ...parsed };
+      }
+    }
+  } catch {
+    try {
+      if (event.data) data.body = event.data.text();
+    } catch {}
+  }
+  event.waitUntil(
+    self.registration.showNotification(data.title, {
+      body: data.body,
+      icon: "/icon-192.png",
+      badge: "/icon-192.png",
+      tag: data.tag,
+      data: { url: data.url || "/" },
+    }),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const targetUrl = (event.notification.data && event.notification.data.url) || "/";
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if ("focus" in client) {
+          return client.focus();
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+      return undefined;
+    }),
   );
 });
 `;

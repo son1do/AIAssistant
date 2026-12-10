@@ -58,32 +58,131 @@ function inferToastType(msg) {
   if (s.includes("してください") || s.includes("できません") || s.includes("以上") || s.includes("最大") || s.includes("すでに") || s.includes("対応していません") || s.includes("許可されませんでした") || s.includes("ブロックされています") || s.startsWith("⚠️")) return "warn";
   return "ok";
 }
-function showToast(message, type) {
+function showToast(message, type, options) {
   lastToastAt = Date.now();
   const container = typeof document !== "undefined" ? document.getElementById("toast-container") : null;
   if (!container || typeof document.createElement !== "function") return;
   const text = String(message ?? "").trim();
   if (!text) return;
   const kind = type || inferToastType(text);
-  const hasEmoji = /^[✅❌⚠️ℹ️🎉📣📰📌🧪💹▶️🤖⚖️🗑️💾🔄]/u.test(text);
+  const hasEmoji = /^[✅❌⚠️ℹ️🎉📣📰📌🧪💹▶️🤖⚖️🗑️💾🔄🚪↩️📲🔐]/u.test(text);
   const icon = hasEmoji ? "" : (kind === "err" ? "❌ " : kind === "warn" ? "⚠️ " : "✅ ");
   const el = document.createElement("div");
   el.className = "toast " + kind;
-  el.textContent = icon + text;
   const removeToast = () => {
     if (!el.parentNode) return;
     el.classList.add("leaving");
     setTimeout(() => { try { el.remove(); } catch {} }, 190);
   };
-  el.onclick = removeToast;
+  const onUndo = options && typeof options.onUndo === "function" ? options.onUndo : null;
+  if (onUndo) {
+    const row = document.createElement("div");
+    row.className = "toast-row";
+    const span = document.createElement("span");
+    span.textContent = icon + text;
+    const undoBtn = document.createElement("button");
+    undoBtn.type = "button";
+    undoBtn.className = "toast-undo-btn";
+    undoBtn.textContent = options.undoLabel || "↩️ 元に戻す";
+    undoBtn.onclick = async (ev) => {
+      ev.stopPropagation();
+      undoBtn.disabled = true;
+      undoBtn.textContent = "復元中...";
+      try {
+        await onUndo();
+        removeToast();
+      } catch (err) {
+        undoBtn.disabled = false;
+        undoBtn.textContent = options.undoLabel || "↩️ 元に戻す";
+        showToast("復元に失敗しました: " + (err instanceof Error ? err.message : String(err)), "err");
+      }
+    };
+    row.appendChild(span);
+    row.appendChild(undoBtn);
+    el.appendChild(row);
+  } else {
+    el.textContent = icon + text;
+    el.onclick = removeToast;
+  }
   container.appendChild(el);
   while (container.children && container.children.length > 4) {
     try { container.children[0].remove(); } catch { break; }
   }
-  setTimeout(removeToast, kind === "err" ? 5500 : 3600);
+  const duration = onUndo ? 7500 : (kind === "err" ? 5500 : 3600);
+  setTimeout(removeToast, duration);
 }
 function alert(msg) {
   showToast(msg);
+}
+let appDialogState = null;
+function resolveAppDialog(result) {
+  const cur = appDialogState;
+  appDialogState = null;
+  document.getElementById("app-dialog-backdrop")?.classList.remove("open");
+  if (cur && typeof cur.resolve === "function") {
+    cur.resolve(cur.mode === "confirm" ? Boolean(result) : result);
+  }
+}
+function confirmAppDialog() {
+  if (!appDialogState) return;
+  if (appDialogState.mode === "prompt") {
+    const val = document.getElementById("app-dialog-input")?.value ?? "";
+    resolveAppDialog(val);
+    return;
+  }
+  resolveAppDialog(true);
+}
+function showConfirmDialog(message, opts) {
+  const backdrop = typeof document !== "undefined" ? document.getElementById("app-dialog-backdrop") : null;
+  if (!backdrop) return Promise.resolve(true);
+  if (appDialogState) resolveAppDialog(null);
+  return new Promise((resolve) => {
+    appDialogState = { mode: "confirm", resolve };
+    const titleEl = document.getElementById("app-dialog-title");
+    const msgEl = document.getElementById("app-dialog-message");
+    const inputWrap = document.getElementById("app-dialog-input-wrap");
+    const okBtn = document.getElementById("app-dialog-ok-btn");
+    const cancelBtn = document.getElementById("app-dialog-cancel-btn");
+    if (titleEl) titleEl.textContent = (opts && opts.title) || "⚠️ 確認";
+    if (msgEl) msgEl.textContent = String(message || "");
+    if (inputWrap) inputWrap.style.display = "none";
+    if (okBtn) {
+      okBtn.textContent = (opts && opts.okLabel) || "実行する";
+      okBtn.className = opts && opts.danger === false ? "" : "danger";
+    }
+    backdrop.classList.add("open");
+    if (cancelBtn && typeof cancelBtn.focus === "function") {
+      setTimeout(() => cancelBtn.focus(), 0);
+    }
+  });
+}
+function showPromptDialog(message, defaultValue, opts) {
+  const backdrop = typeof document !== "undefined" ? document.getElementById("app-dialog-backdrop") : null;
+  if (!backdrop) return Promise.resolve(defaultValue ?? "");
+  if (appDialogState) resolveAppDialog(null);
+  return new Promise((resolve) => {
+    appDialogState = { mode: "prompt", resolve };
+    const titleEl = document.getElementById("app-dialog-title");
+    const msgEl = document.getElementById("app-dialog-message");
+    const inputWrap = document.getElementById("app-dialog-input-wrap");
+    const inputEl = document.getElementById("app-dialog-input");
+    const okBtn = document.getElementById("app-dialog-ok-btn");
+    if (titleEl) titleEl.textContent = (opts && opts.title) || "✏️ 入力";
+    if (msgEl) msgEl.textContent = String(message || "");
+    if (inputWrap) inputWrap.style.display = "block";
+    if (inputEl) {
+      inputEl.value = defaultValue == null ? "" : String(defaultValue);
+      inputEl.placeholder = (opts && opts.placeholder) || "";
+    }
+    if (okBtn) {
+      okBtn.textContent = (opts && opts.okLabel) || "保存する";
+      okBtn.className = opts && opts.danger ? "danger" : "";
+    }
+    backdrop.classList.add("open");
+    if (inputEl && typeof inputEl.focus === "function") {
+      setTimeout(() => { inputEl.focus(); if (typeof inputEl.select === "function") inputEl.select(); }, 0);
+    }
+  });
 }
 let activeTab = "overview";
 let guildAdminSubTab = (() => {
@@ -858,7 +957,11 @@ const state = {
   ops: null,
   logs: null,
   audit: null,
+  access: null,
+  pushConfig: null,
 };
+let editingPostedAnnouncementId = "";
+let lastIssuedReadOnlyUrl = "";
 
 function applyTheme(theme) {
   document.documentElement.setAttribute("data-theme", theme);
@@ -1489,7 +1592,7 @@ async function refreshAll() {
     const logParams = new URLSearchParams({ level: logLevel, lines: String(logLines) });
     if (logDate) logParams.set("date", logDate);
 
-    const [overview, usage, pets, community, members, games, monitors, tasks, ai, guildadmin, commands, commandAnalytics, ops, logs, audit] = await Promise.all([
+    const [overview, usage, pets, community, members, games, monitors, tasks, ai, guildadmin, commands, commandAnalytics, ops, logs, audit, access, pushConfig] = await Promise.all([
       api("/api/overview"),
       api("/api/usage" + qMonth),
       api("/api/pets"),
@@ -1505,9 +1608,17 @@ async function refreshAll() {
       api("/api/ops"),
       api("/api/logs?" + logParams.toString()),
       api("/api/audit-log"),
+      api("/api/auth/access").catch(() => null),
+      api("/api/push/config").catch(() => null),
     ]);
     state.overview = overview;
     state.usage = usage;
+    state.access = access;
+    state.pushConfig = pushConfig;
+    if (typeof document !== "undefined" && document.body) {
+      const isRo = (overview?.auth?.role || access?.role) === "readonly";
+      document.body.classList.toggle("readonly-mode", isRo);
+    }
     state.pets = pets;
     state.community = community;
     state.members = members;
@@ -1615,11 +1726,33 @@ async function testUsageNotifyDirect(id) {
 }
 
 async function removeUsageNotifyDirect(id) {
-  if (!confirm("この使用量定期通知を削除しますか？")) return;
+  if (!(await showConfirmDialog("この使用量定期通知を削除しますか？", { title: "🗑️ 使用量定期通知の削除", okLabel: "削除する" }))) return;
+  const prev = (state.usage?.notifies || []).find((x) => x.id === id);
   await api("/api/usage/notifies/" + encodeURIComponent(id), {
     method: "DELETE",
   });
   await refreshAll();
+  if (prev) {
+    showToast("🗑️ 使用量定期通知を削除しました", "ok", {
+      onUndo: async () => {
+        await api("/api/usage/notifies", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            targetType: prev.targetType,
+            targetId: prev.targetId,
+            frequency: prev.frequency,
+            hour: prev.hour,
+            dayOfWeek: prev.dayOfWeek,
+            dayOfMonth: prev.dayOfMonth,
+            guildId: prev.guildId,
+          }),
+        });
+        await refreshAll();
+        showToast("↩️ 使用量定期通知を元に戻しました", "ok");
+      },
+    });
+  }
 }
 
 async function saveUsageTokenAlertDirect() {
@@ -1659,15 +1792,35 @@ async function saveUsageTokenAlertDirect() {
 }
 
 async function removeUsageTokenAlertDirect(id) {
-  if (!confirm("このトークン上限アラートを削除しますか？")) return;
+  if (!(await showConfirmDialog("このトークン上限アラートを削除しますか？", { title: "🗑️ トークン上限アラートの削除", okLabel: "削除する" }))) return;
+  const prev = (state.usage?.tokenAlerts || []).find((x) => x.id === id);
   await api("/api/usage/token-alerts/" + encodeURIComponent(id), {
     method: "DELETE",
   });
   await refreshAll();
+  if (prev) {
+    showToast("🗑️ トークン上限アラートを削除しました", "ok", {
+      onUndo: async () => {
+        await api("/api/usage/token-alerts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            scope: prev.scope,
+            targetId: prev.targetId,
+            targetLabel: prev.targetLabel,
+            period: prev.period,
+            maxTokens: prev.maxTokens,
+          }),
+        });
+        await refreshAll();
+        showToast("↩️ トークン上限アラートを元に戻しました", "ok");
+      },
+    });
+  }
 }
 
 async function deleteTempVcDirect(channelId, label) {
-  if (!confirm("一時 VC「" + (label || channelId) + "」を削除しますか？")) return;
+  if (!(await showConfirmDialog("一時 VC「" + (label || channelId) + "」を削除しますか？", { title: "🗑️ TempVC 削除", okLabel: "削除する" }))) return;
   try {
     await api("/api/guild-admin/tempvcs/" + encodeURIComponent(channelId), {
       method: "DELETE",
@@ -1679,7 +1832,7 @@ async function deleteTempVcDirect(channelId, label) {
 }
 
 async function cleanupEmptyTempVcsDirect() {
-  if (!confirm("空室・存在しない一時 VC をすべて一括クリーンアップしますか？")) return;
+  if (!(await showConfirmDialog("空室・存在しない一時 VC をすべて一括クリーンアップしますか？", { title: "🧹 TempVC 一括クリーンアップ", okLabel: "クリーンアップ" }))) return;
   try {
     const res = await api("/api/guild-admin/tempvcs/cleanup", {
       method: "POST",
@@ -1694,6 +1847,145 @@ async function cleanupEmptyTempVcsDirect() {
     await refreshAll();
   } catch (err) {
     alert("TempVC クリーンアップエラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function createReadOnlyTokenDirect() {
+  const label = document.getElementById("ro-token-label")?.value?.trim() || "メンバー閲覧用";
+  const daysRaw = document.getElementById("ro-token-days")?.value?.trim() || "";
+  const expiresInDays = daysRaw ? Number(daysRaw) : undefined;
+  try {
+    const res = await api("/api/auth/readonly-tokens", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ label, expiresInDays }),
+    });
+    const shareUrl = location.origin + "/?token=" + encodeURIComponent(res.token);
+    lastIssuedReadOnlyUrl = shareUrl;
+    const lblEl = document.getElementById("ro-token-label");
+    if (lblEl) lblEl.value = "";
+    showToast("🔐 閲覧専用トークンを発行しました（共有 URL をコピーできます）", "ok");
+    await refreshAll();
+  } catch (err) {
+    showToast("トークン発行エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
+async function revokeReadOnlyTokenDirect(id, label) {
+  if (!(await showConfirmDialog("閲覧専用トークン「" + (label || id) + "」を失効させますか？\\nこのトークンで接続中のセッションも切断されます。", { title: "🔐 トークン失効", okLabel: "失効する" }))) return;
+  await api("/api/auth/readonly-tokens/" + encodeURIComponent(id), { method: "DELETE" });
+  showToast("🔐 閲覧専用トークンを失効しました", "ok");
+  await refreshAll();
+}
+
+async function revokeSessionDirect(id, label) {
+  if (!(await showConfirmDialog("セッション「" + (label || id) + "」を強制ログアウトしますか？", { title: "🚪 セッション強制切断", okLabel: "ログアウトさせる" }))) return;
+  await api("/api/auth/sessions/" + encodeURIComponent(id), { method: "DELETE" });
+  showToast("🚪 セッションを強制切断しました", "ok");
+  await refreshAll();
+}
+
+async function logoutDashboardSession() {
+  if (!(await showConfirmDialog("この端末のダッシュボードセッションからログアウトしますか？", { title: "🚪 ログアウト", okLabel: "ログアウト" }))) return;
+  await api("/api/auth/logout", { method: "POST" });
+  location.href = "/";
+}
+
+function urlBase64ToUint8Array(base64String) {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const rawData = atob(base64);
+  const out = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; i++) out[i] = rawData.charCodeAt(i);
+  return out;
+}
+
+async function enableWebPushThisDevice() {
+  if (typeof navigator === "undefined" || !("serviceWorker" in navigator) || !("PushManager" in window)) {
+    showToast("このブラウザ／接続環境は Web Push に対応していません（HTTPS / PWA で開いてください）", "warn");
+    return;
+  }
+  const vapidKey = state.pushConfig?.vapidPublicKey;
+  if (!vapidKey) {
+    showToast("VAPID 公開鍵が取得できませんでした", "err");
+    return;
+  }
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== "granted") {
+      showToast("通知の許可が得られませんでした", "warn");
+      return;
+    }
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(vapidKey),
+      });
+    }
+    const json = sub.toJSON();
+    await api("/api/push/subscribe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ endpoint: json.endpoint, keys: json.keys }),
+    });
+    showToast("📲 この端末を PWA Web Push 通知に登録しました！", "ok");
+    await refreshAll();
+  } catch (err) {
+    showToast("Web Push 登録エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
+async function disableWebPushThisDevice() {
+  try {
+    if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.getSubscription();
+      if (sub) {
+        const endpoint = sub.endpoint;
+        await sub.unsubscribe().catch(() => {});
+        await api("/api/push/unsubscribe", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ endpoint }),
+        });
+      }
+    }
+    showToast("🔕 この端末の Web Push 通知を解除しました", "ok");
+    await refreshAll();
+  } catch (err) {
+    showToast("Web Push 解除エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
+async function removeWebPushSubById(id) {
+  await api("/api/push/unsubscribe", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id }),
+  });
+  showToast("🔕 端末のプッシュ登録を削除しました", "ok");
+  await refreshAll();
+}
+
+async function updateWebPushPrefDirect(key, checked) {
+  await api("/api/push/preferences", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ [key]: Boolean(checked) }),
+  });
+  showToast("📲 Web Push 通知設定を保存しました", "ok");
+  await refreshAll();
+}
+
+async function sendWebPushTestDirect() {
+  try {
+    const res = await api("/api/push/test", { method: "POST" });
+    showToast("📲 テスト通知を送信しました（成功 " + (res.sent || 0) + " / 失敗 " + (res.failed || 0) + "）", res.sent > 0 ? "ok" : "warn");
+    await refreshAll();
+  } catch (err) {
+    showToast("テスト通知エラー: " + (err instanceof Error ? err.message : String(err)), "err");
   }
 }
 
@@ -1715,7 +2007,11 @@ function updateHeaderBillingButton() {
 async function toggleGeminiBillingQuick() {
   const cfg = state.overview?.geminiBilling || state.usage?.geminiBilling || { enabled: true };
   if (cfg.enabled) {
-    const reason = prompt("Gemini API（課金対象AI機能）を停止します。理由メモがあれば入力してください（省略可）:", "");
+    const reason = await showPromptDialog(
+      "Gemini API（課金対象AI機能）を停止します。理由メモがあれば入力してください（省略可）:",
+      "",
+      { title: "⏸️ Gemini API 課金停止", placeholder: "例: 今月の予算節約のため", okLabel: "停止する", danger: true },
+    );
     if (reason === null) return;
     await api("/api/gemini/billing", {
       method: "POST",
@@ -1755,9 +2051,10 @@ async function toggleGeminiAutoStop(checked) {
 async function toggleGuildGeminiBilling(guildId, nextEnabled, guildLabel) {
   let reason = "";
   if (!nextEnabled) {
-    const input = prompt(
+    const input = await showPromptDialog(
       "サーバー「" + (guildLabel || guildId) + "」の Gemini 課金機能を停止します。理由メモがあれば入力してください（省略可）:",
       "",
+      { title: "⏸️ サーバー別 Gemini 課金停止", placeholder: "停止理由メモ（省略可）", okLabel: "停止する", danger: true },
     );
     if (input === null) return;
     reason = input.trim();

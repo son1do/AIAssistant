@@ -2646,7 +2646,7 @@ export async function handleGuildAdminRoutes(
       }
       const vol =
         typeof body.volumePct === "number" && Number.isFinite(body.volumePct)
-          ? Math.max(10, Math.min(100, Math.round(body.volumePct)))
+          ? Math.max(1, Math.min(100, Math.round(body.volumePct)))
           : undefined;
       const ok = startAmbientLoop(guildId, presetId, vol);
       sendJson(res, 200, { ok, ambient: getAmbientState(guildId) });

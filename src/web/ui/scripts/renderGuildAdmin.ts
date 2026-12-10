@@ -1151,7 +1151,7 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
           '<strong style="font-size:0.84rem">🎧 環境音ミキサー (/ambient)</strong>' +
           '<div class="row" style="align-items:center;gap:6px">' +
             '<span class="muted" style="font-size:0.8rem">音量: <strong id="vcm-vol-label">' + ambVol + '%</strong></span>' +
-            '<input id="vcm-amb-vol" type="range" min="10" max="100" step="5" value="' + ambVol + '" ' + (!isConnected ? 'disabled ' : '') + 'oninput="document.getElementById(\\'vcm-vol-label\\').textContent=this.value+\\'%\\'" onchange="vcMixerAmbient(\\'' + gidEsc + '\\',\\'volume\\',null,Number(this.value))" style="width:130px" />' +
+            '<input id="vcm-amb-vol" type="range" min="1" max="100" step="1" value="' + ambVol + '" ' + (!isConnected ? 'disabled ' : '') + 'oninput="document.getElementById(\\'vcm-vol-label\\').textContent=this.value+\\'%\\'" onchange="vcMixerAmbient(\\'' + gidEsc + '\\',\\'volume\\',null,Number(this.value))" style="width:130px" />' +
             '<button type="button" ' + (!isConnected || !amb ? 'disabled ' : '') + 'onclick="vcMixerAmbient(\\'' + gidEsc + '\\',\\'stop\\')">⏹️ 停止</button>' +
           '</div>' +
         '</div>' +

@@ -53,13 +53,13 @@ export function buildAmbientPanelV2Payload(guildId?: string) {
 
   const ctrlRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
-      .setCustomId(`${AMBIENT_BUTTON_PREFIX}vol:-10`)
-      .setLabel("🔉 音量 -10%")
+      .setCustomId(`${AMBIENT_BUTTON_PREFIX}vol:-5`)
+      .setLabel("🔉 音量 -5%")
       .setStyle(ButtonStyle.Secondary)
       .setDisabled(!ambient),
     new ButtonBuilder()
-      .setCustomId(`${AMBIENT_BUTTON_PREFIX}vol:+10`)
-      .setLabel("🔊 音量 +10%")
+      .setCustomId(`${AMBIENT_BUTTON_PREFIX}vol:+5`)
+      .setLabel("🔊 音量 +5%")
       .setStyle(ButtonStyle.Secondary)
       .setDisabled(!ambient),
     new ButtonBuilder()
@@ -110,7 +110,7 @@ export async function playAmbientInGuildVc(input: {
   const { guild, member, presetId } = input;
   const curAmb = getAmbientState(guild.id);
   const vol = Math.max(
-    10,
+    1,
     Math.min(100, Math.round(input.volumePct ?? curAmb?.volumePct ?? DEFAULT_AMBIENT_VOLUME)),
   );
 

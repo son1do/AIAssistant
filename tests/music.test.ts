@@ -75,7 +75,8 @@ describe("VC 音楽プレイヤー (/music)", () => {
     assert.equal(cycleMusicLoopMode(gid), "track");
 
     assert.equal(setMusicVolume(gid, 150), 100);
-    assert.equal(setMusicVolume(gid, 5), 10);
+    assert.equal(setMusicVolume(gid, 0), 1);
+    assert.equal(setMusicVolume(gid, 3), 3);
     assert.equal(setMusicVolume(gid, 65), 65);
 
     const queueText = buildMusicQueueText(gid);

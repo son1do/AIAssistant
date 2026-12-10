@@ -239,7 +239,7 @@ export function startAmbientLoop(
 ): boolean {
   const session = sessions.get(guildId);
   if (!session || session.destroyed) return false;
-  const vol = Math.max(10, Math.min(100, Math.round(volumePct)));
+  const vol = Math.max(1, Math.min(100, Math.round(volumePct)));
   stopAmbientStreamOnly(session);
   session.ambient = {
     presetId,
@@ -271,7 +271,7 @@ export function stopAmbientLoop(guildId: string): boolean {
 export function setAmbientVolume(guildId: string, volumePct: number): number | null {
   const session = sessions.get(guildId);
   if (!session || !session.ambient?.active) return null;
-  const vol = Math.max(10, Math.min(100, Math.round(volumePct)));
+  const vol = Math.max(1, Math.min(100, Math.round(volumePct)));
   session.ambient.volumePct = vol;
   if (!session.processing && session.queue.length === 0) {
     stopAmbientStreamOnly(session);

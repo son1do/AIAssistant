@@ -387,7 +387,7 @@ export async function startPomodoroSession(input: {
   const totalCycles = Math.max(1, Math.min(12, input.totalCycles ?? 4));
   const ambientPreset = input.ambientPreset ?? "lofi";
   const volumePct = Math.max(
-    10,
+    1,
     Math.min(100, input.volumePct ?? DEFAULT_AMBIENT_VOLUME),
   );
   const now = Date.now();

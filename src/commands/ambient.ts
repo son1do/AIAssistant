@@ -45,8 +45,8 @@ export const ambientCommand: SlashCommand = {
         .addIntegerOption((opt) =>
           opt
             .setName("volume")
-            .setDescription(`音量（10〜100% / 既定 ${DEFAULT_AMBIENT_VOLUME}%）`)
-            .setMinValue(10)
+            .setDescription(`音量（1〜100% / 既定 ${DEFAULT_AMBIENT_VOLUME}%）`)
+            .setMinValue(1)
             .setMaxValue(100)
             .setRequired(false),
         ),

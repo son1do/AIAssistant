@@ -82,12 +82,12 @@ export const musicCommand: SlashCommand = {
     .addSubcommand((sub) =>
       sub
         .setName("volume")
-        .setDescription("音楽の再生音量を変更します（10〜100%）")
+        .setDescription("音楽の再生音量を変更します（1〜100%）")
         .addIntegerOption((opt) =>
           opt
             .setName("percent")
-            .setDescription("音量（10〜100%）")
-            .setMinValue(10)
+            .setDescription("音量（1〜100%）")
+            .setMinValue(1)
             .setMaxValue(100)
             .setRequired(true),
         ),

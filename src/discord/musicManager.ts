@@ -35,7 +35,7 @@ import {
 const execFileAsync = promisify(execFile);
 
 export const MUSIC_BUTTON_PREFIX = "music:";
-export const DEFAULT_MUSIC_VOLUME = 70;
+export const DEFAULT_MUSIC_VOLUME = 40;
 const MAX_QUEUE_LENGTH = 30;
 const MAX_DOWNLOAD_BYTES = 25 * 1024 * 1024; // 25MB
 const MAX_MUSIC_DECODE_SECONDS = 600; // 最大10分
@@ -571,7 +571,7 @@ export function cycleMusicLoopMode(guildId: string): MusicLoopMode {
 
 export function setMusicVolume(guildId: string, volumePct: number): number {
   const st = ensureGuildMusicState(guildId);
-  st.volumePct = Math.max(10, Math.min(100, Math.round(volumePct)));
+  st.volumePct = Math.max(1, Math.min(100, Math.round(volumePct)));
   return st.volumePct;
 }
 
@@ -657,12 +657,12 @@ export function buildMusicPanelV2Payload(guildId: string) {
       .setLabel(formatLoopModeLabel(st.loopMode))
       .setStyle(st.loopMode === "off" ? ButtonStyle.Secondary : ButtonStyle.Primary),
     new ButtonBuilder()
-      .setCustomId(`${MUSIC_BUTTON_PREFIX}vol:-15`)
-      .setLabel("🔉 -15%")
+      .setCustomId(`${MUSIC_BUTTON_PREFIX}vol:-5`)
+      .setLabel("🔉 -5%")
       .setStyle(ButtonStyle.Secondary),
     new ButtonBuilder()
-      .setCustomId(`${MUSIC_BUTTON_PREFIX}vol:+15`)
-      .setLabel("🔊 +15%")
+      .setCustomId(`${MUSIC_BUTTON_PREFIX}vol:+5`)
+      .setLabel("🔊 +5%")
       .setStyle(ButtonStyle.Secondary),
   );
 

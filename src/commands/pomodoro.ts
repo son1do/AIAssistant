@@ -62,8 +62,8 @@ export const pomodoroCommand: SlashCommand = {
         .addIntegerOption((opt) =>
           opt
             .setName("volume")
-            .setDescription("環境音の音量（10〜100%・既定: 30）")
-            .setMinValue(10)
+            .setDescription("環境音の音量（1〜100%・既定: 30）")
+            .setMinValue(1)
             .setMaxValue(100),
         ),
     )

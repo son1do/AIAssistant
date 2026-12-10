@@ -286,10 +286,10 @@ export function synthesizeAmbientLoopPcm(id: AmbientPresetId): Buffer {
 }
 
 /**
- * 16-bit Signed LE PCM バッファに音量倍率（volumePct: 10〜100）を適用する
+ * 16-bit Signed LE PCM バッファに音量倍率（volumePct: 1〜100）を適用する
  */
 export function scalePcmVolume(pcm: Buffer, volumePct: number): Buffer {
-  const clamped = Math.max(5, Math.min(100, volumePct));
+  const clamped = Math.max(1, Math.min(100, volumePct));
   if (clamped === 100) return pcm;
   const gain = clamped / 100;
   const out = Buffer.allocUnsafe(pcm.length);

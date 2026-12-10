@@ -5,22 +5,36 @@ import {
   ButtonBuilder,
   ButtonStyle,
   EmbedBuilder,
+  ModalBuilder,
+  StringSelectMenuBuilder,
+  TextInputBuilder,
+  TextInputStyle,
   type ButtonInteraction,
   type Message,
+  type ModalSubmitInteraction,
+  type StringSelectMenuInteraction,
 } from "discord.js";
-import { ANISON_ERA_LABELS, type AnisonEra } from "../gemini.js";
+import {
+  ANISON_ERA_LABELS,
+  INTRO_DIFFICULTY_LABELS,
+  type AnisonEra,
+  type IntroDifficulty,
+} from "../gemini.js";
 import {
   fetchNextAnisonQuestion,
   type ResolvedAnisonQuestion,
 } from "./anisonFetcher.js";
+import { recordIntroWinAndUnlockTitles } from "./introRanking.js";
 import { formatErrorMessage } from "./stream.js";
 
 const LABELS = ["A", "B", "C", "D"] as const;
 
 export interface AnisonSession {
+  guildId?: string;
   channelId: string;
   hostId: string;
   era: AnisonEra;
+  difficulty: IntroDifficulty;
   theme?: string;
   durationSec: number;
   round: number;
@@ -82,6 +96,77 @@ export function buildAnisonAudioAttachment(
   });
 }
 
+export function formatAnisonSettingsSummary(session: AnisonSession): string {
+  const eraText = `📅 年代: **${ANISON_ERA_LABELS[session.era]}**${session.theme ? `（${session.theme}）` : ""}`;
+  const diffText = `🎯 難易度: **${INTRO_DIFFICULTY_LABELS[session.difficulty]}**`;
+  return `${eraText}　｜　${diffText}`;
+}
+
+export function updateAnisonSessionSettings(
+  channelId: string,
+  patch: {
+    difficulty?: IntroDifficulty;
+    era?: AnisonEra;
+    theme?: string | null;
+  },
+): AnisonSession | undefined {
+  const session = sessions.get(channelId);
+  if (!session) return undefined;
+  if (patch.difficulty) session.difficulty = patch.difficulty;
+  if (patch.era) session.era = patch.era;
+  if (patch.theme !== undefined) {
+    const cleaned = patch.theme?.trim();
+    session.theme = cleaned ? cleaned.slice(0, 40) : undefined;
+  }
+  return session;
+}
+
+export function buildAnisonSettingsPanel(session: AnisonSession) {
+  const diffRow = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+    new StringSelectMenuBuilder()
+      .setCustomId("anison_cfg_diff")
+      .setPlaceholder("🎯 難易度を変更...")
+      .addOptions(
+        (["easy", "normal", "hard"] as const).map((d) => ({
+          label: INTRO_DIFFICULTY_LABELS[d],
+          value: d,
+          default: session.difficulty === d,
+        })),
+      ),
+  );
+
+  const eraRow = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+    new StringSelectMenuBuilder()
+      .setCustomId("anison_cfg_era")
+      .setPlaceholder("📅 年代を変更...")
+      .addOptions(
+        (Object.keys(ANISON_ERA_LABELS) as AnisonEra[]).map((e) => ({
+          label: ANISON_ERA_LABELS[e],
+          value: e,
+          default: session.era === e,
+        })),
+      ),
+  );
+
+  const btnRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId("anison_cfg_theme")
+      .setLabel(
+        session.theme
+          ? `🏷️ テーマ変更 (${session.theme.slice(0, 18)})`
+          : "🏷️ テーマ・縛りを指定...",
+      )
+      .setStyle(ButtonStyle.Secondary),
+  );
+
+  return {
+    content:
+      `⚙️ **次の曲の難易度・年代・テーマ設定**（スコア＆ラウンド引き継ぎ）\n` +
+      `現在の設定: ${formatAnisonSettingsSummary(session)}`,
+    components: [diffRow, eraRow, btnRow],
+  };
+}
+
 export function buildAnisonBoardEmbed(session: AnisonSession): EmbedBuilder {
   const choiceLines = session.choices.map(
     (name, idx) => `**${LABELS[idx]}.** ${name}`,
@@ -96,7 +181,7 @@ export function buildAnisonBoardEmbed(session: AnisonSession): EmbedBuilder {
         "",
         ...choiceLines,
         "",
-        `📅 出題ジャンル: **${ANISON_ERA_LABELS[session.era]}**${session.theme ? `（${session.theme}）` : ""}`,
+        formatAnisonSettingsSummary(session),
         `⏳ 締切: <t:${session.endUnix}:R>　｜　👥 回答済み: **${session.answers.size} 人**`,
       ].join("\n"),
     )
@@ -140,9 +225,14 @@ function buildAnisonResultButtons(
       .setStyle(ButtonStyle.Primary)
       .setDisabled(disabled),
     new ButtonBuilder()
+      .setCustomId("anison_settings")
+      .setLabel("⚙️ 難易度・年代変更")
+      .setStyle(ButtonStyle.Secondary)
+      .setDisabled(disabled),
+    new ButtonBuilder()
       .setCustomId("anison_end")
       .setLabel("🏁 終了（最終優勝発表）")
-      .setStyle(ButtonStyle.Secondary)
+      .setStyle(ButtonStyle.Danger)
       .setDisabled(disabled),
   );
 }
@@ -161,6 +251,9 @@ export async function revealAnisonAnswer(session: AnisonSession): Promise<void> 
     const correctLabel = LABELS[session.correctIndex];
     const winners: string[] = [];
     const others: string[] = [];
+    const unlockedNotices: string[] = [];
+    const effectiveGuildId =
+      session.guildId ?? session.boardMessage?.guildId ?? undefined;
 
     for (const [uid, ans] of session.answers.entries()) {
       if (ans.choiceIndex === session.correctIndex) {
@@ -170,6 +263,19 @@ export async function revealAnisonAnswer(session: AnisonSession): Promise<void> 
           name: ans.name,
           score: (prev?.score ?? 0) + 1,
         });
+        if (effectiveGuildId) {
+          const rec = recordIntroWinAndUnlockTitles({
+            guildId: effectiveGuildId,
+            userId: uid,
+            userName: ans.name,
+            mode: "anison",
+          });
+          if (rec.unlockedTitles.length > 0) {
+            unlockedNotices.push(
+              `**${ans.name}**: ${rec.unlockedTitles.join(" / ")}`,
+            );
+          }
+        }
       } else {
         others.push(`${ans.name}（${LABELS[ans.choiceIndex]}）`);
         if (!session.totalScores.has(uid)) {
@@ -223,6 +329,12 @@ export async function revealAnisonAnswer(session: AnisonSession): Promise<void> 
       resultEmbed.addFields({
         name: "💨 惜しかったメンバー",
         value: others.join("、").slice(0, 1020),
+      });
+    }
+    if (unlockedNotices.length > 0) {
+      resultEmbed.addFields({
+        name: "🎖️ 累計正解マイルストーン称号解放！",
+        value: unlockedNotices.join("\n").slice(0, 1020),
       });
     }
 
@@ -342,6 +454,7 @@ export async function handleAnisonButton(
         session.era,
         session.theme,
         session.previousSongs,
+        session.difficulty,
       );
       const { choices, correctIndex } = buildShuffledChoices(nextQuestion);
 
@@ -377,6 +490,34 @@ export async function handleAnisonButton(
     } finally {
       session.busy = false;
     }
+    return true;
+  }
+
+  // 4.5. 難易度・年代変更パネルを開く
+  if (interaction.customId === "anison_settings") {
+    await interaction.reply({
+      ...buildAnisonSettingsPanel(session),
+      flags: MessageFlags.Ephemeral,
+    });
+    return true;
+  }
+
+  // 4.6. テーマ・縛り入力モーダル
+  if (interaction.customId === "anison_cfg_theme") {
+    const modal = new ModalBuilder()
+      .setCustomId("anison_modal_theme")
+      .setTitle("🏷️ テーマ・縛りを指定（空欄で解除）");
+    const input = new TextInputBuilder()
+      .setCustomId("theme")
+      .setLabel("テーマ・縛り（例: ジャンプ, ロボット, 映画 / 空欄で解除）")
+      .setStyle(TextInputStyle.Short)
+      .setRequired(false)
+      .setMaxLength(40)
+      .setValue(session.theme ?? "");
+    modal.addComponents(
+      new ActionRowBuilder<TextInputBuilder>().addComponents(input),
+    );
+    await interaction.showModal(modal);
     return true;
   }
 
@@ -416,5 +557,59 @@ export async function handleAnisonButton(
     return true;
   }
 
+  return true;
+}
+
+export async function handleAnisonSelectMenu(
+  interaction: StringSelectMenuInteraction,
+): Promise<boolean> {
+  if (!interaction.customId.startsWith("anison_cfg_")) return false;
+  const session = getAnisonSession(interaction.channelId);
+  if (!session) {
+    await interaction.reply({
+      content: "このチャンネルで進行中のアニソン当てクイズはありません。",
+      flags: MessageFlags.Ephemeral,
+    });
+    return true;
+  }
+
+  const val = interaction.values[0];
+  if (
+    interaction.customId === "anison_cfg_diff" &&
+    (val === "easy" || val === "normal" || val === "hard")
+  ) {
+    updateAnisonSessionSettings(interaction.channelId, { difficulty: val });
+  } else if (interaction.customId === "anison_cfg_era" && val in ANISON_ERA_LABELS) {
+    updateAnisonSessionSettings(interaction.channelId, {
+      era: val as AnisonEra,
+    });
+  }
+
+  await interaction.update(buildAnisonSettingsPanel(session));
+  return true;
+}
+
+export async function handleAnisonModal(
+  interaction: ModalSubmitInteraction,
+): Promise<boolean> {
+  if (interaction.customId !== "anison_modal_theme") return false;
+  const chId = interaction.channelId;
+  const session = chId ? getAnisonSession(chId) : undefined;
+  if (!chId || !session) {
+    await interaction.reply({
+      content: "このチャンネルで進行中のアニソン当てクイズはありません。",
+      flags: MessageFlags.Ephemeral,
+    });
+    return true;
+  }
+
+  const rawTheme = interaction.fields.getTextInputValue("theme").trim();
+  updateAnisonSessionSettings(chId, { theme: rawTheme || null });
+  await interaction.reply({
+    content: rawTheme
+      ? `🏷️ 次の曲からテーマを **${rawTheme}** に変更しました！（現在: ${formatAnisonSettingsSummary(session)}）`
+      : `📅 テーマ縛りを解除しました！（現在: ${formatAnisonSettingsSummary(session)}）`,
+    flags: MessageFlags.Ephemeral,
+  });
   return true;
 }

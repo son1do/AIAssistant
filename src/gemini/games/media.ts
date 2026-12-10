@@ -383,6 +383,7 @@ export async function generateAnisonCandidates(
   era: AnisonEra = "all",
   theme?: string,
   previousSongs: string[] = [],
+  difficulty: IntroDifficulty = "normal",
 ): Promise<AnisonCandidate[]> {
   const eraLine =
     era === "all"
@@ -391,6 +392,12 @@ export async function generateAnisonCandidates(
   const themeLine = theme?.trim()
     ? `テーマ・縛り: 「${theme.trim()}」`
     : "";
+  const difficultyLine =
+    difficulty === "easy"
+      ? "難易度: 初級（誰でも知っている超有名な国民的アニメの代表主題歌を選ぶこと）"
+      : difficulty === "hard"
+        ? "難易度: 上級（アニメファン向けの通好みな名曲・深夜アニメ・劇場版・ED主題歌など玄人向けを選び、distractorsも紛らわしくすること）"
+        : "難易度: 中級（定番ヒット作から人気作の主題歌までバランスよく選ぶこと）";
   const avoidLine =
     previousSongs.length > 0
       ? `すでに出題した曲・アニメ（重複禁止）: ${previousSongs.slice(-15).join(" / ")}`
@@ -405,6 +412,7 @@ export async function generateAnisonCandidates(
             "アニソンを聴いてアニメ作品名を当てる4択クイズの問題候補を3曲分作成してください。",
             eraLine,
             themeLine,
+            difficultyLine,
             avoidLine,
             "条件:",
             "- 実在する有名な日本のアニメ主題歌（OP / ED / 映画主題歌）で、Apple Music / iTunes Store（日本）に公式配信されている知名度が高い曲を選ぶこと。",

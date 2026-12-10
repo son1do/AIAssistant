@@ -17,6 +17,7 @@ import {
   updateIntroSessionSettings,
   type IntroSession,
 } from "../discord/introGame.js";
+import { buildIntroRankingEmbed } from "../discord/introRanking.js";
 import { formatErrorMessage } from "../discord/stream.js";
 import type { AnisonEra, IntroDifficulty, IntroGenre } from "../gemini.js";
 import type { SlashCommand } from "./index.js";
@@ -147,6 +148,11 @@ export const introCommand: SlashCommand = {
     )
     .addSubcommand((sub) =>
       sub
+        .setName("ranking")
+        .setDescription("サーバーのイントロ＆アニソン累計正解数ランキングと解放称号を表示します"),
+    )
+    .addSubcommand((sub) =>
+      sub
         .setName("cancel")
         .setDescription("このチャンネルで進行中のイントロクイズを中止します"),
     ),
@@ -190,6 +196,7 @@ export const introCommand: SlashCommand = {
         const endUnix = Math.floor(Date.now() / 1000) + durationSec;
 
         const session: IntroSession = {
+          guildId: interaction.guildId ?? undefined,
           channelId: interaction.channelId,
           hostId: interaction.user.id,
           genre,
@@ -256,6 +263,20 @@ export const introCommand: SlashCommand = {
         content:
           `⚙️ 次の曲からイントロクイズの設定を変更しました！（スコア＆ラウンド引き継ぎ）\n` +
           `${formatIntroSettingsSummary(updated!)}`,
+      });
+      return;
+    }
+
+    if (sub === "ranking") {
+      if (!interaction.guildId || !interaction.guild) {
+        await interaction.reply({
+          content: "このコマンドはサーバー内でのみ利用できます。",
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
+      await interaction.reply({
+        embeds: [buildIntroRankingEmbed(interaction.guild.name, interaction.guildId)],
       });
       return;
     }

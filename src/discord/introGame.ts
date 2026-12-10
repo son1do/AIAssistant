@@ -27,11 +27,13 @@ import {
   fetchNextIntroQuestion,
   type ResolvedIntroQuestion,
 } from "./introFetcher.js";
+import { recordIntroWinAndUnlockTitles } from "./introRanking.js";
 import { formatErrorMessage } from "./stream.js";
 
 const LABELS = ["A", "B", "C", "D"] as const;
 
 export interface IntroSession {
+  guildId?: string;
   channelId: string;
   hostId: string;
   genre: IntroGenre;
@@ -281,6 +283,9 @@ export async function revealIntroAnswer(session: IntroSession): Promise<void> {
     const correctLabel = LABELS[session.correctIndex];
     const winners: string[] = [];
     const others: string[] = [];
+    const unlockedNotices: string[] = [];
+    const effectiveGuildId =
+      session.guildId ?? session.boardMessage?.guildId ?? undefined;
 
     for (const [uid, ans] of session.answers.entries()) {
       if (ans.choiceIndex === session.correctIndex) {
@@ -290,6 +295,19 @@ export async function revealIntroAnswer(session: IntroSession): Promise<void> {
           name: ans.name,
           score: (prev?.score ?? 0) + 1,
         });
+        if (effectiveGuildId) {
+          const rec = recordIntroWinAndUnlockTitles({
+            guildId: effectiveGuildId,
+            userId: uid,
+            userName: ans.name,
+            mode: "intro",
+          });
+          if (rec.unlockedTitles.length > 0) {
+            unlockedNotices.push(
+              `**${ans.name}**: ${rec.unlockedTitles.join(" / ")}`,
+            );
+          }
+        }
       } else {
         others.push(`${ans.name}（${LABELS[ans.choiceIndex]}）`);
         if (!session.totalScores.has(uid)) {
@@ -341,6 +359,12 @@ export async function revealIntroAnswer(session: IntroSession): Promise<void> {
       resultEmbed.addFields({
         name: "💨 惜しかったメンバー",
         value: others.join("、").slice(0, 1020),
+      });
+    }
+    if (unlockedNotices.length > 0) {
+      resultEmbed.addFields({
+        name: "🎖️ 累計正解マイルストーン称号解放！",
+        value: unlockedNotices.join("\n").slice(0, 1020),
       });
     }
 

@@ -2,6 +2,7 @@ import {
   generateAnisonCandidates,
   type AnisonCandidate,
   type AnisonEra,
+  type IntroDifficulty,
 } from "../gemini.js";
 
 export interface ResolvedAnisonQuestion {
@@ -149,8 +150,14 @@ export async function fetchNextAnisonQuestion(
   era: AnisonEra,
   theme?: string,
   previousSongs: string[] = [],
+  difficulty: IntroDifficulty = "normal",
 ): Promise<ResolvedAnisonQuestion> {
-  const candidates = await generateAnisonCandidates(era, theme, previousSongs);
+  const candidates = await generateAnisonCandidates(
+    era,
+    theme,
+    previousSongs,
+    difficulty,
+  );
   for (const candidate of candidates) {
     const resolved = await resolveCandidateAudio(candidate);
     if (resolved) return resolved;

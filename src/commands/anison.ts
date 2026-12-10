@@ -10,13 +10,16 @@ import {
   buildAnisonButtons,
   buildShuffledChoices,
   cancelAnisonSession,
+  formatAnisonSettingsSummary,
   getAnisonSession,
   revealAnisonAnswer,
   startAnisonSession,
+  updateAnisonSessionSettings,
   type AnisonSession,
 } from "../discord/anisonGame.js";
+import { buildIntroRankingEmbed } from "../discord/introRanking.js";
 import { formatErrorMessage } from "../discord/stream.js";
-import type { AnisonEra } from "../gemini.js";
+import type { AnisonEra, IntroDifficulty } from "../gemini.js";
 import type { SlashCommand } from "./index.js";
 
 const DEFAULT_DURATION_SEC = 45;
@@ -51,6 +54,17 @@ export const anisonCommand: SlashCommand = {
             .setMaxLength(40)
             .setRequired(false),
         )
+        .addStringOption((option) =>
+          option
+            .setName("difficulty")
+            .setDescription("難易度（省略時は中級）")
+            .addChoices(
+              { name: "🟢 初級（国民的アニメ代表曲）", value: "easy" },
+              { name: "🟡 中級（定番〜人気作）", value: "normal" },
+              { name: "🔴 上級（通好み・深夜/劇場版/ED）", value: "hard" },
+            )
+            .setRequired(false),
+        )
         .addIntegerOption((option) =>
           option
             .setName("seconds")
@@ -59,6 +73,53 @@ export const anisonCommand: SlashCommand = {
             .setMaxValue(120)
             .setRequired(false),
         ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("config")
+        .setDescription("進行中のアニソン当てクイズの難易度・年代・テーマを次の曲から変更します")
+        .addStringOption((option) =>
+          option
+            .setName("difficulty")
+            .setDescription("難易度")
+            .addChoices(
+              { name: "🟢 初級（国民的アニメ代表曲）", value: "easy" },
+              { name: "🟡 中級（定番〜人気作）", value: "normal" },
+              { name: "🔴 上級（通好み・深夜/劇場版/ED）", value: "hard" },
+            )
+            .setRequired(false),
+        )
+        .addStringOption((option) =>
+          option
+            .setName("era")
+            .setDescription("出題する年代")
+            .addChoices(
+              { name: "全年代ミックス（名作定番）", value: "all" },
+              { name: "1990年代（懐かし名作）", value: "1990s" },
+              { name: "2000年代", value: "2000s" },
+              { name: "2010年代", value: "2010s" },
+              { name: "2020年代（近年のヒット）", value: "2020s" },
+            )
+            .setRequired(false),
+        )
+        .addStringOption((option) =>
+          option
+            .setName("theme")
+            .setDescription("テーマ・縛り（例: ジャンプ, ロボット, 映画）")
+            .setMaxLength(40)
+            .setRequired(false),
+        )
+        .addBooleanOption((option) =>
+          option
+            .setName("clear_theme")
+            .setDescription("テーマ・縛りを解除する")
+            .setRequired(false),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("ranking")
+        .setDescription("サーバーのイントロ＆アニソン累計正解数ランキングと解放称号を表示します"),
     )
     .addSubcommand((sub) =>
       sub
@@ -82,20 +143,30 @@ export const anisonCommand: SlashCommand = {
       const era =
         (interaction.options.getString("era") as AnisonEra | null) ?? "all";
       const theme = interaction.options.getString("theme")?.trim() || undefined;
+      const difficulty =
+        (interaction.options.getString("difficulty") as IntroDifficulty | null) ??
+        "normal";
       const durationSec =
         interaction.options.getInteger("seconds") ?? DEFAULT_DURATION_SEC;
 
       await interaction.deferReply();
 
       try {
-        const question = await fetchNextAnisonQuestion(era, theme, []);
+        const question = await fetchNextAnisonQuestion(
+          era,
+          theme,
+          [],
+          difficulty,
+        );
         const { choices, correctIndex } = buildShuffledChoices(question);
         const endUnix = Math.floor(Date.now() / 1000) + durationSec;
 
         const session: AnisonSession = {
+          guildId: interaction.guildId ?? undefined,
           channelId: interaction.channelId,
           hostId: interaction.user.id,
           era,
+          difficulty,
           theme,
           durationSec,
           round: 1,
@@ -127,6 +198,46 @@ export const anisonCommand: SlashCommand = {
         console.error("Anison start error:", error);
         await interaction.editReply(formatErrorMessage(error));
       }
+      return;
+    }
+
+    if (sub === "config") {
+      const current = getAnisonSession(interaction.channelId);
+      if (!current) {
+        await interaction.reply({
+          content: "⚠️ このチャンネルで進行中のアニソン当てクイズはありません。",
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
+      const difficulty = interaction.options.getString("difficulty") as IntroDifficulty | null;
+      const era = interaction.options.getString("era") as AnisonEra | null;
+      const theme = interaction.options.getString("theme");
+      const clearTheme = interaction.options.getBoolean("clear_theme") ?? false;
+      const updated = updateAnisonSessionSettings(interaction.channelId, {
+        difficulty: difficulty ?? undefined,
+        era: era ?? undefined,
+        theme: clearTheme ? null : theme !== null ? theme : undefined,
+      });
+      await interaction.reply({
+        content:
+          `⚙️ 次の曲からアニソン当てクイズの設定を変更しました！（スコア＆ラウンド引き継ぎ）\n` +
+          `${formatAnisonSettingsSummary(updated!)}`,
+      });
+      return;
+    }
+
+    if (sub === "ranking") {
+      if (!interaction.guildId || !interaction.guild) {
+        await interaction.reply({
+          content: "このコマンドはサーバー内でのみ利用できます。",
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
+      await interaction.reply({
+        embeds: [buildIntroRankingEmbed(interaction.guild.name, interaction.guildId)],
+      });
       return;
     }
 

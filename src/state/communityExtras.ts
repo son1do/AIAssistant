@@ -3,6 +3,7 @@ import type {
   BlueskyWatchEntry,
   GuildAutomationRule,
   GuildBetEvent,
+  GuildIntroStatsEntry,
   GuildRecruitTemplate,
   GuildThreadKeeperConfig,
   GuildTtsConfig,
@@ -262,6 +263,52 @@ export function resetCommunityExtrasForTests(): void {
   blueskyWatchStore.clear();
   webDiffWatchStore.clear();
   automationRuleStore.clear();
+  guildIntroStatsStore.clear();
+}
+
+// --- サーバー別イントロドン累計正解数ランキング ---
+const guildIntroStatsStore = new Map<string, Record<string, GuildIntroStatsEntry>>();
+
+export function recordGuildIntroCorrect(
+  guildId: string,
+  userId: string,
+  userName: string,
+  mode: "intro" | "anison",
+  now = Date.now(),
+): GuildIntroStatsEntry {
+  const map = guildIntroStatsStore.get(guildId) ?? {};
+  const prev = map[userId] ?? {
+    userId,
+    userName,
+    introCorrect: 0,
+    anisonCorrect: 0,
+    totalCorrect: 0,
+    updatedAt: now,
+  };
+  const next: GuildIntroStatsEntry = {
+    userId,
+    userName: userName || prev.userName,
+    introCorrect: prev.introCorrect + (mode === "intro" ? 1 : 0),
+    anisonCorrect: prev.anisonCorrect + (mode === "anison" ? 1 : 0),
+    totalCorrect: prev.totalCorrect + 1,
+    updatedAt: now,
+  };
+  map[userId] = next;
+  guildIntroStatsStore.set(guildId, map);
+  persistState();
+  return { ...next };
+}
+
+export function getGuildIntroRanking(
+  guildId: string,
+  limit = 10,
+): GuildIntroStatsEntry[] {
+  const map = guildIntroStatsStore.get(guildId);
+  if (!map) return [];
+  return Object.values(map)
+    .sort((a, b) => b.totalCorrect - a.totalCorrect || a.updatedAt - b.updatedAt)
+    .slice(0, limit)
+    .map((e) => ({ ...e }));
 }
 
 // --- ノーコード自動化ルール (簡易 IFTTT) ---
@@ -487,6 +534,7 @@ registerStateSlice({
     blueskyWatches: [...blueskyWatchStore.values()],
     webDiffWatches: [...webDiffWatchStore.values()],
     guildAutomationRules: [...automationRuleStore.values()],
+    guildIntroStats: Object.fromEntries(guildIntroStatsStore),
   }),
   hydrate: (parsed) => {
     if (Array.isArray(parsed.recruitTemplates)) {
@@ -611,6 +659,27 @@ registerStateSlice({
             cooldownSec: typeof r.cooldownSec === "number" ? r.cooldownSec : 60,
             hitCount: typeof r.hitCount === "number" ? r.hitCount : 0,
           });
+        }
+      }
+    }
+    if (parsed.guildIntroStats && typeof parsed.guildIntroStats === "object") {
+      for (const [gid, users] of Object.entries(parsed.guildIntroStats)) {
+        if (!users || typeof users !== "object") continue;
+        const clean: Record<string, GuildIntroStatsEntry> = {};
+        for (const [uid, e] of Object.entries(users)) {
+          if (e && typeof e.userId === "string") {
+            clean[uid] = {
+              userId: e.userId,
+              userName: typeof e.userName === "string" ? e.userName : uid,
+              introCorrect: Number(e.introCorrect) || 0,
+              anisonCorrect: Number(e.anisonCorrect) || 0,
+              totalCorrect: Number(e.totalCorrect) || 0,
+              updatedAt: Number(e.updatedAt) || Date.now(),
+            };
+          }
+        }
+        if (Object.keys(clean).length > 0) {
+          guildIntroStatsStore.set(gid, clean);
         }
       }
     }

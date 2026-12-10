@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  buildAnisonBoardEmbed,
+  buildAnisonSettingsPanel,
+  cancelAnisonSession,
+  startAnisonSession,
+  updateAnisonSessionSettings,
+  type AnisonSession,
+} from "../src/discord/anisonGame.js";
+import {
   buildIntroBoardEmbed,
   buildIntroSettingsPanel,
   cancelIntroSession,
@@ -10,10 +18,20 @@ import {
   type IntroSession,
 } from "../src/discord/introGame.js";
 import {
+  buildIntroRankingEmbed,
+  recordIntroWinAndUnlockTitles,
+} from "../src/discord/introRanking.js";
+import {
   buttonRouter,
   modalRouter,
   selectMenuRouter,
 } from "../src/discord/interactionRouter.js";
+import {
+  clearGuildCoins,
+  getGuildCoinUser,
+  getGuildIntroRanking,
+  resetCommunityExtrasForTests,
+} from "../src/state.js";
 
 describe("/intro 途中の難易度・テーマ変更", () => {
   it("進行中セッションの難易度・ジャンル・年代・アーティスト縛りをスコア維持のまま変更できる", () => {
@@ -101,5 +119,79 @@ describe("/intro 途中の難易度・テーマ変更", () => {
     assert.ok(modalRouter.resolve("intro_modal_artist"));
 
     cancelIntroSession(chId);
+  });
+
+  it("/anison の途中設定変更とサーバー別累計正解数ランキング・称号解放が動作する", () => {
+    const chId = "ch-anison-cfg-1";
+    cancelAnisonSession(chId);
+    const session: AnisonSession = {
+      guildId: "g-intro-rank",
+      channelId: chId,
+      hostId: "u-host",
+      era: "all",
+      difficulty: "normal",
+      durationSec: 45,
+      round: 1,
+      previousSongs: [],
+      totalScores: new Map(),
+      question: {
+        candidate: {
+          animeTitle: "進撃の巨人",
+          songTitle: "紅蓮の弓矢",
+          artist: "Linked Horizon",
+          year: "2013年",
+          role: "OP",
+          distractors: ["鬼滅の刃", "呪術廻戦", "東京喰種"],
+          trivia: "テスト",
+        },
+        audioBuffer: Buffer.alloc(16),
+      },
+      choices: ["進撃の巨人", "鬼滅の刃", "呪術廻戦", "東京喰種"],
+      correctIndex: 0,
+      answers: new Map(),
+      endUnix: Math.floor(Date.now() / 1000) + 45,
+      phase: "revealed",
+      busy: false,
+    };
+    startAnisonSession(session);
+
+    const updated = updateAnisonSessionSettings(chId, {
+      difficulty: "hard",
+      era: "2000s",
+      theme: "ロボット",
+    });
+    assert.equal(updated?.difficulty, "hard");
+    assert.equal(updated?.era, "2000s");
+    assert.equal(updated?.theme, "ロボット");
+    assert.equal(buildAnisonSettingsPanel(updated!).components.length, 3);
+    assert.ok((buildAnisonBoardEmbed(updated!).data.description ?? "").includes("上級"));
+    assert.ok(buttonRouter.resolve("anison_settings"));
+    assert.ok(selectMenuRouter.resolve("anison_cfg_diff"));
+    assert.ok(modalRouter.resolve("anison_modal_theme"));
+    cancelAnisonSession(chId);
+
+    // 累計正解数ランキング & 5問正解で称号自動解放
+    const gid = "g-intro-rank";
+    resetCommunityExtrasForTests();
+    clearGuildCoins(gid);
+    let unlocked: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const r = recordIntroWinAndUnlockTitles({
+        guildId: gid,
+        userId: "u-a",
+        userName: "Alice",
+        mode: i % 2 === 0 ? "intro" : "anison",
+      });
+      unlocked = unlocked.concat(r.unlockedTitles);
+    }
+    assert.deepEqual(unlocked, ["🎵 イントロ見習い"]);
+    assert.ok(getGuildCoinUser(gid, "u-a")?.ownedTitles.includes("🎵 イントロ見習い"));
+    const rank = getGuildIntroRanking(gid, 10);
+    assert.equal(rank[0]?.userName, "Alice");
+    assert.equal(rank[0]?.totalCorrect, 5);
+    assert.equal(rank[0]?.introCorrect, 3);
+    assert.equal(rank[0]?.anisonCorrect, 2);
+    const embed = buildIntroRankingEmbed("テスト鯖", gid);
+    assert.ok((embed.data.description ?? "").includes("Alice"));
   });
 });

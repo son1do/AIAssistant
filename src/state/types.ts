@@ -812,6 +812,15 @@ export interface GuildAutomationRule {
   createdAt: number;
 }
 
+export interface GuildIntroStatsEntry {
+  userId: string;
+  userName: string;
+  introCorrect: number;
+  anisonCorrect: number;
+  totalCorrect: number;
+  updatedAt: number;
+}
+
 export type GuildSuggestStatus = "open" | "reviewing" | "accepted" | "declined";
 
 export interface GuildSuggestConfig {
@@ -1108,6 +1117,7 @@ export interface PersistedState {
   blueskyWatches?: BlueskyWatchEntry[];
   webDiffWatches?: WebDiffWatchEntry[];
   guildAutomationRules?: GuildAutomationRule[];
+  guildIntroStats?: Record<string, Record<string, GuildIntroStatsEntry>>;
   guildFaqs?: GuildFaqEntry[];
   autoModelRoutingChannels?: string[];
   personaSchedules?: Record<string, PersonaScheduleRule[]>;

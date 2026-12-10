@@ -11,7 +11,11 @@ import {
   AMBIENT_BUTTON_PREFIX,
   handleAmbientButton,
 } from "./ambientManager.js";
-import { handleAnisonButton } from "./anisonGame.js";
+import {
+  handleAnisonButton,
+  handleAnisonModal,
+  handleAnisonSelectMenu,
+} from "./anisonGame.js";
 import {
   BET_BUTTON_PREFIX,
   BET_MODAL_PREFIX,
@@ -245,6 +249,7 @@ export const modalRouter = createPrefixRouter<ModalSubmitInteraction>([
   [ONBOARD_MODAL_PREFIX, handleOnboardingModal],
   [BET_MODAL_PREFIX, handleBetModalSubmit],
   ["intro_modal_", handleIntroModal],
+  ["anison_modal_", handleAnisonModal],
   ["bluff_modal", handleBluffModal],
 ]);
 
@@ -257,6 +262,7 @@ export const selectMenuRouter = createPrefixRouter<StringSelectMenuInteraction>(
     [SUGGEST_SELECT_PREFIX, handleSuggestSelectMenu],
     [BET_SELECT_PREFIX, handleBetSelectInteraction],
     ["intro_cfg_", handleIntroSelectMenu],
+    ["anison_cfg_", handleAnisonSelectMenu],
   ],
 );
 

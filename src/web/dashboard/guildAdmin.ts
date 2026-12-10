@@ -8,6 +8,10 @@ import {
   formatMonthLabel as formatRecapMonthLabel,
 } from "../../discord/recapGenerator.js";
 import {
+  buildMonthlyRecapNewspaperSvg,
+  generateRecapNewspaperAsset,
+} from "../../discord/recapNewspaper.js";
+import {
   applyRecruitAction,
   getRecruitRemainingSlots,
 } from "../../discord/recruitManager.js";
@@ -1508,6 +1512,66 @@ export async function handleGuildAdminRoutes(
       defaultEditorial,
       data,
     });
+    return true;
+  }
+
+  if (
+    method === "GET" &&
+    (url.pathname === "/api/guild-admin/recap/newspaper.svg" ||
+      url.pathname === "/api/guild-admin/recap/newspaper.png")
+  ) {
+    const guildId = url.searchParams.get("guildId")?.trim() ?? "";
+    if (!guildId) {
+      sendJson(res, 400, { error: "guildId is required" });
+      return true;
+    }
+    const monthParam = url.searchParams.get("month")?.trim();
+    const monthKey = monthParam || formatRecapMonthKey(new Date());
+    if (!/^\d{4}-\d{2}$/.test(monthKey)) {
+      sendJson(res, 400, { error: "month must be YYYY-MM" });
+      return true;
+    }
+    const guildName = guildNames[guildId] ?? guildId;
+    const data = collectMonthlyRecapData(guildId, monthKey);
+    const monthLabel = formatRecapMonthLabel(monthKey);
+    const customEditorial = url.searchParams.get("editorial")?.trim() ?? "";
+    const editorial =
+      customEditorial ||
+      `**【見出し】${monthLabel}の振り返りをお届け！**\n今月もたくさんの会話やゲームで盛り上がりました。来月もみんなで楽しい思い出を作っていきましょう！`;
+
+    if (url.pathname.endsWith(".svg")) {
+      const svg = buildMonthlyRecapNewspaperSvg({
+        guildName,
+        monthLabel,
+        data,
+        editorial,
+      });
+      res.writeHead(200, {
+        "Content-Type": "image/svg+xml; charset=utf-8",
+        "Cache-Control": "no-store",
+      });
+      res.end(svg);
+      return true;
+    }
+
+    const asset = await generateRecapNewspaperAsset({
+      guildName,
+      monthLabel,
+      data,
+      editorial,
+    });
+    if (!asset.png) {
+      sendJson(res, 503, {
+        error: "PNG レンダラー（Edge/Chrome）が利用できません",
+      });
+      return true;
+    }
+    res.writeHead(200, {
+      "Content-Type": "image/png",
+      "Content-Disposition": `attachment; filename="${asset.filename}"`,
+      "Cache-Control": "no-store",
+    });
+    res.end(asset.png);
     return true;
   }
 

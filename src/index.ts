@@ -80,10 +80,8 @@ import { startPriceAlertScheduler } from "./discord/priceAlert.js";
 import { startQuakeAlertScheduler } from "./discord/quakeAlert.js";
 import { awardCommandXp, awardMessageXp } from "./discord/rankSystem.js";
 import {
-  buildMonthlyRecapEmbed,
-  collectMonthlyRecapData,
   formatMonthLabel as formatRecapMonthLabel,
-  generateRecapEmbedForGuild,
+  generateRecapPayloadForGuild,
   startRecapScheduler,
 } from "./discord/recapGenerator.js";
 import { startReminderScheduler } from "./discord/reminders.js";
@@ -675,7 +673,7 @@ client.once(Events.ClientReady, async (readyClient) => {
           throw new Error("配信先チャンネルが見つかりません");
         }
         const monthLabel = formatRecapMonthLabel(monthKey);
-        const embed =
+        const payload =
           useAi && !customEditorial
             ? await runWithUsageUser(
                 {
@@ -685,15 +683,21 @@ client.once(Events.ClientReady, async (readyClient) => {
                   guildId,
                   guildName,
                 },
-                () => generateRecapEmbedForGuild(guildId, guildName, monthKey),
+                () =>
+                  generateRecapPayloadForGuild(guildId, guildName, monthKey, {
+                    useAi: true,
+                    includeImage: true,
+                  }),
               )
-            : buildMonthlyRecapEmbed(
-                guildName,
-                collectMonthlyRecapData(guildId, monthKey),
-                customEditorial ||
-                  `**【見出し】${monthLabel}の振り返りをお届け！**\n今月もたくさんの会話やゲームで盛り上がりました。来月もみんなで楽しい思い出を作っていきましょう！`,
-              );
-        const sent = await ch.send({ embeds: [embed] });
+            : await generateRecapPayloadForGuild(guildId, guildName, monthKey, {
+                useAi: false,
+                customEditorial,
+                includeImage: true,
+              });
+        const sent = await ch.send({
+          embeds: [payload.embed],
+          files: payload.files,
+        });
         return { messageId: sent.id, monthLabel };
       },
       onSyncGuildCommands: (guildId) =>

@@ -1,6 +1,7 @@
 import { registerInterval } from "./schedulerRegistry.js";
-import { EmbedBuilder, type Client } from "discord.js";
+import { AttachmentBuilder, EmbedBuilder, type Client } from "discord.js";
 import { generateMonthlyRecapEditorial } from "../gemini.js";
+import { generateRecapNewspaperAsset } from "./recapNewspaper.js";
 import {
   getAllGuildRecapConfigs,
   getGuildQuotes,
@@ -252,27 +253,77 @@ export function buildMonthlyRecapEmbed(
     .setTimestamp();
 }
 
+export interface RecapPublishPayload {
+  embed: EmbedBuilder;
+  files: AttachmentBuilder[];
+  data: MonthlyRecapData;
+  editorial: string;
+  monthLabel: string;
+  hasImage: boolean;
+}
+
+export async function generateRecapPayloadForGuild(
+  guildId: string,
+  guildName: string,
+  monthKey: string,
+  opts?: {
+    useAi?: boolean;
+    customEditorial?: string;
+    includeImage?: boolean;
+  },
+): Promise<RecapPublishPayload> {
+  const data = collectMonthlyRecapData(guildId, monthKey);
+  const monthLabel = formatMonthLabel(monthKey);
+  let editorial =
+    opts?.customEditorial?.trim() ||
+    `**【見出し】${monthLabel}の振り返りをお届け！**\n今月もたくさんの会話やゲームで盛り上がりました。来月もみんなで楽しい思い出を作っていきましょう！`;
+
+  if (opts?.useAi !== false && !opts?.customEditorial?.trim()) {
+    try {
+      const summaryText = buildRecapStatsSummaryForAI(data);
+      editorial = await generateMonthlyRecapEditorial(
+        guildName,
+        monthLabel,
+        summaryText,
+      );
+    } catch (error) {
+      console.error("[Recap] AI コラム生成エラー:", error);
+    }
+  }
+
+  const embed = buildMonthlyRecapEmbed(guildName, data, editorial);
+  const files: AttachmentBuilder[] = [];
+  let hasImage = false;
+
+  if (opts?.includeImage !== false) {
+    const asset = await generateRecapNewspaperAsset({
+      guildName,
+      monthLabel,
+      data,
+      editorial,
+    });
+    if (asset.png) {
+      files.push(new AttachmentBuilder(asset.png, { name: asset.filename }));
+      embed.setImage(`attachment://${asset.filename}`);
+      hasImage = true;
+    }
+  }
+
+  return { embed, files, data, editorial, monthLabel, hasImage };
+}
+
 export async function generateRecapEmbedForGuild(
   guildId: string,
   guildName: string,
   monthKey: string,
 ): Promise<EmbedBuilder> {
-  const data = collectMonthlyRecapData(guildId, monthKey);
-  const monthLabel = formatMonthLabel(monthKey);
-  let editorial = `**【見出し】${monthLabel}の振り返りをお届け！**\n今月もたくさんの会話やゲームで盛り上がりました。来月もみんなで楽しい思い出を作っていきましょう！`;
-
-  try {
-    const summaryText = buildRecapStatsSummaryForAI(data);
-    editorial = await generateMonthlyRecapEditorial(
-      guildName,
-      monthLabel,
-      summaryText,
-    );
-  } catch (error) {
-    console.error("[Recap] AI コラム生成エラー:", error);
-  }
-
-  return buildMonthlyRecapEmbed(guildName, data, editorial);
+  const payload = await generateRecapPayloadForGuild(
+    guildId,
+    guildName,
+    monthKey,
+    { includeImage: false },
+  );
+  return payload.embed;
 }
 
 let isCheckingRecaps = false;
@@ -304,14 +355,16 @@ async function checkMonthlyRecaps(client: Client): Promise<void> {
           continue;
         }
         const guildName = guild?.name ?? "サーバー";
-        const embed = await generateRecapEmbedForGuild(
+        const payload = await generateRecapPayloadForGuild(
           cfg.guildId,
           guildName,
           check.targetMonthKey,
+          { includeImage: true },
         );
         await channel.send({
           content: `📰 **${formatMonthLabel(check.targetMonthKey)}のサーバー月間ハイライト新聞**をお届けします！`,
-          embeds: [embed],
+          embeds: [payload.embed],
+          files: payload.files,
         });
       } catch (error) {
         console.error(`[Recap] 自動発行エラー (guild=${cfg.guildId}):`, error);

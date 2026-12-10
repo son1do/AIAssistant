@@ -448,6 +448,66 @@ async function loadRecapPreviewDirect() {
   }
 }
 
+async function downloadRecapNewspaperPng() {
+  const guildId = document.getElementById("rc-guild")?.value?.trim() || recapPreview?.guildId || state.guildadmin?.guilds?.[0]?.guildId || "";
+  const monthKey = document.getElementById("rc-month")?.value?.trim() || recapPreviewMonth;
+  const customEditorial = document.getElementById("rc-editorial")?.value?.trim() || recapCustomEditorial.trim();
+  if (!guildId) { alert("サーバーを選択してください"); return; }
+
+  const qs = "guildId=" + encodeURIComponent(guildId) +
+    "&month=" + encodeURIComponent(monthKey) +
+    (customEditorial ? "&editorial=" + encodeURIComponent(customEditorial) : "");
+  const filename = "recap-" + monthKey + ".png";
+
+  try {
+    const svgRes = await fetch("/api/guild-admin/recap/newspaper.svg?" + qs, {
+      credentials: "same-origin",
+    });
+    if (!svgRes.ok) throw new Error("SVG取得失敗 (" + svgRes.status + ")");
+    const svgText = await svgRes.text();
+    const svgBlob = new Blob([svgText], { type: "image/svg+xml;charset=utf-8" });
+    const svgUrl = URL.createObjectURL(svgBlob);
+    try {
+      const img = await new Promise((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error("SVG描画エラー"));
+        el.src = svgUrl;
+      });
+      const canvas = document.createElement("canvas");
+      canvas.width = 1200;
+      canvas.height = 1520;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("Canvas context unavailable");
+      ctx.fillStyle = "#FAF6EC";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const pngBlob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+      if (!pngBlob) throw new Error("PNG生成エラー");
+      const dlUrl = URL.createObjectURL(pngBlob);
+      const a = document.createElement("a");
+      a.href = dlUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(dlUrl), 3000);
+      showToast("🖼️ 月間ハイライト新聞 PNG を保存しました", "ok");
+      return;
+    } finally {
+      URL.revokeObjectURL(svgUrl);
+    }
+  } catch {
+    // Canvas 変換失敗時はサーバー側 PNG 書き出しへフォールバック
+    const a = document.createElement("a");
+    a.href = "/api/guild-admin/recap/newspaper.png?" + qs;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+}
+
 async function publishRecapDirect() {
   const guildId = document.getElementById("rc-guild")?.value?.trim() || recapPreview?.guildId || "";
   const channelId = document.getElementById("rc-ch")?.value?.trim() || "";

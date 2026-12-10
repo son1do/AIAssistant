@@ -424,6 +424,10 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
           ? '<div class="muted">名言クリップなし</div>'
           : d.topQuotes.map((q) => '<div>⭐<strong>' + q.stars + '</strong> 「' + esc(String(q.content || "").slice(0, 70)) + '」 — <em>' + esc(q.authorName) + '</em></div>').join("");
         const editorialPreview = recapCustomEditorial.trim() || recapPreview.defaultEditorial || "";
+        const svgUrl = "/api/guild-admin/recap/newspaper.svg?guildId=" +
+          encodeURIComponent(recapPreview.guildId) +
+          "&month=" + encodeURIComponent(recapPreview.monthKey) +
+          (recapCustomEditorial.trim() ? "&editorial=" + encodeURIComponent(recapCustomEditorial.trim()) : "");
         return '<div class="embed-preview" style="border-left-color:#f59e0b;margin-top:8px">' +
           '<div class="embed-preview-title">📰 ' + esc(recapPreview.guildName) + ' 月間ハイライト新聞（' + esc(recapPreview.monthLabel) + '）</div>' +
           '<div class="embed-preview-desc" style="white-space:pre-wrap;margin-bottom:8px">' + esc(editorialPreview) + '</div>' +
@@ -433,6 +437,13 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
           '</div>' +
           '<div style="font-size:0.82rem;margin-bottom:6px"><strong>' + (d.quotesAreAllTimeFallback ? "⭐ 殿堂入り名言（通算）" : "⭐ 今月のベスト名言") + '</strong>' + quoteList + '</div>' +
           '<div class="embed-preview-footer">総利用回数: ' + d.totalRequests + '回 ｜ 今月の名言クリップ: ' + d.monthlyQuoteCount + '件</div>' +
+          '<div style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--border)">' +
+            '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">' +
+              '<strong style="font-size:0.84rem">🖼️ 1枚新聞画像プレビュー（Discord / SNS シェア用）</strong>' +
+              '<button type="button" onclick="downloadRecapNewspaperPng()">⬇️ PNG 画像を保存</button>' +
+            '</div>' +
+            '<div style="text-align:center"><img id="rc-newspaper-img" src="' + svgUrl + '" alt="月間ハイライト新聞プレビュー" style="width:100%;max-width:640px;height:auto;border-radius:8px;border:1px solid var(--border);box-shadow:0 4px 16px rgba(0,0,0,.22)" /></div>' +
+          '</div>' +
         '</div>';
       })();
   const activeTempVcs = g.activeTempVcs || [];
@@ -954,6 +965,7 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
           '<strong style="font-size:0.84rem">👁️ プレビュー＆手動発行:</strong>' +
           '<input id="rc-month" type="month" value="' + esc(recapPreviewMonth) + '" onchange="recapPreviewMonth=this.value" />' +
           '<button type="button" onclick="loadRecapPreviewDirect()">👁️ プレビュー読込</button>' +
+          '<button type="button" onclick="downloadRecapNewspaperPng()">🖼️ PNG書き出し</button>' +
           '<label style="font-size:0.78rem"><input type="checkbox" ' + (recapUseAi ? "checked" : "") + ' onchange="recapUseAi=this.checked" /> 🤖 AIコラム生成</label>' +
           '<button type="button" onclick="publishRecapDirect()">📰 今すぐ発行</button>' +
         '</div>' +

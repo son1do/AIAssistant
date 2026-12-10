@@ -7,7 +7,7 @@ import {
 } from "discord.js";
 import {
   formatMonthKey,
-  generateRecapEmbedForGuild,
+  generateRecapPayloadForGuild,
 } from "../discord/recapGenerator.js";
 import {
   getGuildRecapConfig,
@@ -31,6 +31,11 @@ export const recapCommand: SlashCommand = {
             .setName("month")
             .setDescription("対象月（YYYY-MM 形式、省略時は今月）")
             .setMaxLength(7),
+        )
+        .addBooleanOption((opt) =>
+          opt
+            .setName("image")
+            .setDescription("新聞レイアウトの 1 枚画像（PNG）を添付するか（既定: ON）"),
         ),
     )
     .addSubcommand((sub) =>
@@ -88,12 +93,17 @@ export const recapCommand: SlashCommand = {
       }
 
       await interaction.deferReply();
-      const embed = await generateRecapEmbedForGuild(
+      const includeImage = interaction.options.getBoolean("image") ?? true;
+      const payload = await generateRecapPayloadForGuild(
         interaction.guildId,
         interaction.guild.name,
         monthKey,
+        { includeImage },
       );
-      await interaction.editReply({ embeds: [embed] });
+      await interaction.editReply({
+        embeds: [payload.embed],
+        files: payload.files,
+      });
       return;
     }
 

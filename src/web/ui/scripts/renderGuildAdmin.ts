@@ -585,7 +585,16 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
       '<div style="margin-top:8px;font-size:0.82rem"><strong>✅ 付与される認証ロール</strong><br/>@' + esc(vpSelectedRoleName) + (verifyPanelDraft.challenge ? '（かんたん計算クイズ認証付き）' : '') + '</div>' +
       '<div class="row" style="margin-top:8px"><span style="display:inline-block;padding:5px 12px;border-radius:5px;background:#248046;color:#fff;font-size:0.78rem;font-weight:600">✅ ルールに同意して参加する</span></div>' +
     '</div>';
-  const joinedGuildEntries = Object.entries(state.overview?.guildNames || {})
+  const joinedGuildMap = new Map();
+  Object.entries(state.overview?.guildNames || {}).forEach(([gid, gname]) => {
+    if (gid) joinedGuildMap.set(gid, gname || gid);
+  });
+  (state.overview?.permissionChecks || []).forEach((p) => {
+    if (p?.guildId && !joinedGuildMap.has(p.guildId)) {
+      joinedGuildMap.set(p.guildId, p.guildName || p.guildId);
+    }
+  });
+  const joinedGuildEntries = [...joinedGuildMap.entries()]
     .filter(([gid]) => !globalGuildFilter || gid === globalGuildFilter)
     .sort((a, b) => String(a[1] || a[0]).localeCompare(String(b[1] || b[0]), "ja"));
   const joinedGuildRows = joinedGuildEntries.length === 0

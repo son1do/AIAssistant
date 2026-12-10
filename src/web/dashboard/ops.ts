@@ -860,6 +860,7 @@ export async function handleOpsRoutes(
         splitByGuild: isGuildSplitPersistenceEnabled(),
         checklist: buildEnvChecklist(),
       },
+      guildNames: clientStats.guildNames ?? {},
       permissionChecks: clientStats.permissionChecks ?? [],
       textChannels: clientStats.textChannels ?? [],
       voiceChannels: clientStats.voiceChannels ?? [],

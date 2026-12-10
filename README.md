@@ -231,4 +231,6 @@ docker compose up -d --build
 - `npm run test:coverage`（ユニットテスト全件＋カバレッジ計測）
 - `npm run build`（本番ビルド確認）
 
+CI が失敗した場合、GitHub リポジトリの **Settings → Secrets and variables → Actions** に `DISCORD_CI_WEBHOOK_URL`（通知先チャンネルの Discord Webhook URL）を登録しておくと、ブランチ・コミット・ログ直リンク付きのエラー通知が自動で Discord へ送信されます（未設定時は自動スキップ）。
+
 あわせて `.github/dependabot.yml` により、npm パッケージと GitHub Actions の更新を毎週月曜 9:00（JST）に自動 PR 化します。

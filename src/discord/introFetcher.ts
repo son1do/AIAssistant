@@ -2,6 +2,7 @@ import {
   generateIntroCandidates,
   type AnisonEra,
   type IntroCandidate,
+  type IntroDifficulty,
   type IntroGenre,
 } from "../gemini.js";
 
@@ -142,12 +143,14 @@ export async function fetchNextIntroQuestion(
   artistFilter?: string,
   era: AnisonEra = "all",
   previousSongs: string[] = [],
+  difficulty: IntroDifficulty = "normal",
 ): Promise<ResolvedIntroQuestion> {
   const candidates = await generateIntroCandidates(
     genre,
     artistFilter,
     era,
     previousSongs,
+    difficulty,
   );
   for (const candidate of candidates) {
     const resolved = await resolveCandidateAudio(candidate);

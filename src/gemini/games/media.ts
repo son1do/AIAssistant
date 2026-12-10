@@ -489,6 +489,14 @@ export type IntroGenre =
   | "classic_jp"
   | "game";
 
+export type IntroDifficulty = "easy" | "normal" | "hard";
+
+export const INTRO_DIFFICULTY_LABELS: Record<IntroDifficulty, string> = {
+  easy: "🟢 初級（超有名ヒット曲）",
+  normal: "🟡 中級（定番〜人気曲）",
+  hard: "🔴 上級（通好み・隠れた名曲）",
+};
+
 export const INTRO_GENRE_LABELS: Record<IntroGenre, string> = {
   jpop: "J-POP（王道ヒット曲）",
   vocaloid: "ボカロ（ボーカロイド名曲）",
@@ -516,6 +524,7 @@ export async function generateIntroCandidates(
   artistFilter?: string,
   era: AnisonEra = "all",
   previousSongs: string[] = [],
+  difficulty: IntroDifficulty = "normal",
 ): Promise<IntroCandidate[]> {
   const artistLine = artistFilter?.trim()
     ? `アーティスト縛り: 「${artistFilter.trim()}」の楽曲のみを出題し、distractors（ひっかけ3曲）も必ず同じアーティスト（${artistFilter.trim()}）の別の実在曲にしてください。`
@@ -524,6 +533,12 @@ export async function generateIntroCandidates(
     era === "all" || artistFilter?.trim()
       ? ""
       : `年代: ${ANISON_ERA_LABELS[era]}のヒット曲`;
+  const difficultyLine =
+    difficulty === "easy"
+      ? "難易度: 初級（誰でも一度は聴いたことがある超有名な国民的ヒット曲・代表曲を選ぶこと）"
+      : difficulty === "hard"
+        ? "難易度: 上級（ファンや音楽好き向けの通好みな名曲・アルバム収録曲・ややマイナーな人気曲を選び、distractors も非常に紛らわしい曲にすること）"
+        : "難易度: 中級（定番ヒット曲から人気の代表曲までバランスよく選ぶこと）";
   const avoidLine =
     previousSongs.length > 0
       ? `すでに出題した曲（重複禁止）: ${previousSongs.slice(-15).join(" / ")}`
@@ -538,6 +553,7 @@ export async function generateIntroCandidates(
             "30秒試聴音源を聴いて曲名を当てるイントロクイズの問題候補を3曲分作成してください。",
             artistLine,
             eraLine,
+            difficultyLine,
             avoidLine,
             "条件:",
             "- 実在する有名曲で、Apple Music / iTunes Store（日本）に公式配信されている曲を選ぶこと。",

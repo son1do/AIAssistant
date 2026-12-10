@@ -5,14 +5,22 @@ import {
   ButtonBuilder,
   ButtonStyle,
   EmbedBuilder,
+  ModalBuilder,
+  StringSelectMenuBuilder,
+  TextInputBuilder,
+  TextInputStyle,
   type ButtonInteraction,
   type Message,
+  type ModalSubmitInteraction,
+  type StringSelectMenuInteraction,
 } from "discord.js";
 import {
   ANISON_ERA_LABELS,
+  INTRO_DIFFICULTY_LABELS,
   INTRO_GENRE_LABELS,
   type AnisonEra,
   type IntroChoiceItem,
+  type IntroDifficulty,
   type IntroGenre,
 } from "../gemini.js";
 import {
@@ -27,6 +35,7 @@ export interface IntroSession {
   channelId: string;
   hostId: string;
   genre: IntroGenre;
+  difficulty: IntroDifficulty;
   artistFilter?: string;
   era: AnisonEra;
   durationSec: number;
@@ -90,6 +99,99 @@ export function buildIntroAudioAttachment(
   });
 }
 
+export function formatIntroSettingsSummary(session: IntroSession): string {
+  const themeText = session.artistFilter
+    ? `🎤 アーティスト縛り: **${session.artistFilter}**`
+    : `🎵 ジャンル: **${INTRO_GENRE_LABELS[session.genre]}**${session.era !== "all" ? `（${ANISON_ERA_LABELS[session.era]}）` : ""}`;
+  const diffText = `🎯 難易度: **${INTRO_DIFFICULTY_LABELS[session.difficulty]}**`;
+  return `${themeText}　｜　${diffText}`;
+}
+
+export function updateIntroSessionSettings(
+  channelId: string,
+  patch: {
+    difficulty?: IntroDifficulty;
+    genre?: IntroGenre;
+    era?: AnisonEra;
+    artistFilter?: string | null;
+  },
+): IntroSession | undefined {
+  const session = sessions.get(channelId);
+  if (!session) return undefined;
+  if (patch.difficulty) session.difficulty = patch.difficulty;
+  if (patch.genre) {
+    session.genre = patch.genre;
+    if (patch.artistFilter === undefined) {
+      session.artistFilter = undefined;
+    }
+  }
+  if (patch.era) session.era = patch.era;
+  if (patch.artistFilter !== undefined) {
+    const cleaned = patch.artistFilter?.trim();
+    session.artistFilter = cleaned ? cleaned.slice(0, 50) : undefined;
+  }
+  return session;
+}
+
+export function buildIntroSettingsPanel(session: IntroSession) {
+  const diffRow = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+    new StringSelectMenuBuilder()
+      .setCustomId("intro_cfg_diff")
+      .setPlaceholder("🎯 難易度を変更...")
+      .addOptions(
+        (["easy", "normal", "hard"] as const).map((d) => ({
+          label: INTRO_DIFFICULTY_LABELS[d],
+          value: d,
+          default: session.difficulty === d,
+        })),
+      ),
+  );
+
+  const genreRow = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+    new StringSelectMenuBuilder()
+      .setCustomId("intro_cfg_genre")
+      .setPlaceholder("🎵 テーマ（ジャンル）を変更...")
+      .addOptions(
+        (Object.keys(INTRO_GENRE_LABELS) as IntroGenre[]).map((g) => ({
+          label: INTRO_GENRE_LABELS[g],
+          value: g,
+          default: !session.artistFilter && session.genre === g,
+        })),
+      ),
+  );
+
+  const eraRow = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+    new StringSelectMenuBuilder()
+      .setCustomId("intro_cfg_era")
+      .setPlaceholder("📅 年代を変更...")
+      .addOptions(
+        (Object.keys(ANISON_ERA_LABELS) as AnisonEra[]).map((e) => ({
+          label: ANISON_ERA_LABELS[e],
+          value: e,
+          default: session.era === e,
+        })),
+      ),
+  );
+
+  const btnRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId("intro_cfg_artist")
+      .setLabel(
+        session.artistFilter
+          ? `🎤 アーティスト変更 (${session.artistFilter.slice(0, 18)})`
+          : "🎤 アーティスト縛りを指定...",
+      )
+      .setStyle(ButtonStyle.Secondary),
+  );
+
+  return {
+    content:
+      `⚙️ **次の曲の難易度・テーマ設定**（スコア＆ラウンドはそのまま引き継がれます）\n` +
+      `現在の設定: ${formatIntroSettingsSummary(session)}`,
+    components: [diffRow, genreRow, eraRow, btnRow],
+  };
+}
+
 export function buildIntroBoardEmbed(session: IntroSession): EmbedBuilder {
   const showArtistInChoices = !session.artistFilter;
   const choiceLines = session.choices.map((c, idx) =>
@@ -98,9 +200,7 @@ export function buildIntroBoardEmbed(session: IntroSession): EmbedBuilder {
       : `**${LABELS[idx]}.** ${c.songTitle}`,
   );
 
-  const scopeLabel = session.artistFilter
-    ? `🎤 アーティスト縛り: **${session.artistFilter}**`
-    : `🎵 ジャンル: **${INTRO_GENRE_LABELS[session.genre]}**${session.era !== "all" ? `（${ANISON_ERA_LABELS[session.era]}）` : ""}`;
+  const scopeLabel = formatIntroSettingsSummary(session);
 
   return new EmbedBuilder()
     .setColor(0x1db954)
@@ -155,9 +255,14 @@ function buildIntroResultButtons(
       .setStyle(ButtonStyle.Primary)
       .setDisabled(disabled),
     new ButtonBuilder()
+      .setCustomId("intro_settings")
+      .setLabel("⚙️ 難易度・テーマ変更")
+      .setStyle(ButtonStyle.Secondary)
+      .setDisabled(disabled),
+    new ButtonBuilder()
       .setCustomId("intro_end")
       .setLabel("🏁 終了（最終優勝発表）")
-      .setStyle(ButtonStyle.Secondary)
+      .setStyle(ButtonStyle.Danger)
       .setDisabled(disabled),
   );
 }
@@ -357,6 +462,7 @@ export async function handleIntroButton(
         session.artistFilter,
         session.era,
         session.previousSongs,
+        session.difficulty,
       );
       const { choices, correctIndex } = buildShuffledIntroChoices(nextQuestion);
 
@@ -395,6 +501,34 @@ export async function handleIntroButton(
     return true;
   }
 
+  // 3.5. 難易度・テーマ変更パネルを開く
+  if (interaction.customId === "intro_settings") {
+    await interaction.reply({
+      ...buildIntroSettingsPanel(session),
+      flags: MessageFlags.Ephemeral,
+    });
+    return true;
+  }
+
+  // 3.6. アーティスト縛り入力モーダル
+  if (interaction.customId === "intro_cfg_artist") {
+    const modal = new ModalBuilder()
+      .setCustomId("intro_modal_artist")
+      .setTitle("🎤 アーティスト縛りを指定（空欄で解除）");
+    const input = new TextInputBuilder()
+      .setCustomId("artist")
+      .setLabel("アーティスト名（例: YOASOBI, 米津玄師 / 空欄で解除）")
+      .setStyle(TextInputStyle.Short)
+      .setRequired(false)
+      .setMaxLength(50)
+      .setValue(session.artistFilter ?? "");
+    modal.addComponents(
+      new ActionRowBuilder<TextInputBuilder>().addComponents(input),
+    );
+    await interaction.showModal(modal);
+    return true;
+  }
+
   // 4. 終了（最終優勝発表）
   if (interaction.customId === "intro_end") {
     if (userId !== session.hostId) {
@@ -429,5 +563,65 @@ export async function handleIntroButton(
     return true;
   }
 
+  return true;
+}
+
+export async function handleIntroSelectMenu(
+  interaction: StringSelectMenuInteraction,
+): Promise<boolean> {
+  if (!interaction.customId.startsWith("intro_cfg_")) return false;
+  const session = getIntroSession(interaction.channelId);
+  if (!session) {
+    await interaction.reply({
+      content: "このチャンネルで進行中のイントロクイズはありません。",
+      flags: MessageFlags.Ephemeral,
+    });
+    return true;
+  }
+
+  const val = interaction.values[0];
+  if (interaction.customId === "intro_cfg_diff" && (val === "easy" || val === "normal" || val === "hard")) {
+    updateIntroSessionSettings(interaction.channelId, { difficulty: val });
+  } else if (interaction.customId === "intro_cfg_genre" && val in INTRO_GENRE_LABELS) {
+    updateIntroSessionSettings(interaction.channelId, {
+      genre: val as IntroGenre,
+      artistFilter: null,
+    });
+  } else if (interaction.customId === "intro_cfg_era" && val in ANISON_ERA_LABELS) {
+    updateIntroSessionSettings(interaction.channelId, {
+      era: val as AnisonEra,
+    });
+  }
+
+  await interaction.update(buildIntroSettingsPanel(session));
+  return true;
+}
+
+export async function handleIntroModal(
+  interaction: ModalSubmitInteraction,
+): Promise<boolean> {
+  if (interaction.customId !== "intro_modal_artist") return false;
+  const chId = interaction.channelId;
+  const session = chId ? getIntroSession(chId) : undefined;
+  if (!chId || !session) {
+    await interaction.reply({
+      content: "このチャンネルで進行中のイントロクイズはありません。",
+      flags: MessageFlags.Ephemeral,
+    });
+    return true;
+  }
+
+  const rawArtist = interaction.fields.getTextInputValue("artist").trim();
+  updateIntroSessionSettings(chId, {
+    artistFilter: rawArtist || null,
+  });
+
+  await interaction.reply({
+    content:
+      rawArtist
+        ? `🎤 次の曲からアーティスト縛りを **${rawArtist}** に変更しました！（現在: ${formatIntroSettingsSummary(session)}）`
+        : `🎵 アーティスト縛りを解除しました！（現在: ${formatIntroSettingsSummary(session)}）`,
+    flags: MessageFlags.Ephemeral,
+  });
   return true;
 }

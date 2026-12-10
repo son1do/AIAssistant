@@ -10,13 +10,15 @@ import {
   buildIntroButtons,
   buildShuffledIntroChoices,
   cancelIntroSession,
+  formatIntroSettingsSummary,
   getIntroSession,
   revealIntroAnswer,
   startIntroSession,
+  updateIntroSessionSettings,
   type IntroSession,
 } from "../discord/introGame.js";
 import { formatErrorMessage } from "../discord/stream.js";
-import type { AnisonEra, IntroGenre } from "../gemini.js";
+import type { AnisonEra, IntroDifficulty, IntroGenre } from "../gemini.js";
 import type { SlashCommand } from "./index.js";
 
 const DEFAULT_DURATION_SEC = 45;
@@ -67,12 +69,79 @@ export const introCommand: SlashCommand = {
             )
             .setRequired(false),
         )
+        .addStringOption((option) =>
+          option
+            .setName("difficulty")
+            .setDescription("難易度（省略時は中級）")
+            .addChoices(
+              { name: "🟢 初級（超有名ヒット曲）", value: "easy" },
+              { name: "🟡 中級（定番〜人気曲）", value: "normal" },
+              { name: "🔴 上級（通好み・隠れた名曲）", value: "hard" },
+            )
+            .setRequired(false),
+        )
         .addIntegerOption((option) =>
           option
             .setName("seconds")
             .setDescription("1問あたりの制限時間（15〜120秒・省略時は45秒）")
             .setMinValue(15)
             .setMaxValue(120)
+            .setRequired(false),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("config")
+        .setDescription("進行中のイントロクイズの難易度・テーマを次の曲から変更します")
+        .addStringOption((option) =>
+          option
+            .setName("difficulty")
+            .setDescription("難易度")
+            .addChoices(
+              { name: "🟢 初級（超有名ヒット曲）", value: "easy" },
+              { name: "🟡 中級（定番〜人気曲）", value: "normal" },
+              { name: "🔴 上級（通好み・隠れた名曲）", value: "hard" },
+            )
+            .setRequired(false),
+        )
+        .addStringOption((option) =>
+          option
+            .setName("genre")
+            .setDescription("テーマ（ジャンル）を変更（アーティスト縛りは自動解除）")
+            .addChoices(
+              { name: "J-POP（王道ヒット曲）", value: "jpop" },
+              { name: "ボカロ（ボーカロイド名曲）", value: "vocaloid" },
+              { name: "邦ロック（バンド名曲）", value: "jrock" },
+              { name: "洋楽（世界的大ヒット）", value: "western" },
+              { name: "懐メロ（平成・昭和の名曲）", value: "classic_jp" },
+              { name: "ゲーム音楽・サントラ", value: "game" },
+            )
+            .setRequired(false),
+        )
+        .addStringOption((option) =>
+          option
+            .setName("artist")
+            .setDescription("アーティスト縛りを指定（例: YOASOBI, 米津玄師）")
+            .setMaxLength(50)
+            .setRequired(false),
+        )
+        .addStringOption((option) =>
+          option
+            .setName("era")
+            .setDescription("年代指定")
+            .addChoices(
+              { name: "全年代", value: "all" },
+              { name: "1990年代", value: "1990s" },
+              { name: "2000年代", value: "2000s" },
+              { name: "2010年代", value: "2010s" },
+              { name: "2020年代", value: "2020s" },
+            )
+            .setRequired(false),
+        )
+        .addBooleanOption((option) =>
+          option
+            .setName("clear_artist")
+            .setDescription("アーティスト縛りを解除してジャンル出題に戻す")
             .setRequired(false),
         ),
     )
@@ -101,6 +170,9 @@ export const introCommand: SlashCommand = {
         interaction.options.getString("artist")?.trim() || undefined;
       const era =
         (interaction.options.getString("era") as AnisonEra | null) ?? "all";
+      const difficulty =
+        (interaction.options.getString("difficulty") as IntroDifficulty | null) ??
+        "normal";
       const durationSec =
         interaction.options.getInteger("seconds") ?? DEFAULT_DURATION_SEC;
 
@@ -112,6 +184,7 @@ export const introCommand: SlashCommand = {
           artistFilter,
           era,
           [],
+          difficulty,
         );
         const { choices, correctIndex } = buildShuffledIntroChoices(question);
         const endUnix = Math.floor(Date.now() / 1000) + durationSec;
@@ -120,6 +193,7 @@ export const introCommand: SlashCommand = {
           channelId: interaction.channelId,
           hostId: interaction.user.id,
           genre,
+          difficulty,
           artistFilter,
           era,
           durationSec,
@@ -152,6 +226,37 @@ export const introCommand: SlashCommand = {
         console.error("Intro start error:", error);
         await interaction.editReply(formatErrorMessage(error));
       }
+      return;
+    }
+
+    if (sub === "config") {
+      const current = getIntroSession(interaction.channelId);
+      if (!current) {
+        await interaction.reply({
+          content: "⚠️ このチャンネルで進行中のイントロクイズはありません。先に `/intro start` で開始してください。",
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
+
+      const difficulty = interaction.options.getString("difficulty") as IntroDifficulty | null;
+      const genre = interaction.options.getString("genre") as IntroGenre | null;
+      const era = interaction.options.getString("era") as AnisonEra | null;
+      const artist = interaction.options.getString("artist");
+      const clearArtist = interaction.options.getBoolean("clear_artist") ?? false;
+
+      const updated = updateIntroSessionSettings(interaction.channelId, {
+        difficulty: difficulty ?? undefined,
+        genre: genre ?? undefined,
+        era: era ?? undefined,
+        artistFilter: clearArtist ? null : artist !== null ? artist : undefined,
+      });
+
+      await interaction.reply({
+        content:
+          `⚙️ 次の曲からイントロクイズの設定を変更しました！（スコア＆ラウンド引き継ぎ）\n` +
+          `${formatIntroSettingsSummary(updated!)}`,
+      });
       return;
     }
 

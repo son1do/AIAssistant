@@ -22,7 +22,11 @@ import { GACHA_BUTTON_PREFIX, handleGachaButton } from "./coinManager.js";
 import { handleDebateButton } from "./debateGame.js";
 import { handleEventButton } from "./eventManager.js";
 import { handleInsiderButton } from "./insiderGame.js";
-import { handleIntroButton } from "./introGame.js";
+import {
+  handleIntroButton,
+  handleIntroModal,
+  handleIntroSelectMenu,
+} from "./introGame.js";
 import { handleItoButton, handleItoModal } from "./itoGame.js";
 import { handleJustOneButton, handleJustOneModal } from "./justoneGame.js";
 import { handleNazoButton } from "./nazoGame.js";
@@ -233,6 +237,7 @@ export const modalRouter = createPrefixRouter<ModalSubmitInteraction>([
   [RECRUIT_MODAL_PREFIX, handleRecruitModal],
   [ONBOARD_MODAL_PREFIX, handleOnboardingModal],
   [BET_MODAL_PREFIX, handleBetModalSubmit],
+  ["intro_modal_", handleIntroModal],
   ["bluff_modal", handleBluffModal],
 ]);
 
@@ -244,6 +249,7 @@ export const selectMenuRouter = createPrefixRouter<StringSelectMenuInteraction>(
     [ONBOARD_SELECT_PREFIX, handleOnboardingSelect],
     [SUGGEST_SELECT_PREFIX, handleSuggestSelectMenu],
     [BET_SELECT_PREFIX, handleBetSelectInteraction],
+    ["intro_cfg_", handleIntroSelectMenu],
   ],
 );
 

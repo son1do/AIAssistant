@@ -780,6 +780,38 @@ export interface WebDiffWatchEntry {
   createdAt: number;
 }
 
+export type AutomationTriggerType =
+  | "role_added"
+  | "vc_threshold"
+  | "image_posted"
+  | "keyword_match";
+
+export type AutomationActionType =
+  | "send_message"
+  | "create_thread"
+  | "add_reaction";
+
+export interface GuildAutomationRule {
+  id: string;
+  guildId: string;
+  name: string;
+  enabled: boolean;
+  triggerType: AutomationTriggerType;
+  triggerChannelId?: string;
+  triggerRoleId?: string;
+  triggerCount?: number;
+  triggerKeyword?: string;
+  actionType: AutomationActionType;
+  actionChannelId?: string;
+  actionMessage?: string;
+  actionThreadName?: string;
+  actionEmoji?: string;
+  cooldownSec: number;
+  hitCount: number;
+  lastTriggeredAt?: number;
+  createdAt: number;
+}
+
 export type GuildSuggestStatus = "open" | "reviewing" | "accepted" | "declined";
 
 export interface GuildSuggestConfig {
@@ -1075,6 +1107,7 @@ export interface PersistedState {
   guildBets?: Record<string, GuildBetEvent>;
   blueskyWatches?: BlueskyWatchEntry[];
   webDiffWatches?: WebDiffWatchEntry[];
+  guildAutomationRules?: GuildAutomationRule[];
   guildFaqs?: GuildFaqEntry[];
   autoModelRoutingChannels?: string[];
   personaSchedules?: Record<string, PersonaScheduleRule[]>;

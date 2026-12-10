@@ -22,11 +22,13 @@ import {
   addChannelMemory,
   getAllCountdowns,
   getAllGuildBirthdayConfigs,
+  getAllAutomationRules,
   getAllGuildEvents,
   getAllGuildRecapConfigs,
   getAllSchedulePolls,
   getAllTrackedTempVcs,
   getAllTrainAlerts,
+  getAutomationRuleById,
   getChannelMemories,
   getDashboardChatSettingsSnapshot,
   getDashboardCommunityPostsSnapshot,
@@ -43,6 +45,7 @@ import {
   getGuildTicketConfig,
   getSchedulePoll,
   getTrackedTempVcMeta,
+  removeAutomationRule,
   removeCountdown,
   removeGuildAuditLogConfig,
   removeGuildAutoModConfig,
@@ -58,6 +61,8 @@ import {
   removeGuildTicketConfig,
   removeGuildWelcomeConfig,
   removeSchedulePoll,
+  toggleAutomationRule,
+  upsertAutomationRule,
   removeTrackedTempVc,
   removeTrainAlert,
   saveCountdown,
@@ -610,6 +615,10 @@ function buildGuildAdminResponse(
     qaEntries,
     keywordTriggers,
     emojiUsage,
+    automationRules: getAllAutomationRules().map((r) => ({
+      ...r,
+      guildName: guildNames[r.guildId] ?? r.guildId,
+    })),
   };
 }
 
@@ -2060,6 +2069,96 @@ export async function handleGuildAdminRoutes(
     const id = decodeURIComponent(parts[1] ?? "");
     const removed = removeGuildKeywordTrigger(guildId, id);
     sendJson(res, removed ? 200 : 404, { ok: removed, guildId, id });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/guild-admin/automation-rules") {
+    const body = (await readJsonBody(req)) as {
+      guildId?: string;
+      name?: string;
+      triggerType?: "role_added" | "vc_threshold" | "image_posted" | "keyword_match";
+      triggerChannelId?: string;
+      triggerRoleId?: string;
+      triggerCount?: number;
+      triggerKeyword?: string;
+      actionType?: "send_message" | "create_thread" | "add_reaction";
+      actionChannelId?: string;
+      actionMessage?: string;
+      actionThreadName?: string;
+      actionEmoji?: string;
+      cooldownSec?: number;
+    };
+    const guildId = body.guildId?.trim();
+    const name = body.name?.trim().slice(0, 80);
+    const triggerType = body.triggerType;
+    const actionType = body.actionType;
+    if (
+      !guildId ||
+      !name ||
+      !triggerType ||
+      !actionType ||
+      !["role_added", "vc_threshold", "image_posted", "keyword_match"].includes(triggerType) ||
+      !["send_message", "create_thread", "add_reaction"].includes(actionType)
+    ) {
+      sendJson(res, 400, { error: "guildId, name, triggerType, actionType が必要です" });
+      return true;
+    }
+    const id = crypto.randomBytes(4).toString("hex");
+    const entry = {
+      id,
+      guildId,
+      name,
+      enabled: true,
+      triggerType,
+      triggerChannelId: body.triggerChannelId?.trim() || undefined,
+      triggerRoleId: body.triggerRoleId?.trim() || undefined,
+      triggerCount:
+        typeof body.triggerCount === "number" && Number.isFinite(body.triggerCount)
+          ? Math.max(2, Math.min(50, Math.round(body.triggerCount)))
+          : undefined,
+      triggerKeyword: body.triggerKeyword?.trim().slice(0, 60) || undefined,
+      actionType,
+      actionChannelId: body.actionChannelId?.trim() || undefined,
+      actionMessage: body.actionMessage?.trim().slice(0, 500) || undefined,
+      actionThreadName: body.actionThreadName?.trim().slice(0, 80) || undefined,
+      actionEmoji: body.actionEmoji?.trim().slice(0, 40) || undefined,
+      cooldownSec:
+        typeof body.cooldownSec === "number" && Number.isFinite(body.cooldownSec)
+          ? Math.max(0, Math.min(3600, Math.round(body.cooldownSec)))
+          : 60,
+      hitCount: 0,
+      createdAt: Date.now(),
+    };
+    upsertAutomationRule(entry);
+    sendJson(res, 200, { ok: true, rule: entry });
+    return true;
+  }
+
+  if (
+    method === "POST" &&
+    url.pathname === "/api/guild-admin/automation-rules/toggle"
+  ) {
+    const body = (await readJsonBody(req)) as { id?: string; enabled?: boolean };
+    const id = body.id?.trim();
+    if (!id) {
+      sendJson(res, 400, { error: "id is required" });
+      return true;
+    }
+    const updated = toggleAutomationRule(id, body.enabled);
+    sendJson(res, updated ? 200 : 404, { ok: Boolean(updated), rule: updated ?? null });
+    return true;
+  }
+
+  if (
+    method === "DELETE" &&
+    url.pathname.startsWith("/api/guild-admin/automation-rules/")
+  ) {
+    const id = decodeURIComponent(
+      url.pathname.slice("/api/guild-admin/automation-rules/".length),
+    );
+    const existing = getAutomationRuleById(id);
+    const removed = removeAutomationRule(id);
+    sendJson(res, removed ? 200 : 404, { ok: removed, id, removedRule: existing ?? null });
     return true;
   }
 

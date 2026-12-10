@@ -27,6 +27,11 @@ import {
   handleMessageDeleteAudit,
   handleMessageUpdateAudit,
 } from "./discord/auditLog.js";
+import {
+  handleAutomationMessageCreate,
+  handleAutomationRoleUpdate,
+  handleAutomationVoiceStateUpdate,
+} from "./discord/automationRuleEngine.js";
 import { handleAutoModMessage } from "./discord/autoMod.js";
 import {
   attachAnomalyNotifier,
@@ -938,6 +943,7 @@ client.on(Events.MessageCreate, async (message) => {
   awardMessageCoins(message);
   void handleMessageLinkExpansion(message);
   void handleKeywordTriggerMessage(message);
+  void handleAutomationMessageCreate(message);
   handleStickyOnMessage(message);
   handleTtsMessage(message);
   const usageUser = {
@@ -984,6 +990,11 @@ client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
   handleVcStatsVoiceStateUpdate(oldState, newState);
   await handleTempVcVoiceStateUpdate(oldState, newState);
   await handleTtsVoiceStateUpdate(oldState, newState);
+  await handleAutomationVoiceStateUpdate(oldState, newState);
+});
+
+client.on(Events.GuildMemberUpdate, async (oldMember, newMember) => {
+  await handleAutomationRoleUpdate(oldMember, newMember);
 });
 
 client.on(Events.ThreadUpdate, async (oldThread, newThread) => {

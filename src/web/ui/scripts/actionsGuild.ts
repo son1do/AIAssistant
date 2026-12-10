@@ -929,4 +929,121 @@ async function confirmLeaveGuildFromModal() {
 function leaveGuildFromDashboard(guildId, guildName) {
   openLeaveGuildModal(guildId, guildName);
 }
+
+function fillAutomationPreset(kind) {
+  const nameEl = document.getElementById("ifttt-name");
+  const trigEl = document.getElementById("ifttt-trig-type");
+  const actEl = document.getElementById("ifttt-act-type");
+  const cntEl = document.getElementById("ifttt-trig-cnt");
+  const msgEl = document.getElementById("ifttt-act-msg");
+  const thEl = document.getElementById("ifttt-act-thread");
+  const cdEl = document.getElementById("ifttt-cd");
+  if (kind === "role") {
+    if (nameEl) nameEl.value = "特定ロール付与で歓迎告知";
+    if (trigEl) trigEl.value = "role_added";
+    if (actEl) actEl.value = "send_message";
+    if (msgEl) msgEl.value = "🎉 {user} さんに **{role}** ロールが付与されました！ようこそ！";
+    if (cdEl) cdEl.value = "30";
+  } else if (kind === "vc") {
+    if (nameEl) nameEl.value = "VC に 3 人集まったら募集告知";
+    if (trigEl) trigEl.value = "vc_threshold";
+    if (actEl) actEl.value = "send_message";
+    if (cntEl) cntEl.value = "3";
+    if (msgEl) msgEl.value = "🎙️ {channel} に **{count}人** 集まりました！よかったら通話に参加しませんか？";
+    if (cdEl) cdEl.value = "300";
+  } else if (kind === "image") {
+    if (nameEl) nameEl.value = "画像投稿で自動スレッド作成";
+    if (trigEl) trigEl.value = "image_posted";
+    if (actEl) actEl.value = "create_thread";
+    if (thEl) thEl.value = "🖼️ {userName} さんの作品 ({date})";
+    if (msgEl) msgEl.value = "感想やコメントはこちらのスレッドへどうぞ！";
+    if (cdEl) cdEl.value = "10";
+  }
+  showToast("🧩 テンプレートを入力しました。チャンネル／ロールを選んで「追加」を押してください", "ok");
+}
+
+async function addAutomationRuleDirect() {
+  const guildId = (document.getElementById("ifttt-guild")?.value || "").trim();
+  const name = (document.getElementById("ifttt-name")?.value || "").trim();
+  const triggerType = (document.getElementById("ifttt-trig-type")?.value || "vc_threshold").trim();
+  const actionType = (document.getElementById("ifttt-act-type")?.value || "send_message").trim();
+  const triggerChannelId = (document.getElementById("ifttt-trig-ch")?.value || "").trim();
+  const triggerRoleId = (document.getElementById("ifttt-trig-role")?.value || "").trim();
+  const triggerCount = Number(document.getElementById("ifttt-trig-cnt")?.value || 3);
+  const triggerKeyword = (document.getElementById("ifttt-trig-kw")?.value || "").trim();
+  const actionChannelId = (document.getElementById("ifttt-act-ch")?.value || "").trim();
+  const actionMessage = (document.getElementById("ifttt-act-msg")?.value || "").trim();
+  const actionThreadName = (document.getElementById("ifttt-act-thread")?.value || "").trim();
+  const actionEmoji = (document.getElementById("ifttt-act-emoji")?.value || "").trim();
+  const cooldownSec = Number(document.getElementById("ifttt-cd")?.value || 60);
+
+  if (!guildId || !name) {
+    showToast("サーバーとルール名を入力してください", "warn");
+    return;
+  }
+  if (triggerType === "role_added" && !triggerRoleId) {
+    showToast("ロール付与トリガーでは対象ロールを選択してください", "warn");
+    return;
+  }
+  if (actionType === "send_message" && !actionChannelId) {
+    showToast("告知送信アクションでは告知先チャンネルを選択してください", "warn");
+    return;
+  }
+
+  await api("/api/guild-admin/automation-rules", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      guildId,
+      name,
+      triggerType,
+      triggerChannelId,
+      triggerRoleId,
+      triggerCount,
+      triggerKeyword,
+      actionType,
+      actionChannelId,
+      actionMessage,
+      actionThreadName,
+      actionEmoji,
+      cooldownSec,
+    }),
+  });
+  showToast("🧩 自動化ルール「" + name + "」を追加しました", "ok");
+  await refreshAll();
+}
+
+async function toggleAutomationRuleDirect(id, enabled) {
+  await api("/api/guild-admin/automation-rules/toggle", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id, enabled }),
+  });
+  showToast(enabled ? "✅ 自動化ルールを有効にしました" : "⏸️ 自動化ルールを停止しました", "ok");
+  await refreshAll();
+}
+
+async function removeAutomationRuleDirect(id, name) {
+  const ok = await showConfirmDialog("自動化ルール「" + name + "」を削除しますか？", {
+    title: "🗑️ 自動化ルールの削除",
+    okLabel: "削除する",
+  });
+  if (!ok) return;
+  const res = await api("/api/guild-admin/automation-rules/" + encodeURIComponent(id), {
+    method: "DELETE",
+  });
+  const backup = res && res.removedRule ? res.removedRule : null;
+  await refreshAll();
+  showToast("🗑️ 自動化ルール「" + name + "」を削除しました", "ok", backup ? {
+    onUndo: async () => {
+      await api("/api/guild-admin/automation-rules", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(backup),
+      });
+      showToast("↩️ 自動化ルール「" + name + "」を復元しました", "ok");
+      await refreshAll();
+    },
+  } : undefined);
+}
 `;

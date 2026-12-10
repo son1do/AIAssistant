@@ -1,6 +1,7 @@
 import { persistState, registerStateSlice } from "./persistence.js";
 import type {
   BlueskyWatchEntry,
+  GuildAutomationRule,
   GuildBetEvent,
   GuildRecruitTemplate,
   GuildThreadKeeperConfig,
@@ -260,6 +261,56 @@ export function resetCommunityExtrasForTests(): void {
   guildBetStore.clear();
   blueskyWatchStore.clear();
   webDiffWatchStore.clear();
+  automationRuleStore.clear();
+}
+
+// --- ノーコード自動化ルール (簡易 IFTTT) ---
+const automationRuleStore = new Map<string, GuildAutomationRule>();
+
+export function getAllAutomationRules(): GuildAutomationRule[] {
+  return [...automationRuleStore.values()]
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .map((r) => ({ ...r }));
+}
+
+export function getGuildAutomationRules(guildId: string): GuildAutomationRule[] {
+  return getAllAutomationRules().filter((r) => r.guildId === guildId);
+}
+
+export function getAutomationRuleById(id: string): GuildAutomationRule | undefined {
+  const r = automationRuleStore.get(id);
+  return r ? { ...r } : undefined;
+}
+
+export function upsertAutomationRule(rule: GuildAutomationRule): void {
+  automationRuleStore.set(rule.id, { ...rule });
+  persistState();
+}
+
+export function toggleAutomationRule(id: string, enabled?: boolean): GuildAutomationRule | undefined {
+  const existing = automationRuleStore.get(id);
+  if (!existing) return undefined;
+  const next: GuildAutomationRule = {
+    ...existing,
+    enabled: typeof enabled === "boolean" ? enabled : !existing.enabled,
+  };
+  automationRuleStore.set(id, next);
+  persistState();
+  return { ...next };
+}
+
+export function removeAutomationRule(id: string): boolean {
+  const ok = automationRuleStore.delete(id);
+  if (ok) persistState();
+  return ok;
+}
+
+export function recordAutomationRuleHit(id: string, now = Date.now()): void {
+  const existing = automationRuleStore.get(id);
+  if (!existing) return;
+  existing.hitCount = (existing.hitCount || 0) + 1;
+  existing.lastTriggeredAt = now;
+  persistState();
 }
 
 // --- Bluesky 投稿監視 (/monitor bluesky) ---
@@ -435,6 +486,7 @@ registerStateSlice({
     guildBets: Object.fromEntries(guildBetStore),
     blueskyWatches: [...blueskyWatchStore.values()],
     webDiffWatches: [...webDiffWatchStore.values()],
+    guildAutomationRules: [...automationRuleStore.values()],
   }),
   hydrate: (parsed) => {
     if (Array.isArray(parsed.recruitTemplates)) {
@@ -546,6 +598,18 @@ registerStateSlice({
             lastMatchedKeywords: Array.isArray(w.lastMatchedKeywords)
               ? [...w.lastMatchedKeywords]
               : undefined,
+          });
+        }
+      }
+    }
+    if (Array.isArray(parsed.guildAutomationRules)) {
+      for (const r of parsed.guildAutomationRules) {
+        if (r && typeof r.id === "string" && typeof r.guildId === "string" && typeof r.name === "string") {
+          automationRuleStore.set(r.id, {
+            ...r,
+            enabled: typeof r.enabled === "boolean" ? r.enabled : true,
+            cooldownSec: typeof r.cooldownSec === "number" ? r.cooldownSec : 60,
+            hitCount: typeof r.hitCount === "number" ? r.hitCount : 0,
           });
         }
       }

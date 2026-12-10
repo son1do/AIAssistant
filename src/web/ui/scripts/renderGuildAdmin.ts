@@ -676,7 +676,82 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
         '<button type="button" onclick="addTrainAlertDirect()">＋ 路線追加</button>' +
       '</div>' +
       '<table><thead><tr><th>路線名</th><th>通知チャンネル</th><th>時間帯 (クリックで切替)</th><th>ロール</th><th>操作</th></tr></thead><tbody>' + trainRows + '</tbody></table>' +
-    '</div>';
+    '</div>' +
+    (() => {
+      const allRules = (g.automationRules || []).filter((r) => isInGlobalGuild(r.guildId));
+      const trigLabels = {
+        role_added: "🎭 特定ロール付与",
+        vc_threshold: "🎙️ VC 人数到達",
+        image_posted: "🖼️ 画像が投稿された",
+        keyword_match: "💬 キーワード発言",
+      };
+      const actLabels = {
+        send_message: "📣 チャンネルへ告知",
+        create_thread: "🧵 自動スレッド作成",
+        add_reaction: "👍 リアクション付与",
+      };
+      const ruleRows = allRules.length === 0
+        ? '<tr><td colspan="6" class="muted">まだ自動化ルールは登録されていません（上のテンプレートボタンから 1 クリックで作成できます）</td></tr>'
+        : allRules.map((r) => {
+            const condParts = [];
+            if (r.triggerRoleId) condParts.push("ロール: " + esc(getRoleLabel(r.triggerRoleId)));
+            if (r.triggerChannelId) condParts.push("CH: " + esc(formatChannelDisplay(r.triggerChannelId)));
+            if (r.triggerType === "vc_threshold") condParts.push((r.triggerCount || 3) + "人以上");
+            if (r.triggerKeyword) condParts.push("KW: " + esc(r.triggerKeyword));
+            const actParts = [actLabels[r.actionType] || r.actionType];
+            if (r.actionChannelId) actParts.push("→ " + esc(formatChannelDisplay(r.actionChannelId)));
+            if (r.actionThreadName) actParts.push("「" + esc(r.actionThreadName) + "」");
+            if (r.actionEmoji) actParts.push(esc(r.actionEmoji));
+            return '<tr>' +
+              '<td><strong>' + esc(r.name) + '</strong><div class="muted" style="font-size:0.74rem">' + esc(r.guildName || r.guildId) + ' / CD ' + (r.cooldownSec ?? 60) + '秒</div></td>' +
+              '<td><div>' + esc(trigLabels[r.triggerType] || r.triggerType) + '</div><div class="muted" style="font-size:0.76rem">' + (condParts.join(" ・ ") || "全対象") + '</div></td>' +
+              '<td><div>' + actParts.join(" ") + '</div>' + (r.actionMessage ? '<div class="muted" style="font-size:0.74rem">' + esc(r.actionMessage.slice(0, 60)) + '</div>' : '') + '</td>' +
+              '<td><button type="button" class="mx-btn ' + (r.enabled ? "mx-on" : "mx-off") + '" onclick="toggleAutomationRuleDirect(\\'' + esc(r.id) + '\\',' + (!r.enabled) + ')">' + (r.enabled ? "✅ ON" : "⚪ OFF") + '</button></td>' +
+              '<td><strong>' + (r.hitCount || 0) + '</strong> 回</td>' +
+              '<td><button type="button" class="danger" onclick="removeAutomationRuleDirect(\\'' + esc(r.id) + '\\',\\'' + esc(r.name) + '\\')">削除</button></td>' +
+            '</tr>';
+          }).join("");
+      return '<div class="card">' +
+        '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
+          '<h2 style="margin:0">🧩 ノーコード自動化ルール（もし〜なら〜する / 簡易 IFTTT・' + allRules.length + '件）</h2>' +
+          '<div class="row">' +
+            '<button type="button" onclick="fillAutomationPreset(\\'role\\')">🎭 ロール付与→告知</button>' +
+            '<button type="button" onclick="fillAutomationPreset(\\'vc\\')">🎙️ VC3人→募集告知</button>' +
+            '<button type="button" onclick="fillAutomationPreset(\\'image\\')">🖼️ 画像→自動スレッド</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="row" style="margin-bottom:6px">' +
+          '<select id="ifttt-guild">' + guildOpts + '</select>' +
+          '<input id="ifttt-name" placeholder="ルール名 (例: VC3人集合で募集告知)" style="min-width:210px;flex:1" />' +
+          '<select id="ifttt-trig-type">' +
+            '<option value="vc_threshold">🎙️ もし: VC に指定人数集まったら</option>' +
+            '<option value="role_added">🎭 もし: 特定ロールが付与されたら</option>' +
+            '<option value="image_posted">🖼️ もし: 画像が投稿されたら</option>' +
+            '<option value="keyword_match">💬 もし: 特定ワードが発言されたら</option>' +
+          '</select>' +
+          '<select id="ifttt-act-type">' +
+            '<option value="send_message">📣 なら: チャンネルへ告知送信</option>' +
+            '<option value="create_thread">🧵 なら: 自動スレッド作成</option>' +
+            '<option value="add_reaction">👍 なら: 絵文字リアクション</option>' +
+          '</select>' +
+        '</div>' +
+        '<div class="row" style="margin-bottom:6px">' +
+          buildChannelPicker("ifttt-trig-ch", "条件チャンネル (任意/画像・VC・KW)") +
+          buildRolePicker("ifttt-trig-role") +
+          '<input id="ifttt-trig-cnt" type="number" min="2" max="50" value="3" style="width:74px" title="VC到達人数 (2〜50)" />' +
+          '<input id="ifttt-trig-kw" placeholder="条件キーワード (KW時)" style="width:150px" />' +
+        '</div>' +
+        '<div class="row" style="margin-bottom:8px">' +
+          buildChannelPicker("ifttt-act-ch", "告知先チャンネル (告知時)") +
+          '<input id="ifttt-act-msg" placeholder="告知本文 ({user} {role} {channel} {count} 可)" style="flex:1;min-width:220px" />' +
+          '<input id="ifttt-act-thread" placeholder="スレッド名 (例: {userName}の投稿)" style="width:180px" />' +
+          '<input id="ifttt-act-emoji" placeholder="絵文字 (例: 🔥)" style="width:95px" />' +
+          '<input id="ifttt-cd" type="number" min="0" max="3600" value="60" style="width:72px" title="クールダウン秒" />' +
+          '<button type="button" onclick="addAutomationRuleDirect()">＋ 自動化ルール追加</button>' +
+        '</div>' +
+        '<table><thead><tr><th>ルール名</th><th>もし（トリガー）</th><th>なら（アクション）</th><th>状態</th><th>発動</th><th>操作</th></tr></thead><tbody>' + ruleRows + '</tbody></table>' +
+      '</div>';
+    })();
 
   const communitySectionHtml =
     bdCalendarSectionHtml +

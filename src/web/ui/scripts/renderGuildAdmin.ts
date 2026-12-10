@@ -603,7 +603,7 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
         '<tr>' +
           '<td><strong>' + esc(gname || gid) + '</strong></td>' +
           '<td><code class="copyable-code" title="クリックでIDをコピー" onclick="copyTextValue(\\'' + esc(gid) + '\\',\\'サーバーID\\')">' + esc(gid) + '</code></td>' +
-          '<td><button type="button" class="danger" onclick="leaveGuildFromDashboard(\\'' + esc(gid) + '\\',\\'' + esc(gname || gid) + '\\')">🚪 サーバーから抜ける</button></td>' +
+          '<td><button type="button" class="danger" data-guild-id="' + esc(gid) + '" data-guild-name="' + esc(gname || gid) + '" onclick="openLeaveGuildModal(this.dataset.guildId, this.dataset.guildName)">🚪 サーバーから抜ける</button></td>' +
         '</tr>'
       ).join("");
 

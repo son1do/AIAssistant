@@ -164,6 +164,26 @@ export const DASHBOARD_LAYOUT = `</head>
     </div>
   </div>
 </div>
+<div id="leave-guild-backdrop" class="pin-editor" onclick="if(event.target===this)closeLeaveGuildModal()">
+  <div class="pin-editor-box" style="width:min(440px,94vw)" role="alertdialog" aria-modal="true" aria-labelledby="leave-guild-title" aria-describedby="leave-guild-desc">
+    <div class="row" style="justify-content:space-between;margin-bottom:10px">
+      <strong id="leave-guild-title">⚠️ サーバーから Bot を脱退させる</strong>
+      <button type="button" onclick="closeLeaveGuildModal()">閉じる (Esc)</button>
+    </div>
+    <div id="leave-guild-desc" style="font-size:0.88rem;line-height:1.6;margin-bottom:14px">
+      <div style="margin-bottom:8px">以下のサーバーから Bot を脱退させます。</div>
+      <div style="padding:10px 12px;border-radius:8px;background:var(--bg);border:1px solid var(--border);margin-bottom:10px">
+        <div style="font-weight:700;font-size:0.95rem" id="leave-guild-name"></div>
+        <div class="muted" style="font-size:0.78rem;margin-top:2px">サーバー ID: <code id="leave-guild-id"></code></div>
+      </div>
+      <div class="muted" style="font-size:0.8rem">※ 再招待するまでこのサーバーでは Bot のコマンドや通知が利用できなくなります。</div>
+    </div>
+    <div class="row" style="justify-content:flex-end;gap:8px">
+      <button type="button" id="leave-guild-cancel-btn" onclick="closeLeaveGuildModal()">キャンセル</button>
+      <button type="button" id="leave-guild-confirm-btn" class="danger" onclick="confirmLeaveGuildFromModal()">🚪 脱退する</button>
+    </div>
+  </div>
+</div>
 <nav id="mobile-tabbar" class="mobile-tabbar" aria-label="モバイルナビゲーション">
   <button type="button" data-mtab="overview" class="active" onclick="showTab('overview')"><span class="mtab-ic">🩺</span><span>概要</span></button>
   <button type="button" data-mtab="usage" onclick="showTab('usage')"><span class="mtab-ic">📊</span><span>使用量</span></button>

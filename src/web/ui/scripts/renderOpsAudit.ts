@@ -534,6 +534,12 @@ document.addEventListener("keydown", (ev) => {
     return;
   }
   if (ev.key === "Escape") {
+    const lgBd = document.getElementById("leave-guild-backdrop");
+    if (lgBd?.classList.contains("open")) {
+      ev.preventDefault();
+      closeLeaveGuildModal();
+      return;
+    }
     const stBd = document.getElementById("settings-backdrop");
     if (stBd?.classList.contains("open")) {
       ev.preventDefault();

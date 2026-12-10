@@ -760,15 +760,52 @@ async function removeKeywordTriggerDirect(guildId, id) {
   await refreshAll();
 }
 
-async function leaveGuildFromDashboard(guildId, guildName) {
+let pendingLeaveGuild = null;
+
+function openLeaveGuildModal(guildId, guildName) {
+  if (!guildId) return;
   const label = guildName || guildId;
-  if (!confirm("サーバー「" + label + "」(" + guildId + ") から Bot を脱退させますか？\\n\\n※再招待するまでこのサーバーでは Bot を利用できなくなります。")) return;
+  pendingLeaveGuild = { guildId, guildName: label };
+  const nameEl = document.getElementById("leave-guild-name");
+  const idEl = document.getElementById("leave-guild-id");
+  const confirmBtn = document.getElementById("leave-guild-confirm-btn");
+  if (nameEl) nameEl.textContent = label;
+  if (idEl) idEl.textContent = guildId;
+  if (confirmBtn) {
+    confirmBtn.disabled = false;
+    confirmBtn.textContent = "🚪 脱退する";
+  }
+  const backdrop = document.getElementById("leave-guild-backdrop");
+  if (backdrop) {
+    backdrop.classList.add("open");
+    const cancelBtn = document.getElementById("leave-guild-cancel-btn");
+    if (cancelBtn && typeof cancelBtn.focus === "function") {
+      setTimeout(() => cancelBtn.focus(), 0);
+    }
+  }
+}
+
+function closeLeaveGuildModal() {
+  pendingLeaveGuild = null;
+  document.getElementById("leave-guild-backdrop")?.classList.remove("open");
+}
+
+async function confirmLeaveGuildFromModal() {
+  if (!pendingLeaveGuild) return;
+  const { guildId, guildName } = pendingLeaveGuild;
+  const label = guildName || guildId;
+  const confirmBtn = document.getElementById("leave-guild-confirm-btn");
+  if (confirmBtn) {
+    confirmBtn.disabled = true;
+    confirmBtn.textContent = "脱退中...";
+  }
   try {
     const res = await api("/api/guild-admin/leave-guild", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ guildId }),
     });
+    closeLeaveGuildModal();
     if (typeof showToast === "function") {
       showToast("🚪 サーバー「" + (res.guildName || label) + "」から脱退しました", "ok");
     }
@@ -777,11 +814,19 @@ async function leaveGuildFromDashboard(guildId, guildName) {
     }
     await refreshAll();
   } catch (e) {
+    if (confirmBtn) {
+      confirmBtn.disabled = false;
+      confirmBtn.textContent = "🚪 脱退する";
+    }
     if (typeof showToast === "function") {
       showToast("❌ 脱退に失敗しました: " + (e.message || e), "err");
     } else {
       alert("脱退に失敗しました: " + (e.message || e));
     }
   }
+}
+
+function leaveGuildFromDashboard(guildId, guildName) {
+  openLeaveGuildModal(guildId, guildName);
 }
 `;

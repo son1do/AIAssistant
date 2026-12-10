@@ -12,6 +12,7 @@ import { adminCommand } from "./admin.js";
 import { akinatorCommand } from "./akinator.js";
 import { ambientCommand } from "./ambient.js";
 import { anisonCommand } from "./anison.js";
+import { musicCommand } from "./music.js";
 import { pomodoroCommand } from "./pomodoro.js";
 import { appraiseCommand } from "./appraise.js";
 import { askCommand } from "./ask.js";
@@ -123,6 +124,7 @@ const commandList: SlashCommand[] = [
   ttsCommand,
   sfxCommand,
   ambientCommand,
+  musicCommand,
   pomodoroCommand,
   threadCommand,
   threadKeeperCommand,

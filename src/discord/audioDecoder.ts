@@ -19,8 +19,9 @@ import {
 
 const execFileAsync = promisify(execFile);
 
-/** 48kHz / 2ch / 16bit = 192,000 bytes/sec。最大 35 秒分に制限 */
-const MAX_PCM_BYTES = 48_000 * 2 * 2 * 35;
+/** 48kHz / 2ch / 16bit = 192,000 bytes/sec。既定 35 秒（音楽は最大 600 秒） */
+const DEFAULT_MAX_SECONDS = 35;
+const BYTES_PER_SEC = 48_000 * 2 * 2;
 
 export function isWavBuffer(buf: Buffer): boolean {
   return (
@@ -30,7 +31,10 @@ export function isWavBuffer(buf: Buffer): boolean {
   );
 }
 
-function parseSimpleWavToDiscordPcm(buf: Buffer): Buffer | null {
+function parseSimpleWavToDiscordPcm(
+  buf: Buffer,
+  maxBytes = DEFAULT_MAX_SECONDS * BYTES_PER_SEC,
+): Buffer | null {
   if (!isWavBuffer(buf) || buf.length < 44) return null;
   let offset = 12;
   let channels = 2;
@@ -61,12 +65,12 @@ function parseSimpleWavToDiscordPcm(buf: Buffer): Buffer | null {
   if (srcFrames <= 0) return null;
 
   if (sampleRate === 48_000 && channels === 2) {
-    const end = dataStart + Math.min(dataSize, MAX_PCM_BYTES);
+    const end = dataStart + Math.min(dataSize, maxBytes);
     return Buffer.from(buf.subarray(dataStart, end));
   }
 
   const outFrames = Math.min(
-    Math.floor(MAX_PCM_BYTES / 4),
+    Math.floor(maxBytes / 4),
     Math.max(1, Math.round((srcFrames * 48_000) / sampleRate)),
   );
   const out = Buffer.alloc(outFrames * 4);
@@ -119,7 +123,9 @@ export function trimAndFadePcm(
 async function decodeWithFfmpeg(
   inputPath: string,
   ffmpegBin: string,
+  maxSeconds = DEFAULT_MAX_SECONDS,
 ): Promise<Buffer | null> {
+  const maxBytes = maxSeconds * BYTES_PER_SEC;
   try {
     const { stdout } = await execFileAsync(
       ffmpegBin,
@@ -136,20 +142,18 @@ async function decodeWithFfmpeg(
         "-ac",
         "2",
         "-t",
-        "35",
+        String(maxSeconds),
         "pipe:1",
       ],
       {
         encoding: "buffer",
-        maxBuffer: MAX_PCM_BYTES + 1024 * 1024,
-        timeout: 15_000,
+        maxBuffer: maxBytes + 1024 * 1024,
+        timeout: Math.max(15_000, maxSeconds * 200),
         windowsHide: true,
       },
     );
     if (Buffer.isBuffer(stdout) && stdout.length > 0) {
-      return stdout.length > MAX_PCM_BYTES
-        ? stdout.subarray(0, MAX_PCM_BYTES)
-        : stdout;
+      return stdout.length > maxBytes ? stdout.subarray(0, maxBytes) : stdout;
     }
     return null;
   } catch {
@@ -164,7 +168,9 @@ async function decodeWithFfmpeg(
 async function decodeWithWindowsMediaFoundation(
   inputPath: string,
   outputPath: string,
+  maxSeconds = DEFAULT_MAX_SECONDS,
 ): Promise<Buffer | null> {
+  const maxBytes = maxSeconds * BYTES_PER_SEC;
   if (process.platform !== "win32") return null;
 
   const psScript = `
@@ -297,9 +303,9 @@ Add-Type -TypeDefinition $code -Language CSharp
           ...process.env,
           MF_IN: inputPath,
           MF_OUT: outputPath,
-          MF_MAX: String(MAX_PCM_BYTES),
+          MF_MAX: String(maxBytes),
         },
-        timeout: 20_000,
+        timeout: Math.max(20_000, maxSeconds * 250),
         windowsHide: true,
       },
     );
@@ -318,10 +324,13 @@ Add-Type -TypeDefinition $code -Language CSharp
 export async function decodeAudioBufferToDiscordPcm(
   audioBuffer: Buffer,
   ext = "m4a",
+  maxSeconds = DEFAULT_MAX_SECONDS,
 ): Promise<Buffer | null> {
   if (!audioBuffer || audioBuffer.length === 0) return null;
+  const clampedSec = Math.max(1, Math.min(600, Math.round(maxSeconds)));
+  const maxBytes = clampedSec * BYTES_PER_SEC;
   if (isWavBuffer(audioBuffer)) {
-    return parseSimpleWavToDiscordPcm(audioBuffer);
+    return parseSimpleWavToDiscordPcm(audioBuffer, maxBytes);
   }
 
   const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), "intro-dec-"));
@@ -332,10 +341,14 @@ export async function decodeAudioBufferToDiscordPcm(
   try {
     await fsp.writeFile(inPath, audioBuffer);
     const ffmpegBin = process.env.FFMPEG_PATH?.trim() || "ffmpeg";
-    const fromFfmpeg = await decodeWithFfmpeg(inPath, ffmpegBin);
+    const fromFfmpeg = await decodeWithFfmpeg(inPath, ffmpegBin, clampedSec);
     if (fromFfmpeg) return fromFfmpeg;
 
-    const fromMf = await decodeWithWindowsMediaFoundation(inPath, outPath);
+    const fromMf = await decodeWithWindowsMediaFoundation(
+      inPath,
+      outPath,
+      clampedSec,
+    );
     if (fromMf) return fromMf;
 
     return null;

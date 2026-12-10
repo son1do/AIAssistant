@@ -1,0 +1,759 @@
+import { execFile } from "node:child_process";
+import fs from "node:fs";
+import fsp from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { promisify } from "node:util";
+import {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  ContainerBuilder,
+  MessageFlags,
+  PermissionFlagsBits,
+  SeparatorBuilder,
+  SeparatorSpacingSize,
+  TextDisplayBuilder,
+  type Attachment,
+  type ButtonInteraction,
+  type Guild,
+  type GuildMember,
+} from "discord.js";
+import { scalePcmVolume } from "./ambientSynth.js";
+import { decodeAudioBufferToDiscordPcm } from "./audioDecoder.js";
+import {
+  getTtsSessionInfo,
+  isTtsActiveInGuild,
+  joinTtsChannel,
+  leaveTtsChannel,
+  pauseTtsPlayer,
+  playMusicPcmOnTtsPlayer,
+  skipTtsCurrent,
+  unpauseTtsPlayer,
+} from "./ttsManager.js";
+
+const execFileAsync = promisify(execFile);
+
+export const MUSIC_BUTTON_PREFIX = "music:";
+export const DEFAULT_MUSIC_VOLUME = 70;
+const MAX_QUEUE_LENGTH = 30;
+const MAX_DOWNLOAD_BYTES = 25 * 1024 * 1024; // 25MB
+const MAX_MUSIC_DECODE_SECONDS = 600; // 最大10分
+
+export type MusicLoopMode = "off" | "track" | "queue";
+
+export interface MusicTrack {
+  id: string;
+  title: string;
+  artist: string;
+  sourceLabel: string;
+  requestedBy: string;
+  durationSec: number;
+  pcm: Buffer;
+  url?: string;
+}
+
+export interface MusicGuildState {
+  guildId: string;
+  current: MusicTrack | null;
+  queue: MusicTrack[];
+  paused: boolean;
+  loopMode: MusicLoopMode;
+  volumePct: number;
+  playGeneration: number;
+}
+
+const guildMusicStates = new Map<string, MusicGuildState>();
+
+function ensureGuildMusicState(guildId: string): MusicGuildState {
+  let st = guildMusicStates.get(guildId);
+  if (!st) {
+    st = {
+      guildId,
+      current: null,
+      queue: [],
+      paused: false,
+      loopMode: "off",
+      volumePct: DEFAULT_MUSIC_VOLUME,
+      playGeneration: 0,
+    };
+    guildMusicStates.set(guildId, st);
+  }
+  return st;
+}
+
+export function getMusicGuildState(guildId: string): MusicGuildState | null {
+  return guildMusicStates.get(guildId) ?? null;
+}
+
+export function resetMusicStatesForTests(): void {
+  guildMusicStates.clear();
+}
+
+export function isYouTubeUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw.trim());
+    const h = u.hostname.toLowerCase();
+    return (
+      h === "youtu.be" ||
+      h === "youtube.com" ||
+      h.endsWith(".youtube.com")
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function isSafePublicAudioUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw.trim());
+    if (u.protocol !== "https:" && u.protocol !== "http:") return false;
+    const h = u.hostname.toLowerCase();
+    if (
+      h === "localhost" ||
+      h === "127.0.0.1" ||
+      h === "::1" ||
+      h === "[::1]" ||
+      h.endsWith(".local") ||
+      h.startsWith("10.") ||
+      h.startsWith("192.168.") ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
+      /^169\.254\./.test(h)
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function formatTrackDuration(sec: number): string {
+  const s = Math.max(0, Math.round(sec));
+  const m = Math.floor(s / 60);
+  const rem = String(s % 60).padStart(2, "0");
+  return `${m}:${rem}`;
+}
+
+export function formatLoopModeLabel(mode: MusicLoopMode): string {
+  if (mode === "track") return "🔂 1曲ループ";
+  if (mode === "queue") return "🔁 全曲ループ";
+  return "➡️ ループOFF";
+}
+
+function estimatePcmDurationSec(pcm: Buffer): number {
+  return Math.max(1, Math.round(pcm.length / (48_000 * 4)));
+}
+
+async function downloadAudioUrlBuffer(
+  url: string,
+): Promise<{ buffer: Buffer; ext: string } | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15_000);
+  try {
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: { "User-Agent": "DiscordGeminiBot/1.0" },
+    });
+    if (!res.ok) return null;
+    const lenHeader = Number(res.headers.get("content-length") ?? "0");
+    if (lenHeader > MAX_DOWNLOAD_BYTES) return null;
+    const ab = await res.arrayBuffer();
+    if (ab.byteLength === 0 || ab.byteLength > MAX_DOWNLOAD_BYTES) return null;
+    const ct = (res.headers.get("content-type") ?? "").toLowerCase();
+    let ext = "m4a";
+    if (ct.includes("mpeg") || /\.mp3(\?|$)/i.test(url)) ext = "mp3";
+    else if (ct.includes("wav") || /\.wav(\?|$)/i.test(url)) ext = "wav";
+    else if (ct.includes("ogg") || /\.ogg(\?|$)/i.test(url)) ext = "ogg";
+    else if (ct.includes("flac") || /\.flac(\?|$)/i.test(url)) ext = "flac";
+    return { buffer: Buffer.from(ab), ext };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function resolveWithYtDlp(
+  target: string,
+  requestedBy: string,
+): Promise<MusicTrack | null> {
+  const ytDlpBin = process.env.YT_DLP_PATH?.trim() || "yt-dlp";
+  const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), "music-ytdlp-"));
+  const outTpl = path.join(tmpDir, "track.%(ext)s");
+  try {
+    const { stdout } = await execFileAsync(
+      ytDlpBin,
+      [
+        "--no-playlist",
+        "-f",
+        "bestaudio[ext=m4a]/bestaudio",
+        "--max-filesize",
+        "25M",
+        "-o",
+        outTpl,
+        "--print-json",
+        target,
+      ],
+      { timeout: 30_000, maxBuffer: 4 * 1024 * 1024, windowsHide: true },
+    );
+    const meta = JSON.parse(stdout.trim().split(/\r?\n/).pop() || "{}") as {
+      title?: string;
+      uploader?: string;
+      channel?: string;
+      webpage_url?: string;
+      ext?: string;
+    };
+    const files = await fsp.readdir(tmpDir);
+    const audioFile = files.find((f) => f.startsWith("track."));
+    if (!audioFile) return null;
+    const filePath = path.join(tmpDir, audioFile);
+    const rawBuf = await fsp.readFile(filePath);
+    const ext = path.extname(audioFile).replace(".", "") || meta.ext || "m4a";
+    const pcm = await decodeAudioBufferToDiscordPcm(
+      rawBuf,
+      ext,
+      MAX_MUSIC_DECODE_SECONDS,
+    );
+    if (!pcm) return null;
+    return {
+      id: `yt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: meta.title?.trim() || "YouTube トラック",
+      artist: meta.uploader?.trim() || meta.channel?.trim() || "YouTube",
+      sourceLabel: "YouTube",
+      requestedBy,
+      durationSec: estimatePcmDurationSec(pcm),
+      pcm,
+      url: meta.webpage_url || (isYouTubeUrl(target) ? target : undefined),
+    };
+  } catch {
+    return null;
+  } finally {
+    await fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+async function searchItunesTrack(
+  query: string,
+  requestedBy: string,
+): Promise<MusicTrack | null> {
+  const url = `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&media=music&entity=song&country=jp&limit=3`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10_000);
+  try {
+    const res = await fetch(url, { signal: controller.signal });
+    if (!res.ok) return null;
+    const json = (await res.json()) as {
+      results?: Array<{
+        trackName?: string;
+        artistName?: string;
+        previewUrl?: string;
+        trackViewUrl?: string;
+      }>;
+    };
+    const hit = (json.results ?? []).find((r) => Boolean(r.previewUrl));
+    if (!hit?.previewUrl) return null;
+
+    const dl = await downloadAudioUrlBuffer(hit.previewUrl);
+    if (!dl) return null;
+    const pcm = await decodeAudioBufferToDiscordPcm(dl.buffer, dl.ext, 60);
+    if (!pcm) return null;
+    return {
+      id: `it-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: hit.trackName?.trim() || query,
+      artist: hit.artistName?.trim() || "Unknown Artist",
+      sourceLabel: "iTunes 試聴",
+      requestedBy,
+      durationSec: estimatePcmDurationSec(pcm),
+      pcm,
+      url: hit.trackViewUrl,
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * 添付ファイル・音声URL・YouTube URL・曲名検索から再生可能な MusicTrack を解決する。
+ */
+export async function resolveMusicTrack(input: {
+  query?: string;
+  attachment?: Attachment | null;
+  requestedBy: string;
+}): Promise<{ ok: boolean; track?: MusicTrack; error?: string }> {
+  const { attachment, requestedBy } = input;
+  const query = input.query?.trim() || "";
+
+  // 1. 添付音楽ファイル
+  if (attachment) {
+    const ct = (attachment.contentType ?? "").toLowerCase();
+    const ext = path.extname(attachment.name ?? "").replace(".", "").toLowerCase();
+    const isAudio =
+      ct.startsWith("audio/") ||
+      ["mp3", "m4a", "wav", "ogg", "flac", "aac", "webm"].includes(ext);
+    if (!isAudio) {
+      return {
+        ok: false,
+        error: "音声ファイル（.mp3 / .m4a / .wav / .ogg / .flac）を添付してください。",
+      };
+    }
+    const dl = await downloadAudioUrlBuffer(attachment.url);
+    if (!dl) {
+      return {
+        ok: false,
+        error: "添付音声ファイルのダウンロードに失敗しました（上限 25MB）。",
+      };
+    }
+    const pcm = await decodeAudioBufferToDiscordPcm(
+      dl.buffer,
+      ext || dl.ext,
+      MAX_MUSIC_DECODE_SECONDS,
+    );
+    if (!pcm) {
+      return {
+        ok: false,
+        error: "音声ファイルのデコードに失敗しました（対応形式: MP3 / M4A / WAV）。",
+      };
+    }
+    const baseTitle = (attachment.name || "添付オーディオ").replace(/\.[^.]+$/, "");
+    return {
+      ok: true,
+      track: {
+        id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title: baseTitle.slice(0, 80),
+        artist: requestedBy,
+        sourceLabel: "添付ファイル",
+        requestedBy,
+        durationSec: estimatePcmDurationSec(pcm),
+        pcm,
+      },
+    };
+  }
+
+  if (!query) {
+    return {
+      ok: false,
+      error: "曲名・音声 URL・YouTube URL を指定するか、音楽ファイルを添付してください。",
+    };
+  }
+
+  // 2. YouTube URL
+  if (isYouTubeUrl(query)) {
+    const ytTrack = await resolveWithYtDlp(query, requestedBy);
+    if (ytTrack) return { ok: true, track: ytTrack };
+    return {
+      ok: false,
+      error:
+        "YouTube URL の直接再生には `yt-dlp` のインストールが必要です（PowerShell で `winget install yt-dlp.yt-dlp`）。曲名検索（例: `/music play query:夜に駆ける`）や音声ファイル添付はそのまま再生できます！",
+    };
+  }
+
+  // 3. 直接音声 URL
+  if (/^https?:\/\//i.test(query)) {
+    if (!isSafePublicAudioUrl(query)) {
+      return {
+        ok: false,
+        error: "この URL はセキュリティ制限により再生できません（公開 http/https URL のみ対応）。",
+      };
+    }
+    const dl = await downloadAudioUrlBuffer(query);
+    if (!dl) {
+      return {
+        ok: false,
+        error: "指定された URL から音声ファイルを取得できませんでした（上限 25MB）。",
+      };
+    }
+    const pcm = await decodeAudioBufferToDiscordPcm(
+      dl.buffer,
+      dl.ext,
+      MAX_MUSIC_DECODE_SECONDS,
+    );
+    if (!pcm) {
+      return {
+        ok: false,
+        error: "取得した音声のデコードに失敗しました（MP3 / M4A / WAV の直接 URL を指定してください）。",
+      };
+    }
+    let title = "音声 URL";
+    try {
+      const u = new URL(query);
+      title = decodeURIComponent(path.basename(u.pathname) || u.hostname).slice(
+        0,
+        80,
+      );
+    } catch {}
+    return {
+      ok: true,
+      track: {
+        id: `url-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title,
+        artist: "Direct URL",
+        sourceLabel: "URL",
+        requestedBy,
+        durationSec: estimatePcmDurationSec(pcm),
+        pcm,
+        url: query,
+      },
+    };
+  }
+
+  // 4. 曲名・アーティスト検索（yt-dlp があればフル尺優先、なければ iTunes 試聴）
+  const ytSearch = await resolveWithYtDlp(`ytsearch1:${query}`, requestedBy);
+  if (ytSearch) return { ok: true, track: ytSearch };
+
+  const itunesTrack = await searchItunesTrack(query, requestedBy);
+  if (itunesTrack) return { ok: true, track: itunesTrack };
+
+  return {
+    ok: false,
+    error: `「${query}」に一致する再生可能な楽曲が見つかりませんでした。別のキーワードや音声ファイル添付でお試しください。`,
+  };
+}
+
+function startPlayingCurrentTrack(guildId: string): boolean {
+  const st = ensureGuildMusicState(guildId);
+  if (!st.current) return false;
+  if (!isTtsActiveInGuild(guildId)) {
+    st.current = null;
+    st.paused = false;
+    return false;
+  }
+
+  const gen = ++st.playGeneration;
+  st.paused = false;
+  const scaled = scalePcmVolume(st.current.pcm, st.volumePct);
+  return playMusicPcmOnTtsPlayer(guildId, scaled, () => {
+    const latest = guildMusicStates.get(guildId);
+    if (!latest || latest.playGeneration !== gen) return;
+    handleTrackFinished(guildId);
+  });
+}
+
+function handleTrackFinished(guildId: string): void {
+  const st = guildMusicStates.get(guildId);
+  if (!st) return;
+  const finished = st.current;
+
+  if (finished && st.loopMode === "track") {
+    startPlayingCurrentTrack(guildId);
+    return;
+  }
+  if (finished && st.loopMode === "queue") {
+    st.queue.push(finished);
+  }
+
+  const next = st.queue.shift() ?? null;
+  st.current = next;
+  st.paused = false;
+  if (next) {
+    startPlayingCurrentTrack(guildId);
+  }
+}
+
+export async function ensureVcJoinedForMusic(input: {
+  guild: Guild;
+  member: GuildMember | null;
+  textChannelId?: string;
+}): Promise<{ ok: boolean; vcId?: string; error?: string }> {
+  const { guild, member, textChannelId } = input;
+  const existing = getTtsSessionInfo(guild.id);
+  if (existing) return { ok: true, vcId: existing.voiceChannelId };
+
+  const vc = member?.voice.channel;
+  if (!vc) {
+    return {
+      ok: false,
+      error: "先にボイスチャンネルに参加してから `/music play` を実行してください。",
+    };
+  }
+  const me = guild.members.me;
+  const perms = me ? vc.permissionsFor(me) : null;
+  if (
+    perms &&
+    (!perms.has(PermissionFlagsBits.Connect) ||
+      !perms.has(PermissionFlagsBits.Speak))
+  ) {
+    return {
+      ok: false,
+      error: "Bot に VC の「接続」または「発言」権限がありません。",
+    };
+  }
+  try {
+    await joinTtsChannel({
+      voiceChannel: vc,
+      extraTextChannelId: textChannelId,
+      announceGreeting: false,
+    });
+    return { ok: true, vcId: vc.id };
+  } catch (err) {
+    return {
+      ok: false,
+      error: `VC 接続に失敗しました: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+}
+
+export function enqueueMusicTrack(
+  guildId: string,
+  track: MusicTrack,
+): { startedImmediately: boolean; position: number; error?: string } {
+  const st = ensureGuildMusicState(guildId);
+  if (!st.current) {
+    st.current = track;
+    startPlayingCurrentTrack(guildId);
+    return { startedImmediately: true, position: 0 };
+  }
+  if (st.queue.length >= MAX_QUEUE_LENGTH) {
+    return {
+      startedImmediately: false,
+      position: st.queue.length,
+      error: `キューの上限（${MAX_QUEUE_LENGTH} 曲）に達しています。`,
+    };
+  }
+  st.queue.push(track);
+  return { startedImmediately: false, position: st.queue.length };
+}
+
+export function skipMusicTrack(guildId: string): MusicTrack | null {
+  const st = guildMusicStates.get(guildId);
+  if (!st || !st.current) return null;
+  const skipped = st.current;
+  st.playGeneration += 1;
+  if (st.loopMode === "queue") {
+    st.queue.push(skipped);
+  }
+  const next = st.queue.shift() ?? null;
+  st.current = next;
+  st.paused = false;
+  if (next) {
+    startPlayingCurrentTrack(guildId);
+  } else {
+    skipTtsCurrent(guildId, true);
+  }
+  return skipped;
+}
+
+export function toggleMusicPause(guildId: string): boolean | null {
+  const st = guildMusicStates.get(guildId);
+  if (!st || !st.current) return null;
+  if (!st.paused) {
+    pauseTtsPlayer(guildId);
+    st.paused = true;
+  } else {
+    unpauseTtsPlayer(guildId);
+    st.paused = false;
+  }
+  return st.paused;
+}
+
+export function setMusicLoopMode(
+  guildId: string,
+  mode: MusicLoopMode,
+): MusicLoopMode {
+  const st = ensureGuildMusicState(guildId);
+  st.loopMode = mode;
+  return st.loopMode;
+}
+
+export function cycleMusicLoopMode(guildId: string): MusicLoopMode {
+  const st = ensureGuildMusicState(guildId);
+  const next: MusicLoopMode =
+    st.loopMode === "off"
+      ? "track"
+      : st.loopMode === "track"
+        ? "queue"
+        : "off";
+  st.loopMode = next;
+  return next;
+}
+
+export function setMusicVolume(guildId: string, volumePct: number): number {
+  const st = ensureGuildMusicState(guildId);
+  st.volumePct = Math.max(10, Math.min(100, Math.round(volumePct)));
+  return st.volumePct;
+}
+
+export function stopMusicPlayer(guildId: string, disconnectVc = false): boolean {
+  const st = guildMusicStates.get(guildId);
+  const hadTrack = Boolean(st?.current || (st?.queue.length ?? 0) > 0);
+  if (st) {
+    st.playGeneration += 1;
+    st.current = null;
+    st.queue.length = 0;
+    st.paused = false;
+  }
+  if (disconnectVc) {
+    leaveTtsChannel(guildId);
+  } else {
+    skipTtsCurrent(guildId, true);
+  }
+  return hadTrack || disconnectVc;
+}
+
+export function buildMusicQueueText(guildId: string): string {
+  const st = guildMusicStates.get(guildId);
+  if (!st || (!st.current && st.queue.length === 0)) {
+    return "🎵 現在再生中・待機中の曲はありません（`/music play` で曲を追加できます）。";
+  }
+  const lines: string[] = [];
+  if (st.current) {
+    lines.push(
+      `▶️ **再生中**: **${st.current.title}** — ${st.current.artist} (${formatTrackDuration(st.current.durationSec)} / ${st.current.sourceLabel})`,
+    );
+  }
+  if (st.queue.length > 0) {
+    lines.push("", `📋 **待機キュー (${st.queue.length} 曲)**:`);
+    for (const [i, t] of st.queue.slice(0, 10).entries()) {
+      lines.push(
+        `${i + 1}. **${t.title}** — ${t.artist} (${formatTrackDuration(t.durationSec)}) — 依頼: ${t.requestedBy}`,
+      );
+    }
+    if (st.queue.length > 10) {
+      lines.push(`…ほか ${st.queue.length - 10} 曲`);
+    }
+  } else {
+    lines.push("", "📋 待機キューは空です。");
+  }
+  lines.push(
+    "",
+    `設定: ${formatLoopModeLabel(st.loopMode)} ｜ 🔊 音量 **${st.volumePct}%**`,
+  );
+  return lines.join("\n");
+}
+
+export function buildMusicPanelV2Payload(guildId: string) {
+  const st = ensureGuildMusicState(guildId);
+  const vcSession = getTtsSessionInfo(guildId);
+  const cur = st.current;
+
+  const statusText = cur
+    ? [
+        `### 🎵 VC 音楽プレイヤー — ${st.paused ? "⏸️ 一時停止中" : "▶️ 再生中"}`,
+        `• **曲名**: **${cur.title}**`,
+        `• **アーティスト**: ${cur.artist}（${cur.sourceLabel} / ${formatTrackDuration(cur.durationSec)}）`,
+        `• **リクエスト**: ${cur.requestedBy} ｜ **待機キュー**: ${st.queue.length} 曲`,
+        `• **設定**: ${formatLoopModeLabel(st.loopMode)} ｜ 🔊 音量 **${st.volumePct}%**${vcSession ? ` ｜ <#${vcSession.voiceChannelId}>` : ""}`,
+      ].join("\n")
+    : [
+        "### 🎵 VC 音楽プレイヤー — ⏹️ 停止中",
+        "`/music play` で曲名検索・音声ファイル添付・音声 URL・YouTube URL から再生できます。",
+      ].join("\n");
+
+  const row1 = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`${MUSIC_BUTTON_PREFIX}pause`)
+      .setLabel(st.paused ? "▶️ 再開" : "⏸️ 一時停止")
+      .setStyle(st.paused ? ButtonStyle.Success : ButtonStyle.Primary)
+      .setDisabled(!cur),
+    new ButtonBuilder()
+      .setCustomId(`${MUSIC_BUTTON_PREFIX}skip`)
+      .setLabel("⏭️ スキップ")
+      .setStyle(ButtonStyle.Secondary)
+      .setDisabled(!cur),
+    new ButtonBuilder()
+      .setCustomId(`${MUSIC_BUTTON_PREFIX}loop`)
+      .setLabel(formatLoopModeLabel(st.loopMode))
+      .setStyle(st.loopMode === "off" ? ButtonStyle.Secondary : ButtonStyle.Primary),
+    new ButtonBuilder()
+      .setCustomId(`${MUSIC_BUTTON_PREFIX}vol:-15`)
+      .setLabel("🔉 -15%")
+      .setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId(`${MUSIC_BUTTON_PREFIX}vol:+15`)
+      .setLabel("🔊 +15%")
+      .setStyle(ButtonStyle.Secondary),
+  );
+
+  const row2 = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`${MUSIC_BUTTON_PREFIX}queue`)
+      .setLabel(`📋 キュー (${st.queue.length})`)
+      .setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId(`${MUSIC_BUTTON_PREFIX}stop`)
+      .setLabel("⏹️ 停止＆キュー消去")
+      .setStyle(ButtonStyle.Danger)
+      .setDisabled(!cur && st.queue.length === 0),
+    new ButtonBuilder()
+      .setCustomId(`${MUSIC_BUTTON_PREFIX}leave`)
+      .setLabel("👋 VC切断")
+      .setStyle(ButtonStyle.Danger)
+      .setDisabled(!vcSession),
+  );
+
+  const container = new ContainerBuilder()
+    .setAccentColor(cur ? (st.paused ? 0xf59e0b : 0x1db954) : 0x64748b)
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(statusText))
+    .addSeparatorComponents(
+      new SeparatorBuilder().setSpacing(SeparatorSpacingSize.Small),
+    )
+    .addActionRowComponents(row1, row2)
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        "-# 音量変更は次の曲から反映 ・ /music play でキュー追加可能",
+      ),
+    );
+
+  return {
+    components: [container],
+    flags: MessageFlags.IsComponentsV2 as MessageFlags.IsComponentsV2,
+  };
+}
+
+export async function handleMusicButton(
+  interaction: ButtonInteraction,
+): Promise<boolean> {
+  if (!interaction.customId.startsWith(MUSIC_BUTTON_PREFIX)) return false;
+  if (!interaction.guildId) return true;
+
+  const action = interaction.customId.slice(MUSIC_BUTTON_PREFIX.length);
+  const gid = interaction.guildId;
+
+  if (action === "pause") {
+    toggleMusicPause(gid);
+    await interaction.update(buildMusicPanelV2Payload(gid));
+    return true;
+  }
+  if (action === "skip") {
+    skipMusicTrack(gid);
+    await interaction.update(buildMusicPanelV2Payload(gid));
+    return true;
+  }
+  if (action === "loop") {
+    cycleMusicLoopMode(gid);
+    await interaction.update(buildMusicPanelV2Payload(gid));
+    return true;
+  }
+  if (action.startsWith("vol:")) {
+    const delta = Number(action.slice(4));
+    const curVol = ensureGuildMusicState(gid).volumePct;
+    setMusicVolume(gid, curVol + (Number.isFinite(delta) ? delta : 0));
+    await interaction.update(buildMusicPanelV2Payload(gid));
+    return true;
+  }
+  if (action === "queue") {
+    await interaction.reply({
+      content: buildMusicQueueText(gid),
+      flags: MessageFlags.Ephemeral,
+    });
+    return true;
+  }
+  if (action === "stop") {
+    stopMusicPlayer(gid, false);
+    await interaction.update(buildMusicPanelV2Payload(gid));
+    return true;
+  }
+  if (action === "leave") {
+    stopMusicPlayer(gid, true);
+    await interaction.update(buildMusicPanelV2Payload(gid));
+    return true;
+  }
+  return true;
+}
+
+export function isYtDlpAvailable(): boolean {
+  const custom = process.env.YT_DLP_PATH?.trim();
+  return Boolean(custom && fs.existsSync(custom));
+}

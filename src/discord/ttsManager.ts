@@ -417,6 +417,68 @@ export function skipTtsCurrent(guildId: string, clearQueue = false): boolean {
   return true;
 }
 
+export function pauseTtsPlayer(guildId: string): boolean {
+  const s = sessions.get(guildId);
+  if (!s || s.destroyed) return false;
+  return s.player.pause(true);
+}
+
+export function unpauseTtsPlayer(guildId: string): boolean {
+  const s = sessions.get(guildId);
+  if (!s || s.destroyed) return false;
+  return s.player.unpause();
+}
+
+/**
+ * 音楽トラック用の PCM バッファを VC プレイヤーで再生し、再生終了時にコールバックを呼ぶ。
+ */
+export function playMusicPcmOnTtsPlayer(
+  guildId: string,
+  pcm48kStereo: Buffer,
+  onFinished?: () => void,
+): boolean {
+  const s = sessions.get(guildId);
+  if (!s || s.destroyed || pcm48kStereo.length === 0) return false;
+
+  // 環境音ループが再生中なら停止して音楽再生を優先
+  if (s.ambient) {
+    s.ambient.active = false;
+    stopAmbientStreamOnly(s);
+  }
+  s.queue.length = 0;
+
+  const chunkSize = 19_200; // 0.1秒チャンクでストリーム供給
+  let offset = 0;
+  const stream = new Readable({
+    read() {
+      if (offset >= pcm48kStereo.length) {
+        this.push(null);
+        return;
+      }
+      const end = Math.min(offset + chunkSize, pcm48kStereo.length);
+      this.push(pcm48kStereo.subarray(offset, end));
+      offset = end;
+    },
+  });
+
+  const resource = createAudioResource(stream, {
+    inputType: StreamType.Raw,
+  });
+
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    s.player.off(AudioPlayerStatus.Idle, finish);
+    s.player.off("error", finish);
+    onFinished?.();
+  };
+  s.player.once(AudioPlayerStatus.Idle, finish);
+  s.player.once("error", finish);
+  s.player.play(resource);
+  return true;
+}
+
 export function disconnectAllTtsSessions(): void {
   for (const guildId of [...sessions.keys()]) {
     cleanupSession(guildId, true);

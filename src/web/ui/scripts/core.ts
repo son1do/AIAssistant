@@ -1452,11 +1452,21 @@ function showTab(tab) {
   recordRecentTab(tab);
   closeDrawer();
   document.querySelectorAll("nav button").forEach((b) => b.classList.remove("active"));
-  document.getElementById("tab-" + tab)?.classList.add("active");
+  const activeNavBtn = document.getElementById("tab-" + tab);
+  activeNavBtn?.classList.add("active");
+  const mobileTitleEl = document.getElementById("mobile-page-title");
+  if (mobileTitleEl && activeNavBtn) {
+    const labelSpan = activeNavBtn.querySelector("span");
+    const txt = (labelSpan ? labelSpan.textContent : activeNavBtn.textContent) || "";
+    if (txt.trim()) mobileTitleEl.textContent = txt.trim();
+  }
   document.querySelectorAll("#mobile-tabbar button").forEach((b) => {
     b.classList.toggle("active", b.getAttribute("data-mtab") === tab);
   });
   render();
+  if (typeof window !== "undefined" && typeof window.scrollTo === "function" && window.innerWidth <= 900) {
+    window.scrollTo(0, 0);
+  }
   const appEl = document.getElementById("app");
   if (appEl && appEl.classList) {
     appEl.classList.remove("tab-enter");

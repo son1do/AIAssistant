@@ -1,25 +1,28 @@
 export const DASHBOARD_LAYOUT = `</head>
 <body>
 <div id="top-progress-bar" class="top-progress-bar" aria-hidden="true"></div>
-<header>
-  <div class="row" style="gap:8px;flex-wrap:nowrap">
-    <button id="drawer-toggle-btn" class="drawer-btn" type="button" onclick="toggleDrawer()" aria-label="メニューを開く">☰</button>
-    <img src="/icon.svg?v=2" alt="" width="24" height="24" style="border-radius:6px;flex-shrink:0" />
-    <h1>Discord Gemini Bot 管理ダッシュボード</h1>
-  </div>
-  <div class="row">
-    <select id="global-guild-select" onchange="onGlobalGuildFilterChange(this.value)" title="全タブの表示を特定サーバーだけに絞り込み" style="max-width:210px">
-      <option value="">🌐 全サーバー</option>
-    </select>
-    <button id="alert-bell-btn" class="bell-btn" type="button" onclick="toggleAlertCenter()" title="アラートセンター（要対応事項）">🔔<span id="alert-bell-badge" class="bell-badge zero">0</span></button>
-    <button id="cmd-palette-btn" onclick="openCommandPalette()" title="クイックジャンプ検索 (Ctrl+K)">🔍 検索 (Ctrl+K)</button>
-    <button id="gemini-billing-btn" onclick="toggleGeminiBillingQuick()" title="Gemini API 課金機能の ON/OFF を即切替">🟢 Gemini API: ON</button>
-    <button id="header-hud-pill" class="hud-pill" type="button" onclick="jumpToOverviewResources()" title="Bot 稼働メトリクス（クリックで概要のリソース推移へ）">📡 --ms · 🧠 --MB</button>
-    <span id="live-badge" class="badge ok">🟢 自動更新 接続中...</span>
-    <span id="status-line" class="muted">読み込み中...</span>
-    <button id="theme-btn" onclick="toggleTheme()">☀️ ライト</button>
-    <button id="settings-btn" type="button" onclick="openSettingsModal()" title="ダッシュボード環境設定">⚙️</button>
-    <button onclick="refreshAll()">🔄 更新</button>
+<header class="app-header">
+  <div class="hdr-top">
+    <div class="hdr-brand">
+      <button id="drawer-toggle-btn" class="drawer-btn" type="button" onclick="toggleDrawer()" aria-label="メニューを開く">☰</button>
+      <img src="/icon.svg?v=2" alt="" width="24" height="24" class="hdr-logo" />
+      <h1 class="hdr-title-pc">Discord Gemini Bot 管理ダッシュボード</h1>
+      <span id="mobile-page-title" class="hdr-title-mobile">🩺 概要・障害監視</span>
+    </div>
+    <div class="hdr-actions">
+      <select id="global-guild-select" class="hdr-guild-select" onchange="onGlobalGuildFilterChange(this.value)" title="全タブの表示を特定サーバーだけに絞り込み">
+        <option value="">🌐 全サーバー</option>
+      </select>
+      <button id="alert-bell-btn" class="bell-btn hdr-icon-btn" type="button" onclick="toggleAlertCenter()" title="アラートセンター（要対応事項）">🔔<span id="alert-bell-badge" class="bell-badge zero">0</span></button>
+      <button id="cmd-palette-btn" class="hdr-search-btn" onclick="openCommandPalette()" title="クイックジャンプ検索 (Ctrl+K)"><span>🔍</span><span class="hdr-btn-lbl"> 検索 (Ctrl+K)</span></button>
+      <button id="gemini-billing-btn" class="hdr-billing-btn" onclick="toggleGeminiBillingQuick()" title="Gemini API 課金機能の ON/OFF を即切替">🟢 Gemini API: ON</button>
+      <button id="header-hud-pill" class="hud-pill" type="button" onclick="jumpToOverviewResources()" title="Bot 稼働メトリクス（クリックで概要のリソース推移へ）">📡 --ms · 🧠 --MB</button>
+      <span id="live-badge" class="badge ok hdr-live-badge">🟢 自動更新 接続中...</span>
+      <span id="status-line" class="muted">読み込み中...</span>
+      <button id="theme-btn" class="hdr-theme-btn" onclick="toggleTheme()">☀️ ライト</button>
+      <button id="settings-btn" class="hdr-icon-btn" type="button" onclick="openSettingsModal()" title="ダッシュボード環境設定">⚙️</button>
+      <button id="refresh-btn" class="hdr-refresh-btn" onclick="refreshAll()" title="最新データに更新"><span>🔄</span><span class="hdr-btn-lbl"> 更新</span></button>
+    </div>
   </div>
 </header>
 <div id="drawer-backdrop" class="drawer-backdrop" onclick="closeDrawer()"></div>
@@ -27,7 +30,10 @@ export const DASHBOARD_LAYOUT = `</head>
 <nav id="sidebar-nav" class="sidebar">
   <div class="sidebar-top-row">
     <span class="nav-group" style="padding:0">メニュー</span>
-    <button id="sidebar-mini-btn" type="button" class="sidebar-mini-btn" onclick="toggleSidebarMini()" title="サイドバーをアイコンのみに折りたたみ">«</button>
+    <div class="row" style="gap:4px">
+      <button id="sidebar-mini-btn" type="button" class="sidebar-mini-btn" onclick="toggleSidebarMini()" title="サイドバーをアイコンのみに折りたたみ">«</button>
+      <button id="drawer-close-btn" type="button" class="drawer-close-btn" onclick="closeDrawer()" aria-label="メニューを閉じる">✕</button>
+    </div>
   </div>
   <div class="nav-group">監視・分析</div>
   <button id="tab-overview" class="active" onclick="showTab('overview')"><span>🩺 概要・障害監視</span><span id="badge-overview" class="nav-badge" style="display:none"></span></button>

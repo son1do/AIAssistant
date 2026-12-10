@@ -685,6 +685,14 @@ registerStateSlice({
                 typeof u.gachaPulls === "number" && u.gachaPulls >= 0
                   ? Math.floor(u.gachaPulls)
                   : 0,
+              gachaPityCount:
+                typeof u.gachaPityCount === "number" && u.gachaPityCount >= 0
+                  ? Math.floor(u.gachaPityCount)
+                  : 0,
+              customRoleId:
+                typeof u.customRoleId === "string" && u.customRoleId
+                  ? u.customRoleId
+                  : undefined,
               collection,
               updatedAt:
                 typeof u.updatedAt === "number" ? u.updatedAt : Date.now(),

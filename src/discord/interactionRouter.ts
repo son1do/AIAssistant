@@ -8,6 +8,14 @@ import {
   handleHelpSelectMenu,
 } from "../commands/help.js";
 import { handleAnisonButton } from "./anisonGame.js";
+import {
+  BET_BUTTON_PREFIX,
+  BET_MODAL_PREFIX,
+  BET_SELECT_PREFIX,
+  handleBetButtonInteraction,
+  handleBetModalSubmit,
+  handleBetSelectInteraction,
+} from "./betManager.js";
 import { handleBluffButton, handleBluffModal } from "./bluffGame.js";
 import { handleCodenamesButton } from "./codenamesGame.js";
 import { GACHA_BUTTON_PREFIX, handleGachaButton } from "./coinManager.js";
@@ -201,6 +209,7 @@ export const buttonRouter = createPrefixRouter<ButtonInteraction>([
   [STATS_BUTTON_PREFIX, handleStatsButton],
   [PET_BUTTON_PREFIX, handlePetButton],
   [GACHA_BUTTON_PREFIX, handleGachaButton],
+  [BET_BUTTON_PREFIX, handleBetButtonInteraction],
   [SUGGEST_BUTTON_PREFIX, handleSuggestButton],
   [QA_BUTTON_PREFIX, handleQaButton],
   [RECRUIT_BUTTON_PREFIX, handleRecruitButton],
@@ -223,6 +232,7 @@ export const modalRouter = createPrefixRouter<ModalSubmitInteraction>([
   [QA_MODAL_PREFIX, handleQaModal],
   [RECRUIT_MODAL_PREFIX, handleRecruitModal],
   [ONBOARD_MODAL_PREFIX, handleOnboardingModal],
+  [BET_MODAL_PREFIX, handleBetModalSubmit],
   ["bluff_modal", handleBluffModal],
 ]);
 
@@ -233,6 +243,7 @@ export const selectMenuRouter = createPrefixRouter<StringSelectMenuInteraction>(
     [RECRUIT_SELECT_PREFIX, handleRecruitSelectMenu],
     [ONBOARD_SELECT_PREFIX, handleOnboardingSelect],
     [SUGGEST_SELECT_PREFIX, handleSuggestSelectMenu],
+    [BET_SELECT_PREFIX, handleBetSelectInteraction],
   ],
 );
 

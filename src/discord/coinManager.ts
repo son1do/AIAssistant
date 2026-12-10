@@ -19,6 +19,10 @@ import type { GuildCoinUserEntry } from "../state/types.js";
 export const GACHA_BUTTON_PREFIX = "gacha:";
 export const GACHA_SINGLE_COST = 100;
 export const GACHA_MULTI_COST = 900;
+export const GACHA_PITY_MAX = 50;
+export const CUSTOM_TITLE_PRICE = 3000;
+export const CUSTOM_ROLE_PRICE = 5000;
+export const CUSTOM_ROLE_EDIT_PRICE = 500;
 export const DAILY_BASE_REWARD = 100;
 export const DAILY_STREAK_STEP = 20;
 export const DAILY_STREAK_BONUS_CAP = 140;
@@ -663,11 +667,180 @@ export function pickGachaItemByRarity(
   return candidates[idx];
 }
 
+export const CUSTOM_ROLE_COLOR_PRESETS: Record<string, number> = {
+  赤: 0xe74c3c,
+  red: 0xe74c3c,
+  青: 0x3498db,
+  blue: 0x3498db,
+  緑: 0x2ecc71,
+  green: 0x2ecc71,
+  金: 0xf1c40f,
+  gold: 0xf1c40f,
+  黄: 0xfacc15,
+  yellow: 0xfacc15,
+  紫: 0x9b59b6,
+  purple: 0x9b59b6,
+  ピンク: 0xf472b6,
+  桃: 0xf472b6,
+  pink: 0xf472b6,
+  水色: 0x38bdf8,
+  cyan: 0x38bdf8,
+  オレンジ: 0xf97316,
+  橙: 0xf97316,
+  orange: 0xf97316,
+  白: 0xf8fafc,
+  white: 0xf8fafc,
+  黒: 0x1e293b,
+  black: 0x1e293b,
+};
+
+export function parseCustomRoleColor(input: string): number | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  const preset = CUSTOM_ROLE_COLOR_PRESETS[trimmed.toLowerCase()];
+  if (preset !== undefined) return preset;
+  const m = /^#?([0-9a-fA-F]{6})$/.exec(trimmed);
+  if (!m) return null;
+  const num = Number.parseInt(m[1], 16);
+  // Discord は 0x000000 をデフォルト色扱いするため 0x010101 に寄せる
+  return num === 0 ? 0x010101 : num;
+}
+
+export interface CustomTitlePurchaseResult {
+  ok: boolean;
+  reason?: string;
+  title?: string;
+  cost: number;
+  profile?: GuildCoinUserEntry;
+}
+
+export function buyCustomTitle(
+  guildId: string,
+  userId: string,
+  userName: string,
+  rawTitle: string,
+  now = Date.now(),
+): CustomTitlePurchaseResult {
+  const cleaned = rawTitle.replace(/[\r\n@`]/g, "").trim();
+  if (cleaned.length < 2 || cleaned.length > 20) {
+    return {
+      ok: false,
+      reason: "カスタム称号は **2〜20 文字** で入力してください。",
+      cost: CUSTOM_TITLE_PRICE,
+    };
+  }
+  const profile = getOrCreateCoinProfile(guildId, userId, userName, now);
+  if (profile.ownedTitles.includes(cleaned)) {
+    return {
+      ok: false,
+      reason: `称号「**${cleaned}**」はすでに所持しています（\`/coin equip\` で装備できます）。`,
+      cost: CUSTOM_TITLE_PRICE,
+      profile,
+    };
+  }
+  if (profile.balance < CUSTOM_TITLE_PRICE) {
+    return {
+      ok: false,
+      reason: `コインが足りません（現在 **${profile.balance.toLocaleString()} C** / 必要 **${CUSTOM_TITLE_PRICE.toLocaleString()} C**）。`,
+      cost: CUSTOM_TITLE_PRICE,
+      profile,
+    };
+  }
+  const updated: GuildCoinUserEntry = {
+    ...profile,
+    userName: userName || profile.userName,
+    balance: profile.balance - CUSTOM_TITLE_PRICE,
+    ownedTitles: [...profile.ownedTitles, cleaned],
+    equippedTitle: cleaned,
+    updatedAt: now,
+  };
+  upsertGuildCoinUser(guildId, updated);
+  return {
+    ok: true,
+    title: cleaned,
+    cost: CUSTOM_TITLE_PRICE,
+    profile: updated,
+  };
+}
+
+export interface CustomRoleChargeResult {
+  ok: boolean;
+  reason?: string;
+  cost: number;
+  isEdit: boolean;
+  profile: GuildCoinUserEntry;
+}
+
+export function chargeCustomRolePurchase(
+  guildId: string,
+  userId: string,
+  userName: string,
+  hasExistingRole: boolean,
+  now = Date.now(),
+): CustomRoleChargeResult {
+  const cost = hasExistingRole ? CUSTOM_ROLE_EDIT_PRICE : CUSTOM_ROLE_PRICE;
+  const profile = getOrCreateCoinProfile(guildId, userId, userName, now);
+  if (profile.balance < cost) {
+    return {
+      ok: false,
+      reason: `コインが足りません（現在 **${profile.balance.toLocaleString()} C** / 必要 **${cost.toLocaleString()} C**）。`,
+      cost,
+      isEdit: hasExistingRole,
+      profile,
+    };
+  }
+  const updated: GuildCoinUserEntry = {
+    ...profile,
+    userName: userName || profile.userName,
+    balance: profile.balance - cost,
+    updatedAt: now,
+  };
+  upsertGuildCoinUser(guildId, updated);
+  return { ok: true, cost, isEdit: hasExistingRole, profile: updated };
+}
+
+export function saveUserCustomRoleId(
+  guildId: string,
+  userId: string,
+  userName: string,
+  roleId: string,
+  now = Date.now(),
+): GuildCoinUserEntry {
+  const profile = getOrCreateCoinProfile(guildId, userId, userName, now);
+  const updated: GuildCoinUserEntry = {
+    ...profile,
+    userName: userName || profile.userName,
+    customRoleId: roleId,
+    updatedAt: now,
+  };
+  upsertGuildCoinUser(guildId, updated);
+  return updated;
+}
+
+export function refundCoinAmount(
+  guildId: string,
+  userId: string,
+  userName: string,
+  amount: number,
+  now = Date.now(),
+): GuildCoinUserEntry {
+  const profile = getOrCreateCoinProfile(guildId, userId, userName, now);
+  const updated: GuildCoinUserEntry = {
+    ...profile,
+    userName: userName || profile.userName,
+    balance: profile.balance + Math.max(0, Math.floor(amount)),
+    updatedAt: now,
+  };
+  upsertGuildCoinUser(guildId, updated);
+  return updated;
+}
+
 export interface GachaPullEntry {
   item: GachaItem;
   isNew: boolean;
   refundCoins: number;
   unlockedTitle?: string;
+  isPity?: boolean;
 }
 
 export interface GachaDrawResult {
@@ -676,6 +849,8 @@ export interface GachaDrawResult {
   count: 1 | 10;
   cost: number;
   totalRefund: number;
+  pityTriggered: boolean;
+  pityCountAfter: number;
   pulls: GachaPullEntry[];
   profile: GuildCoinUserEntry;
 }
@@ -698,6 +873,8 @@ export function executeGachaDraw(
       count,
       cost,
       totalRefund: 0,
+      pityTriggered: false,
+      pityCountAfter: profile.gachaPityCount ?? 0,
       pulls: [],
       profile,
     };
@@ -707,11 +884,22 @@ export function executeGachaDraw(
   const ownedTitles = [...profile.ownedTitles];
   let equippedTitle = profile.equippedTitle;
   let totalRefund = 0;
+  let pityCount = profile.gachaPityCount ?? 0;
+  let pityTriggered = false;
   const pulls: GachaPullEntry[] = [];
 
   for (let i = 0; i < count; i++) {
+    pityCount += 1;
+    const hitPity = pityCount >= GACHA_PITY_MAX;
     const guaranteeSr = count === 10 && i === count - 1;
-    const rarity = rollGachaRarity(guaranteeSr, rng);
+    const rarity: GachaRarity = hitPity
+      ? "UR"
+      : rollGachaRarity(guaranteeSr, rng);
+    if (rarity === "UR") {
+      pityCount = 0;
+      if (hitPity) pityTriggered = true;
+    }
+
     const item = pickGachaItemByRarity(rarity, rng);
     const prevCount = collection[item.id] ?? 0;
     const isNew = prevCount === 0;
@@ -729,7 +917,7 @@ export function executeGachaDraw(
       }
     }
 
-    pulls.push({ item, isNew, refundCoins, unlockedTitle });
+    pulls.push({ item, isNew, refundCoins, unlockedTitle, isPity: hitPity });
   }
 
   const updated: GuildCoinUserEntry = {
@@ -738,6 +926,7 @@ export function executeGachaDraw(
     balance: profile.balance - cost + totalRefund,
     totalEarned: profile.totalEarned + totalRefund,
     gachaPulls: profile.gachaPulls + count,
+    gachaPityCount: pityCount,
     collection,
     ownedTitles,
     equippedTitle,
@@ -750,6 +939,8 @@ export function executeGachaDraw(
     count,
     cost,
     totalRefund,
+    pityTriggered,
+    pityCountAfter: pityCount,
     pulls,
     profile: updated,
   };
@@ -770,12 +961,14 @@ export function buildGachaResultEmbed(
     const badge = p.isNew
       ? "🆕 NEW!"
       : `(+${p.refundCoins}C還元)`;
+    const pityTag = p.isPity ? " 🌟**天井UR確定！**" : "";
     const titleNote = p.unlockedTitle ? ` 🎖️称号解放「${p.unlockedTitle}」` : "";
     const prefix = result.count === 10 ? `${String(idx + 1).padStart(2, " ")}. ` : "";
-    return `${prefix}${meta.emoji} **[${meta.label}]** ${p.item.emoji} **${p.item.name}** ${badge}${titleNote}`;
+    return `${prefix}${meta.emoji} **[${meta.label}]** ${p.item.emoji} **${p.item.name}** ${badge}${pityTag}${titleNote}`;
   });
 
   const ownedUnique = Object.keys(result.profile.collection).length;
+  const pityLeft = Math.max(0, GACHA_PITY_MAX - (result.pityCountAfter ?? 0));
   const refundNote =
     result.totalRefund > 0
       ? `（ダブり還元: +${result.totalRefund.toLocaleString()} コイン）`
@@ -792,6 +985,7 @@ export function buildGachaResultEmbed(
       value: [
         `• **残高**: **${result.profile.balance.toLocaleString()} コイン** ${refundNote}`,
         `• **図鑑コンプリート**: **${ownedUnique} / ${GACHA_ITEMS.length} 種**（累計 ${result.profile.gachaPulls} 回）`,
+        `• **🎯 UR 天井カウンター**: あと **${pityLeft} 回** で UR 確定（${result.pityCountAfter ?? 0}/${GACHA_PITY_MAX}）`,
       ].join("\n"),
     })
     .setFooter({ text: "下のボタンから続けて引けます（本人のみ操作可能）" })
@@ -960,8 +1154,11 @@ export function buildCoinGuideEmbed(balance?: number): EmbedBuilder {
   ].join("\n");
 
   const spendLines = [
-    `• **\`/gacha single\`** (${GACHA_SINGLE_COST} C) / **\`/gacha multi\`** (${GACHA_MULTI_COST} C・SR以上確定) — 全 18 種コレクション＆UR限定称号`,
+    `• **\`/gacha single\`** (${GACHA_SINGLE_COST} C) / **\`/gacha multi\`** (${GACHA_MULTI_COST} C・SR以上確定 / **${GACHA_PITY_MAX}連でUR天井確定**) — 全 18 種コレクション＆UR限定称号`,
     "• **`/coin shop` → `/coin buy`** (300〜5,000 C) — 称号を購入＆`/coin equip`で装備",
+    `• **\`/coin custom-title\`** (${CUSTOM_TITLE_PRICE.toLocaleString()} C) — 好きな文字列で自分だけの専用カスタム称号を作成＆装備`,
+    `• **\`/coin custom-role\`** (初回 ${CUSTOM_ROLE_PRICE.toLocaleString()} C / 色・名前変更 ${CUSTOM_ROLE_EDIT_PRICE.toLocaleString()} C) — 自分の好きな色の専用カスタムロールを作成＆付与`,
+    "• **`/bet create`** — 試合・大会・イベントの結果にコインを賭ける勝敗予想（的中者で総プール山分け！）",
     "• **`/pet treat`** (50 / 150 / 300 / 600 C) — ペットへ高級おやつ（全回復＆大量XP）",
     "• **`/coin flip`** (10〜5,000 C) / **`/coin slot`** (10〜2,000 C) — 掛け金で勝負",
     "• **`/coin pay`** — サーバーメンバーへコインを送金・プレゼント",

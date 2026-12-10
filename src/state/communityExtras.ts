@@ -1,5 +1,6 @@
 import { persistState, registerStateSlice } from "./persistence.js";
 import type {
+  GuildBetEvent,
   GuildRecruitTemplate,
   GuildThreadKeeperConfig,
   GuildTtsConfig,
@@ -254,6 +255,40 @@ export function resetCommunityExtrasForTests(): void {
   vcStatsMonthlyStore.clear();
   threadKeeperStore.clear();
   ttsConfigStore.clear();
+  guildBetStore.clear();
+}
+
+// --- イベント勝敗予想 (/bet) ---
+const guildBetStore = new Map<string, GuildBetEvent>();
+
+export function getGuildBetEvent(betId: string): GuildBetEvent | undefined {
+  const e = guildBetStore.get(betId);
+  if (!e) return undefined;
+  return {
+    ...e,
+    options: [...e.options],
+    bets: Object.fromEntries(
+      Object.entries(e.bets).map(([k, v]) => [k, { ...v }]),
+    ),
+  };
+}
+
+export function getGuildBetEvents(guildId: string): GuildBetEvent[] {
+  return [...guildBetStore.values()]
+    .filter((e) => e.guildId === guildId)
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .map((e) => getGuildBetEvent(e.id)!);
+}
+
+export function upsertGuildBetEvent(entry: GuildBetEvent): void {
+  guildBetStore.set(entry.id, {
+    ...entry,
+    options: [...entry.options],
+    bets: Object.fromEntries(
+      Object.entries(entry.bets).map(([k, v]) => [k, { ...v }]),
+    ),
+  });
+  persistState();
 }
 
 // --- サーバー別 TTS（VC 読み上げ）設定 ---
@@ -333,6 +368,7 @@ registerStateSlice({
     vcStatsMonthly: Object.fromEntries(vcStatsMonthlyStore),
     threadKeeperConfigs: Object.fromEntries(threadKeeperStore),
     ttsConfigs: Object.fromEntries(ttsConfigStore),
+    guildBets: Object.fromEntries(guildBetStore),
   }),
   hydrate: (parsed) => {
     if (Array.isArray(parsed.recruitTemplates)) {
@@ -408,6 +444,17 @@ registerStateSlice({
               cfg.dictionary && typeof cfg.dictionary === "object"
                 ? { ...cfg.dictionary }
                 : {},
+          });
+        }
+      }
+    }
+    if (parsed.guildBets && typeof parsed.guildBets === "object") {
+      for (const [id, b] of Object.entries(parsed.guildBets)) {
+        if (b && typeof b.id === "string" && typeof b.guildId === "string" && Array.isArray(b.options)) {
+          guildBetStore.set(id, {
+            ...b,
+            options: [...b.options],
+            bets: b.bets && typeof b.bets === "object" ? { ...b.bets } : {},
           });
         }
       }

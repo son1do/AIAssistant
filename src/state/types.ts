@@ -718,8 +718,38 @@ export interface GuildCoinUserEntry {
   equippedTitle?: string;
   ownedTitles: string[];
   gachaPulls: number;
+  /** UR 未排出の連続ガチャ回数（50回で天井 UR 確定） */
+  gachaPityCount?: number;
+  /** /coin custom-role で購入した本人専用ロール ID */
+  customRoleId?: string;
   collection: Record<string, number>; // itemId -> count
   updatedAt: number;
+}
+
+export type GuildBetStatus = "open" | "locked" | "resolved" | "cancelled";
+
+export interface GuildBetWager {
+  userId: string;
+  userName: string;
+  optionIndex: number;
+  amount: number;
+  placedAt: number;
+}
+
+export interface GuildBetEvent {
+  id: string;
+  guildId: string;
+  channelId: string;
+  messageId?: string;
+  title: string;
+  options: string[];
+  creatorId: string;
+  creatorName: string;
+  status: GuildBetStatus;
+  bets: Record<string, GuildBetWager>;
+  winnerIndex?: number;
+  createdAt: number;
+  resolvedAt?: number;
 }
 
 export type GuildSuggestStatus = "open" | "reviewing" | "accepted" | "declined";
@@ -1014,6 +1044,7 @@ export interface PersistedState {
   vcStatsMonthly?: Record<string, GuildVcStatsMonthly>;
   threadKeeperConfigs?: Record<string, GuildThreadKeeperConfig>;
   ttsConfigs?: Record<string, GuildTtsConfig>;
+  guildBets?: Record<string, GuildBetEvent>;
   guildFaqs?: GuildFaqEntry[];
   autoModelRoutingChannels?: string[];
   personaSchedules?: Record<string, PersonaScheduleRule[]>;

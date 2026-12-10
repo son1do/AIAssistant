@@ -11,6 +11,7 @@ import {
   executeGachaDraw,
   GACHA_ITEMS,
   GACHA_MULTI_COST,
+  GACHA_PITY_MAX,
   GACHA_SINGLE_COST,
   getOrCreateCoinProfile,
   RARITY_META,
@@ -115,6 +116,7 @@ export const gachaCommand: SlashCommand = {
       .setDescription(
         [
           `• **単発**: **${GACHA_SINGLE_COST} コイン** / **10連**: **${GACHA_MULTI_COST} コイン**（1回分お得＋10枠目 **SR 以上確定**）`,
+          `• **🎯 UR 天井システム**: **${GACHA_PITY_MAX} 連** 以内に必ず **UR 確定**（UR 排出時にカウントリセット）`,
           "• UR を初めて当てると **限定称号** が自動解放されます！",
         ].join("\n"),
       );

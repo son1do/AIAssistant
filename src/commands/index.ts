@@ -14,6 +14,7 @@ import { anisonCommand } from "./anison.js";
 import { appraiseCommand } from "./appraise.js";
 import { askCommand } from "./ask.js";
 import { battleCommand } from "./battle.js";
+import { betCommand } from "./bet.js";
 import { birthdayCommand } from "./birthday.js";
 import { bluffCommand } from "./bluff.js";
 import { codenamesCommand } from "./codenames.js";
@@ -147,6 +148,7 @@ const commandList: SlashCommand[] = [
   recapCommand,
   petCommand,
   coinCommand,
+  betCommand,
   gachaCommand,
   fortuneCommand,
   diceCommand,

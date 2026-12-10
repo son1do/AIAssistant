@@ -305,6 +305,38 @@ export function removeGuildUserVcJingle(
   return removed;
 }
 
+export function getAllGuildThanksMonthly(): GuildThanksMonthlyBucket[] {
+  return [...guildThanksMonthlyStore.values()].map((b) => ({
+    ...b,
+    users: Object.fromEntries(
+      Object.entries(b.users).map(([k, v]) => [k, { ...v }]),
+    ),
+  }));
+}
+
+export function getAllGuildIntroStats(): Record<
+  string,
+  Record<string, GuildIntroStatsEntry>
+> {
+  const out: Record<string, Record<string, GuildIntroStatsEntry>> = {};
+  for (const [gid, map] of guildIntroStatsStore.entries()) {
+    out[gid] = Object.fromEntries(
+      Object.entries(map).map(([uid, e]) => [uid, { ...e }]),
+    );
+  }
+  return out;
+}
+
+export function getAllGuildBetEvents(): GuildBetEvent[] {
+  return [...guildBetStore.values()].map((e) => ({
+    ...e,
+    options: [...e.options],
+    bets: Object.fromEntries(
+      Object.entries(e.bets).map(([k, v]) => [k, { ...v }]),
+    ),
+  }));
+}
+
 export function getAllGuildUserVcJingles(): GuildUserVcJingleEntry[] {
   return [...guildUserVcJingleStore.values()].map((e) => ({
     ...e,

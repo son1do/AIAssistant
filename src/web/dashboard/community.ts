@@ -31,7 +31,10 @@ import {
 import {
   addGuildCoins,
   getAllActivityGuildIds,
+  getAllGuildBetEvents,
+  getAllGuildIntroStats,
   getAllGuildPets,
+  getAllGuildThanksMonthly,
   getAllGuildUserXp,
   getAllMonthlyUsage,
   getAllProgressionGuildIds,
@@ -1120,6 +1123,368 @@ export function buildUserDetailResponse(
   };
 }
 
+export interface ArenaRankEntry {
+  userId: string;
+  userName: string;
+  value: number;
+  subText: string;
+}
+
+export interface ArenaOverallRow {
+  userId: string;
+  userName: string;
+  arenaScore: number;
+  introCorrect: number;
+  anisonCorrect: number;
+  betWins: number;
+  thanksReceived: number;
+  quizScore: number;
+  ogiriWins: number;
+  ogiriPlays: number;
+}
+
+export interface ArenaBoardSnapshot {
+  month: string;
+  scope: "all" | "monthly";
+  categories: {
+    intro: ArenaRankEntry[];
+    anison: ArenaRankEntry[];
+    bet: ArenaRankEntry[];
+    thanks: ArenaRankEntry[];
+    quiz: ArenaRankEntry[];
+    ogiri: ArenaRankEntry[];
+  };
+  overall: ArenaOverallRow[];
+  summary: {
+    totalIntroCorrect: number;
+    totalAnisonCorrect: number;
+    totalBetResolved: number;
+    totalThanks: number;
+    totalQuizRequests: number;
+    totalOgiriPlays: number;
+  };
+}
+
+function toJstMonthKey(ts: number): string {
+  const jst = new Date(ts + 9 * 60 * 60 * 1000);
+  const y = jst.getUTCFullYear();
+  const m = String(jst.getUTCMonth() + 1).padStart(2, "0");
+  return `${y}-${m}`;
+}
+
+export function buildArenaBoard(input: {
+  month?: string;
+  scope: "all" | "monthly";
+  guildFilter?: string;
+}): ArenaBoardSnapshot {
+  const month =
+    input.month && /^\d{4}-(0[1-9]|1[0-2])$/.test(input.month)
+      ? input.month
+      : formatMonthKey(new Date());
+  const scope = input.scope;
+  const gf = input.guildFilter?.trim() || "";
+
+  const overallMap = new Map<string, ArenaOverallRow>();
+  const ensureOverall = (userId: string, userName: string): ArenaOverallRow => {
+    let row = overallMap.get(userId);
+    if (!row) {
+      row = {
+        userId,
+        userName: userName || userId,
+        arenaScore: 0,
+        introCorrect: 0,
+        anisonCorrect: 0,
+        betWins: 0,
+        thanksReceived: 0,
+        quizScore: 0,
+        ogiriWins: 0,
+        ogiriPlays: 0,
+      };
+      overallMap.set(userId, row);
+    } else if (userName && row.userName === row.userId) {
+      row.userName = userName;
+    }
+    return row;
+  };
+
+  // 1 & 2. /intro & /anison
+  const introTotals = new Map<string, { name: string; intro: number; anison: number }>();
+  let totalIntroCorrect = 0;
+  let totalAnisonCorrect = 0;
+  for (const [gid, users] of Object.entries(getAllGuildIntroStats())) {
+    if (gf && gid !== gf) continue;
+    for (const entry of Object.values(users)) {
+      if (scope === "monthly" && toJstMonthKey(entry.updatedAt) !== month) {
+        continue;
+      }
+      const prev = introTotals.get(entry.userId) ?? {
+        name: entry.userName,
+        intro: 0,
+        anison: 0,
+      };
+      prev.intro += entry.introCorrect;
+      prev.anison += entry.anisonCorrect;
+      if (entry.userName) prev.name = entry.userName;
+      introTotals.set(entry.userId, prev);
+      totalIntroCorrect += entry.introCorrect;
+      totalAnisonCorrect += entry.anisonCorrect;
+
+      const ov = ensureOverall(entry.userId, entry.userName);
+      ov.introCorrect += entry.introCorrect;
+      ov.anisonCorrect += entry.anisonCorrect;
+    }
+  }
+
+  const introTop: ArenaRankEntry[] = [...introTotals.entries()]
+    .filter(([, v]) => v.intro > 0)
+    .sort((a, b) => b[1].intro - a[1].intro)
+    .slice(0, 8)
+    .map(([uid, v]) => ({
+      userId: uid,
+      userName: v.name,
+      value: v.intro,
+      subText: `${v.intro}問正解`,
+    }));
+
+  const anisonTop: ArenaRankEntry[] = [...introTotals.entries()]
+    .filter(([, v]) => v.anison > 0)
+    .sort((a, b) => b[1].anison - a[1].anison)
+    .slice(0, 8)
+    .map(([uid, v]) => ({
+      userId: uid,
+      userName: v.name,
+      value: v.anison,
+      subText: `${v.anison}問正解`,
+    }));
+
+  // 3. /bet（的中数・賭け参加数）
+  const betMap = new Map<
+    string,
+    { name: string; wins: number; plays: number; staked: number }
+  >();
+  let totalBetResolved = 0;
+  for (const ev of getAllGuildBetEvents()) {
+    if (gf && ev.guildId !== gf) continue;
+    if (scope === "monthly") {
+      const refTs = ev.resolvedAt ?? ev.createdAt;
+      if (toJstMonthKey(refTs) !== month) continue;
+    }
+    if (ev.status === "resolved") totalBetResolved++;
+    for (const w of Object.values(ev.bets ?? {})) {
+      const cur = betMap.get(w.userId) ?? {
+        name: w.userName,
+        wins: 0,
+        plays: 0,
+        staked: 0,
+      };
+      cur.plays += 1;
+      cur.staked += w.amount;
+      if (ev.status === "resolved" && ev.winnerIndex === w.optionIndex) {
+        cur.wins += 1;
+      }
+      if (w.userName) cur.name = w.userName;
+      betMap.set(w.userId, cur);
+    }
+  }
+  for (const [uid, v] of betMap.entries()) {
+    const ov = ensureOverall(uid, v.name);
+    ov.betWins += v.wins;
+  }
+  const betTop: ArenaRankEntry[] = [...betMap.entries()]
+    .filter(([, v]) => v.wins > 0 || v.plays > 0)
+    .sort((a, b) => b[1].wins - a[1].wins || b[1].staked - a[1].staked)
+    .slice(0, 8)
+    .map(([uid, v]) => ({
+      userId: uid,
+      userName: v.name,
+      value: v.wins,
+      subText: `的中 ${v.wins}回 / 参加 ${v.plays}回`,
+    }));
+
+  // 4. /thanks（ありがとう受取回数）
+  const thanksMap = new Map<
+    string,
+    { name: string; count: number; coins: number }
+  >();
+  let totalThanks = 0;
+  for (const bucket of getAllGuildThanksMonthly()) {
+    if (gf && bucket.guildId !== gf) continue;
+    if (scope === "monthly" && bucket.month !== month) continue;
+    totalThanks += bucket.totalThanks;
+    for (const u of Object.values(bucket.users ?? {})) {
+      const cur = thanksMap.get(u.userId) ?? {
+        name: u.userName,
+        count: 0,
+        coins: 0,
+      };
+      cur.count += u.count;
+      cur.coins += u.coinsReceived;
+      if (u.userName) cur.name = u.userName;
+      thanksMap.set(u.userId, cur);
+    }
+  }
+  for (const [uid, v] of thanksMap.entries()) {
+    const ov = ensureOverall(uid, v.name);
+    ov.thanksReceived += v.count;
+  }
+  const thanksTop: ArenaRankEntry[] = [...thanksMap.entries()]
+    .filter(([, v]) => v.count > 0)
+    .sort((a, b) => b[1].count - a[1].count || b[1].coins - a[1].coins)
+    .slice(0, 8)
+    .map(([uid, v]) => ({
+      userId: uid,
+      userName: v.name,
+      value: v.count,
+      subText: `${v.count}回 (+${v.coins.toLocaleString()}C)`,
+    }));
+
+  // 5. /quiz（利用回数・参加スコア）
+  const usageMonths =
+    scope === "monthly"
+      ? [{ month, stat: getMonthlyUsage(month) }]
+      : getAllMonthlyUsage().map(([m, stat]) => ({
+          month: m,
+          stat,
+        }));
+  let totalQuizRequests = 0;
+  const quizUserMap = new Map<string, { name: string; score: number }>();
+  for (const { stat } of usageMonths) {
+    totalQuizRequests += stat.byFeature?.["/quiz"]?.requests ?? 0;
+  }
+  const games = getDashboardGamesSnapshot();
+  for (const [gid, guildMap] of Object.entries(games.rankingStats)) {
+    if (gf && gid !== gf) continue;
+    for (const [uid, s] of Object.entries(guildMap)) {
+      const cur = quizUserMap.get(uid) ?? { name: s.name, score: 0 };
+      cur.score += s.gamesPlayed + s.wins * 2;
+      quizUserMap.set(uid, cur);
+    }
+  }
+  for (const [gid, srv] of Object.entries(games.synchroStats)) {
+    if (gf && gid !== gf) continue;
+    for (const [uid, s] of Object.entries(srv.users ?? {})) {
+      const cur = quizUserMap.get(uid) ?? { name: s.name, score: 0 };
+      cur.score += s.rounds + s.majorityHits * 2;
+      quizUserMap.set(uid, cur);
+    }
+  }
+  for (const [uid, v] of quizUserMap.entries()) {
+    const ov = ensureOverall(uid, v.name);
+    ov.quizScore += v.score;
+  }
+  const quizTop: ArenaRankEntry[] = [...quizUserMap.entries()]
+    .filter(([, v]) => v.score > 0)
+    .sort((a, b) => b[1].score - a[1].score)
+    .slice(0, 8)
+    .map(([uid, v]) => ({
+      userId: uid,
+      userName: v.name,
+      value: v.score,
+      subText: `${v.score} pt`,
+    }));
+
+  // 6. /ogiri（大喜利）
+  const ogiriMap = new Map<
+    string,
+    { name: string; wins: number; plays: number; bestScore: number }
+  >();
+  let totalOgiriPlays = 0;
+  if (scope === "all") {
+    for (const [gid, guildMap] of Object.entries(games.ogiriStats)) {
+      if (gf && gid !== gf) continue;
+      for (const [uid, s] of Object.entries(guildMap)) {
+        const cur = ogiriMap.get(uid) ?? {
+          name: s.name,
+          wins: 0,
+          plays: 0,
+          bestScore: 0,
+        };
+        cur.wins += s.wins;
+        cur.plays += s.roundsPlayed;
+        cur.bestScore = Math.max(cur.bestScore, s.bestScore);
+        ogiriMap.set(uid, cur);
+        totalOgiriPlays += s.roundsPlayed;
+      }
+    }
+  } else {
+    for (const [scopeId, list] of Object.entries(games.ogiriHallOfFame)) {
+      if (gf && scopeId !== gf) continue;
+      for (const e of list) {
+        if (toJstMonthKey(e.createdAt) !== month) continue;
+        const uid = e.userId || e.author;
+        const cur = ogiriMap.get(uid) ?? {
+          name: e.author,
+          wins: 0,
+          plays: 0,
+          bestScore: 0,
+        };
+        cur.wins += 1;
+        cur.plays += 1;
+        cur.bestScore = Math.max(cur.bestScore, e.score);
+        ogiriMap.set(uid, cur);
+        totalOgiriPlays += 1;
+      }
+    }
+  }
+  for (const [uid, v] of ogiriMap.entries()) {
+    const ov = ensureOverall(uid, v.name);
+    ov.ogiriWins += v.wins;
+    ov.ogiriPlays += v.plays;
+  }
+  const ogiriTop: ArenaRankEntry[] = [...ogiriMap.entries()]
+    .filter(([, v]) => v.plays > 0 || v.wins > 0)
+    .sort((a, b) => b[1].wins - a[1].wins || b[1].bestScore - a[1].bestScore)
+    .slice(0, 8)
+    .map(([uid, v]) => ({
+      userId: uid,
+      userName: v.name,
+      value: v.wins,
+      subText:
+        scope === "monthly"
+          ? `殿堂 ${v.wins}件 / 最高 ${v.bestScore}点`
+          : `優勝 ${v.wins}回 / 最高 ${v.bestScore}点`,
+    }));
+
+  // 総合アリーナスコア計算
+  const overall = [...overallMap.values()]
+    .map((row) => ({
+      ...row,
+      arenaScore:
+        row.introCorrect * 15 +
+        row.anisonCorrect * 15 +
+        row.betWins * 25 +
+        row.thanksReceived * 10 +
+        row.ogiriWins * 20 +
+        row.ogiriPlays * 5 +
+        row.quizScore * 5,
+    }))
+    .filter((r) => r.arenaScore > 0)
+    .sort((a, b) => b.arenaScore - a.arenaScore)
+    .slice(0, 15);
+
+  return {
+    month,
+    scope,
+    categories: {
+      intro: introTop,
+      anison: anisonTop,
+      bet: betTop,
+      thanks: thanksTop,
+      quiz: quizTop,
+      ogiri: ogiriTop,
+    },
+    overall,
+    summary: {
+      totalIntroCorrect,
+      totalAnisonCorrect,
+      totalBetResolved,
+      totalThanks,
+      totalQuizRequests,
+      totalOgiriPlays,
+    },
+  };
+}
+
 export function buildGamesResponse(guildNames: Record<string, string>) {
   const games = getDashboardGamesSnapshot();
   const todayKey = formatLocalDateKey(new Date());
@@ -1338,6 +1703,7 @@ export function buildGamesResponse(guildNames: Record<string, string>) {
     byGuild: economyByGuild,
   };
 
+  const currentMonth = formatMonthKey(new Date());
   return {
     leaderboard,
     gachaCollections,
@@ -1345,6 +1711,8 @@ export function buildGamesResponse(guildNames: Record<string, string>) {
     todayFortunes,
     todayKey,
     ogiriHallOfFame,
+    arenaAll: buildArenaBoard({ month: currentMonth, scope: "all" }),
+    arenaMonthly: buildArenaBoard({ month: currentMonth, scope: "monthly" }),
   };
 }
 
@@ -1642,6 +2010,20 @@ export async function handleCommunityRoutes(
 
   if (method === "GET" && url.pathname === "/api/games") {
     sendJson(res, 200, buildGamesResponse(guildNames));
+    return true;
+  }
+
+  if (method === "GET" && url.pathname === "/api/games/arena") {
+    const monthParam = url.searchParams.get("month")?.trim();
+    const month = monthParam || formatMonthKey(new Date());
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+      sendJson(res, 400, { error: "month must be YYYY-MM" });
+      return true;
+    }
+    const scopeParam = url.searchParams.get("scope")?.trim();
+    const scope: "all" | "monthly" = scopeParam === "monthly" ? "monthly" : "all";
+    const guildFilter = url.searchParams.get("guildId")?.trim() || "";
+    sendJson(res, 200, buildArenaBoard({ month, scope, guildFilter }));
     return true;
   }
 

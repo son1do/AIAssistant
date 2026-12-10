@@ -1,4 +1,30 @@
-export const DASHBOARD_SCRIPT_RENDER_GAMES_AI = `async function removeOgiriHofDirect(scopeId, createdAt, userId) {
+export const DASHBOARD_SCRIPT_RENDER_GAMES_AI = `async function loadArenaMonth(month, scope) {
+  const nextScope = scope || arenaScope || "all";
+  const nextMonth = month || arenaMonth;
+  arenaScope = nextScope;
+  arenaMonth = nextMonth;
+  try {
+    const qs = "month=" + encodeURIComponent(nextMonth) +
+      "&scope=" + encodeURIComponent(nextScope) +
+      (globalGuildFilter ? "&guildId=" + encodeURIComponent(globalGuildFilter) : "");
+    arenaCustomData = await api("/api/games/arena?" + qs);
+    render();
+  } catch (err) {
+    alert("アリーナボード取得エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+function setArenaScope(scope) {
+  arenaScope = scope === "monthly" ? "monthly" : "all";
+  if (globalGuildFilter || arenaMonth !== new Date().toISOString().slice(0, 7)) {
+    void loadArenaMonth(arenaMonth, arenaScope);
+  } else {
+    arenaCustomData = null;
+    render();
+  }
+}
+
+async function removeOgiriHofDirect(scopeId, createdAt, userId) {
   if (!(await showConfirmDialog("この大喜利 殿堂入り回答を削除しますか？", { title: "🗑️ 殿堂入り回答の削除", okLabel: "削除する" }))) return;
   await api(
     "/api/games/ogiri-hof/" +
@@ -97,7 +123,84 @@ function renderGames() {
         '</div>'
       ).join("") + '</div>';
 
+  const defaultArena = arenaScope === "monthly" ? g.arenaMonthly : g.arenaAll;
+  const arena =
+    arenaCustomData &&
+    arenaCustomData.scope === arenaScope &&
+    arenaCustomData.month === arenaMonth
+      ? arenaCustomData
+      : defaultArena || {
+          month: arenaMonth,
+          scope: arenaScope,
+          categories: { intro: [], anison: [], bet: [], thanks: [], quiz: [], ogiri: [] },
+          overall: [],
+          summary: {
+            totalIntroCorrect: 0,
+            totalAnisonCorrect: 0,
+            totalBetResolved: 0,
+            totalThanks: 0,
+            totalQuizRequests: 0,
+            totalOgiriPlays: 0,
+          },
+        };
+  const arenaMedals = ["🥇", "🥈", "🥉", "4️⃣", "5️⃣"];
+  const renderArenaCatCard = (title, list, accent) => {
+    const rows = !list || list.length === 0
+      ? '<div class="muted" style="font-size:0.8rem">記録なし</div>'
+      : list.slice(0, 5).map((r, i) =>
+          '<div style="display:flex;justify-content:space-between;align-items:center;font-size:0.82rem;padding:3px 0;border-bottom:1px dashed rgba(128,128,128,0.18)">' +
+            '<span>' + (arenaMedals[i] || "•") + ' ' + renderUserLink(r.userId, r.userName) + '</span>' +
+            '<strong style="color:' + accent + '">' + esc(r.subText) + '</strong>' +
+          '</div>',
+        ).join("");
+    return '<div style="background:var(--card2);border:1px solid var(--border);border-top:3px solid ' + accent + ';border-radius:8px;padding:10px">' +
+      '<div style="font-weight:700;font-size:0.86rem;margin-bottom:6px">' + title + '</div>' +
+      rows +
+    '</div>';
+  };
+  const maxArenaScore = Math.max(1, ...(arena.overall || []).map((x) => x.arenaScore || 0));
+  const arenaOverallRows = (arena.overall || []).length === 0
+    ? '<tr><td colspan="9" class="muted">対象期間のゲーム＆コミュニティ戦績はまだありません</td></tr>'
+    : arena.overall.map((r, i) => {
+        const wPct = Math.max(4, Math.round((r.arenaScore / maxArenaScore) * 100));
+        return '<tr>' +
+          '<td><strong>' + (arenaMedals[i] || ("#" + (i + 1))) + '</strong></td>' +
+          '<td><strong>' + renderUserLink(r.userId, r.userName) + '</strong></td>' +
+          '<td style="min-width:130px"><div><strong>' + r.arenaScore.toLocaleString() + ' pt</strong></div><div class="bar-bg"><div class="bar-fill ok" style="width:' + wPct + '%"></div></div></td>' +
+          '<td>' + r.introCorrect + '</td>' +
+          '<td>' + r.anisonCorrect + '</td>' +
+          '<td>' + r.betWins + '</td>' +
+          '<td>' + r.thanksReceived + '</td>' +
+          '<td>' + r.quizScore + '</td>' +
+          '<td>' + r.ogiriWins + '勝/' + r.ogiriPlays + '回</td>' +
+        '</tr>';
+      }).join("");
+  const arenaBoardHtml =
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap">' +
+        '<h2>🏆 ゲーム＆コミュニティ通算アリーナボード（' + (arenaScope === "monthly" ? esc(arena.month) + " 月間" : "通算") + '）</h2>' +
+        '<div class="row" style="gap:6px;flex-wrap:wrap">' +
+          '<button type="button" class="' + (arenaScope === "all" ? "active" : "") + '" onclick="setArenaScope(\\'all\\')">🏆 通算</button>' +
+          '<button type="button" class="' + (arenaScope === "monthly" ? "active" : "") + '" onclick="setArenaScope(\\'monthly\\')">📅 月間</button>' +
+          '<input id="arena-month-input" type="month" value="' + esc(arenaMonth) + '" onchange="loadArenaMonth(this.value, \\'monthly\\')" />' +
+        '</div>' +
+      '</div>' +
+      '<div class="grid" style="margin-bottom:12px">' +
+        renderArenaCatCard("🎵 /intro イントロドン", arena.categories.intro, "#1db954") +
+        renderArenaCatCard("🎧 /anison アニソン当て", arena.categories.anison, "#a855f7") +
+        renderArenaCatCard("🎰 /bet 勝敗予想", arena.categories.bet, "#f59e0b") +
+        renderArenaCatCard("🙏 /thanks ありがとう", arena.categories.thanks, "#ec4899") +
+        renderArenaCatCard("❓ /quiz ＆ パーティ", arena.categories.quiz, "#3b82f6") +
+        renderArenaCatCard("🎭 /ogiri 大喜利", arena.categories.ogiri, "#ef4444") +
+      '</div>' +
+      '<h3 style="font-size:0.9rem;margin:8px 0 6px">👑 総合アリーナスコア 横断比較 Top 15</h3>' +
+      '<table><thead><tr><th>順位</th><th>メンバー</th><th>総合スコア</th><th>🎵 イントロ</th><th>🎧 アニソン</th><th>🎰 予想的中</th><th>🙏 ありがとう</th><th>❓ クイズ/PT</th><th>🎭 大喜利</th></tr></thead><tbody>' +
+        arenaOverallRows +
+      '</tbody></table>' +
+    '</div>';
+
   return (
+    arenaBoardHtml +
     '<div class="card">' +
       '<div class="row" style="justify-content:space-between;margin-bottom:10px">' +
         '<h2>🎭 大喜利 (/ogiri) 殿堂入りギャラリー (' + filteredHof.length + ' / ' + allHof.length + '件)</h2>' +

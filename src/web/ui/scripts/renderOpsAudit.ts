@@ -652,6 +652,7 @@ function buildCommandPaletteItems() {
     { cat: "機能ジャンプ", title: "📌 固定メッセージ (/sticky) ビルダー", keywords: "sticky 固定 メッセージ", run: () => showTab("ai") },
     { cat: "機能ジャンプ", title: "🔎 メンバー横断プロフィール検索", keywords: "member profile user メンバー 検索 プロフィール", run: () => showTab("community") },
     { cat: "機能ジャンプ", title: "📦 サーバー設定エクスポート／インポート", keywords: "guild export import clone 複製 引っ越し JSON", run: () => openGuildAdminSubTab("settings") },
+    { cat: "機能ジャンプ", title: "🏆 ゲーム＆コミュニティ通算アリーナボード", keywords: "arena intro anison bet thanks quiz ogiri アリーナ ランキング 横断", run: () => showTab("games") },
     { cat: "機能ジャンプ", title: "🎭 大喜利 (/ogiri) 殿堂入りギャラリー", keywords: "ogiri hof 大喜利 殿堂入り 名回答", run: () => showTab("games") },
     { cat: "機能ジャンプ", title: "⭐ 名言しきい値・意見箱・名言集", keywords: "quote suggest 名言 意見箱", run: () => openGuildAdminSubTab("community") },
     { cat: "機能ジャンプ", title: "📰 月間ハイライト新聞 (/recap) プレビュー＆発行", keywords: "recap 新聞 ハイライト", run: () => openGuildAdminSubTab("events") },

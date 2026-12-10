@@ -197,6 +197,9 @@ let unifiedCalMonth = new Date().toISOString().slice(0, 7);
 let unifiedCalSelectedDate = new Date().toISOString().slice(0, 10);
 let unifiedCalFilter = "all";
 let unifiedCalData = null;
+let arenaScope = "all";
+let arenaMonth = new Date().toISOString().slice(0, 7);
+let arenaCustomData = null;
 function setGuildAdminSubTab(sub) {
   if (sub !== "settings" && sub !== "vcmixer" && sub !== "calendar" && sub !== "community" && sub !== "events" && sub !== "all") return;
   guildAdminSubTab = sub;
@@ -1109,7 +1112,7 @@ function isSafeReadOnlyButton(btn) {
   }
   const oc = String(btn.getAttribute("onclick") || "");
   if (!oc) return false;
-  return /^(showTab|setGuildAdminSubTab|openGuildAdminSubTab|setOverviewSubTab|setUsageSubTab|setCommunitySubTab|setOpsSubTab|onGlobalGuildFilterChange|openUserDetailModal|copyText|jumpTo|setAllVisibleCardsCollapsed|logoutDashboardSession|checkDashboardUpdatesDirect|changeUnifiedCalMonth|selectUnifiedCalDate|setUnifiedCalFilter|render\\(|sugStatusFilter=|schedulePollOnlyOpen=|expandedEventId=|matrixOnlyIncomplete=|actViewMode=|cmdRankScope=|cmdUnusedMode=|logLevel=|playgroundMode=|refreshAll\\()/i.test(
+  return /^(showTab|setGuildAdminSubTab|openGuildAdminSubTab|setOverviewSubTab|setUsageSubTab|setCommunitySubTab|setOpsSubTab|onGlobalGuildFilterChange|openUserDetailModal|copyText|jumpTo|setAllVisibleCardsCollapsed|logoutDashboardSession|checkDashboardUpdatesDirect|changeUnifiedCalMonth|selectUnifiedCalDate|setUnifiedCalFilter|setArenaScope|loadArenaMonth|render\\(|sugStatusFilter=|schedulePollOnlyOpen=|expandedEventId=|matrixOnlyIncomplete=|actViewMode=|cmdRankScope=|cmdUnusedMode=|logLevel=|playgroundMode=|refreshAll\\()/i.test(
     oc.trim(),
   );
 }

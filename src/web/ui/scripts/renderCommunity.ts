@@ -479,7 +479,7 @@ function renderCommunity() {
       '</div>' +
       '<div class="grid" style="margin-bottom:12px">' +
         '<div class="card" style="margin:0;padding:10px"><div class="kpi-label">合計通話時間</div><div class="kpi" style="font-size:1.3rem">' + esc(fmtVcDur(vc.totalSeconds)) + '</div><div class="muted" style="font-size:0.76rem">対象月: ' + esc(vc.month || "-") + '</div></div>' +
-        '<div class="card" style="margin:0;padding:10px"><div class="kpi-label">延べセッション数</div><div class="kpi" style="font-size:1.3rem">' + (vc.totalSessions || 0).toLocaleString() + ' 回</div><div class="muted" style="font-size:0.76rem">上位 ' + (vc.topUsers || []).length + ' 名を集計</div></div>' +
+        '<div class="card" style="margin:0;padding:10px"><div class="kpi-label">VC アクティブ回数</div><div class="kpi" style="font-size:1.3rem">' + (vc.totalSessions || 0).toLocaleString() + ' 回</div><div class="muted" style="font-size:0.76rem">VCに誰かが入室した回数</div></div>' +
         '<div class="card" style="margin:0;padding:10px"><div class="kpi-label">ピーク時間帯</div><div class="kpi" style="font-size:1.25rem;color:var(--accent)">' + esc(vcPeakLabel) + '</div><div class="muted" style="font-size:0.76rem">JST 0〜23時</div></div>' +
       '</div>' +
       '<div class="grid-2" style="margin-bottom:12px">' +

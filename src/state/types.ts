@@ -981,6 +981,8 @@ export interface GuildVcStatsMonthly {
   month: string; // YYYY-MM
   /** 重複なしの実通話時間（VC に 1 人以上滞在していた合計秒数） */
   totalRoomSeconds?: number;
+  /** VC ルームが 0 人→1 人以上でアクティブになった回数（重複なし） */
+  totalRoomSessions?: number;
   users: Record<string, VcStatsUserEntry>;
   pairs: Record<string, VcStatsPairEntry>;
   byHour: Record<string, number>; // "0".."23" -> seconds

@@ -151,6 +151,24 @@ describe("community & utility features (recruit VC/templates, VC stats, event ca
     assert.equal(summary.topUsers[1]?.seconds, 1200);
     assert.equal(summary.topPairs.length, 1);
     assert.equal(summary.topPairs[0]?.seconds, 1200);
+    // 2人同時参加でも VC がアクティブになった回数は 1 回（重複加算されない）
+    assert.equal(summary.totalSeconds, 2400);
+    assert.equal(summary.totalSessions, 1);
+
+    // 全員退出後に再度入室→退出すると VC アクティブ回数が 2 回になる
+    handleVcStatsVoiceStateUpdate(
+      makeState("u-b", "Bob", null),
+      makeState("u-b", "Bob", "vc-1"),
+      t0 + 50 * 60_000,
+    );
+    handleVcStatsVoiceStateUpdate(
+      makeState("u-b", "Bob", "vc-1"),
+      makeState("u-b", "Bob", null),
+      t0 + 55 * 60_000,
+    );
+    const summary2 = buildGuildVcStatsSummary("g-vc-1", month, t0 + 55 * 60_000);
+    assert.equal(summary2.totalSessions, 2);
+
     assert.equal(formatVcDurationJp(3660), "1時間1分");
     assert.ok(formatVcStatsReportText(summary).includes("Alice"));
 

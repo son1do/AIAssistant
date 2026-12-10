@@ -93,6 +93,7 @@ export function getOrCreateGuildVcStatsMonthly(
       guildId,
       month,
       totalRoomSeconds: 0,
+      totalRoomSessions: 0,
       users: {},
       pairs: {},
       byHour: {},
@@ -107,12 +108,18 @@ export function recordVcRoomDuration(input: {
   month: string;
   seconds: number;
   hourKey: string;
+  incrementSession?: boolean;
 }): void {
   const sec = Math.max(0, Math.round(input.seconds));
-  if (sec <= 0) return;
+  if (sec <= 0 && !input.incrementSession) return;
   const bucket = getOrCreateGuildVcStatsMonthly(input.guildId, input.month);
-  bucket.totalRoomSeconds = (bucket.totalRoomSeconds ?? 0) + sec;
-  bucket.byHour[input.hourKey] = (bucket.byHour[input.hourKey] ?? 0) + sec;
+  if (sec > 0) {
+    bucket.totalRoomSeconds = (bucket.totalRoomSeconds ?? 0) + sec;
+    bucket.byHour[input.hourKey] = (bucket.byHour[input.hourKey] ?? 0) + sec;
+  }
+  if (input.incrementSession) {
+    bucket.totalRoomSessions = (bucket.totalRoomSessions ?? 0) + 1;
+  }
   persistState();
 }
 
@@ -705,6 +712,10 @@ registerStateSlice({
             totalRoomSeconds:
               typeof v.totalRoomSeconds === "number" && Number.isFinite(v.totalRoomSeconds)
                 ? v.totalRoomSeconds
+                : undefined,
+            totalRoomSessions:
+              typeof v.totalRoomSessions === "number" && Number.isFinite(v.totalRoomSessions)
+                ? v.totalRoomSessions
                 : undefined,
             users: { ...(v.users ?? {}) },
             pairs: { ...(v.pairs ?? {}) },

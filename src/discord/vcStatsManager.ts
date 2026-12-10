@@ -22,6 +22,8 @@ interface ActiveVcRoom {
   roomLastFlushedAt: number;
   /** このルームが 1 回以上フラッシュ済みか */
   roomFlushedOnce: boolean;
+  /** このアクティブ区間のセッション回数を記録済みか */
+  roomSessionCounted: boolean;
   members: Map<string, ActiveVcMember>;
 }
 
@@ -76,7 +78,9 @@ function leaveActiveRoom(
         month,
         seconds: roomElapsedSec,
         hourKey,
+        incrementSession: !room.roomSessionCounted,
       });
+      room.roomSessionCounted = true;
     }
     activeVcRooms.delete(roomKey);
   }
@@ -140,6 +144,7 @@ function joinActiveRoom(
       channelId,
       roomLastFlushedAt: nowMs,
       roomFlushedOnce: false,
+      roomSessionCounted: false,
       members: new Map<string, ActiveVcMember>(),
     };
     activeVcRooms.set(roomKey, room);
@@ -205,9 +210,11 @@ export function flushAllActiveVcSessions(nowMs = Date.now()): void {
         month,
         seconds: roomElapsedSec,
         hourKey,
+        incrementSession: !room.roomSessionCounted,
       });
       room.roomLastFlushedAt = nowMs;
       room.roomFlushedOnce = true;
+      room.roomSessionCounted = true;
     }
 
     // 1. 各メンバーの未フラッシュ個人時間を記録
@@ -341,6 +348,8 @@ function buildMergedMonthlySnapshot(
 ): {
   totalRoomSeconds: number;
   hasRoomSeconds: boolean;
+  totalRoomSessions: number;
+  hasRoomSessions: boolean;
   users: Record<string, { name: string; seconds: number; sessions: number }>;
   pairs: Record<string, { nameA: string; nameB: string; seconds: number }>;
   byHour: Record<string, number>;
@@ -352,6 +361,8 @@ function buildMergedMonthlySnapshot(
   const byHour: Record<string, number> = { ...(bucket?.byHour ?? {}) };
   let totalRoomSeconds = bucket?.totalRoomSeconds ?? 0;
   let hasRoomSeconds = typeof bucket?.totalRoomSeconds === "number";
+  let totalRoomSessions = bucket?.totalRoomSessions ?? 0;
+  let hasRoomSessions = typeof bucket?.totalRoomSessions === "number";
 
   if (bucket) {
     for (const [uid, u] of Object.entries(bucket.users)) {
@@ -381,6 +392,10 @@ function buildMergedMonthlySnapshot(
         totalRoomSeconds += roomElapsedSec;
         hasRoomSeconds = true;
         byHour[curHour] = (byHour[curHour] ?? 0) + roomElapsedSec;
+        if (!room.roomSessionCounted) {
+          totalRoomSessions += 1;
+          hasRoomSessions = true;
+        }
       }
 
       for (const m of members) {
@@ -425,7 +440,16 @@ function buildMergedMonthlySnapshot(
     }
   }
 
-  return { totalRoomSeconds, hasRoomSeconds, users, pairs, byHour, activeMemberCount };
+  return {
+    totalRoomSeconds,
+    hasRoomSeconds,
+    totalRoomSessions,
+    hasRoomSessions,
+    users,
+    pairs,
+    byHour,
+    activeMemberCount,
+  };
 }
 
 export function getGuildVcHourlySeconds(
@@ -460,10 +484,14 @@ export function buildGuildVcStatsSummary(
   const totalSeconds = snap.hasRoomSeconds
     ? snap.totalRoomSeconds
     : fallbackMaxUserSec;
-  const totalSessions = Object.values(snap.users).reduce(
-    (s, u) => s + u.sessions,
+  // 重複なしの VC アクティブ回数（0人→1人以上になった回数）を優先
+  const fallbackMaxUserSessions = Object.values(snap.users).reduce(
+    (mx, u) => Math.max(mx, u.sessions),
     0,
   );
+  const totalSessions = snap.hasRoomSessions
+    ? snap.totalRoomSessions
+    : fallbackMaxUserSessions;
   const topPairs = Object.values(snap.pairs)
     .sort((a, b) => b.seconds - a.seconds)
     .slice(0, 5)

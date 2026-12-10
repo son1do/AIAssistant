@@ -164,15 +164,20 @@ export function touchDashboardSession(
   role: DashboardAuthRole,
   label: string,
   tokenId?: string,
+  forceNewSid = false,
 ): DashboardSessionRecord {
   const cookies = parseCookieHeader(req.headers.cookie);
   const existingSid = cookies[DASHBOARD_SESSION_COOKIE]?.trim();
   const ip = extractClientIp(req);
   const ua = extractShortUa(req);
+  const expectedPrefix = role === "readonly" ? "sess_ro_" : "sess_ad_";
   const sid =
-    existingSid && !revokedSessionIds.has(existingSid)
+    !forceNewSid &&
+    existingSid &&
+    existingSid.startsWith(expectedPrefix) &&
+    !revokedSessionIds.has(existingSid)
       ? existingSid
-      : `sess_${crypto
+      : `${expectedPrefix}${crypto
           .createHash("sha256")
           .update(`${role}:${tokenId || "admin"}:${ip}:${ua}`)
           .digest("hex")
@@ -257,6 +262,10 @@ export function authenticateDashboardRequest(
         tokenId: ro.id,
         sessionId: sess.id,
       };
+    }
+    // 閲覧専用トークン形式（ro_）が無効・失効済みの場合は絶対に管理者へフォールバックしない
+    if (presented.startsWith("ro_")) {
+      return { ok: false, role: "readonly", label: "invalid-readonly-token" };
     }
   }
 

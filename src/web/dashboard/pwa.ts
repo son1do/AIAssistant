@@ -63,8 +63,8 @@ export const DASHBOARD_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewB
   <rect x="328" y="328" width="48" height="112" rx="16" fill="#34d399"/>
 </svg>`;
 
-export const DASHBOARD_SERVICE_WORKER_JS = `const SW_CACHE = "dashboard-pwa-v4";
-const PRECACHE_URLS = ["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png"];
+export const DASHBOARD_SERVICE_WORKER_JS = `const SW_CACHE = "dashboard-pwa-v5";
+const PRECACHE_URLS = ["/manifest.webmanifest", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -84,7 +84,12 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
-  if (event.request.method !== "GET" || url.pathname.startsWith("/api/")) {
+  if (
+    event.request.method !== "GET" ||
+    url.pathname.startsWith("/api/") ||
+    url.searchParams.has("token") ||
+    event.request.mode === "navigate"
+  ) {
     return;
   }
   event.respondWith(
@@ -96,7 +101,7 @@ self.addEventListener("fetch", (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(event.request).then((hit) => hit || caches.match("/"))),
+      .catch(() => caches.match(event.request)),
   );
 });
 

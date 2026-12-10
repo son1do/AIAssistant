@@ -264,11 +264,13 @@ export function createDashboardServer(
         sessionId = auth.sessionId;
         if (
           authRole === "readonly" &&
-          method !== "GET" &&
-          url.pathname !== "/api/auth/logout"
+          ((method !== "GET" && url.pathname !== "/api/auth/logout") ||
+            url.pathname === "/api/ops/backup/download" ||
+            url.pathname === "/api/ops/backup/diff" ||
+            url.pathname === "/api/guild-admin/export")
         ) {
           sendJson(res, 403, {
-            error: "閲覧専用トークンでは変更操作を実行できません",
+            error: "閲覧専用トークンでは変更・エクスポート操作を実行できません",
           });
           return;
         }
@@ -520,7 +522,7 @@ export function createDashboardServer(
         const qToken = url.searchParams.get("token")?.trim();
         if (qToken) {
           if (options.token && qToken === options.token) {
-            const sess = touchDashboardSession(req, "admin", "管理者");
+            const sess = touchDashboardSession(req, "admin", "管理者", undefined, true);
             headers["Set-Cookie"] = [
               buildAuthCookieHeader(options.token),
               buildSessionCookieHeader(sess.id),
@@ -533,6 +535,7 @@ export function createDashboardServer(
                 "readonly",
                 ro.label,
                 ro.id,
+                true,
               );
               headers["Set-Cookie"] = [
                 buildAuthCookieHeader(qToken),

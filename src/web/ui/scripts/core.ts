@@ -1022,9 +1022,75 @@ function withToken(path) {
   return path + sep + "token=" + encodeURIComponent(token);
 }
 
+function isReadOnlySession() {
+  return Boolean(
+    state.overview?.auth?.role === "readonly" ||
+      state.access?.role === "readonly" ||
+      (token && token.startsWith("ro_")),
+  );
+}
+
+function isSafeReadOnlyButton(btn) {
+  if (!btn) return false;
+  if (
+    btn.classList.contains("card-collapse-btn") ||
+    btn.classList.contains("toc-chip") ||
+    btn.classList.contains("subtab-btn") ||
+    btn.classList.contains("table-csv-btn")
+  ) {
+    return true;
+  }
+  const oc = String(btn.getAttribute("onclick") || "");
+  if (!oc) return false;
+  return /^(showTab|setGuildAdminSubTab|openGuildAdminSubTab|onGlobalGuildFilterChange|openUserDetailModal|copyText|jumpTo|setAllVisibleCardsCollapsed|logoutDashboardSession|checkDashboardUpdatesDirect|render\\(|sugStatusFilter=|schedulePollOnlyOpen=|expandedEventId=|matrixOnlyIncomplete=|actViewMode=|cmdRankScope=|cmdUnusedMode=|logLevel=|playgroundMode=|refreshAll\\()/i.test(
+    oc.trim(),
+  );
+}
+
+function applyReadOnlyUiGuard() {
+  const isRo = isReadOnlySession();
+  if (typeof document !== "undefined" && document.body) {
+    document.body.classList.toggle("readonly-mode", isRo);
+  }
+  const billBtn = document.getElementById("gemini-billing-btn");
+  if (billBtn) {
+    billBtn.disabled = isRo;
+    billBtn.classList.toggle("ro-disabled", isRo);
+    if (isRo) billBtn.title = "👁️ 閲覧専用モードのため操作できません";
+  }
+  if (!isRo) return;
+  const appEl = document.getElementById("app");
+  if (!appEl) return;
+  if (!appEl.querySelector(".ro-banner") && typeof document.createElement === "function") {
+    const banner = document.createElement("div");
+    banner.className = "ro-banner";
+    banner.innerHTML =
+      '<span>👁️ <strong>閲覧専用モード</strong> — 閲覧・検索・絞り込みのみ可能です（設定変更・削除・実行は無効化されています）</span>' +
+      '<button type="button" onclick="logoutDashboardSession()">🚪 ログアウト</button>';
+    appEl.insertBefore(banner, appEl.firstChild);
+  }
+  for (const btn of Array.from(appEl.querySelectorAll("button"))) {
+    if (btn.closest(".ro-banner")) continue;
+    if (isSafeReadOnlyButton(btn)) continue;
+    btn.disabled = true;
+    btn.classList.add("ro-disabled");
+    btn.title = "👁️ 閲覧専用モードのため操作できません";
+  }
+  for (const el of Array.from(appEl.querySelectorAll("input[type='checkbox'], textarea"))) {
+    const id = String(el.id || "");
+    if (id.includes("search") || id.includes("filter")) continue;
+    el.disabled = true;
+    el.classList.add("ro-disabled");
+  }
+}
+
 async function api(path, opts = {}) {
   const method = String(opts.method || "GET").toUpperCase();
   const isMutation = method === "POST" || method === "PATCH" || method === "DELETE";
+  if (isMutation && isReadOnlySession() && path !== "/api/auth/logout") {
+    showToast("👁️ 閲覧専用モードのため設定変更はできません", "warn");
+    throw new Error("閲覧専用モードのため変更操作はできません");
+  }
   const btn =
     isMutation && lastClickedButton && Date.now() - lastClickedButtonAt < 1200
       ? lastClickedButton
@@ -1043,6 +1109,9 @@ async function api(path, opts = {}) {
         const errJson = await res.json();
         if (errJson && errJson.error) detail = errJson.error;
       } catch {}
+      if (res.status === 403) {
+        showToast("👁️ " + detail, "warn");
+      }
       throw new Error(detail);
     }
     const data = await res.json();

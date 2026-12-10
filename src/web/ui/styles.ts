@@ -441,6 +441,8 @@ export const DASHBOARD_STYLES = `<style>
   .toast-undo-btn:hover { background: var(--accent); color: #fff; }
   .readonly-badge { display: none; align-items: center; gap: 4px; padding: 3px 9px; font-size: 0.74rem; font-weight: 700; border-radius: 999px; background: rgba(251, 191, 36, .18); border: 1px solid var(--warn); color: var(--warn); }
   body.readonly-mode .readonly-badge { display: inline-flex; }
+  body.readonly-mode .ro-disabled, body.readonly-mode button[disabled] { opacity: 0.42 !important; cursor: not-allowed !important; }
+  .ro-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 14px; border-radius: 10px; background: rgba(251, 191, 36, .12); border: 1px solid var(--warn); color: var(--text); margin-bottom: 12px; font-size: 0.84rem; }
   .dc-v2-card { background: #232428; border: 1px solid #3f4147; border-left: 4px solid #5865f2; border-radius: 10px; padding: 12px 14px; max-width: 540px; }
   .dc-v2-sep { height: 1px; background: #3f4147; margin: 9px 0; }
   .dc-v2-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }

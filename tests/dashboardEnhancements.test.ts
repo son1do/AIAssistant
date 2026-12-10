@@ -124,6 +124,31 @@ describe("dashboard enhancements (modals, undo, readonly tokens, compare, v2 bui
       });
       assert.equal(roWriteRes.status, 403);
 
+      // 閲覧専用トークンで機密エクスポート / バックアップ DL も 403
+      const roDlRes = await fetch(
+        `${running.url}/api/ops/backup/download?file=state.json`,
+        { headers: { Authorization: `Bearer ${issued.token}` } },
+      );
+      assert.equal(roDlRes.status, 403);
+
+      // 同一ブラウザ想定: 管理者ログイン済み Cookie を持った状態で /?token=ro_... を開くと readonly Cookie へ上書きされる
+      const roPageRes = await fetch(
+        `${running.url}/?token=${encodeURIComponent(issued.token)}`,
+        { headers: { Cookie: "dashboard_token=admin-secret-token; dashboard_sid=sess_ad_old" } },
+      );
+      assert.equal(roPageRes.status, 200);
+      const roCookies = roPageRes.headers
+        .getSetCookie()
+        .map((c) => c.split(";")[0])
+        .join("; ");
+      assert.ok(roCookies.includes("dashboard_sid=sess_ro_"));
+      const roCookieWrite = await fetch(`${running.url}/api/ops/presence`, {
+        method: "POST",
+        headers: { Cookie: roCookies, "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "auto" }),
+      });
+      assert.equal(roCookieWrite.status, 403);
+
       // トークン失効後は 401
       const revRes = await fetch(
         `${running.url}/api/auth/readonly-tokens/${encodeURIComponent(issued.record.id)}`,

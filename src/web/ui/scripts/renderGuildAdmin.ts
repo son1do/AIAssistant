@@ -782,7 +782,62 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
         '</div>' +
         '<table><thead><tr><th>ルール名</th><th>もし（トリガー）</th><th>なら（アクション）</th><th>状態</th><th>発動</th><th>操作</th></tr></thead><tbody>' + ruleRows + '</tbody></table>' +
       '</div>';
-    })();
+    })() +
+      (() => {
+        const cc = rawGa.commandControls || { catalog: [], disabledByGuild: {} };
+        const knownGuilds = g.guilds || [];
+        const selGid =
+          (knownGuilds.some((x) => x.guildId === cmdCtrlGuildId) ? cmdCtrlGuildId : "") ||
+          (globalGuildFilter || "") ||
+          knownGuilds[0]?.guildId ||
+          "";
+        if (selGid && cmdCtrlGuildId !== selGid) cmdCtrlGuildId = selGid;
+        const disabledSet = new Set((cc.disabledByGuild && selGid && cc.disabledByGuild[selGid]) || []);
+        const q = cmdCtrlQuery.trim().toLowerCase();
+        const totalCmds = (cc.catalog || []).reduce((s, c) => s + (c.commands || []).length, 0);
+        const disabledCount = disabledSet.size;
+        const catBlocks = !selGid
+          ? '<div class="muted">管理対象のサーバーがまだありません。</div>'
+          : (cc.catalog || []).map((cat) => {
+              const cmds = (cat.commands || []).filter((c) => !q || c.name.toLowerCase().includes(q) || (c.description || "").toLowerCase().includes(q));
+              if (cmds.length === 0) return "";
+              const toggleable = cmds.filter((c) => !c.protected);
+              const enabledCnt = cmds.filter((c) => !disabledSet.has(c.name)).length;
+              const chips = cmds.map((c) => {
+                const isOff = disabledSet.has(c.name);
+                if (c.protected) {
+                  return '<span class="badge ok" title="保護コマンド（常時ON）">🔒 /' + esc(c.name) + '</span>';
+                }
+                return '<button type="button" class="mx-btn ' + (isOff ? "mx-off" : "mx-on") + '" title="' + esc(c.description || "") + '" onclick="toggleGuildCommandDirect(\\'' + esc(selGid) + '\\',\\'' + esc(c.name) + '\\',' + isOff + ')">' + (isOff ? "🚫" : "✅") + ' /' + esc(c.name) + '</button>';
+              }).join("");
+              return '<div style="margin-bottom:10px;padding:8px 10px;border-radius:8px;background:var(--bg);border:1px solid var(--border)">' +
+                '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap">' +
+                  '<div><strong>' + esc(cat.label) + '</strong> <span class="badge ' + (enabledCnt === cmds.length ? "ok" : enabledCnt === 0 ? "open" : "warn") + '">' + enabledCnt + '/' + cmds.length + ' ON</span></div>' +
+                  (toggleable.length > 0
+                    ? '<div class="row" style="gap:4px">' +
+                        '<button type="button" onclick="toggleGuildCommandCategoryDirect(\\'' + esc(selGid) + '\\',\\'' + esc(cat.id) + '\\',true)">すべて ON</button>' +
+                        '<button type="button" class="danger" onclick="toggleGuildCommandCategoryDirect(\\'' + esc(selGid) + '\\',\\'' + esc(cat.id) + '\\',false)">すべて OFF</button>' +
+                      '</div>'
+                    : '') +
+                '</div>' +
+                '<div class="row" style="flex-wrap:wrap;gap:5px">' + chips + '</div>' +
+              '</div>';
+            }).join("");
+
+        return '<div class="card">' +
+          '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap">' +
+            '<h2>🎛️ コマンド単位・カテゴリ別 ON/OFF 管理（有効 ' + (totalCmds - disabledCount) + '/' + totalCmds + '）</h2>' +
+            '<div class="row" style="gap:6px;flex-wrap:wrap">' +
+              '<select id="cmd-ctrl-guild" onchange="cmdCtrlGuildId=this.value;render()" style="min-width:170px">' +
+                knownGuilds.map((x) => '<option value="' + esc(x.guildId) + '"' + (x.guildId === selGid ? " selected" : "") + '>' + esc(x.guildName) + '</option>').join("") +
+              '</select>' +
+              '<input id="cmd-ctrl-search" value="' + esc(cmdCtrlQuery) + '" placeholder="コマンド検索 (例: bet, quiz)..." style="min-width:180px" oninput="cmdCtrlQuery=this.value;render()" />' +
+            '</div>' +
+          '</div>' +
+          '<div class="muted" style="font-size:0.8rem;margin-bottom:8px">※ OFF にしたコマンドは該当サーバーでの実行をブロックし、Discord のスラッシュコマンド一覧からも自動非表示になります（<code>/admin</code>・<code>/help</code>・<code>/status</code> は常時保護）。</div>' +
+          catBlocks +
+        '</div>';
+      })();
 
   const communitySectionHtml =
     bdCalendarSectionHtml +

@@ -278,6 +278,69 @@ export function resetCommunityExtrasForTests(): void {
   guildThanksMonthlyStore.clear();
   guildUserVcJingleStore.clear();
   guildMusicPlaylistStore.clear();
+  guildDisabledCommandsStore.clear();
+}
+
+// --- サーバー別コマンド ON/OFF 管理 ---
+const guildDisabledCommandsStore = new Map<string, Set<string>>();
+
+export const PROTECTED_GUILD_COMMANDS = new Set<string>([
+  "admin",
+  "help",
+  "status",
+]);
+
+export function getGuildDisabledCommands(guildId: string): string[] {
+  const set = guildDisabledCommandsStore.get(guildId);
+  return set ? [...set].sort() : [];
+}
+
+export function getAllGuildDisabledCommands(): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const [gid, set] of guildDisabledCommandsStore.entries()) {
+    if (set.size > 0) out[gid] = [...set].sort();
+  }
+  return out;
+}
+
+export function isCommandDisabledForGuild(
+  guildId: string | null | undefined,
+  commandName: string,
+): boolean {
+  if (!guildId || !commandName) return false;
+  if (PROTECTED_GUILD_COMMANDS.has(commandName)) return false;
+  return guildDisabledCommandsStore.get(guildId)?.has(commandName) ?? false;
+}
+
+export function setGuildCommandDisabled(
+  guildId: string,
+  commandName: string,
+  disabled: boolean,
+): string[] {
+  return setGuildCommandsDisabledBulk(guildId, [commandName], disabled);
+}
+
+export function setGuildCommandsDisabledBulk(
+  guildId: string,
+  commandNames: string[],
+  disabled: boolean,
+): string[] {
+  let set = guildDisabledCommandsStore.get(guildId);
+  if (!set) {
+    set = new Set<string>();
+    guildDisabledCommandsStore.set(guildId, set);
+  }
+  for (const raw of commandNames) {
+    const name = raw.trim().toLowerCase();
+    if (!name || PROTECTED_GUILD_COMMANDS.has(name)) continue;
+    if (disabled) set.add(name);
+    else set.delete(name);
+  }
+  if (set.size === 0) {
+    guildDisabledCommandsStore.delete(guildId);
+  }
+  persistState();
+  return getGuildDisabledCommands(guildId);
 }
 
 // --- サーバー別音楽プレイリスト ---
@@ -730,6 +793,7 @@ registerStateSlice({
     guildThanksMonthly: Object.fromEntries(guildThanksMonthlyStore),
     guildUserVcJingles: Object.fromEntries(guildUserVcJingleStore),
     guildMusicPlaylists: [...guildMusicPlaylistStore.values()],
+    guildDisabledCommands: getAllGuildDisabledCommands(),
   }),
   hydrate: (parsed) => {
     if (Array.isArray(parsed.recruitTemplates)) {
@@ -936,6 +1000,21 @@ registerStateSlice({
             createdAt: Number(p.createdAt) || Date.now(),
             updatedAt: Number(p.updatedAt) || Date.now(),
           });
+        }
+      }
+    }
+    if (
+      parsed.guildDisabledCommands &&
+      typeof parsed.guildDisabledCommands === "object"
+    ) {
+      for (const [gid, list] of Object.entries(parsed.guildDisabledCommands)) {
+        if (!Array.isArray(list)) continue;
+        const clean = list
+          .filter((x): x is string => typeof x === "string")
+          .map((x) => x.trim().toLowerCase())
+          .filter((x) => x && !PROTECTED_GUILD_COMMANDS.has(x));
+        if (clean.length > 0) {
+          guildDisabledCommandsStore.set(gid, new Set(clean));
         }
       }
     }

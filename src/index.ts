@@ -176,6 +176,7 @@ import { acquireSingleInstanceLockOrExit } from "./singleInstance.js";
 import {
   flushPersistStateSync,
   isChannelMuted,
+  isCommandDisabledForGuild,
   isGuildAdminGuardEnabled,
   recordCommandExecution,
 } from "./state.js";
@@ -823,6 +824,19 @@ client.on(Events.InteractionCreate, async (interaction) => {
         return;
       }
       if (interaction.isChatInputCommand()) {
+        if (
+          interaction.guildId &&
+          isCommandDisabledForGuild(
+            interaction.guildId,
+            interaction.commandName,
+          )
+        ) {
+          await interaction.reply({
+            content: `🚫 このサーバーでは \`/${interaction.commandName}\` コマンドは無効化されています（管理ダッシュボードから変更できます）。`,
+            flags: MessageFlags.Ephemeral,
+          });
+          return;
+        }
         recordCommandExecution(interaction.commandName);
         const subcommandGroup = interaction.options.getSubcommandGroup(false);
         const isMuteBypassCommand =

@@ -7,7 +7,11 @@ import {
   type SlashCommandOptionsOnlyBuilder,
 } from "discord.js";
 import { config } from "../config.js";
-import { getGeminiBillingConfig } from "../state.js";
+import {
+  getGeminiBillingConfig,
+  isCommandDisabledForGuild,
+  PROTECTED_GUILD_COMMANDS,
+} from "../state.js";
 import { adminCommand } from "./admin.js";
 import { akinatorCommand } from "./akinator.js";
 import { ambientCommand } from "./ambient.js";
@@ -244,17 +248,187 @@ export function isGeminiBillingDisabledForGuild(
   return false;
 }
 
+export interface CommandCatalogCategory {
+  id: string;
+  label: string;
+  commands: Array<{
+    name: string;
+    description: string;
+    protected: boolean;
+  }>;
+}
+
+const COMMAND_CATEGORY_RULES: Array<{
+  id: string;
+  label: string;
+  names: string[];
+}> = [
+  {
+    id: "games",
+    label: "🎮 ゲーム・エンタメ",
+    names: [
+      "quiz",
+      "akinator",
+      "rpg",
+      "wordwolf",
+      "turtle",
+      "battle",
+      "debate",
+      "lovestory",
+      "profile",
+      "ogiri",
+      "nazo",
+      "survival",
+      "ranking",
+      "turing",
+      "ito",
+      "justone",
+      "synchro",
+      "bluff",
+      "insider",
+      "codenames",
+      "intro",
+      "anison",
+      "leaderboard",
+      "fortune",
+      "dice",
+      "team",
+    ],
+  },
+  {
+    id: "economy",
+    label: "🪙 コイン・賭け・ペット・ランク",
+    names: ["coin", "bet", "gacha", "pet", "rank"],
+  },
+  {
+    id: "vc",
+    label: "🎙️ VC・オーディオ・音楽",
+    names: ["tts", "sfx", "ambient", "music", "pomodoro"],
+  },
+  {
+    id: "ai",
+    label: "🤖 AI 会話・調査・鑑定",
+    names: [
+      "ask",
+      "debug",
+      "search",
+      "summarize",
+      "url",
+      "yt",
+      "faq",
+      "persona",
+      "thinking",
+      "model",
+      "memory",
+      "thread",
+      "reset",
+      "trip",
+      "appraise",
+    ],
+  },
+  {
+    id: "community",
+    label: "💬 コミュニティ・予定・統計",
+    names: [
+      "recruit",
+      "event",
+      "schedule",
+      "birthday",
+      "countdown",
+      "remind",
+      "quote",
+      "recap",
+      "suggest",
+      "qa",
+      "stats",
+      "emojistats",
+    ],
+  },
+  {
+    id: "admin_tools",
+    label: "🛠️ サーバー管理・監視",
+    names: [
+      "mod",
+      "monitor",
+      "digest",
+      "rolepanel",
+      "tempvc",
+      "ticket",
+      "sticky",
+      "welcome",
+      "thread-keep",
+      "verify",
+      "trigger",
+      "translate-bridge",
+      "usage",
+      "gemini",
+      "admin",
+      "help",
+      "status",
+    ],
+  },
+];
+
+export function getCommandCatalogForDashboard(): CommandCatalogCategory[] {
+  const byName = new Map<string, { name: string; description: string }>();
+  for (const cmd of commandList) {
+    const json = cmd.data.toJSON();
+    byName.set(json.name, {
+      name: json.name,
+      description: String(json.description ?? ""),
+    });
+  }
+  const assigned = new Set<string>();
+  const categories: CommandCatalogCategory[] = [];
+  for (const rule of COMMAND_CATEGORY_RULES) {
+    const items: CommandCatalogCategory["commands"] = [];
+    for (const name of rule.names) {
+      const info = byName.get(name);
+      if (!info) continue;
+      assigned.add(name);
+      items.push({
+        name: info.name,
+        description: info.description,
+        protected: PROTECTED_GUILD_COMMANDS.has(info.name),
+      });
+    }
+    if (items.length > 0) {
+      categories.push({ id: rule.id, label: rule.label, commands: items });
+    }
+  }
+  const others: CommandCatalogCategory["commands"] = [];
+  for (const [name, info] of byName.entries()) {
+    if (assigned.has(name)) continue;
+    others.push({
+      name: info.name,
+      description: info.description,
+      protected: PROTECTED_GUILD_COMMANDS.has(info.name),
+    });
+  }
+  if (others.length > 0) {
+    categories.push({ id: "other", label: "📦 その他", commands: others });
+  }
+  return categories;
+}
+
 export function buildCommandPayloadForGuild(guildId?: string | null) {
   const hideAi = isGeminiBillingDisabledForGuild(guildId);
-  if (!hideAi) {
-    return [
-      ...commandList.map((cmd) => cmd.data.toJSON()),
-      ...messageContextCommands.map((cmd) => cmd.data.toJSON()),
-    ];
-  }
-  return commandList
-    .filter((cmd) => !GEMINI_BILLING_COMMAND_NAMES.has(cmd.data.name))
+  const filteredSlash = commandList
+    .filter((cmd) => {
+      const name = cmd.data.name;
+      if (hideAi && GEMINI_BILLING_COMMAND_NAMES.has(name)) return false;
+      if (guildId && isCommandDisabledForGuild(guildId, name)) return false;
+      return true;
+    })
     .map((cmd) => cmd.data.toJSON());
+
+  if (hideAi) {
+    return filteredSlash;
+  }
+  return [
+    ...filteredSlash,
+    ...messageContextCommands.map((cmd) => cmd.data.toJSON()),
+  ];
 }
 
 export async function registerSlashCommandsForGuild(

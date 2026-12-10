@@ -1168,6 +1168,7 @@ export interface PersistedState {
   guildThanksMonthly?: Record<string, GuildThanksMonthlyBucket>;
   guildUserVcJingles?: Record<string, GuildUserVcJingleEntry>;
   guildMusicPlaylists?: GuildMusicPlaylistEntry[];
+  guildDisabledCommands?: Record<string, string[]>;
   guildFaqs?: GuildFaqEntry[];
   autoModelRoutingChannels?: string[];
   personaSchedules?: Record<string, PersonaScheduleRule[]>;

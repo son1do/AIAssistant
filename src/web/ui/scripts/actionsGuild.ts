@@ -529,6 +529,40 @@ async function quickAddCalBirthday(isoDate) {
   }
 }
 
+async function toggleGuildCommandDirect(guildId, commandName, enabled) {
+  try {
+    const res = await api("/api/guild-admin/commands/toggle", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId, commandName, enabled }),
+    });
+    showToast(
+      (enabled ? "✅ /" : "🚫 /") + commandName + (enabled ? " を ON にしました" : " を OFF にしました") + (res.synced ? "（Discord同期済）" : ""),
+      "ok",
+    );
+    await refreshAll();
+  } catch (err) {
+    alert("コマンド切替エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function toggleGuildCommandCategoryDirect(guildId, categoryId, enabled) {
+  try {
+    const res = await api("/api/guild-admin/commands/toggle", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId, categoryId, enabled }),
+    });
+    showToast(
+      (enabled ? "✅ カテゴリ一括 ON" : "🚫 カテゴリ一括 OFF") + (res.synced ? "（Discord同期済）" : ""),
+      "ok",
+    );
+    await refreshAll();
+  } catch (err) {
+    alert("カテゴリ一括切替エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
 async function vcMixerMusicPlay(guildId) {
   const input = document.getElementById("vcm-music-query");
   const query = input?.value?.trim() || "";

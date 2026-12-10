@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { getCommandCatalogForDashboard } from "../../commands/index.js";
 import {
   AMBIENT_PRESETS,
   isAmbientPresetId,
@@ -67,6 +68,7 @@ import {
   addChannelMemory,
   getAllCountdowns,
   getAllGuildBirthdayConfigs,
+  getAllGuildDisabledCommands,
   getAllAutomationRules,
   getAllGuildEvents,
   getAllGuildRecapConfigs,
@@ -92,6 +94,8 @@ import {
   getGuildUserVcJingle,
   removeGuildMusicPlaylist,
   removeGuildTtsDictionaryWord,
+  setGuildCommandDisabled,
+  setGuildCommandsDisabledBulk,
   setGuildTtsDictionaryWord,
   setGuildUserVcJingle,
   upsertGuildMusicPlaylist,
@@ -751,6 +755,10 @@ function buildGuildAdminResponse(
       month: formatRecapMonthKey(new Date()),
       guildNames,
     }),
+    commandControls: {
+      catalog: getCommandCatalogForDashboard(),
+      disabledByGuild: getAllGuildDisabledCommands(),
+    },
   };
 }
 
@@ -2595,6 +2603,61 @@ export async function handleGuildAdminRoutes(
     const existing = getAutomationRuleById(id);
     const removed = removeAutomationRule(id);
     sendJson(res, removed ? 200 : 404, { ok: removed, id, removedRule: existing ?? null });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/guild-admin/commands/toggle") {
+    const body = (await readJsonBody(req)) as {
+      guildId?: string;
+      commandName?: string;
+      categoryId?: string;
+      enabled?: boolean;
+    };
+    const guildId = body.guildId?.trim() ?? "";
+    if (!guildId || typeof body.enabled !== "boolean") {
+      sendJson(res, 400, { error: "guildId and enabled (boolean) are required" });
+      return true;
+    }
+    const disabled = !body.enabled;
+    let updated: string[];
+    if (body.categoryId?.trim()) {
+      const cat = getCommandCatalogForDashboard().find(
+        (c) => c.id === body.categoryId?.trim(),
+      );
+      if (!cat) {
+        sendJson(res, 404, { error: "category not found" });
+        return true;
+      }
+      const targets = cat.commands
+        .filter((c) => !c.protected)
+        .map((c) => c.name);
+      updated = setGuildCommandsDisabledBulk(guildId, targets, disabled);
+    } else if (body.commandName?.trim()) {
+      updated = setGuildCommandDisabled(
+        guildId,
+        body.commandName.trim(),
+        disabled,
+      );
+    } else {
+      sendJson(res, 400, { error: "commandName or categoryId is required" });
+      return true;
+    }
+
+    let synced = false;
+    if (options.onSyncGuildCommands) {
+      try {
+        await options.onSyncGuildCommands(guildId);
+        synced = true;
+      } catch (err) {
+        console.warn("[Dashboard] ギルドコマンド同期エラー:", err);
+      }
+    }
+    sendJson(res, 200, {
+      ok: true,
+      guildId,
+      disabledCommands: updated,
+      synced,
+    });
     return true;
   }
 

@@ -35,6 +35,14 @@ export const translateBridgeCommand: SlashCommand = {
               { name: "🇺🇸 英語 ⇔ 🇰🇷 韓国語", value: "en-ko" },
             )
             .setRequired(false),
+        )
+        .addBooleanOption((option) =>
+          option
+            .setName("webhook")
+            .setDescription(
+              "元ユーザーのアイコン・表示名風（Webhook）で翻訳投稿する（省略時: ON）",
+            )
+            .setRequired(false),
         ),
     )
     .addSubcommand((sub) =>
@@ -55,12 +63,14 @@ export const translateBridgeCommand: SlashCommand = {
       const pair =
         (interaction.options.getString("pair") as TranslateBridgePair | null) ??
         "ja-en";
-      setChannelTranslateBridge(interaction.channelId, pair);
+      const useWebhook = interaction.options.getBoolean("webhook") ?? true;
+      setChannelTranslateBridge(interaction.channelId, pair, useWebhook);
       await interaction.reply({
         content: [
           `🌍 このチャンネルの自動翻訳ブリッジを **ON** にしました！`,
           `• **翻訳ペア**: ${TRANSLATE_BRIDGE_LABELS[pair]}`,
-          `• 通常投稿を自動で双方向翻訳リプライします（URL・絵文字のみや \`@Bot\` メンション質問は除外）。`,
+          `• **投稿形式**: ${useWebhook ? "👤 Webhook（元ユーザーのアイコン＆表示名風・権限不足時はリプライへ自動フォールバック）" : "💬 通常リプライ"}`,
+          `• 通常投稿を自動で双方向翻訳します（URL・絵文字のみや \`@Bot\` メンション質問は除外）。`,
         ].join("\n"),
       });
       return;
@@ -80,7 +90,7 @@ export const translateBridgeCommand: SlashCommand = {
     const current = getChannelTranslateBridge(interaction.channelId);
     await interaction.reply({
       content: current
-        ? `🌍 **自動翻訳ブリッジ**: **ON**（${TRANSLATE_BRIDGE_LABELS[current.pair]}）`
+        ? `🌍 **自動翻訳ブリッジ**: **ON**（${TRANSLATE_BRIDGE_LABELS[current.pair]} / ${current.useWebhook !== false ? "Webhook アイコン風" : "通常リプライ"}）`
         : "🌍 **自動翻訳ブリッジ**: **OFF**（`/translate-bridge on` で有効化できます）",
       flags: MessageFlags.Ephemeral,
     });

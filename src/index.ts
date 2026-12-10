@@ -110,7 +110,12 @@ import {
   handleTempVcVoiceStateUpdate,
   listActiveTempVcs,
 } from "./discord/tempVc.js";
+import {
+  handleThreadUpdateKeepAlive,
+  startThreadKeeperScheduler,
+} from "./discord/threadKeeper.js";
 import { startTrainAlertScheduler } from "./discord/trainStatus.js";
+import { handleVcStatsVoiceStateUpdate } from "./discord/vcStatsManager.js";
 import {
   sendUsageNotifyReport,
   startUsageNotifyScheduler,
@@ -215,6 +220,7 @@ client.once(Events.ClientReady, async (readyClient) => {
   startPresenceScheduler(readyClient);
   startMemoryCleanupScheduler();
   startScheduledAnnouncementScheduler(readyClient);
+  startThreadKeeperScheduler(readyClient);
   if (config.dashboardPort) {
     startDashboardServer({
       port: config.dashboardPort,
@@ -932,7 +938,12 @@ client.on(Events.MessageUpdate, async (oldMessage, newMessage) => {
 });
 
 client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
+  handleVcStatsVoiceStateUpdate(oldState, newState);
   await handleTempVcVoiceStateUpdate(oldState, newState);
+});
+
+client.on(Events.ThreadUpdate, async (oldThread, newThread) => {
+  await handleThreadUpdateKeepAlive(oldThread, newThread);
 });
 
 client.on(Events.GuildMemberAdd, async (member) => {

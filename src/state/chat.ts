@@ -240,8 +240,9 @@ export function getChannelTranslateBridge(
 export function setChannelTranslateBridge(
   channelId: string,
   pair: TranslateBridgePair,
+  useWebhook = true,
 ): TranslateBridgeConfig {
-  const cfg: TranslateBridgeConfig = { channelId, pair };
+  const cfg: TranslateBridgeConfig = { channelId, pair, useWebhook };
   translateBridgeStore.set(channelId, cfg);
   persistState();
   return cfg;

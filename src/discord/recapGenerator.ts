@@ -9,6 +9,11 @@ import {
   type GuildQuoteEntry,
   type GuildRecapConfig,
 } from "../state.js";
+import {
+  buildGuildVcStatsSummary,
+  formatVcDurationJp,
+  type VcStatsSummary,
+} from "./vcStatsManager.js";
 
 const CHECK_INTERVAL_MS = 15 * 60 * 1000; // 15分おき
 
@@ -55,6 +60,7 @@ export interface MonthlyRecapData {
   monthlyQuoteCount: number;
   topQuotes: GuildQuoteEntry[];
   quotesAreAllTimeFallback: boolean;
+  vcStats?: VcStatsSummary;
 }
 
 export function collectMonthlyRecapData(
@@ -101,6 +107,7 @@ export function collectMonthlyRecapData(
     monthlyQuoteCount: monthlyQuotes.length,
     topQuotes,
     quotesAreAllTimeFallback,
+    vcStats: buildGuildVcStatsSummary(guildId, monthKey),
   };
 }
 
@@ -161,6 +168,35 @@ export function buildMonthlyRecapEmbed(
           .join("\n")
       : "_名言はまだ登録されていません（⭐リアクションでクリップできます）_";
 
+  const vcSection =
+    data.vcStats && data.vcStats.totalSeconds > 0
+      ? [
+          {
+            name: `🎙️ 今月の通話（VC）MVP＆仲良しペア（計 ${formatVcDurationJp(data.vcStats.totalSeconds)}）`,
+            value: [
+              data.vcStats.topUsers
+                .slice(0, 3)
+                .map(
+                  (u, i) =>
+                    `${medals[i] ?? "•"} **${u.name}** (${formatVcDurationJp(u.seconds)})`,
+                )
+                .join(" / "),
+              data.vcStats.topPairs.length > 0
+                ? `🤝 仲良しペア: ${data.vcStats.topPairs
+                    .slice(0, 2)
+                    .map(
+                      (p) =>
+                        `**${p.nameA}×${p.nameB}** (${formatVcDurationJp(p.seconds)})`,
+                    )
+                    .join(" / ")}`
+                : "",
+            ]
+              .filter(Boolean)
+              .join("\n"),
+          },
+        ]
+      : [];
+
   return new EmbedBuilder()
     .setColor(0xf59e0b)
     .setTitle(`📰 ${guildName} 月間ハイライト新聞（${monthLabel}）`)
@@ -176,6 +212,7 @@ export function buildMonthlyRecapEmbed(
         value: usersValue,
         inline: true,
       },
+      ...vcSection,
       {
         name: data.quotesAreAllTimeFallback
           ? "⭐ 殿堂入り名言ピックアップ（通算）"

@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import {
   ActionRowBuilder,
+  AttachmentBuilder,
   ButtonBuilder,
   type ButtonInteraction,
   ButtonStyle,
@@ -183,6 +184,71 @@ export function buildEventEmbed(event: GuildEventEntry): EmbedBuilder {
     .setTimestamp(event.createdAt);
 }
 
+function formatCalendarUtcTimestamp(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return (
+    `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}` +
+    `T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}Z`
+  );
+}
+
+function escapeIcsText(raw: string): string {
+  return raw
+    .replace(/\\/g, "\\\\")
+    .replace(/\r?\n/g, "\\n")
+    .replace(/,/g, "\\,")
+    .replace(/;/g, "\\;");
+}
+
+export function buildGoogleCalendarUrl(
+  event: Pick<GuildEventEntry, "title" | "eventAt" | "description">,
+  durationHours = 2,
+): string {
+  const start = formatCalendarUtcTimestamp(event.eventAt);
+  const end = formatCalendarUtcTimestamp(
+    event.eventAt + Math.max(1, durationHours) * ONE_HOUR_MS,
+  );
+  const params = new URLSearchParams({
+    action: "TEMPLATE",
+    text: event.title.slice(0, 120),
+    dates: `${start}/${end}`,
+  });
+  if (event.description?.trim()) {
+    params.set("details", event.description.trim().slice(0, 800));
+  }
+  return `https://calendar.google.com/calendar/render?${params.toString()}`;
+}
+
+export function buildEventIcsContent(
+  event: Pick<GuildEventEntry, "id" | "title" | "eventAt" | "description">,
+  durationHours = 2,
+): string {
+  const start = formatCalendarUtcTimestamp(event.eventAt);
+  const end = formatCalendarUtcTimestamp(
+    event.eventAt + Math.max(1, durationHours) * ONE_HOUR_MS,
+  );
+  const dtstamp = formatCalendarUtcTimestamp(Date.now());
+  const lines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//Discord Gemini Bot//Event Calendar//JP",
+    "CALSCALE:GREGORIAN",
+    "METHOD:PUBLISH",
+    "BEGIN:VEVENT",
+    `UID:discord-event-${event.id}@aiassistant`,
+    `DTSTAMP:${dtstamp}`,
+    `DTSTART:${start}`,
+    `DTEND:${end}`,
+    `SUMMARY:${escapeIcsText(event.title)}`,
+  ];
+  if (event.description?.trim()) {
+    lines.push(`DESCRIPTION:${escapeIcsText(event.description.trim())}`);
+  }
+  lines.push("END:VEVENT", "END:VCALENDAR");
+  return `${lines.join("\r\n")}\r\n`;
+}
+
 export function buildEventComponents(
   event: GuildEventEntry,
 ): ActionRowBuilder<ButtonBuilder>[] {
@@ -311,13 +377,35 @@ export function buildEventV2Payload(
       );
   }
 
-  container.addTextDisplayComponents(
-    new TextDisplayBuilder().setContent(
-      event.closed
-        ? `-# ID: \`${event.id}\` ・ 募集締切済み`
-        : `-# ID: \`${event.id}\` ・ 前日＆開始1時間前に参加者へ自動リマインドします`,
-    ),
-  );
+  // カレンダー連携ボタン行（Google カレンダーワンタップ追加 + .ics ダウンロード）
+  const calendarRow =
+    new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
+      new ButtonBuilder()
+        .setStyle(ButtonStyle.Link)
+        .setLabel("Googleカレンダーに追加")
+        .setEmoji("📅")
+        .setURL(buildGoogleCalendarUrl(event)),
+      new ButtonBuilder()
+        .setCustomId(`event_ics_${event.id}`)
+        .setLabel(".ics ダウンロード")
+        .setEmoji("📥")
+        .setStyle(ButtonStyle.Secondary),
+    );
+
+  container
+    .addSeparatorComponents(
+      new SeparatorBuilder()
+        .setDivider(false)
+        .setSpacing(SeparatorSpacingSize.Small),
+    )
+    .addActionRowComponents(calendarRow)
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        event.closed
+          ? `-# ID: \`${event.id}\` ・ 募集締切済み`
+          : `-# ID: \`${event.id}\` ・ 前日＆開始1時間前に参加者へ自動リマインドします`,
+      ),
+    );
 
   return {
     flags: MessageFlags.IsComponentsV2 as const,
@@ -329,6 +417,28 @@ export async function handleEventButton(
   interaction: ButtonInteraction,
 ): Promise<boolean> {
   if (!interaction.customId.startsWith("event_")) return false;
+
+  const icsMatch = /^event_ics_([a-f0-9]+)$/.exec(interaction.customId);
+  if (icsMatch) {
+    const event = getGuildEvent(icsMatch[1]);
+    if (!event) {
+      await interaction.reply({
+        content: "このイベントは見つかりませんでした。",
+        flags: MessageFlags.Ephemeral,
+      });
+      return true;
+    }
+    const ics = buildEventIcsContent(event);
+    const attachment = new AttachmentBuilder(Buffer.from(ics, "utf8"), {
+      name: `event-${event.id}.ics`,
+    });
+    await interaction.reply({
+      content: `📅 **「${event.title}」** のカレンダーファイル（\`.ics\`）を作成しました。タップしてスマホや PC のカレンダーアプリへ取り込めます！`,
+      files: [attachment],
+      flags: MessageFlags.Ephemeral,
+    });
+    return true;
+  }
 
   const rsvpMatch = /^event_rsvp_(join|maybe|decline)_([a-f0-9]+)$/.exec(
     interaction.customId,

@@ -76,6 +76,40 @@ export const welcomeCommand: SlashCommand = {
     )
     .addSubcommand((sub) =>
       sub
+        .setName("onboarding")
+        .setDescription(
+          "新規メンバー向けの対話式オンボーディング（自己紹介・ロール選択・ルール確認）を設定します",
+        )
+        .addBooleanOption((opt) =>
+          opt
+            .setName("enabled")
+            .setDescription("オンボーディングガイドを ON / OFF にする")
+            .setRequired(true),
+        )
+        .addChannelOption((opt) =>
+          opt
+            .setName("intro_channel")
+            .setDescription("自己紹介の投稿先チャンネル（省略時は案内スレッド内）")
+            .addChannelTypes(ChannelType.GuildText),
+        )
+        .addStringOption((opt) =>
+          opt
+            .setName("rule_text")
+            .setDescription("カードに表示するサーバールール要点（任意）")
+            .setMaxLength(1000),
+        )
+        .addRoleOption((opt) =>
+          opt.setName("role1").setDescription("選択できる興味ロール 1（任意）"),
+        )
+        .addRoleOption((opt) =>
+          opt.setName("role2").setDescription("選択できる興味ロール 2（任意）"),
+        )
+        .addRoleOption((opt) =>
+          opt.setName("role3").setDescription("選択できる興味ロール 3（任意）"),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
         .setName("off")
         .setDescription("このサーバーのウェルカム＆退出メッセージを停止します"),
     ),
@@ -150,6 +184,47 @@ export const welcomeCommand: SlashCommand = {
         content:
           "ウェルカム設定の変更は **サーバー管理（Manage Server）** または管理者権限を持つメンバーのみ実行できます。",
         flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
+    if (sub === "onboarding") {
+      const enabled = interaction.options.getBoolean("enabled", true);
+      const introChannel = interaction.options.getChannel("intro_channel");
+      const ruleText = interaction.options.getString("rule_text") ?? undefined;
+      const pickedRoles = [
+        interaction.options.getRole("role1"),
+        interaction.options.getRole("role2"),
+        interaction.options.getRole("role3"),
+      ]
+        .filter((r): r is NonNullable<typeof r> => Boolean(r))
+        .map((r) => r.id);
+
+      const existing = getGuildWelcomeConfig(interaction.guildId);
+      setGuildWelcomeConfig({
+        guildId: interaction.guildId,
+        channelId: existing?.channelId ?? interaction.channelId,
+        welcomeMessage: existing?.welcomeMessage,
+        leaveMessage: existing?.leaveMessage,
+        sendLeave: existing?.sendLeave ?? false,
+        autoRoleId: existing?.autoRoleId,
+        onboardingEnabled: enabled,
+        onboardingIntroChannelId:
+          introChannel?.id ?? existing?.onboardingIntroChannelId,
+        onboardingRuleText: ruleText ?? existing?.onboardingRuleText,
+        onboardingRoleIds:
+          pickedRoles.length > 0 ? pickedRoles : existing?.onboardingRoleIds,
+        updatedAt: Date.now(),
+      });
+      await interaction.reply({
+        content: enabled
+          ? [
+              "🎉 **新規メンバー向け自動オンボーディング**を **ON** にしました！",
+              `• **案内スレッド作成先**: <#${existing?.channelId ?? interaction.channelId}>`,
+              `• **自己紹介投稿先**: ${introChannel ? `<#${introChannel.id}>` : existing?.onboardingIntroChannelId ? `<#${existing.onboardingIntroChannelId}>` : "案内スレッド内"}`,
+              `• **選択ロール**: ${pickedRoles.length > 0 ? pickedRoles.map((id) => `<@&${id}>`).join(" / ") : "なし"}`,
+            ].join("\n")
+          : "🛑 新規メンバー向け自動オンボーディングを **OFF** にしました。",
       });
       return;
     }

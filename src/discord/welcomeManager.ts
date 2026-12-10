@@ -5,6 +5,7 @@ import {
   type PartialGuildMember,
 } from "discord.js";
 import { getGuildWelcomeConfig } from "../state.js";
+import { sendMemberOnboardingGuide } from "./onboardingManager.js";
 import { hasDangerousRolePermissions } from "./rolePanel.js";
 
 export const DEFAULT_WELCOME_TEMPLATE =
@@ -146,6 +147,9 @@ export async function handleGuildMemberAdd(member: GuildMember): Promise<void> {
       embeds: [embed],
       allowedMentions: { users: [member.id] },
     });
+    if (cfg.onboardingEnabled) {
+      await sendMemberOnboardingGuide(member, cfg);
+    }
   } catch (error) {
     console.error("[Welcome] ウェルカムメッセージ送信エラー:", error);
   }

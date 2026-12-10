@@ -5,6 +5,7 @@ import { loadAllStateSlices } from "./state/persistence.js";
 import "./state/games.js";
 import "./state/usage.js";
 import "./state/guild.js";
+import "./state/communityExtras.js";
 
 export * from "./state/types.js";
 export {
@@ -24,6 +25,7 @@ export * from "./state/games.js";
 export * from "./state/usage.js";
 export * from "./state/alerts.js";
 export * from "./state/guild.js";
+export * from "./state/communityExtras.js";
 
 export function getStateStats() {
   const chat = getChatStateCounts();

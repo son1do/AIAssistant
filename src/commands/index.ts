@@ -72,6 +72,7 @@ import { teamCommand } from "./team.js";
 import { tempvcCommand } from "./tempvc.js";
 import { thinkingCommand } from "./thinking.js";
 import { threadCommand } from "./thread.js";
+import { threadKeeperCommand } from "./threadKeeper.js";
 import { ticketCommand } from "./ticket.js";
 import { translateBridgeCommand } from "./translateBridge.js";
 import { triggerCommand } from "./trigger.js";
@@ -114,6 +115,7 @@ const commandList: SlashCommand[] = [
   qaCommand,
   translateBridgeCommand,
   threadCommand,
+  threadKeeperCommand,
   quizCommand,
   akinatorCommand,
   rpgCommand,

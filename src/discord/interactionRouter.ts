@@ -26,6 +26,14 @@ import {
   handlePetSelectMenu,
 } from "./petManager.js";
 import {
+  handleOnboardingButton,
+  handleOnboardingModal,
+  handleOnboardingSelect,
+  ONBOARD_BUTTON_PREFIX,
+  ONBOARD_MODAL_PREFIX,
+  ONBOARD_SELECT_PREFIX,
+} from "./onboardingManager.js";
+import {
   QA_BUTTON_PREFIX,
   QA_MODAL_PREFIX,
   handleQaButton,
@@ -192,6 +200,7 @@ export const buttonRouter = createPrefixRouter<ButtonInteraction>([
   [SUGGEST_BUTTON_PREFIX, handleSuggestButton],
   [QA_BUTTON_PREFIX, handleQaButton],
   [RECRUIT_BUTTON_PREFIX, handleRecruitButton],
+  [ONBOARD_BUTTON_PREFIX, handleOnboardingButton],
   ["intro_", handleIntroButton],
 ]);
 
@@ -208,6 +217,7 @@ export const modalRouter = createPrefixRouter<ModalSubmitInteraction>([
   [VERIFY_MODAL_PREFIX, handleVerifyModal],
   [QA_MODAL_PREFIX, handleQaModal],
   [RECRUIT_MODAL_PREFIX, handleRecruitModal],
+  [ONBOARD_MODAL_PREFIX, handleOnboardingModal],
   ["bluff_modal", handleBluffModal],
 ]);
 
@@ -216,6 +226,7 @@ export const selectMenuRouter = createPrefixRouter<StringSelectMenuInteraction>(
     [HELP_SELECT_CUSTOM_ID, handleHelpSelectMenu],
     [PET_SELECT_PREFIX, handlePetSelectMenu],
     [RECRUIT_SELECT_PREFIX, handleRecruitSelectMenu],
+    [ONBOARD_SELECT_PREFIX, handleOnboardingSelect],
     [SUGGEST_SELECT_PREFIX, handleSuggestSelectMenu],
   ],
 );

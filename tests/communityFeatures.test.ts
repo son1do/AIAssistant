@@ -1,0 +1,187 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { MessageFlags, type VoiceState } from "discord.js";
+import {
+  buildEventIcsContent,
+  buildEventV2Payload,
+  buildGoogleCalendarUrl,
+} from "../src/discord/eventManager.js";
+import { buildOnboardingV2Payload } from "../src/discord/onboardingManager.js";
+import { collectMonthlyRecapData } from "../src/discord/recapGenerator.js";
+import {
+  buildRecruitV2Payload,
+  createRecruitEntry,
+} from "../src/discord/recruitManager.js";
+import {
+  buildGuildVcStatsSummary,
+  formatVcDurationJp,
+  formatVcMonthKey,
+  formatVcStatsReportText,
+  handleVcStatsVoiceStateUpdate,
+  resetActiveVcRoomsForTests,
+} from "../src/discord/vcStatsManager.js";
+import {
+  addKeptThread,
+  findGuildRecruitTemplateByName,
+  getGuildThreadKeeperConfig,
+  isThreadKept,
+  removeKeptThread,
+  removeThreadAutoCloseRule,
+  resetCommunityExtrasForTests,
+  setChannelTranslateBridge,
+  setThreadAutoCloseRule,
+  upsertGuildRecruitTemplate,
+} from "../src/state.js";
+
+describe("community & utility features (recruit VC/templates, VC stats, event calendar, onboarding, thread keeper, webhook translate)", () => {
+  it("/recruit テンプレート保存・検索・V2パネルの専用VCボタンが正しく構築される", () => {
+    resetCommunityExtrasForTests();
+    upsertGuildRecruitTemplate({
+      id: "rtpl_1",
+      guildId: "g-comm-1",
+      name: "apex",
+      title: "Apex カジュアル",
+      need: 2,
+      note: "ランク帯不問",
+      autoCreateVc: true,
+      createdAt: Date.now(),
+    });
+    const found = findGuildRecruitTemplateByName("g-comm-1", "APEX");
+    assert.ok(found);
+    assert.equal(found?.title, "Apex カジュアル");
+    assert.equal(found?.autoCreateVc, true);
+
+    const entry = createRecruitEntry({
+      guildId: "g-comm-1",
+      channelId: "ch-1",
+      title: found.title,
+      need: found.need,
+      hostId: "u-host",
+      hostName: "Host",
+      autoCreateVc: true,
+    });
+    const payload = buildRecruitV2Payload(entry);
+    assert.equal(payload.flags, MessageFlags.IsComponentsV2);
+    const json = JSON.stringify(payload.components[0].toJSON());
+    assert.ok(json.includes("recruit:createvc:"));
+    assert.ok(json.includes("専用VC"));
+  });
+
+  it("/event の Google カレンダー URL と .ics ファイルが RFC 5545 形式で生成される", () => {
+    const ev = {
+      id: "abcd1234",
+      guildId: "g-comm-1",
+      channelId: "ch-1",
+      creatorId: "u-1",
+      title: "週末スプラ大会",
+      eventAt: Date.UTC(2026, 11, 20, 12, 0, 0),
+      description: "楽しく遊ぼう！\nVC集合",
+      rsvps: {},
+      reminded24h: false,
+      reminded1h: false,
+      closed: false,
+      createdAt: Date.now(),
+    };
+    const url = buildGoogleCalendarUrl(ev);
+    assert.ok(url.startsWith("https://calendar.google.com/calendar/render?"));
+    assert.ok(url.includes("20261220T120000Z%2F20261220T140000Z"));
+
+    const ics = buildEventIcsContent(ev);
+    assert.ok(ics.includes("BEGIN:VCALENDAR"));
+    assert.ok(ics.includes("SUMMARY:週末スプラ大会"));
+    assert.ok(ics.includes("DTSTART:20261220T120000Z"));
+    assert.ok(ics.includes("DTEND:20261220T140000Z"));
+    assert.ok(ics.includes("END:VCALENDAR"));
+
+    const v2 = buildEventV2Payload(ev);
+    const json = JSON.stringify(v2.components[0].toJSON());
+    assert.ok(json.includes("calendar.google.com"));
+    assert.ok(json.includes(`event_ics_${ev.id}`));
+  });
+
+  it("通話（VC）統計が個人通話時間・ペア同席時間・時間帯を集計し /recap へ統合される", () => {
+    resetCommunityExtrasForTests();
+    resetActiveVcRoomsForTests();
+
+    const t0 = Date.UTC(2026, 11, 10, 12, 0, 0); // 21:00 JST
+    const makeState = (
+      userId: string,
+      name: string,
+      channelId: string | null,
+    ): VoiceState =>
+      ({
+        guild: { id: "g-vc-1" },
+        channelId,
+        member: {
+          displayName: name,
+          user: { id: userId, bot: false, username: name, displayName: name },
+        },
+      }) as unknown as VoiceState;
+
+    // Alice 入室 -> 10分後 Bob 入室 -> さらに20分後 Bob 退出 -> さらに10分後 Alice 退出
+    handleVcStatsVoiceStateUpdate(
+      makeState("u-a", "Alice", null),
+      makeState("u-a", "Alice", "vc-1"),
+      t0,
+    );
+    handleVcStatsVoiceStateUpdate(
+      makeState("u-b", "Bob", null),
+      makeState("u-b", "Bob", "vc-1"),
+      t0 + 10 * 60_000,
+    );
+    handleVcStatsVoiceStateUpdate(
+      makeState("u-b", "Bob", "vc-1"),
+      makeState("u-b", "Bob", null),
+      t0 + 30 * 60_000,
+    );
+    handleVcStatsVoiceStateUpdate(
+      makeState("u-a", "Alice", "vc-1"),
+      makeState("u-a", "Alice", null),
+      t0 + 40 * 60_000,
+    );
+
+    const month = formatVcMonthKey(new Date(t0));
+    const summary = buildGuildVcStatsSummary("g-vc-1", month);
+    assert.equal(summary.topUsers[0]?.name, "Alice");
+    assert.equal(summary.topUsers[0]?.seconds, 2400);
+    assert.equal(summary.topUsers[1]?.name, "Bob");
+    assert.equal(summary.topUsers[1]?.seconds, 1200);
+    assert.equal(summary.topPairs.length, 1);
+    assert.equal(summary.topPairs[0]?.seconds, 1200);
+    assert.equal(formatVcDurationJp(3660), "1時間1分");
+    assert.ok(formatVcStatsReportText(summary).includes("Alice"));
+
+    const recap = collectMonthlyRecapData("g-vc-1", month);
+    assert.equal(recap.vcStats?.totalSeconds, 3600);
+  });
+
+  it("オンボーディング V2 カード・スレッド保護設定・翻訳ブリッジ Webhook 設定が正しく動作する", () => {
+    resetCommunityExtrasForTests();
+    const onboard = buildOnboardingV2Payload({
+      userId: "u-new",
+      username: "新人さん",
+      serverName: "テストサーバー",
+      roles: [{ id: "r-1", name: "ゲーム好き" }],
+    });
+    assert.equal(onboard.flags, MessageFlags.IsComponentsV2);
+    const json = JSON.stringify(onboard.components[0].toJSON());
+    assert.ok(json.includes("onboard:intro:u-new"));
+    assert.ok(json.includes("onboard:rules:u-new"));
+    assert.ok(json.includes("onboard_roles:u-new"));
+
+    // Thread keeper
+    assert.equal(addKeptThread("g-tk-1", "th-1"), true);
+    assert.equal(isThreadKept("g-tk-1", "th-1"), true);
+    setThreadAutoCloseRule("g-tk-1", "ch-parent", 48);
+    assert.equal(
+      getGuildThreadKeeperConfig("g-tk-1").autoCloseChannelHours["ch-parent"],
+      48,
+    );
+    assert.equal(removeKeptThread("g-tk-1", "th-1"), true);
+    assert.equal(removeThreadAutoCloseRule("g-tk-1", "ch-parent"), true);
+
+    // Translate bridge webhook flag
+    const tb = setChannelTranslateBridge("ch-tb-1", "ja-en", true);
+    assert.equal(tb.useWebhook, true);
+  });
+});

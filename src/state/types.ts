@@ -225,6 +225,7 @@ export type TranslateBridgePair = "ja-en" | "ja-ko" | "ja-zh" | "en-ko";
 export interface TranslateBridgeConfig {
   channelId: string;
   pair: TranslateBridgePair;
+  useWebhook?: boolean;
 }
 
 export type ScheduleMark = "ok" | "maybe" | "ng";
@@ -492,6 +493,10 @@ export interface GuildWelcomeConfig {
   leaveMessage?: string;
   sendLeave: boolean;
   autoRoleId?: string;
+  onboardingEnabled?: boolean;
+  onboardingIntroChannelId?: string;
+  onboardingRuleText?: string;
+  onboardingRoleIds?: string[];
   updatedAt: number;
 }
 
@@ -795,6 +800,8 @@ export interface GuildRecruitEntry {
   guildId: string;
   channelId: string;
   messageId?: string;
+  voiceChannelId?: string;
+  autoCreateVc?: boolean;
   title: string;
   slots: number;
   note?: string;
@@ -806,6 +813,45 @@ export interface GuildRecruitEntry {
   fullNotified: boolean;
   createdAt: number;
   closedAt?: number;
+}
+
+export interface GuildRecruitTemplate {
+  id: string;
+  guildId: string;
+  name: string;
+  title: string;
+  need: number;
+  note?: string;
+  autoCreateVc?: boolean;
+  createdAt: number;
+}
+
+export interface VcStatsUserEntry {
+  name: string;
+  seconds: number;
+  sessions: number;
+}
+
+export interface VcStatsPairEntry {
+  userA: string;
+  userB: string;
+  nameA: string;
+  nameB: string;
+  seconds: number;
+}
+
+export interface GuildVcStatsMonthly {
+  guildId: string;
+  month: string; // YYYY-MM
+  users: Record<string, VcStatsUserEntry>;
+  pairs: Record<string, VcStatsPairEntry>;
+  byHour: Record<string, number>; // "0".."23" -> seconds
+}
+
+export interface GuildThreadKeeperConfig {
+  guildId: string;
+  keptThreadIds: string[];
+  autoCloseChannelHours: Record<string, number>; // parentChannelId -> hours
 }
 
 export interface GuildEmojiUsageEntry {
@@ -927,4 +973,7 @@ export interface PersistedState {
   guildKeywordTriggers?: Record<string, GuildKeywordTriggerEntry[]>;
   scheduledAnnouncements?: ScheduledAnnouncementEntry[];
   postedAnnouncements?: PostedAnnouncementEntry[];
+  recruitTemplates?: GuildRecruitTemplate[];
+  vcStatsMonthly?: Record<string, GuildVcStatsMonthly>;
+  threadKeeperConfigs?: Record<string, GuildThreadKeeperConfig>;
 }

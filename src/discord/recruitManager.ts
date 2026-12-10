@@ -4,6 +4,7 @@ import {
   ButtonBuilder,
   type ButtonInteraction,
   ButtonStyle,
+  ChannelType,
   type ComponentEmojiResolvable,
   ContainerBuilder,
   EmbedBuilder,
@@ -23,8 +24,10 @@ import {
   TextInputStyle,
 } from "discord.js";
 import {
+  addTrackedTempVc,
   type GuildRecruitEntry,
   getGuildRecruit,
+  getGuildTempVcConfig,
   upsertGuildRecruit,
 } from "../state.js";
 
@@ -79,6 +82,7 @@ export function createRecruitEntry(params: {
   hostId: string;
   hostName: string;
   includeHost?: boolean;
+  autoCreateVc?: boolean;
   now?: number;
 }): GuildRecruitEntry {
   const safeNeed = Math.min(
@@ -100,10 +104,75 @@ export function createRecruitEntry(params: {
     waitlist: [],
     closed: false,
     fullNotified: false,
+    autoCreateVc: Boolean(params.autoCreateVc),
     createdAt: params.now ?? Date.now(),
   };
   upsertGuildRecruit(entry);
   return entry;
+}
+
+export async function createRecruitVoiceChannel(
+  guild: Guild,
+  entry: GuildRecruitEntry,
+): Promise<{ ok: true; channelId: string } | { ok: false; reason: string }> {
+  if (entry.voiceChannelId) {
+    const existing = guild.channels.cache.get(entry.voiceChannelId);
+    if (existing) {
+      return { ok: true, channelId: existing.id };
+    }
+  }
+  const me =
+    guild.members.me ?? (await guild.members.fetchMe().catch(() => null));
+  if (!me?.permissions.has(PermissionFlagsBits.ManageChannels)) {
+    return {
+      ok: false,
+      reason: "⚠️ Bot に「チャンネルの管理」権限がないため専用VCを作成できません。",
+    };
+  }
+  let parentId: string | undefined;
+  const tempVcCfg = getGuildTempVcConfig(guild.id);
+  if (tempVcCfg?.lobbyChannelId) {
+    const lobby =
+      guild.channels.cache.get(tempVcCfg.lobbyChannelId) ??
+      (await guild.channels.fetch(tempVcCfg.lobbyChannelId).catch(() => null));
+    if (lobby && "parentId" in lobby && lobby.parentId) {
+      parentId = lobby.parentId;
+    }
+  }
+  if (!parentId) {
+    const textCh =
+      guild.channels.cache.get(entry.channelId) ??
+      (await guild.channels.fetch(entry.channelId).catch(() => null));
+    if (textCh && "parentId" in textCh && textCh.parentId) {
+      parentId = textCh.parentId;
+    }
+  }
+  try {
+    const vc = await guild.channels.create({
+      name: `🔊 ${entry.title}`.slice(0, 96),
+      type: ChannelType.GuildVoice,
+      parent: parentId,
+      userLimit: Math.min(99, Math.max(0, entry.slots)),
+      reason: `募集「${entry.title}」(${entry.id}) の専用 TempVC 自動作成`,
+    });
+    addTrackedTempVc(vc.id, {
+      guildId: guild.id,
+      ownerId: entry.hostId,
+      ownerName: entry.hostName,
+      createdAt: Date.now(),
+    });
+    upsertGuildRecruit({
+      ...entry,
+      voiceChannelId: vc.id,
+    });
+    return { ok: true, channelId: vc.id };
+  } catch (error) {
+    console.error("[Recruit] 専用VC作成エラー:", error);
+    return {
+      ok: false,
+      reason: "❌ 専用VCの作成に失敗しました（権限またはカテゴリ上限を確認してください）。",
+    };
+  }
 }
 
 export function getRecruitRemainingSlots(entry: GuildRecruitEntry): number {
@@ -438,7 +507,12 @@ export function buildRecruitV2Payload(
       : isFull
         ? "🎉 **満員になりました！** キャンセルが出ると補欠の先頭が自動繰り上げされます。"
         : `📢 あと **${remaining} 人** 募集中！（満員になると全員へ自動メンション通知）`;
-    tabBodyText = `**✅ 参加確定メンバー**\n${memberLines}\n\n${statusNote}`;
+    const vcLine = entry.voiceChannelId
+      ? `\n🔊 **専用VC**: <#${entry.voiceChannelId}>（全員退出で自動削除）`
+      : entry.autoCreateVc
+        ? "\n🔊 *満員になると専用VCを自動作成します*"
+        : "";
+    tabBodyText = `**✅ 参加確定メンバー**\n${memberLines}\n\n${statusNote}${vcLine}`;
   } else if (tab === "waitlist") {
     const waitLines =
       entry.waitlist.length > 0
@@ -476,6 +550,15 @@ export function buildRecruitV2Payload(
         .setEmoji(emojis.leave)
         .setStyle(ButtonStyle.Secondary),
     );
+    if (!entry.voiceChannelId) {
+      subActionButtons.push(
+        new ButtonBuilder()
+          .setCustomId(`${RECRUIT_BUTTON_PREFIX}createvc:${entry.id}`)
+          .setLabel("専用VC作成")
+          .setEmoji("🔊")
+          .setStyle(ButtonStyle.Secondary),
+      );
+    }
   }
 
   // 5) コンテナ組み立て
@@ -665,6 +748,59 @@ export async function handleRecruitButton(
   const rawAction = parts[0];
   const emojis = resolveRecruitButtonEmojis(interaction.guild);
 
+  // 専用VC作成 (recruit:createvc:<id>)
+  if (rawAction === "createvc") {
+    const recruitId = parts[1];
+    if (!recruitId || !interaction.guild) return false;
+    const entry = getGuildRecruit(recruitId);
+    if (!entry) {
+      await interaction.reply({
+        content: "⚠️ この募集はすでに削除されています。",
+        flags: MessageFlags.Ephemeral,
+      });
+      return true;
+    }
+    const isAdmin = Boolean(
+      interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild),
+    );
+    const canCreate =
+      entry.hostId === interaction.user.id ||
+      entry.members.includes(interaction.user.id) ||
+      isAdmin;
+    if (!canCreate) {
+      await interaction.reply({
+        content: "⚠️ 専用VCの作成は参加メンバー・主催者・管理者のみ行えます。",
+        flags: MessageFlags.Ephemeral,
+      });
+      return true;
+    }
+    const vcRes = await createRecruitVoiceChannel(interaction.guild, entry);
+    if (!vcRes.ok) {
+      await interaction.reply({
+        content: vcRes.reason,
+        flags: MessageFlags.Ephemeral,
+      });
+      return true;
+    }
+    const refreshed = getGuildRecruit(recruitId) ?? {
+      ...entry,
+      voiceChannelId: vcRes.channelId,
+    };
+    const v2Payload = buildRecruitV2Payload(refreshed, {
+      tab: "members",
+      emojis,
+    });
+    await interaction.update({
+      flags: v2Payload.flags,
+      components: v2Payload.components,
+    });
+    await interaction.followUp({
+      content: `🔊 **「${refreshed.title}」** の専用VCを作成しました！ → <#${vcRes.channelId}>（全員退出すると自動削除されます）`,
+      flags: MessageFlags.Ephemeral,
+    });
+    return true;
+  }
+
   // タブ切替 (recruit:tab:<members|waitlist|manage>:<id>)
   if (rawAction === "tab") {
     const tab = parts[1] as RecruitPanelTab;
@@ -739,12 +875,19 @@ export async function handleRecruitButton(
 
   // 満員達成時の自動全員メンション通知
   if (outcome.becameFull && updated.members.length > 0) {
+    let autoVcMention = "";
+    if (updated.autoCreateVc && !updated.voiceChannelId && interaction.guild) {
+      const vcRes = await createRecruitVoiceChannel(interaction.guild, updated);
+      if (vcRes.ok) {
+        autoVcMention = `\n🔊 専用VCを自動作成しました: <#${vcRes.channelId}>`;
+      }
+    }
     const mentions = updated.members.map((id) => `<@${id}>`).join(" ");
     const ch = interaction.channel;
     if (ch?.isTextBased() && "send" in ch) {
       await ch
         .send({
-          content: `🎉 **「${updated.title}」が満員（${updated.members.length}/${updated.slots}人）になりました！**\n${mentions}\n準備ができたら集合しましょう！`,
+          content: `🎉 **「${updated.title}」が満員（${updated.members.length}/${updated.slots}人）になりました！**\n${mentions}\n準備ができたら集合しましょう！${autoVcMention}`,
         })
         .catch(() => {});
     }

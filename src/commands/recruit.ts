@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import {
   type ChatInputCommandInteraction,
   MessageFlags,
@@ -14,9 +15,13 @@ import {
   resolveRecruitButtonEmojis,
 } from "../discord/recruitManager.js";
 import {
+  findGuildRecruitTemplateByName,
   getGuildRecruit,
   getGuildRecruitsByGuild,
+  getGuildRecruitTemplates,
+  removeGuildRecruitTemplate,
   upsertGuildRecruit,
+  upsertGuildRecruitTemplate,
 } from "../state.js";
 import type { SlashCommand } from "./index.js";
 
@@ -69,6 +74,87 @@ export const recruitCommand: SlashCommand = {
             .setName("include_host")
             .setDescription("自分を参加メンバーに含める（省略時: ON）")
             .setRequired(false),
+        )
+        .addBooleanOption((opt) =>
+          opt
+            .setName("auto_vc")
+            .setDescription("満員時に専用 TempVC を自動作成する（省略時: OFF）")
+            .setRequired(false),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("quick")
+        .setDescription("保存済みテンプレートからワンタップで募集を作成します")
+        .addStringOption((opt) =>
+          opt
+            .setName("template")
+            .setDescription("テンプレート名（/recruit template-list で確認）")
+            .setMaxLength(40)
+            .setRequired(true),
+        )
+        .addRoleOption((opt) =>
+          opt
+            .setName("mention")
+            .setDescription("募集開始時にメンションするロール（任意）")
+            .setRequired(false),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("template-save")
+        .setDescription("よく遊ぶゲーム・作業構成を募集テンプレートとして保存します")
+        .addStringOption((opt) =>
+          opt
+            .setName("name")
+            .setDescription("テンプレート呼び出し名（例: apex / valo / work）")
+            .setMaxLength(40)
+            .setRequired(true),
+        )
+        .addStringOption((opt) =>
+          opt
+            .setName("title")
+            .setDescription("募集タイトル（例: Apex カジュアル）")
+            .setMaxLength(80)
+            .setRequired(true),
+        )
+        .addIntegerOption((opt) =>
+          opt
+            .setName("need")
+            .setDescription(`あと何人募集するか（${RECRUIT_MIN_NEED}〜${RECRUIT_MAX_NEED}）`)
+            .setMinValue(RECRUIT_MIN_NEED)
+            .setMaxValue(RECRUIT_MAX_NEED)
+            .setRequired(true),
+        )
+        .addStringOption((opt) =>
+          opt
+            .setName("note")
+            .setDescription("メモ・VC案内など（任意）")
+            .setMaxLength(200)
+            .setRequired(false),
+        )
+        .addBooleanOption((opt) =>
+          opt
+            .setName("auto_vc")
+            .setDescription("満員時に専用 TempVC を自動作成する")
+            .setRequired(false),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("template-list")
+        .setDescription("保存済みの募集テンプレート一覧を表示します"),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("template-delete")
+        .setDescription("保存済みの募集テンプレートを削除します")
+        .addStringOption((opt) =>
+          opt
+            .setName("name")
+            .setDescription("削除するテンプレート名または ID")
+            .setMaxLength(40)
+            .setRequired(true),
         ),
     )
     .addSubcommand((sub) =>
@@ -107,6 +193,7 @@ export const recruitCommand: SlashCommand = {
       const mentionRole = interaction.options.getRole("mention");
       const includeHost =
         interaction.options.getBoolean("include_host") ?? true;
+      const autoCreateVc = interaction.options.getBoolean("auto_vc") ?? false;
       const hostName =
         interaction.member && "displayName" in interaction.member
           ? interaction.member.displayName
@@ -121,6 +208,7 @@ export const recruitCommand: SlashCommand = {
         hostId: interaction.user.id,
         hostName,
         includeHost,
+        autoCreateVc,
       });
 
       const mentionText = mentionRole
@@ -145,6 +233,113 @@ export const recruitCommand: SlashCommand = {
           messageId: sent.id,
         });
       }
+      return;
+    }
+
+    if (sub === "quick") {
+      const tplName = interaction.options.getString("template", true).trim();
+      const tpl = findGuildRecruitTemplateByName(interaction.guildId, tplName);
+      if (!tpl) {
+        await interaction.reply({
+          content: `⚠️ テンプレート「${tplName}」が見つかりません。\`/recruit template-list\` で一覧を確認してください。`,
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
+      const mentionRole = interaction.options.getRole("mention");
+      const hostName =
+        interaction.member && "displayName" in interaction.member
+          ? interaction.member.displayName
+          : interaction.user.displayName || interaction.user.username;
+      const entry = createRecruitEntry({
+        guildId: interaction.guildId,
+        channelId: interaction.channelId,
+        title: tpl.title,
+        need: tpl.need,
+        note: tpl.note,
+        hostId: interaction.user.id,
+        hostName,
+        includeHost: true,
+        autoCreateVc: tpl.autoCreateVc,
+      });
+      const mentionText = mentionRole
+        ? `${mentionRole.toString()} 📢 **${entry.title} @${getRecruitRemainingSlots(entry)}** の募集が開始されました！`
+        : undefined;
+      const emojis = resolveRecruitButtonEmojis(interaction.guild);
+      const payload = buildRecruitV2Payload(entry, {
+        tab: "members",
+        mentionText,
+        emojis,
+      });
+      await interaction.reply({
+        flags: payload.flags,
+        components: payload.components,
+      });
+      const sent = await interaction.fetchReply().catch(() => null);
+      if (sent) {
+        upsertGuildRecruit({ ...entry, messageId: sent.id });
+      }
+      return;
+    }
+
+    if (sub === "template-save") {
+      const name = interaction.options.getString("name", true).trim();
+      const title = interaction.options.getString("title", true).trim();
+      const need = interaction.options.getInteger("need", true);
+      const note = interaction.options.getString("note") ?? undefined;
+      const autoCreateVc = interaction.options.getBoolean("auto_vc") ?? false;
+      const existing = findGuildRecruitTemplateByName(
+        interaction.guildId,
+        name,
+      );
+      const id = existing?.id ?? `rtpl_${crypto.randomBytes(4).toString("hex")}`;
+      upsertGuildRecruitTemplate({
+        id,
+        guildId: interaction.guildId,
+        name: name.slice(0, 40),
+        title: title.slice(0, 80),
+        need,
+        note: note?.trim() ? note.trim().slice(0, 200) : undefined,
+        autoCreateVc,
+        createdAt: Date.now(),
+      });
+      await interaction.reply({
+        content: `✅ 募集テンプレート **「${name}」** を保存しました！（\`${title} @${need}\`${autoCreateVc ? " / 🔊 満員時自動VC" : ""}）\n次回は \`/recruit quick template:${name}\` でワンタップ募集できます。`,
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
+    if (sub === "template-list") {
+      const list = getGuildRecruitTemplates(interaction.guildId);
+      if (list.length === 0) {
+        await interaction.reply({
+          content:
+            "📭 保存済みの募集テンプレートはありません。`/recruit template-save` で登録できます。",
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
+      const lines = list.map(
+        (t) =>
+          `• **${t.name}** — ${t.title} (@${t.need})${t.autoCreateVc ? " 🔊自動VC" : ""}${t.note ? ` / ${t.note}` : ""}`,
+      );
+      await interaction.reply({
+        content: `📋 **保存済み募集テンプレート (${list.length}件)**\n${lines.join("\n")}\n\n-# \`/recruit quick template:<名前>\` で即座に募集を作成できます。`,
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
+    if (sub === "template-delete") {
+      const name = interaction.options.getString("name", true).trim();
+      const removed = removeGuildRecruitTemplate(interaction.guildId, name);
+      await interaction.reply({
+        content: removed
+          ? `🗑️ テンプレート「${name}」を削除しました。`
+          : `⚠️ テンプレート「${name}」は見つかりませんでした。`,
+        flags: MessageFlags.Ephemeral,
+      });
       return;
     }
 

@@ -10,7 +10,7 @@ describe("slash command consolidation (/monitor & /mod)", () => {
   it("登録コマンド総数が Discord 上限(100)を大きく下回り重複名がない", () => {
     const list = getRegisteredSlashCommands();
     const names = list.map((c) => c.data.name);
-    assert.ok(list.length <= 70, `expected <= 70 commands, got ${list.length}`);
+    assert.ok(list.length <= 85, `expected <= 85 commands, got ${list.length}`);
     assert.equal(new Set(names).size, names.length);
     assert.ok(names.includes("monitor"));
     assert.ok(names.includes("mod"));

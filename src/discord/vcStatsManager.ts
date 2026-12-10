@@ -1,4 +1,4 @@
-import type { VoiceState } from "discord.js";
+import type { Client, VoiceState } from "discord.js";
 import {
   getGuildVcStatsMonthly,
   recordVcPairDuration,
@@ -9,6 +9,8 @@ interface ActiveVcMember {
   userId: string;
   name: string;
   joinedAt: number;
+  lastFlushedAt: number;
+  sessionCounted: boolean;
 }
 
 // key = `${guildId}:${channelId}`
@@ -50,33 +52,38 @@ function leaveActiveRoom(
 
   const durationSec = Math.min(
     12 * 3600,
-    Math.max(0, Math.floor((nowMs - member.joinedAt) / 1000)),
+    Math.max(0, Math.floor((nowMs - member.lastFlushedAt) / 1000)),
   );
-  if (durationSec < 5) return;
+  // 未カウントかつ合計滞在5秒未満の瞬間入退出のみスキップ
+  const totalStaySec = Math.max(0, Math.floor((nowMs - member.joinedAt) / 1000));
+  if (!member.sessionCounted && totalStaySec < 5) return;
 
   const nowDate = new Date(nowMs);
   const month = formatVcMonthKey(nowDate);
   const hourKey = formatVcHourKey(nowDate);
   const displayName = fallbackName || member.name;
 
-  recordVcUserDuration({
-    guildId,
-    month,
-    userId,
-    userName: displayName,
-    seconds: durationSec,
-    hourKey,
-    incrementSession: true,
-  });
+  if (durationSec > 0) {
+    recordVcUserDuration({
+      guildId,
+      month,
+      userId,
+      userName: displayName,
+      seconds: durationSec,
+      hourKey,
+      incrementSession: !member.sessionCounted,
+    });
+    member.sessionCounted = true;
+  }
 
-  // 同席していたメンバーとのペア通話時間を集計
+  // 同席していたメンバーとの未フラッシュペア通話時間を集計
   for (const other of room.values()) {
-    const overlapStart = Math.max(member.joinedAt, other.joinedAt);
+    const overlapStart = Math.max(member.lastFlushedAt, other.lastFlushedAt);
     const overlapSec = Math.min(
       12 * 3600,
       Math.max(0, Math.floor((nowMs - overlapStart) / 1000)),
     );
-    if (overlapSec >= 5) {
+    if (overlapSec >= 5 || (member.sessionCounted && overlapSec > 0)) {
       recordVcPairDuration({
         guildId,
         month,
@@ -103,7 +110,118 @@ function joinActiveRoom(
     room = new Map<string, ActiveVcMember>();
     activeVcRooms.set(roomKey, room);
   }
-  room.set(userId, { userId, name, joinedAt: nowMs });
+  if (!room.has(userId)) {
+    room.set(userId, {
+      userId,
+      name,
+      joinedAt: nowMs,
+      lastFlushedAt: nowMs,
+      sessionCounted: false,
+    });
+  }
+}
+
+/**
+ * Bot 起動時にすでに VC に参加しているメンバーを activeVcRooms へ初期登録する
+ */
+export function syncActiveVcRoomsFromClient(
+  client: Client,
+  nowMs = Date.now(),
+): number {
+  let registered = 0;
+  for (const guild of client.guilds.cache.values()) {
+    for (const vs of guild.voiceStates.cache.values()) {
+      const chId = vs.channelId;
+      if (!chId) continue;
+      const member = vs.member ?? guild.members.cache.get(vs.id);
+      if (member?.user?.bot) continue;
+      const displayName =
+        member?.displayName ??
+        member?.user?.displayName ??
+        member?.user?.username ??
+        vs.id;
+      joinActiveRoom(guild.id, chId, vs.id, displayName, nowMs);
+      registered++;
+    }
+  }
+  return registered;
+}
+
+/**
+ * 通話中セッションの経過分を重複なく永続化する（定期チェックポイント／終了時フラッシュ用）
+ */
+export function flushAllActiveVcSessions(nowMs = Date.now()): void {
+  const nowDate = new Date(nowMs);
+  const month = formatVcMonthKey(nowDate);
+  const hourKey = formatVcHourKey(nowDate);
+
+  for (const [roomKey, room] of activeVcRooms.entries()) {
+    const sep = roomKey.indexOf(":");
+    if (sep <= 0) continue;
+    const guildId = roomKey.slice(0, sep);
+    const members = [...room.values()];
+
+    // 1. 各メンバーの未フラッシュ個人時間を記録
+    for (const m of members) {
+      const elapsedSec = Math.min(
+        12 * 3600,
+        Math.max(0, Math.floor((nowMs - m.lastFlushedAt) / 1000)),
+      );
+      if (elapsedSec < 5) continue;
+      recordVcUserDuration({
+        guildId,
+        month,
+        userId: m.userId,
+        userName: m.name,
+        seconds: elapsedSec,
+        hourKey,
+        incrementSession: !m.sessionCounted,
+      });
+      m.sessionCounted = true;
+    }
+
+    // 2. ルーム内の全ペアの未フラッシュ同席時間を重複なく記録
+    for (let i = 0; i < members.length; i++) {
+      for (let j = i + 1; j < members.length; j++) {
+        const a = members[i];
+        const b = members[j];
+        const overlapStart = Math.max(a.lastFlushedAt, b.lastFlushedAt);
+        const overlapSec = Math.min(
+          12 * 3600,
+          Math.max(0, Math.floor((nowMs - overlapStart) / 1000)),
+        );
+        if (overlapSec < 5) continue;
+        recordVcPairDuration({
+          guildId,
+          month,
+          userA: a.userId,
+          nameA: a.name,
+          userB: b.userId,
+          nameB: b.name,
+          seconds: overlapSec,
+        });
+      }
+    }
+
+    // 3. 全員のチェックポイント時刻を更新
+    for (const m of members) {
+      const elapsedSec = Math.floor((nowMs - m.lastFlushedAt) / 1000);
+      if (elapsedSec >= 5) {
+        m.lastFlushedAt = nowMs;
+      }
+    }
+  }
+}
+
+export function getGuildActiveVcMemberCount(guildId: string): number {
+  const prefix = `${guildId}:`;
+  let count = 0;
+  for (const [roomKey, room] of activeVcRooms.entries()) {
+    if (roomKey.startsWith(prefix)) {
+      count += room.size;
+    }
+  }
+  return count;
 }
 
 export function handleVcStatsVoiceStateUpdate(
@@ -111,26 +229,38 @@ export function handleVcStatsVoiceStateUpdate(
   newState: VoiceState,
   nowMs = Date.now(),
 ): void {
-  const user = newState.member?.user ?? oldState.member?.user;
-  if (!user || user.bot) return;
-  const guildId = newState.guild?.id ?? oldState.guild?.id;
+  const guild = newState.guild ?? oldState.guild;
+  const guildId = guild?.id;
   if (!guildId) return;
+
+  const userId =
+    newState.id ||
+    oldState.id ||
+    newState.member?.user?.id ||
+    oldState.member?.user?.id;
+  if (!userId) return;
+
+  const memberObj =
+    newState.member ??
+    oldState.member ??
+    guild.members?.cache?.get(userId);
+  if (memberObj?.user?.bot) return;
 
   const oldCh = oldState.channelId;
   const newCh = newState.channelId;
   if (oldCh === newCh) return;
 
   const displayName =
-    newState.member?.displayName ??
-    oldState.member?.displayName ??
-    user.displayName ??
-    user.username;
+    memberObj?.displayName ??
+    memberObj?.user?.displayName ??
+    memberObj?.user?.username ??
+    userId;
 
   if (oldCh) {
-    leaveActiveRoom(guildId, oldCh, user.id, displayName, nowMs);
+    leaveActiveRoom(guildId, oldCh, userId, displayName, nowMs);
   }
   if (newCh) {
-    joinActiveRoom(guildId, newCh, user.id, displayName, nowMs);
+    joinActiveRoom(guildId, newCh, userId, displayName, nowMs);
   }
 }
 
@@ -138,6 +268,7 @@ export interface VcStatsSummary {
   month: string;
   totalSeconds: number;
   totalSessions: number;
+  activeMemberCount: number;
   topUsers: Array<{
     userId: string;
     name: string;
@@ -152,22 +283,105 @@ export interface VcStatsSummary {
   peakHours: Array<{ hour: number; seconds: number }>;
 }
 
+/**
+ * 永続化済みデータに「現在通話中の未フラッシュ経過分」をマージした月間ビューを返す
+ */
+function buildMergedMonthlySnapshot(
+  guildId: string,
+  month: string,
+  nowMs = Date.now(),
+): {
+  users: Record<string, { name: string; seconds: number; sessions: number }>;
+  pairs: Record<string, { nameA: string; nameB: string; seconds: number }>;
+  byHour: Record<string, number>;
+  activeMemberCount: number;
+} {
+  const bucket = getGuildVcStatsMonthly(guildId, month);
+  const users: Record<string, { name: string; seconds: number; sessions: number }> = {};
+  const pairs: Record<string, { nameA: string; nameB: string; seconds: number }> = {};
+  const byHour: Record<string, number> = { ...(bucket?.byHour ?? {}) };
+
+  if (bucket) {
+    for (const [uid, u] of Object.entries(bucket.users)) {
+      users[uid] = { ...u };
+    }
+    for (const [pk, p] of Object.entries(bucket.pairs)) {
+      pairs[pk] = { nameA: p.nameA, nameB: p.nameB, seconds: p.seconds };
+    }
+  }
+
+  let activeMemberCount = 0;
+  const curMonth = formatVcMonthKey(new Date(nowMs));
+  if (month === curMonth) {
+    const curHour = formatVcHourKey(new Date(nowMs));
+    const prefix = `${guildId}:`;
+    for (const [roomKey, room] of activeVcRooms.entries()) {
+      if (!roomKey.startsWith(prefix)) continue;
+      const members = [...room.values()];
+      activeMemberCount += members.length;
+
+      for (const m of members) {
+        const elapsedSec = Math.min(
+          12 * 3600,
+          Math.max(0, Math.floor((nowMs - m.lastFlushedAt) / 1000)),
+        );
+        if (elapsedSec < 5) continue;
+        const prev = users[m.userId] ?? { name: m.name, seconds: 0, sessions: 0 };
+        prev.name = m.name || prev.name;
+        prev.seconds += elapsedSec;
+        if (!m.sessionCounted) prev.sessions += 1;
+        users[m.userId] = prev;
+        byHour[curHour] = (byHour[curHour] ?? 0) + elapsedSec;
+      }
+
+      for (let i = 0; i < members.length; i++) {
+        for (let j = i + 1; j < members.length; j++) {
+          const a = members[i];
+          const b = members[j];
+          const overlapStart = Math.max(a.lastFlushedAt, b.lastFlushedAt);
+          const overlapSec = Math.min(
+            12 * 3600,
+            Math.max(0, Math.floor((nowMs - overlapStart) / 1000)),
+          );
+          if (overlapSec < 5) continue;
+          const [firstId, firstName, secondId, secondName] =
+            a.userId < b.userId
+              ? [a.userId, a.name, b.userId, b.name]
+              : [b.userId, b.name, a.userId, a.name];
+          const pairKey = `${firstId}:${secondId}`;
+          const prev = pairs[pairKey] ?? {
+            nameA: firstName,
+            nameB: secondName,
+            seconds: 0,
+          };
+          prev.nameA = firstName || prev.nameA;
+          prev.nameB = secondName || prev.nameB;
+          prev.seconds += overlapSec;
+          pairs[pairKey] = prev;
+        }
+      }
+    }
+  }
+
+  return { users, pairs, byHour, activeMemberCount };
+}
+
+export function getGuildVcHourlySeconds(
+  guildId: string,
+  month = formatVcMonthKey(),
+  nowMs = Date.now(),
+): number[] {
+  const snap = buildMergedMonthlySnapshot(guildId, month, nowMs);
+  return Array.from({ length: 24 }, (_, h) => snap.byHour[String(h)] ?? 0);
+}
+
 export function buildGuildVcStatsSummary(
   guildId: string,
   month = formatVcMonthKey(),
+  nowMs = Date.now(),
 ): VcStatsSummary {
-  const bucket = getGuildVcStatsMonthly(guildId, month);
-  if (!bucket) {
-    return {
-      month,
-      totalSeconds: 0,
-      totalSessions: 0,
-      topUsers: [],
-      topPairs: [],
-      peakHours: [],
-    };
-  }
-  const topUsers = Object.entries(bucket.users)
+  const snap = buildMergedMonthlySnapshot(guildId, month, nowMs);
+  const topUsers = Object.entries(snap.users)
     .map(([userId, u]) => ({
       userId,
       name: u.name,
@@ -176,15 +390,15 @@ export function buildGuildVcStatsSummary(
     }))
     .sort((a, b) => b.seconds - a.seconds)
     .slice(0, 5);
-  const totalSeconds = Object.values(bucket.users).reduce(
+  const totalSeconds = Object.values(snap.users).reduce(
     (s, u) => s + u.seconds,
     0,
   );
-  const totalSessions = Object.values(bucket.users).reduce(
+  const totalSessions = Object.values(snap.users).reduce(
     (s, u) => s + u.sessions,
     0,
   );
-  const topPairs = Object.values(bucket.pairs)
+  const topPairs = Object.values(snap.pairs)
     .sort((a, b) => b.seconds - a.seconds)
     .slice(0, 5)
     .map((p) => ({
@@ -192,7 +406,7 @@ export function buildGuildVcStatsSummary(
       nameB: p.nameB,
       seconds: p.seconds,
     }));
-  const peakHours = Object.entries(bucket.byHour)
+  const peakHours = Object.entries(snap.byHour)
     .map(([h, seconds]) => ({ hour: Number(h), seconds }))
     .filter((x) => Number.isFinite(x.hour) && x.seconds > 0)
     .sort((a, b) => b.seconds - a.seconds)
@@ -202,6 +416,7 @@ export function buildGuildVcStatsSummary(
     month,
     totalSeconds,
     totalSessions,
+    activeMemberCount: snap.activeMemberCount,
     topUsers,
     topPairs,
     peakHours,
@@ -210,7 +425,11 @@ export function buildGuildVcStatsSummary(
 
 export function formatVcStatsReportText(summary: VcStatsSummary): string {
   if (summary.totalSeconds <= 0) {
-    return `🎙️ **${summary.month} の通話（VC）統計**\nまだ通話記録がありません。ボイスチャンネルで会話すると自動集計されます！`;
+    const liveNote =
+      summary.activeMemberCount > 0
+        ? `\n（現在 ${summary.activeMemberCount} 名が通話中・計測を開始しています）`
+        : "";
+    return `🎙️ **${summary.month} の通話（VC）統計**\nまだ通話記録がありません。ボイスチャンネルで会話すると自動集計されます！${liveNote}`;
   }
   const medals = ["🥇", "🥈", "🥉", "4️⃣", "5️⃣"];
   const userLines = summary.topUsers
@@ -234,9 +453,13 @@ export function formatVcStatsReportText(summary: VcStatsSummary): string {
           .map((h) => `${h.hour}時台 (${formatVcDurationJp(h.seconds)})`)
           .join(" / ")
       : "-";
+  const liveBadge =
+    summary.activeMemberCount > 0
+      ? `（🟢 現在 ${summary.activeMemberCount} 名が通話中）`
+      : "";
 
   return [
-    `🎙️ **${summary.month} の通話（VC）統計・MVP レポート**`,
+    `🎙️ **${summary.month} の通話（VC）統計・MVP レポート** ${liveBadge}`.trim(),
     `合計通話時間: **${formatVcDurationJp(summary.totalSeconds)}**（延べ ${summary.totalSessions} セッション）`,
     "",
     "**🏆 通話時間 MVP Top 5**",

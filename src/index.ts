@@ -126,6 +126,11 @@ import {
 import { startTrainAlertScheduler } from "./discord/trainStatus.js";
 import { handleVcStatsVoiceStateUpdate } from "./discord/vcStatsManager.js";
 import {
+  disconnectAllTtsSessions,
+  handleTtsMessage,
+  handleTtsVoiceStateUpdate,
+} from "./discord/ttsManager.js";
+import {
   sendUsageNotifyReport,
   startUsageNotifyScheduler,
 } from "./discord/usage.js";
@@ -920,6 +925,7 @@ client.on(Events.MessageCreate, async (message) => {
   void handleMessageLinkExpansion(message);
   void handleKeywordTriggerMessage(message);
   handleStickyOnMessage(message);
+  handleTtsMessage(message);
   const usageUser = {
     userId: message.author.id,
     userName:
@@ -963,6 +969,7 @@ client.on(Events.MessageUpdate, async (oldMessage, newMessage) => {
 client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
   handleVcStatsVoiceStateUpdate(oldState, newState);
   await handleTempVcVoiceStateUpdate(oldState, newState);
+  await handleTtsVoiceStateUpdate(oldState, newState);
 });
 
 client.on(Events.ThreadUpdate, async (oldThread, newThread) => {
@@ -988,6 +995,7 @@ const gracefulShutdown = createGracefulShutdown({
   },
   flushPersistStateSync,
   destroyClient: async () => {
+    disconnectAllTtsSessions();
     await client.destroy();
   },
   releaseSingleInstanceLock,

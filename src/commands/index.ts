@@ -78,6 +78,7 @@ import { ticketCommand } from "./ticket.js";
 import { translateBridgeCommand } from "./translateBridge.js";
 import { triggerCommand } from "./trigger.js";
 import { tripCommand } from "./trip.js";
+import { ttsCommand } from "./tts.js";
 import { turingCommand } from "./turing.js";
 import { turtleCommand } from "./turtle.js";
 import { urlCommand } from "./url.js";
@@ -115,6 +116,7 @@ const commandList: SlashCommand[] = [
   suggestCommand,
   qaCommand,
   translateBridgeCommand,
+  ttsCommand,
   threadCommand,
   threadKeeperCommand,
   quizCommand,

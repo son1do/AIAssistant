@@ -2,6 +2,7 @@ import { persistState, registerStateSlice } from "./persistence.js";
 import type {
   GuildRecruitTemplate,
   GuildThreadKeeperConfig,
+  GuildTtsConfig,
   GuildVcStatsMonthly,
 } from "./types.js";
 
@@ -238,6 +239,78 @@ export function resetCommunityExtrasForTests(): void {
   recruitTemplateStore.clear();
   vcStatsMonthlyStore.clear();
   threadKeeperStore.clear();
+  ttsConfigStore.clear();
+}
+
+// --- サーバー別 TTS（VC 読み上げ）設定 ---
+const ttsConfigStore = new Map<string, GuildTtsConfig>();
+
+export function getDefaultGuildTtsConfig(guildId: string): GuildTtsConfig {
+  return {
+    guildId,
+    engine: "local",
+    voice: "Kore",
+    speed: 1.0,
+    readJoinLeave: true,
+    readAuthorName: false,
+    maxLength: 120,
+    dictionary: {},
+  };
+}
+
+export function getGuildTtsConfig(guildId: string): GuildTtsConfig {
+  const existing = ttsConfigStore.get(guildId);
+  if (!existing) return getDefaultGuildTtsConfig(guildId);
+  return {
+    ...existing,
+    dictionary: { ...existing.dictionary },
+  };
+}
+
+export function updateGuildTtsConfig(
+  guildId: string,
+  patch: Partial<Omit<GuildTtsConfig, "guildId" | "dictionary">>,
+): GuildTtsConfig {
+  const current = getGuildTtsConfig(guildId);
+  const next: GuildTtsConfig = {
+    ...current,
+    ...patch,
+    guildId,
+    speed: Math.min(2.0, Math.max(0.5, Number(patch.speed ?? current.speed) || 1.0)),
+    maxLength: Math.min(300, Math.max(20, Math.round(Number(patch.maxLength ?? current.maxLength) || 120))),
+    dictionary: { ...current.dictionary },
+  };
+  ttsConfigStore.set(guildId, next);
+  persistState();
+  return getGuildTtsConfig(guildId);
+}
+
+export function setGuildTtsDictionaryWord(
+  guildId: string,
+  word: string,
+  reading: string,
+): GuildTtsConfig {
+  const key = word.trim();
+  const val = reading.trim();
+  const current = getGuildTtsConfig(guildId);
+  if (key && val) {
+    current.dictionary[key] = val;
+    ttsConfigStore.set(guildId, current);
+    persistState();
+  }
+  return getGuildTtsConfig(guildId);
+}
+
+export function removeGuildTtsDictionaryWord(
+  guildId: string,
+  word: string,
+): boolean {
+  const key = word.trim();
+  const current = ttsConfigStore.get(guildId);
+  if (!current || !(key in current.dictionary)) return false;
+  delete current.dictionary[key];
+  persistState();
+  return true;
 }
 
 registerStateSlice({
@@ -245,6 +318,7 @@ registerStateSlice({
     recruitTemplates: [...recruitTemplateStore.values()],
     vcStatsMonthly: Object.fromEntries(vcStatsMonthlyStore),
     threadKeeperConfigs: Object.fromEntries(threadKeeperStore),
+    ttsConfigs: Object.fromEntries(ttsConfigStore),
   }),
   hydrate: (parsed) => {
     if (Array.isArray(parsed.recruitTemplates)) {
@@ -279,6 +353,43 @@ registerStateSlice({
               ? [...cfg.keptThreadIds]
               : [],
             autoCloseChannelHours: { ...(cfg.autoCloseChannelHours ?? {}) },
+          });
+        }
+      }
+    }
+    if (parsed.ttsConfigs && typeof parsed.ttsConfigs === "object") {
+      for (const [gid, cfg] of Object.entries(parsed.ttsConfigs)) {
+        if (cfg && typeof cfg.guildId === "string") {
+          const base = getDefaultGuildTtsConfig(gid);
+          ttsConfigStore.set(gid, {
+            ...base,
+            engine:
+              cfg.engine === "gemini" ||
+              cfg.engine === "voicevox" ||
+              cfg.engine === "local"
+                ? cfg.engine
+                : "local",
+            voice: typeof cfg.voice === "string" && cfg.voice ? cfg.voice : base.voice,
+            speed:
+              typeof cfg.speed === "number" && Number.isFinite(cfg.speed)
+                ? Math.min(2.0, Math.max(0.5, cfg.speed))
+                : base.speed,
+            readJoinLeave:
+              typeof cfg.readJoinLeave === "boolean"
+                ? cfg.readJoinLeave
+                : base.readJoinLeave,
+            readAuthorName:
+              typeof cfg.readAuthorName === "boolean"
+                ? cfg.readAuthorName
+                : base.readAuthorName,
+            maxLength:
+              typeof cfg.maxLength === "number" && Number.isFinite(cfg.maxLength)
+                ? Math.min(300, Math.max(20, Math.round(cfg.maxLength)))
+                : base.maxLength,
+            dictionary:
+              cfg.dictionary && typeof cfg.dictionary === "object"
+                ? { ...cfg.dictionary }
+                : {},
           });
         }
       }

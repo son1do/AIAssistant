@@ -927,6 +927,20 @@ export interface GuildKeywordTriggerEntry {
   createdAt: number;
 }
 
+export type TtsEngineType = "local" | "gemini" | "voicevox";
+
+export interface GuildTtsConfig {
+  guildId: string;
+  engine: TtsEngineType;
+  voice: string;
+  speed: number;
+  readJoinLeave: boolean;
+  readAuthorName: boolean;
+  maxLength: number;
+  /** key: 変換前ワード, value: 読み方 */
+  dictionary: Record<string, string>;
+}
+
 export interface PersistedState {
   personas?: Record<string, PersonaConfig>;
   thinkingLevels?: Record<string, ThinkingLevelKey>;
@@ -997,6 +1011,7 @@ export interface PersistedState {
   recruitTemplates?: GuildRecruitTemplate[];
   vcStatsMonthly?: Record<string, GuildVcStatsMonthly>;
   threadKeeperConfigs?: Record<string, GuildThreadKeeperConfig>;
+  ttsConfigs?: Record<string, GuildTtsConfig>;
   guildFaqs?: GuildFaqEntry[];
   autoModelRoutingChannels?: string[];
   personaSchedules?: Record<string, PersonaScheduleRule[]>;

@@ -1,0 +1,390 @@
+import { Readable } from "node:stream";
+import {
+  AudioPlayerStatus,
+  createAudioPlayer,
+  createAudioResource,
+  entersState,
+  joinVoiceChannel,
+  NoSubscriberBehavior,
+  StreamType,
+  VoiceConnectionStatus,
+  type AudioPlayer,
+  type VoiceConnection,
+} from "@discordjs/voice";
+import type {
+  Message,
+  VoiceBasedChannel,
+  VoiceState,
+} from "discord.js";
+import { getGuildTtsConfig } from "../state.js";
+import {
+  normalizeTtsText,
+  synthesizeTtsToDiscordPcm,
+} from "./ttsEngine.js";
+
+const MAX_QUEUE_SIZE = 20;
+
+export interface TtsSessionInfo {
+  guildId: string;
+  voiceChannelId: string;
+  textChannelIds: string[];
+  queueLength: number;
+  speaking: boolean;
+  connectedAt: number;
+}
+
+interface TtsSession {
+  guildId: string;
+  voiceChannelId: string;
+  textChannelIds: Set<string>;
+  notifyChannelId: string;
+  connection: VoiceConnection;
+  player: AudioPlayer;
+  queue: string[];
+  processing: boolean;
+  connectedAt: number;
+  destroyed: boolean;
+}
+
+const sessions = new Map<string, TtsSession>();
+
+export function getTtsSessionInfo(guildId: string): TtsSessionInfo | null {
+  const s = sessions.get(guildId);
+  if (!s || s.destroyed) return null;
+  return {
+    guildId: s.guildId,
+    voiceChannelId: s.voiceChannelId,
+    textChannelIds: [...s.textChannelIds],
+    queueLength: s.queue.length,
+    speaking:
+      s.processing || s.player.state.status === AudioPlayerStatus.Playing,
+    connectedAt: s.connectedAt,
+  };
+}
+
+export function isTtsActiveInGuild(guildId: string): boolean {
+  const s = sessions.get(guildId);
+  return Boolean(s && !s.destroyed);
+}
+
+function cleanupSession(guildId: string, destroyConn = true): void {
+  const s = sessions.get(guildId);
+  if (!s) return;
+  s.destroyed = true;
+  s.queue.length = 0;
+  try {
+    s.player.stop(true);
+  } catch {}
+  if (destroyConn) {
+    try {
+      if (s.connection.state.status !== VoiceConnectionStatus.Destroyed) {
+        s.connection.destroy();
+      }
+    } catch {}
+  }
+  sessions.delete(guildId);
+}
+
+async function processQueue(session: TtsSession): Promise<void> {
+  if (session.processing || session.destroyed) return;
+  session.processing = true;
+
+  try {
+    while (!session.destroyed && session.queue.length > 0) {
+      const text = session.queue.shift();
+      if (!text) continue;
+
+      const cfg = getGuildTtsConfig(session.guildId);
+      let pcm48kStereo: Buffer;
+      try {
+        const result = await synthesizeTtsToDiscordPcm({
+          text,
+          engine: cfg.engine,
+          voice: cfg.voice,
+          speed: cfg.speed,
+          guildId: session.guildId,
+        });
+        pcm48kStereo = result.pcm48kStereo;
+      } catch (err) {
+        console.warn(
+          `[TTS] 音声合成エラー (guild=${session.guildId}):`,
+          err instanceof Error ? err.message : String(err),
+        );
+        continue;
+      }
+
+      if (session.destroyed || pcm48kStereo.length === 0) continue;
+
+      const resource = createAudioResource(Readable.from([pcm48kStereo]), {
+        inputType: StreamType.Raw,
+      });
+
+      const playDone = new Promise<void>((resolve) => {
+        const onIdle = () => {
+          cleanup();
+          resolve();
+        };
+        const onError = (err: Error) => {
+          console.warn(
+            `[TTS] 再生エラー (guild=${session.guildId}):`,
+            err.message,
+          );
+          cleanup();
+          resolve();
+        };
+        const cleanup = () => {
+          session.player.off(AudioPlayerStatus.Idle, onIdle);
+          session.player.off("error", onError);
+        };
+        session.player.once(AudioPlayerStatus.Idle, onIdle);
+        session.player.once("error", onError);
+      });
+
+      session.player.play(resource);
+      await playDone;
+    }
+  } finally {
+    session.processing = false;
+  }
+}
+
+export function enqueueTtsText(guildId: string, text: string): boolean {
+  const session = sessions.get(guildId);
+  if (!session || session.destroyed) return false;
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  if (session.queue.length >= MAX_QUEUE_SIZE) {
+    session.queue.shift();
+  }
+  session.queue.push(trimmed);
+  void processQueue(session);
+  return true;
+}
+
+export async function joinTtsChannel(input: {
+  voiceChannel: VoiceBasedChannel;
+  extraTextChannelId?: string;
+  announceGreeting?: boolean;
+}): Promise<TtsSessionInfo> {
+  const { voiceChannel, extraTextChannelId, announceGreeting = true } = input;
+  const guildId = voiceChannel.guild.id;
+
+  // 既存セッションがあれば一度クリーンアップ
+  if (sessions.has(guildId)) {
+    cleanupSession(guildId, true);
+  }
+
+  const connection = joinVoiceChannel({
+    channelId: voiceChannel.id,
+    guildId,
+    adapterCreator: voiceChannel.guild.voiceAdapterCreator,
+    selfDeaf: true,
+    selfMute: false,
+  });
+
+  try {
+    await entersState(connection, VoiceConnectionStatus.Ready, 15_000);
+  } catch (err) {
+    try {
+      connection.destroy();
+    } catch {}
+    throw new Error(
+      `VC への接続がタイムアウトしました: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+
+  const player = createAudioPlayer({
+    behaviors: {
+      noSubscriber: NoSubscriberBehavior.Stop,
+    },
+  });
+  connection.subscribe(player);
+
+  const textChannelIds = new Set<string>([voiceChannel.id]);
+  if (extraTextChannelId) {
+    textChannelIds.add(extraTextChannelId);
+  }
+
+  const session: TtsSession = {
+    guildId,
+    voiceChannelId: voiceChannel.id,
+    textChannelIds,
+    notifyChannelId: extraTextChannelId ?? voiceChannel.id,
+    connection,
+    player,
+    queue: [],
+    processing: false,
+    connectedAt: Date.now(),
+    destroyed: false,
+  };
+  sessions.set(guildId, session);
+
+  connection.on(VoiceConnectionStatus.Disconnected, async () => {
+    try {
+      await Promise.race([
+        entersState(connection, VoiceConnectionStatus.Signalling, 5_000),
+        entersState(connection, VoiceConnectionStatus.Connecting, 5_000),
+      ]);
+    } catch {
+      cleanupSession(guildId, true);
+    }
+  });
+
+  connection.on(VoiceConnectionStatus.Destroyed, () => {
+    cleanupSession(guildId, false);
+  });
+
+  if (announceGreeting) {
+    enqueueTtsText(guildId, "読み上げを開始します");
+  }
+
+  return getTtsSessionInfo(guildId)!;
+}
+
+export function leaveTtsChannel(guildId: string): boolean {
+  if (!sessions.has(guildId)) return false;
+  cleanupSession(guildId, true);
+  return true;
+}
+
+export function skipTtsCurrent(guildId: string, clearQueue = false): boolean {
+  const s = sessions.get(guildId);
+  if (!s || s.destroyed) return false;
+  if (clearQueue) {
+    s.queue.length = 0;
+  }
+  s.player.stop(true);
+  return true;
+}
+
+export function disconnectAllTtsSessions(): void {
+  for (const guildId of [...sessions.keys()]) {
+    cleanupSession(guildId, true);
+  }
+}
+
+/**
+ * Events.MessageCreate フック: 対象チャンネル（VC 内チャット含む）のメッセージを自動読み上げ
+ */
+export function handleTtsMessage(message: Message): void {
+  if (!message.guildId || !message.guild) return;
+  if (message.author.bot || message.system) return;
+
+  const session = sessions.get(message.guildId);
+  if (!session || session.destroyed) return;
+  if (!session.textChannelIds.has(message.channelId)) return;
+
+  const raw = (message.content ?? "").trim();
+  // 他 Bot 向けの短いコマンド行（!play 等）は読み上げない
+  if (/^[!;/！；]/.test(raw)) return;
+
+  const cfg = getGuildTtsConfig(message.guildId);
+  let body = normalizeTtsText(raw, {
+    maxLength: cfg.maxLength,
+    dictionary: cfg.dictionary,
+    resolveUserName: (uid) =>
+      message.mentions.members?.get(uid)?.displayName ??
+      message.mentions.users.get(uid)?.displayName ??
+      message.mentions.users.get(uid)?.username,
+    resolveChannelName: (cid) => message.guild?.channels.cache.get(cid)?.name,
+    resolveRoleName: (rid) => message.guild?.roles.cache.get(rid)?.name,
+  });
+
+  if (!body) {
+    if (message.stickers.size > 0) {
+      const firstSticker = message.stickers.first();
+      body = firstSticker?.name
+        ? `スタンプ、${firstSticker.name}`
+        : "スタンプが送信されました";
+    } else if (message.attachments.size > 0) {
+      const firstAtt = message.attachments.first();
+      const ct = firstAtt?.contentType ?? "";
+      body = ct.startsWith("image/")
+        ? "画像が送信されました"
+        : ct.startsWith("video/")
+          ? "動画が送信されました"
+          : "ファイルが送信されました";
+    }
+  }
+
+  if (!body) return;
+
+  const authorName =
+    message.member?.displayName ||
+    message.author.displayName ||
+    message.author.username;
+  const spoken = cfg.readAuthorName ? `${authorName}、${body}` : body;
+  enqueueTtsText(message.guildId, spoken);
+}
+
+/**
+ * Events.VoiceStateUpdate フック: 入退出読み上げ ＆ VC 無人時の自動退出
+ */
+export async function handleTtsVoiceStateUpdate(
+  oldState: VoiceState,
+  newState: VoiceState,
+): Promise<void> {
+  const guild = newState.guild ?? oldState.guild;
+  const session = sessions.get(guild.id);
+  if (!session || session.destroyed) return;
+
+  const botId = guild.client.user?.id;
+  const member = newState.member ?? oldState.member;
+  if (!member) return;
+
+  // Bot 自身が VC から抜けた・切断された場合
+  if (botId && member.id === botId) {
+    if (!newState.channelId) {
+      cleanupSession(guild.id, false);
+    } else if (newState.channelId !== session.voiceChannelId) {
+      // 別 VC へ移動された場合は追従
+      session.textChannelIds.delete(session.voiceChannelId);
+      session.voiceChannelId = newState.channelId;
+      session.textChannelIds.add(newState.channelId);
+    }
+    return;
+  }
+
+  if (member.user.bot) return;
+
+  const prevCh = oldState.channelId;
+  const nextCh = newState.channelId;
+  if (prevCh === nextCh) return;
+
+  const targetVcId = session.voiceChannelId;
+  const cfg = getGuildTtsConfig(guild.id);
+  const displayName =
+    member.displayName || member.user.displayName || member.user.username;
+
+  // 接続中 VC に入室
+  if (nextCh === targetVcId && prevCh !== targetVcId) {
+    if (cfg.readJoinLeave) {
+      enqueueTtsText(guild.id, `${displayName}さんが参加しました`);
+    }
+    return;
+  }
+
+  // 接続中 VC から退出
+  if (prevCh === targetVcId && nextCh !== targetVcId) {
+    const vc = guild.channels.cache.get(targetVcId);
+    const humanCount = vc?.isVoiceBased()
+      ? vc.members.filter((m) => !m.user.bot).size
+      : 0;
+
+    if (humanCount === 0) {
+      const notifyChId = session.notifyChannelId;
+      cleanupSession(guild.id, true);
+      const notifyCh = guild.channels.cache.get(notifyChId);
+      if (notifyCh?.isTextBased() && "send" in notifyCh) {
+        await notifyCh
+          .send("👋 VC に誰もいなくなったため、読み上げを終了して退出しました。")
+          .catch(() => {});
+      }
+      return;
+    }
+
+    if (cfg.readJoinLeave) {
+      enqueueTtsText(guild.id, `${displayName}さんが退出しました`);
+    }
+  }
+}

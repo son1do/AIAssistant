@@ -205,6 +205,58 @@ function openGuildAdminSubTab(sub) {
   }
   showTab("guildadmin");
 }
+let overviewSubTab = (() => {
+  try {
+    const v = localStorage.getItem("dashboard-overview-subtab");
+    if (v === "summary" || v === "monitor" || v === "env" || v === "all") return v;
+  } catch {}
+  return "summary";
+})();
+function setOverviewSubTab(sub) {
+  if (sub !== "summary" && sub !== "monitor" && sub !== "env" && sub !== "all") return;
+  overviewSubTab = sub;
+  try { localStorage.setItem("dashboard-overview-subtab", sub); } catch {}
+  render();
+}
+let usageSubTab = (() => {
+  try {
+    const v = localStorage.getItem("dashboard-usage-subtab");
+    if (v === "summary" || v === "breakdown" || v === "alerts" || v === "all") return v;
+  } catch {}
+  return "summary";
+})();
+function setUsageSubTab(sub) {
+  if (sub !== "summary" && sub !== "breakdown" && sub !== "alerts" && sub !== "all") return;
+  usageSubTab = sub;
+  try { localStorage.setItem("dashboard-usage-subtab", sub); } catch {}
+  render();
+}
+let communitySubTab = (() => {
+  try {
+    const v = localStorage.getItem("dashboard-community-subtab");
+    if (v === "rankings" || v === "vc" || v === "manage" || v === "all") return v;
+  } catch {}
+  return "rankings";
+})();
+function setCommunitySubTab(sub) {
+  if (sub !== "rankings" && sub !== "vc" && sub !== "manage" && sub !== "all") return;
+  communitySubTab = sub;
+  try { localStorage.setItem("dashboard-community-subtab", sub); } catch {}
+  render();
+}
+let opsSubTab = (() => {
+  try {
+    const v = localStorage.getItem("dashboard-ops-subtab");
+    if (v === "backup" || v === "access" || v === "bot" || v === "all") return v;
+  } catch {}
+  return "backup";
+})();
+function setOpsSubTab(sub) {
+  if (sub !== "backup" && sub !== "access" && sub !== "bot" && sub !== "all") return;
+  opsSubTab = sub;
+  try { localStorage.setItem("dashboard-ops-subtab", sub); } catch {}
+  render();
+}
 const COLLAPSED_CARDS_KEY = "dashboard-collapsed-cards";
 let collapsedCardsMap = (() => {
   try {
@@ -309,7 +361,7 @@ function enhanceCardsAndToc() {
   if (sections.length < 3) return;
   const tocBar = document.createElement("div");
   tocBar.id = "section-toc-bar";
-  const subtabsEl = document.getElementById("guildadmin-subtabs");
+  const subtabsEl = appEl.querySelector(":scope > .subtabs") || document.getElementById("guildadmin-subtabs");
   tocBar.className = "toc-bar" + (subtabsEl ? " toc-below-subtabs" : "");
   tocBar.setAttribute("aria-label", "セクション目次");
   const linksWrap = document.createElement("div");
@@ -1052,7 +1104,7 @@ function isSafeReadOnlyButton(btn) {
   }
   const oc = String(btn.getAttribute("onclick") || "");
   if (!oc) return false;
-  return /^(showTab|setGuildAdminSubTab|openGuildAdminSubTab|onGlobalGuildFilterChange|openUserDetailModal|copyText|jumpTo|setAllVisibleCardsCollapsed|logoutDashboardSession|checkDashboardUpdatesDirect|render\\(|sugStatusFilter=|schedulePollOnlyOpen=|expandedEventId=|matrixOnlyIncomplete=|actViewMode=|cmdRankScope=|cmdUnusedMode=|logLevel=|playgroundMode=|refreshAll\\()/i.test(
+  return /^(showTab|setGuildAdminSubTab|openGuildAdminSubTab|setOverviewSubTab|setUsageSubTab|setCommunitySubTab|setOpsSubTab|onGlobalGuildFilterChange|openUserDetailModal|copyText|jumpTo|setAllVisibleCardsCollapsed|logoutDashboardSession|checkDashboardUpdatesDirect|render\\(|sugStatusFilter=|schedulePollOnlyOpen=|expandedEventId=|matrixOnlyIncomplete=|actViewMode=|cmdRankScope=|cmdUnusedMode=|logLevel=|playgroundMode=|refreshAll\\()/i.test(
     oc.trim(),
   );
 }
@@ -1509,7 +1561,12 @@ function updateHeaderHud() {
 }
 
 function jumpToOverviewResources() {
+  if (overviewSubTab !== "monitor" && overviewSubTab !== "all") {
+    overviewSubTab = "monitor";
+    try { localStorage.setItem("dashboard-overview-subtab", "monitor"); } catch {}
+  }
   if (activeTab !== "overview") showTab("overview");
+  else render();
   setTimeout(() => {
     document.getElementById("ov-resources-card")?.scrollIntoView({ behavior: "smooth" });
   }, 40);

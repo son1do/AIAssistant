@@ -606,99 +606,119 @@ function renderHealthScoreCard(o) {
       '<table><thead><tr><th>サーバー</th><th>今月 AI 利用 / 人数</th><th>推定コスト / トークン</th><th>機能設定充足率</th><th>コミュニティ</th><th>AI課金</th><th>権限</th></tr></thead><tbody>' + cmpRows + '</tbody></table>' +
     '</div>';
 
+  const ovSub = overviewSubTab || "summary";
+  const showOvSummary = ovSub === "summary" || ovSub === "all";
+  const showOvMonitor = ovSub === "monitor" || ovSub === "all";
+  const showOvEnv = ovSub === "env" || ovSub === "all";
+  const openBreakerCnt = (o.circuitBreakers || []).filter((c) => c.state === "open").length;
+  const ovSubtabsHtml =
+    '<div id="overview-subtabs" class="subtabs" role="tablist" aria-label="概要セクション切替">' +
+      '<button type="button" role="tab" aria-selected="' + (ovSub === "summary") + '" class="subtab-btn' + (ovSub === "summary" ? " active" : "") + '" onclick="setOverviewSubTab(\\'summary\\')">📊 サマリー＆ヘルス<span class="subtab-badge">' + cmpGuilds.length + '鯖</span></button>' +
+      '<button type="button" role="tab" aria-selected="' + (ovSub === "monitor") + '" class="subtab-btn' + (ovSub === "monitor" ? " active" : "") + '" onclick="setOverviewSubTab(\\'monitor\\')">📡 リソース・障害・活動' + (openBreakerCnt > 0 ? '<span class="subtab-badge">' + openBreakerCnt + '</span>' : '') + '</button>' +
+      '<button type="button" role="tab" aria-selected="' + (ovSub === "env") + '" class="subtab-btn' + (ovSub === "env" ? " active" : "") + '" onclick="setOverviewSubTab(\\'env\\')">🔧 環境・権限診断<span class="subtab-badge">' + envConfiguredCount + '/' + envChecklist.length + '</span></button>' +
+      '<button type="button" role="tab" aria-selected="' + (ovSub === "all") + '" class="subtab-btn' + (ovSub === "all" ? " active" : "") + '" onclick="setOverviewSubTab(\\'all\\')">📋 すべて表示</button>' +
+    '</div>';
+
   return (
-    (isOverviewWidgetVisible("hero") ? renderOverviewHero(o) : "") +
-    (isOverviewWidgetVisible("health") ? renderHealthScoreCard(o) : "") +
-    (isOverviewWidgetVisible("billing") ? renderGeminiBillingCard("ov") : "") +
-    guildCompareCardHtml +
-    (isOverviewWidgetVisible("kpi") ? (
-    '<div class="grid">' +
-      '<div class="card kpi-drill" onclick="showTab(\\'ops\\')" title="クリックしてバックアップ・操作タブへ"><div class="kpi-head"><div class="muted">稼働時間</div><span class="kpi-drill-hint">操作タブ →</span></div><div class="kpi" data-countup="' + Math.floor(o.uptimeSec / 60) + '" data-suffix=" 分">' + Math.floor(o.uptimeSec / 60).toLocaleString() + ' 分</div><div class="muted" style="margin-top:4px">' + esc(formatUptimeHuman(o.uptimeSec)) + '</div></div>' +
-      '<div class="card kpi-drill" onclick="document.getElementById(\\'ov-resources-card\\')?.scrollIntoView({behavior:\\'smooth\\'})" title="クリックしてリソース推移へ"><div class="kpi-head"><div class="muted">メモリ (RSS / Heap)</div>' + (rssDelta || '<span class="kpi-drill-hint">推移 →</span>') + '</div><div class="kpi"><span data-countup="' + o.memoryMb.rss + '">' + o.memoryMb.rss + '</span> / ' + o.memoryMb.heapUsed + ' MB</div>' + buildMiniSparklineSvg(rssSeries, "var(--accent)") + '</div>' +
-      '<div class="card kpi-drill" onclick="showTab(\\'guildadmin\\')" title="クリックしてサーバー管理タブへ"><div class="kpi-head"><div class="muted">参加サーバー / Ping</div>' + (pingDelta || '<span class="kpi-drill-hint">管理 →</span>') + '</div><div class="kpi">' + o.client.guilds + ' / <span data-countup="' + o.client.pingMs + '" data-suffix=" ms">' + o.client.pingMs + ' ms</span></div>' + buildMiniSparklineSvg(pingSeries, "var(--warn)") + '</div>' +
-      '<div class="card kpi-drill" onclick="showTab(\\'logs\\')" title="クリックしてログビューアへ"><div class="kpi-head"><div class="muted">稼働スケジューラ</div><span class="badge ok">正常 ' + schOkCnt + '/' + o.schedulers.length + '</span></div><div class="kpi" data-countup="' + o.schedulers.length + '" data-suffix=" 件">' + o.schedulers.length + ' 件</div><div class="muted" style="margin-top:4px">全定期ジョブを監視中 <span class="kpi-drill-hint">ログ →</span></div></div>' +
-    '</div>'
-    ) : "") +
-    (isOverviewWidgetVisible("resources") ? (
-    '<div id="ov-resources-card" class="card"><div class="row" style="justify-content:space-between"><h2>📈 リソース推移（30秒サンプリング・直近60点）</h2><button onclick="runMemoryCleanup()">🧹 今すぐインメモリ掃除</button></div>' +
-      memRingsHtml +
+    ovSubtabsHtml +
+    (showOvSummary ? (
+      (isOverviewWidgetVisible("hero") ? renderOverviewHero(o) : "") +
+      (isOverviewWidgetVisible("health") ? renderHealthScoreCard(o) : "") +
+      (isOverviewWidgetVisible("kpi") ? (
       '<div class="grid">' +
-        '<div><div class="muted">RSS メモリ</div>' + rssSvg + '</div>' +
-        '<div><div class="muted">Heap 使用量</div>' + heapSvg + '</div>' +
-        '<div><div class="muted">Discord Ping</div>' + pingSvg + '</div>' +
-      '</div>' +
-    '</div>'
+        '<div class="card kpi-drill" onclick="showTab(\\'ops\\')" title="クリックしてバックアップ・操作タブへ"><div class="kpi-head"><div class="muted">稼働時間</div><span class="kpi-drill-hint">操作タブ →</span></div><div class="kpi" data-countup="' + Math.floor(o.uptimeSec / 60) + '" data-suffix=" 分">' + Math.floor(o.uptimeSec / 60).toLocaleString() + ' 分</div><div class="muted" style="margin-top:4px">' + esc(formatUptimeHuman(o.uptimeSec)) + '</div></div>' +
+        '<div class="card kpi-drill" onclick="jumpToOverviewResources()" title="クリックしてリソース推移へ"><div class="kpi-head"><div class="muted">メモリ (RSS / Heap)</div>' + (rssDelta || '<span class="kpi-drill-hint">推移 →</span>') + '</div><div class="kpi"><span data-countup="' + o.memoryMb.rss + '">' + o.memoryMb.rss + '</span> / ' + o.memoryMb.heapUsed + ' MB</div>' + buildMiniSparklineSvg(rssSeries, "var(--accent)") + '</div>' +
+        '<div class="card kpi-drill" onclick="showTab(\\'guildadmin\\')" title="クリックしてサーバー管理タブへ"><div class="kpi-head"><div class="muted">参加サーバー / Ping</div>' + (pingDelta || '<span class="kpi-drill-hint">管理 →</span>') + '</div><div class="kpi">' + o.client.guilds + ' / <span data-countup="' + o.client.pingMs + '" data-suffix=" ms">' + o.client.pingMs + ' ms</span></div>' + buildMiniSparklineSvg(pingSeries, "var(--warn)") + '</div>' +
+        '<div class="card kpi-drill" onclick="showTab(\\'logs\\')" title="クリックしてログビューアへ"><div class="kpi-head"><div class="muted">稼働スケジューラ</div><span class="badge ok">正常 ' + schOkCnt + '/' + o.schedulers.length + '</span></div><div class="kpi" data-countup="' + o.schedulers.length + '" data-suffix=" 件">' + o.schedulers.length + ' 件</div><div class="muted" style="margin-top:4px">全定期ジョブを監視中 <span class="kpi-drill-hint">ログ →</span></div></div>' +
+      '</div>'
+      ) : "") +
+      (isOverviewWidgetVisible("billing") ? renderGeminiBillingCard("ov") : "") +
+      guildCompareCardHtml
     ) : "") +
-    (isOverviewWidgetVisible("breakers") ? (
-    '<div class="card"><div class="row" style="justify-content:space-between"><h2>🔌 外部 API サーキットブレーカー</h2><button onclick="resetBreaker()">全リセット</button></div>' +
-    '<table><thead><tr><th>キー</th><th>状態</th><th>失敗 / スキップ</th><th>直近エラー</th><th>操作</th></tr></thead><tbody>' + cbRows + '</tbody></table></div>'
-    ) : "") +
-    '<div class="grid-2">' +
-      '<div class="card"><h2>🔍 サーバー権限セルフチェック</h2><table><thead><tr><th>サーバー</th><th>権限状態</th></tr></thead><tbody>' + permRows + '</tbody></table></div>' +
-      '<div class="card"><h2>⚙️ モデル・永続化環境</h2>' +
-        '<div><strong>メインモデル:</strong> <code>' + esc(env.geminiModel || "-") + '</code></div>' +
-        '<div style="margin-top:6px"><strong>フォールバック:</strong> <code>' + esc((env.fallbackModels || []).join(", ") || "なし") + '</code></div>' +
-        '<div style="margin-top:6px"><strong>永続化モード:</strong> ' + (env.splitByGuild ? '<span class="badge ok">ギルド別分離 (data/guilds/*.json)</span>' : '<span class="badge">単一ファイル (data/state.json)</span>') + '</div>' +
-      '</div>' +
-    '</div>' +
-    (isOverviewWidgetVisible("timeline") ? (
-    '<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:10px"><h2>⚡ リアルタイム・アクティビティタイムライン (' + filteredActs.length + ' / ' + acts.length + '件)</h2><div class="row"><button type="button" class="' + (actViewMode === "timeline" ? "active" : "") + '" onclick="actViewMode=\\'timeline\\';render()">🕒 タイムライン</button><button type="button" class="' + (actViewMode === "table" ? "active" : "") + '" onclick="actViewMode=\\'table\\';render()">📋 テーブル</button><select onchange="actKindFilter=this.value;render()">' + actKindOpts + '</select><select onchange="actGuildFilter=this.value;render()">' + actGuildOpts + '</select></div></div>' +
-      (actViewMode === "timeline"
-        ? actTimelineHtml
-        : '<table><thead><tr><th>時刻</th><th>種別</th><th>場所・ユーザー</th><th>内容</th></tr></thead><tbody>' + actRows + '</tbody></table>') +
-    '</div>'
-    ) : "") +
-    '<div class="card"><h2>🔐 環境変数・設定チェックリスト（設定済み ' + envConfiguredCount + ' / ' + envChecklist.length + '・秘密値マスク表示）</h2><table><thead><tr><th>環境変数</th><th>状態</th><th>現在値</th><th>用途・ヒント</th></tr></thead><tbody>' + envRows + '</tbody></table></div>' +
-    (!isOverviewWidgetVisible("schedulers") ? "" : (() => {
-      const schList = o.schedulers || [];
-      const schErrCount = schList.filter((s) => s.status === "error" || (s.consecutiveErrors || 0) > 0).length;
-      const schOkCount = schList.filter((s) => s.status === "ok").length;
-      const fmtInterval = (ms) => {
-        const sec = Math.round((ms || 0) / 1000);
-        if (sec < 60) return sec + "秒";
-        if (sec % 3600 === 0) return (sec / 3600) + "時間";
-        if (sec % 60 === 0) return (sec / 60) + "分";
-        return Math.floor(sec / 60) + "分" + (sec % 60) + "秒";
-      };
-      const schRows = schList.length === 0
-        ? '<tr><td colspan="7" class="muted">登録されている定期スケジューラーはありません</td></tr>'
-        : schList.map((s) => {
-            const stBadge = s.status === "running"
-              ? '<span class="badge warn">🔵 実行中</span>'
-              : s.status === "error"
-                ? '<span class="badge open">🔴 エラー (連続' + (s.consecutiveErrors || 1) + '回)</span>'
-                : s.status === "ok"
-                  ? '<span class="badge ok">🟢 正常</span>'
-                  : '<span class="badge">⚪ 待機中</span>';
-            const runInfo = (s.runCount || 0) + '回' +
-              ((s.errorCount || 0) > 0 ? ' / <span style="color:#ef4444">誤' + s.errorCount + '</span>' : '') +
-              (s.lastDurationMs != null ? ' <span class="muted">(' + s.lastDurationMs + 'ms)</span>' : '');
-            const timeInfo = (s.lastRunAt ? new Date(s.lastRunAt).toLocaleTimeString("ja-JP") : "未実行") +
-              (s.nextRunAt ? '<div class="muted" style="font-size:0.74rem">次回: ' + new Date(s.nextRunAt).toLocaleTimeString("ja-JP") + '</div>' : '');
-            const errInfo = s.lastErrorMessage
-              ? '<span style="color:#ef4444;font-size:0.78rem" title="' + esc(s.lastErrorMessage) + '">' + esc(s.lastErrorMessage.slice(0, 60)) + '</span>'
-              : '<span class="muted">なし</span>';
-            return '<tr>' +
-              '<td><code>' + esc(s.name) + '</code></td>' +
-              '<td>' + esc(fmtInterval(s.intervalMs)) + '</td>' +
-              '<td>' + stBadge + '</td>' +
-              '<td>' + runInfo + '</td>' +
-              '<td style="white-space:nowrap">' + timeInfo + '</td>' +
-              '<td>' + errInfo + '</td>' +
-              '<td><button type="button" onclick="runSchedulerNowDirect(\\'' + esc(s.name) + '\\')">▶️ 今すぐ実行</button></td>' +
-            '</tr>';
-          }).join("");
-      return '<div class="card">' +
-        '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">' +
-          '<h2 style="margin:0">⏱️ スケジューラー稼働モニター (' + schList.length + '件)</h2>' +
-          '<div class="row">' +
-            '<span class="badge ok">🟢 正常 ' + schOkCount + '</span>' +
-            (schErrCount > 0 ? '<span class="badge open">🔴 エラー ' + schErrCount + '</span>' : '<span class="badge">エラーなし</span>') +
-          '</div>' +
+    (showOvMonitor ? (
+      (isOverviewWidgetVisible("resources") ? (
+      '<div id="ov-resources-card" class="card"><div class="row" style="justify-content:space-between"><h2>📈 リソース推移（30秒サンプリング・直近60点）</h2><button onclick="runMemoryCleanup()">🧹 今すぐインメモリ掃除</button></div>' +
+        memRingsHtml +
+        '<div class="grid">' +
+          '<div><div class="muted">RSS メモリ</div>' + rssSvg + '</div>' +
+          '<div><div class="muted">Heap 使用量</div>' + heapSvg + '</div>' +
+          '<div><div class="muted">Discord Ping</div>' + pingSvg + '</div>' +
         '</div>' +
-        '<table><thead><tr><th>ジョブ名</th><th>間隔</th><th>状態</th><th>実行 / 誤</th><th>最終実行 / 次回</th><th>直近エラー</th><th>操作</th></tr></thead><tbody>' + schRows + '</tbody></table>' +
-      '</div>';
-    })())
+      '</div>'
+      ) : "") +
+      (isOverviewWidgetVisible("breakers") ? (
+      '<div class="card"><div class="row" style="justify-content:space-between"><h2>🔌 外部 API サーキットブレーカー</h2><button onclick="resetBreaker()">全リセット</button></div>' +
+      '<table><thead><tr><th>キー</th><th>状態</th><th>失敗 / スキップ</th><th>直近エラー</th><th>操作</th></tr></thead><tbody>' + cbRows + '</tbody></table></div>'
+      ) : "") +
+      (isOverviewWidgetVisible("timeline") ? (
+      '<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:10px"><h2>⚡ リアルタイム・アクティビティタイムライン (' + filteredActs.length + ' / ' + acts.length + '件)</h2><div class="row"><button type="button" class="' + (actViewMode === "timeline" ? "active" : "") + '" onclick="actViewMode=\\'timeline\\';render()">🕒 タイムライン</button><button type="button" class="' + (actViewMode === "table" ? "active" : "") + '" onclick="actViewMode=\\'table\\';render()">📋 テーブル</button><select onchange="actKindFilter=this.value;render()">' + actKindOpts + '</select><select onchange="actGuildFilter=this.value;render()">' + actGuildOpts + '</select></div></div>' +
+        (actViewMode === "timeline"
+          ? actTimelineHtml
+          : '<table><thead><tr><th>時刻</th><th>種別</th><th>場所・ユーザー</th><th>内容</th></tr></thead><tbody>' + actRows + '</tbody></table>') +
+      '</div>'
+      ) : "") +
+      (!isOverviewWidgetVisible("schedulers") ? "" : (() => {
+        const schList = o.schedulers || [];
+        const schErrCount = schList.filter((s) => s.status === "error" || (s.consecutiveErrors || 0) > 0).length;
+        const schOkCount = schList.filter((s) => s.status === "ok").length;
+        const fmtInterval = (ms) => {
+          const sec = Math.round((ms || 0) / 1000);
+          if (sec < 60) return sec + "秒";
+          if (sec % 3600 === 0) return (sec / 3600) + "時間";
+          if (sec % 60 === 0) return (sec / 60) + "分";
+          return Math.floor(sec / 60) + "分" + (sec % 60) + "秒";
+        };
+        const schRows = schList.length === 0
+          ? '<tr><td colspan="7" class="muted">登録されている定期スケジューラーはありません</td></tr>'
+          : schList.map((s) => {
+              const stBadge = s.status === "running"
+                ? '<span class="badge warn">🔵 実行中</span>'
+                : s.status === "error"
+                  ? '<span class="badge open">🔴 エラー (連続' + (s.consecutiveErrors || 1) + '回)</span>'
+                  : s.status === "ok"
+                    ? '<span class="badge ok">🟢 正常</span>'
+                    : '<span class="badge">⚪ 待機中</span>';
+              const runInfo = (s.runCount || 0) + '回' +
+                ((s.errorCount || 0) > 0 ? ' / <span style="color:#ef4444">誤' + s.errorCount + '</span>' : '') +
+                (s.lastDurationMs != null ? ' <span class="muted">(' + s.lastDurationMs + 'ms)</span>' : '');
+              const timeInfo = (s.lastRunAt ? new Date(s.lastRunAt).toLocaleTimeString("ja-JP") : "未実行") +
+                (s.nextRunAt ? '<div class="muted" style="font-size:0.74rem">次回: ' + new Date(s.nextRunAt).toLocaleTimeString("ja-JP") + '</div>' : '');
+              const errInfo = s.lastErrorMessage
+                ? '<span style="color:#ef4444;font-size:0.78rem" title="' + esc(s.lastErrorMessage) + '">' + esc(s.lastErrorMessage.slice(0, 60)) + '</span>'
+                : '<span class="muted">なし</span>';
+              return '<tr>' +
+                '<td><code>' + esc(s.name) + '</code></td>' +
+                '<td>' + esc(fmtInterval(s.intervalMs)) + '</td>' +
+                '<td>' + stBadge + '</td>' +
+                '<td>' + runInfo + '</td>' +
+                '<td style="white-space:nowrap">' + timeInfo + '</td>' +
+                '<td>' + errInfo + '</td>' +
+                '<td><button type="button" onclick="runSchedulerNowDirect(\\'' + esc(s.name) + '\\')">▶️ 今すぐ実行</button></td>' +
+              '</tr>';
+            }).join("");
+        return '<div class="card">' +
+          '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">' +
+            '<h2 style="margin:0">⏱️ スケジューラー稼働モニター (' + schList.length + '件)</h2>' +
+            '<div class="row">' +
+              '<span class="badge ok">🟢 正常 ' + schOkCount + '</span>' +
+              (schErrCount > 0 ? '<span class="badge open">🔴 エラー ' + schErrCount + '</span>' : '<span class="badge">エラーなし</span>') +
+            '</div>' +
+          '</div>' +
+          '<table><thead><tr><th>ジョブ名</th><th>間隔</th><th>状態</th><th>実行 / 誤</th><th>最終実行 / 次回</th><th>直近エラー</th><th>操作</th></tr></thead><tbody>' + schRows + '</tbody></table>' +
+        '</div>';
+      })())
+    ) : "") +
+    (showOvEnv ? (
+      '<div class="grid-2">' +
+        '<div class="card"><h2>🔍 サーバー権限セルフチェック</h2><table><thead><tr><th>サーバー</th><th>権限状態</th></tr></thead><tbody>' + permRows + '</tbody></table></div>' +
+        '<div class="card"><h2>⚙️ モデル・永続化環境</h2>' +
+          '<div><strong>メインモデル:</strong> <code>' + esc(env.geminiModel || "-") + '</code></div>' +
+          '<div style="margin-top:6px"><strong>フォールバック:</strong> <code>' + esc((env.fallbackModels || []).join(", ") || "なし") + '</code></div>' +
+          '<div style="margin-top:6px"><strong>永続化モード:</strong> ' + (env.splitByGuild ? '<span class="badge ok">ギルド別分離 (data/guilds/*.json)</span>' : '<span class="badge">単一ファイル (data/state.json)</span>') + '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="card"><h2>🔐 環境変数・設定チェックリスト（設定済み ' + envConfiguredCount + ' / ' + envChecklist.length + '・秘密値マスク表示）</h2><table><thead><tr><th>環境変数</th><th>状態</th><th>現在値</th><th>用途・ヒント</th></tr></thead><tbody>' + envRows + '</tbody></table></div>'
+    ) : "")
   );
 }
 
@@ -908,7 +928,21 @@ function renderUsage() {
   const saveRatePct = u.costJpy > 0 && savedJpyVal > 0 ? Math.round((savedJpyVal / u.costJpy) * 100) : 0;
   const ghHeatmapHtml = buildGithubStyleHeatmap(hmDays);
 
+  const usSub = usageSubTab || "summary";
+  const showUsSummary = usSub === "summary" || usSub === "all";
+  const showUsBreakdown = usSub === "breakdown" || usSub === "all";
+  const showUsAlerts = usSub === "alerts" || usSub === "all";
+  const usAlertCnt = (unList?.length || 0) + (taRules?.length || 0);
+  const usSubtabsHtml =
+    '<div id="usage-subtabs" class="subtabs" role="tablist" aria-label="API使用量セクション切替">' +
+      '<button type="button" role="tab" aria-selected="' + (usSub === "summary") + '" class="subtab-btn' + (usSub === "summary" ? " active" : "") + '" onclick="setUsageSubTab(\\'summary\\')">📊 概要・トレンド</button>' +
+      '<button type="button" role="tab" aria-selected="' + (usSub === "breakdown") + '" class="subtab-btn' + (usSub === "breakdown" ? " active" : "") + '" onclick="setUsageSubTab(\\'breakdown\\')">🧠 内訳・健全性</button>' +
+      '<button type="button" role="tab" aria-selected="' + (usSub === "alerts") + '" class="subtab-btn' + (usSub === "alerts" ? " active" : "") + '" onclick="setUsageSubTab(\\'alerts\\')">🔔 通知・上限アラート<span class="subtab-badge">' + usAlertCnt + '</span></button>' +
+      '<button type="button" role="tab" aria-selected="' + (usSub === "all") + '" class="subtab-btn' + (usSub === "all" ? " active" : "") + '" onclick="setUsageSubTab(\\'all\\')">📋 すべて表示</button>' +
+    '</div>';
+
   return (
+    usSubtabsHtml +
     '<div class="card row" style="justify-content:space-between">' +
       '<div class="row"><strong>対象月:</strong><select onchange="selectedMonth=this.value;refreshAll()">' + opts + '</select>' +
         '<a href="' + withToken("/api/usage/csv?type=daily&month=" + encodeURIComponent(u.monthKey)) + '"><button type="button">📥 日別CSV</button></a>' +
@@ -919,29 +953,35 @@ function renderUsage() {
       '</div>' +
       '<div class="row"><strong>月間予算 (JPY):</strong><input id="budget-input" type="number" min="0" value="' + (u.budgetJpy ?? "") + '" placeholder="未設定" /><button onclick="saveBudget()">保存</button></div>' +
     '</div>' +
-    '<div class="grid">' +
-      '<div class="card kpi-drill" onclick="showTab(\\'commands\\')" title="クリックしてコマンド利用ランキングへ"><div class="kpi-head"><div class="muted">リクエスト数</div>' + (prevMonthTrend ? buildDeltaBadge(u.total.requests, prevMonthTrend.requests, false) : '<span class="kpi-drill-hint">詳細 →</span>') + '</div><div class="kpi" data-countup="' + u.total.requests + '">' + u.total.requests.toLocaleString() + '</div>' + buildMiniSparklineSvg(dailyReqSeries, "var(--accent)") + '</div>' +
-      '<div class="card kpi-drill" onclick="document.getElementById(\\'us-models-grid\\')?.scrollIntoView({behavior:\\'smooth\\'})" title="クリックしてモデル別内訳へ"><div class="kpi-head"><div class="muted">総トークン</div>' + (prevMonthTrend ? buildDeltaBadge(u.total.totalTokens, prevMonthTrend.totalTokens, false) : '<span class="kpi-drill-hint">内訳 →</span>') + '</div><div class="kpi" data-countup="' + u.total.totalTokens + '">' + u.total.totalTokens.toLocaleString() + '</div>' + buildMiniSparklineSvg(dailyTokSeries, "var(--accent2)") + '</div>' +
-      '<div class="card kpi-drill" onclick="document.getElementById(\\'us-trend-card\\')?.scrollIntoView({behavior:\\'smooth\\'})" title="クリックして6ヶ月トレンドへ"><div class="kpi-head"><div class="muted">概算コスト</div>' + (prevMonthTrend ? buildDeltaBadge(u.costJpy, prevMonthTrend.costJpy, true) : '<span class="kpi-drill-hint">推移 →</span>') + '</div><div class="kpi"><span data-countup="' + u.costJpy + '" data-prefix="¥">¥' + u.costJpy.toLocaleString() + '</span> <span class="muted">($' + u.costUsd.toFixed(4) + ')</span></div>' + buildMiniSparklineSvg(dailyCostSeries, "var(--ok)") + '</div>' +
-      '<div class="card kpi-drill" onclick="showTab(\\'ai\\')" title="クリックしてAIモデル設定へ"><div class="kpi-head"><div class="muted">💡 Flash 節約試算</div>' + (saveRatePct > 0 ? '<span class="kpi-delta up">-' + saveRatePct + '%</span>' : '<span class="kpi-drill-hint">モデル設定 →</span>') + '</div><div class="kpi" data-countup="' + savedJpyVal + '" data-prefix="¥">¥' + savedJpyVal.toLocaleString() + '</div><div class="muted">全件Flashなら ¥' + (u.flashSavings?.flashEstJpy ?? 0).toLocaleString() + '</div></div>' +
-    '</div>' +
-    (u.budgetJpy ? '<div class="card"><div class="muted">月間予算進捗: ¥' + u.costJpy.toLocaleString() + ' / ¥' + u.budgetJpy.toLocaleString() + ' (' + u.budgetPercent + '%)</div><div class="bar-bg"><div class="bar-fill ' + budgetClass + '" style="width:' + pct + '%"></div></div></div>' : '') +
-    renderGeminiBillingCard("us") +
-    usageNotifyCardHtml +
-    tokenAlertCardHtml +
-    '<div class="card"><div class="row" style="justify-content:space-between"><h2>🟩 アクティビティ・ヒートマップ ＆ 日別コストカレンダー（' + esc(u.monthKey) + '）</h2>' + hmLegend + '</div>' + ghHeatmapHtml + '<div class="cal-grid">' + hmHeads + hmEmptyCells + hmCells + '</div></div>' +
-    '<div class="card"><h3>⚖️ 入力 / 出力トークン比率</h3><div class="muted">入力 ' + inPct + '% (' + u.total.promptTokens.toLocaleString() + ') / 出力 ' + outPct + '% (' + u.total.candidatesTokens.toLocaleString() + ')</div><div class="split-bar"><div class="split-in" style="width:' + inPct + '%"></div><div class="split-out" style="width:' + outPct + '%"></div></div></div>' +
-    '<div class="card"><h2>🩺 API 健全性レポート</h2>' + healthHtml + '</div>' +
-    '<div id="us-models-grid" class="grid-2">' +
-      '<div class="card"><h2>🧠 モデル別内訳</h2>' + modelDonutHtml + '<table><thead><tr><th>モデル</th><th>回数</th><th>トークン</th><th>コスト</th></tr></thead><tbody>' + modelRows + '</tbody></table></div>' +
-      '<div class="card"><h2>🔥 1回あたり重い機能 Top 5</h2>' + featureDonutHtml + '<table><thead><tr><th>機能</th><th>回数</th><th>平均</th><th>合計</th></tr></thead><tbody>' + featureRows + '</tbody></table></div>' +
-    '</div>' +
-    '<div class="card"><h2>🕒 時間帯別アクティビティ（3時間ごと）</h2><div class="mini-bars">' + hourBars + '</div></div>' +
-    '<div class="grid-2">' +
-      '<div class="card"><h2>👤 ヘビーユーザー Top 10</h2><table><thead><tr><th>ユーザー</th><th>回数</th><th>総トークン</th></tr></thead><tbody>' + userRows + '</tbody></table></div>' +
-      '<div class="card"><h2>🏠 サーバー別内訳</h2>' + guildDonutHtml + '<table><thead><tr><th>サーバー</th><th>回数</th><th>総トークン</th></tr></thead><tbody>' + guildRows + '</tbody></table></div>' +
-    '</div>' +
-    '<div id="us-trend-card" class="card"><h2>📈 直近 6 ヶ月トレンド</h2>' + trendComboHtml + '<table><thead><tr><th>月</th><th>回数</th><th>総トークン</th><th>概算コスト</th></tr></thead><tbody>' + trendRows + '</tbody></table></div>'
+    (showUsSummary ? (
+      '<div class="grid">' +
+        '<div class="card kpi-drill" onclick="showTab(\\'commands\\')" title="クリックしてコマンド利用ランキングへ"><div class="kpi-head"><div class="muted">リクエスト数</div>' + (prevMonthTrend ? buildDeltaBadge(u.total.requests, prevMonthTrend.requests, false) : '<span class="kpi-drill-hint">詳細 →</span>') + '</div><div class="kpi" data-countup="' + u.total.requests + '">' + u.total.requests.toLocaleString() + '</div>' + buildMiniSparklineSvg(dailyReqSeries, "var(--accent)") + '</div>' +
+        '<div class="card kpi-drill" onclick="setUsageSubTab(\\'breakdown\\')" title="クリックしてモデル別内訳へ"><div class="kpi-head"><div class="muted">総トークン</div>' + (prevMonthTrend ? buildDeltaBadge(u.total.totalTokens, prevMonthTrend.totalTokens, false) : '<span class="kpi-drill-hint">内訳 →</span>') + '</div><div class="kpi" data-countup="' + u.total.totalTokens + '">' + u.total.totalTokens.toLocaleString() + '</div>' + buildMiniSparklineSvg(dailyTokSeries, "var(--accent2)") + '</div>' +
+        '<div class="card kpi-drill" onclick="document.getElementById(\\'us-trend-card\\')?.scrollIntoView({behavior:\\'smooth\\'})" title="クリックして6ヶ月トレンドへ"><div class="kpi-head"><div class="muted">概算コスト</div>' + (prevMonthTrend ? buildDeltaBadge(u.costJpy, prevMonthTrend.costJpy, true) : '<span class="kpi-drill-hint">推移 →</span>') + '</div><div class="kpi"><span data-countup="' + u.costJpy + '" data-prefix="¥">¥' + u.costJpy.toLocaleString() + '</span> <span class="muted">($' + u.costUsd.toFixed(4) + ')</span></div>' + buildMiniSparklineSvg(dailyCostSeries, "var(--ok)") + '</div>' +
+        '<div class="card kpi-drill" onclick="showTab(\\'ai\\')" title="クリックしてAIモデル設定へ"><div class="kpi-head"><div class="muted">💡 Flash 節約試算</div>' + (saveRatePct > 0 ? '<span class="kpi-delta up">-' + saveRatePct + '%</span>' : '<span class="kpi-drill-hint">モデル設定 →</span>') + '</div><div class="kpi" data-countup="' + savedJpyVal + '" data-prefix="¥">¥' + savedJpyVal.toLocaleString() + '</div><div class="muted">全件Flashなら ¥' + (u.flashSavings?.flashEstJpy ?? 0).toLocaleString() + '</div></div>' +
+      '</div>' +
+      (u.budgetJpy ? '<div class="card"><div class="muted">月間予算進捗: ¥' + u.costJpy.toLocaleString() + ' / ¥' + u.budgetJpy.toLocaleString() + ' (' + u.budgetPercent + '%)</div><div class="bar-bg"><div class="bar-fill ' + budgetClass + '" style="width:' + pct + '%"></div></div></div>' : '') +
+      renderGeminiBillingCard("us") +
+      '<div class="card"><div class="row" style="justify-content:space-between"><h2>🟩 アクティビティ・ヒートマップ ＆ 日別コストカレンダー（' + esc(u.monthKey) + '）</h2>' + hmLegend + '</div>' + ghHeatmapHtml + '<div class="cal-grid">' + hmHeads + hmEmptyCells + hmCells + '</div></div>' +
+      '<div id="us-trend-card" class="card"><h2>📈 直近 6 ヶ月トレンド</h2>' + trendComboHtml + '<table><thead><tr><th>月</th><th>回数</th><th>総トークン</th><th>概算コスト</th></tr></thead><tbody>' + trendRows + '</tbody></table></div>' +
+      '<div class="card"><h2>🕒 時間帯別アクティビティ（3時間ごと）</h2><div class="mini-bars">' + hourBars + '</div></div>'
+    ) : "") +
+    (showUsBreakdown ? (
+      '<div class="card"><h3>⚖️ 入力 / 出力トークン比率</h3><div class="muted">入力 ' + inPct + '% (' + u.total.promptTokens.toLocaleString() + ') / 出力 ' + outPct + '% (' + u.total.candidatesTokens.toLocaleString() + ')</div><div class="split-bar"><div class="split-in" style="width:' + inPct + '%"></div><div class="split-out" style="width:' + outPct + '%"></div></div></div>' +
+      '<div class="card"><h2>🩺 API 健全性レポート</h2>' + healthHtml + '</div>' +
+      '<div id="us-models-grid" class="grid-2">' +
+        '<div class="card"><h2>🧠 モデル別内訳</h2>' + modelDonutHtml + '<table><thead><tr><th>モデル</th><th>回数</th><th>トークン</th><th>コスト</th></tr></thead><tbody>' + modelRows + '</tbody></table></div>' +
+        '<div class="card"><h2>🔥 1回あたり重い機能 Top 5</h2>' + featureDonutHtml + '<table><thead><tr><th>機能</th><th>回数</th><th>平均</th><th>合計</th></tr></thead><tbody>' + featureRows + '</tbody></table></div>' +
+      '</div>' +
+      '<div class="grid-2">' +
+        '<div class="card"><h2>👤 ヘビーユーザー Top 10</h2><table><thead><tr><th>ユーザー</th><th>回数</th><th>総トークン</th></tr></thead><tbody>' + userRows + '</tbody></table></div>' +
+        '<div class="card"><h2>🏠 サーバー別内訳</h2>' + guildDonutHtml + '<table><thead><tr><th>サーバー</th><th>回数</th><th>総トークン</th></tr></thead><tbody>' + guildRows + '</tbody></table></div>' +
+      '</div>'
+    ) : "") +
+    (showUsAlerts ? (
+      usageNotifyCardHtml +
+      tokenAlertCardHtml
+    ) : "")
   );
 }
 `;

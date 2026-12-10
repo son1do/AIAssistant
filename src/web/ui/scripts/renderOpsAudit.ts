@@ -116,8 +116,19 @@ export const DASHBOARD_SCRIPT_RENDER_OPS_AUDIT = `function renderOps() {
       '</div>' +
     '</div>';
 
-  return (
-    tsCardHtml +
+  const opSub = opsSubTab || "backup";
+  const showOpBackup = opSub === "backup" || opSub === "all";
+  const showOpAccess = opSub === "access" || opSub === "all";
+  const showOpBot = opSub === "bot" || opSub === "all";
+  const opSubtabsHtml =
+    '<div id="ops-subtabs" class="subtabs" role="tablist" aria-label="バックアップ・操作セクション切替">' +
+      '<button type="button" role="tab" aria-selected="' + (opSub === "backup") + '" class="subtab-btn' + (opSub === "backup" ? " active" : "") + '" onclick="setOpsSubTab(\\'backup\\')">💾 バックアップ・DB・更新</button>' +
+      '<button type="button" role="tab" aria-selected="' + (opSub === "access") + '" class="subtab-btn' + (opSub === "access" ? " active" : "") + '" onclick="setOpsSubTab(\\'access\\')">🔐 アクセス・通知・監視</button>' +
+      '<button type="button" role="tab" aria-selected="' + (opSub === "bot") + '" class="subtab-btn' + (opSub === "bot" ? " active" : "") + '" onclick="setOpsSubTab(\\'bot\\')">🎛️ Bot 操作・告知</button>' +
+      '<button type="button" role="tab" aria-selected="' + (opSub === "all") + '" class="subtab-btn' + (opSub === "all" ? " active" : "") + '" onclick="setOpsSubTab(\\'all\\')">📋 すべて表示</button>' +
+    '</div>';
+
+  const botOpsHtml =
     ephCardHtml +
     '<div class="card"><h2>🎮 Bot ステータス表示 (/admin presence)</h2>' +
       '<div class="muted" style="margin-bottom:8px">現在: ' + (p.mode === "manual" ? '🔒 手動固定 (' + esc(p.kind || "playing") + ': ' + esc(p.text || "") + ')' : '🔄 5分おき自動ローテーション') + '</div>' +
@@ -177,8 +188,8 @@ export const DASHBOARD_SCRIPT_RENDER_OPS_AUDIT = `function renderOps() {
           '<table><thead><tr><th>形式 / タイトル</th><th>チャンネル</th><th>投稿・更新日時</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table>' +
         '</div>';
       })() +
-    '</div>' +
-    (() => {
+    '</div>';
+  const accessSessionHtml = (() => {
       const acc = state.access || { role: "admin", authEnabled: false, readOnlyTokens: [], sessions: [] };
       const roTokens = acc.readOnlyTokens || [];
       const activeSessions = acc.sessions || [];
@@ -271,7 +282,8 @@ export const DASHBOARD_SCRIPT_RENDER_OPS_AUDIT = `function renderOps() {
         '</div>' +
         '<table><thead><tr><th>Push サービス</th><th>端末</th><th>登録日時</th><th>操作</th></tr></thead><tbody>' + subRows + '</tbody></table>' +
       '</div>';
-    })() +
+    })();
+  const storageBackupHtml =
     '<div class="card">' +
       '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
         '<h2>📦 state.json ストレージ容量内訳（肥大化診断）</h2>' +
@@ -289,85 +301,89 @@ export const DASHBOARD_SCRIPT_RENDER_OPS_AUDIT = `function renderOps() {
       '</div>' +
       '<table><thead><tr><th>ファイル名</th><th>サイズ</th><th>更新日時</th><th>操作</th></tr></thead><tbody>' + bkRows + '</tbody></table>' +
       bkDiffHtml +
+    '</div>';
+  const rel = state.reliability || {};
+  const anom = rel.anomaly || { recentErrors5m: 0, recentReconnects5m: 0, config: { enabled: true, channelId: null, notifyOwnerDm: true, notifyOnStartup: true, errorSpikeThreshold: 5, reconnectThreshold: 3 } };
+  const ac = anom.config || {};
+  const rbk = rel.remoteBackup || { frequency: "off", channelId: null, hourJst: 4, dayOfWeek: 1 };
+  const sq = rel.sqlite || { available: false, enabled: false, exists: false, sizeKb: 0, sliceCount: 0 };
+  const upd = state.updates;
+  const updBadge = !upd
+    ? '<span class="badge">読み込み中...</span>'
+    : upd.status === "up_to_date"
+      ? '<span class="badge ok">✅ 最新です</span>'
+      : upd.status === "update_available"
+        ? '<span class="badge warn">⬆️ 更新あり (' + esc(upd.remoteShortSha || "") + ')</span>'
+        : '<span class="badge">⚪ オフライン / 未確認</span>';
+  const commitRows = !upd || !(upd.recentCommits || []).length
+    ? '<tr><td colspan="3" class="muted">コミット履歴を取得できませんでした</td></tr>'
+    : upd.recentCommits.slice(0, 8).map((c) =>
+        '<tr><td><code>' + esc(c.shortSha) + '</code></td><td>' + esc(c.subject) + '</td><td class="muted" style="white-space:nowrap">' + esc(c.date) + '</td></tr>'
+      ).join("");
+  const anomalyCardHtml =
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
+        '<h2 style="margin:0">🚨 異常検知・管理者通知（直近5分: エラー ' + (anom.recentErrors5m || 0) + '件 / 再接続 ' + (anom.recentReconnects5m || 0) + '回）</h2>' +
+        '<div class="row"><button type="button" onclick="saveAnomalyAlertConfigDirect()">💾 設定保存</button><button type="button" onclick="testAnomalyAlertDirect()">🧪 テスト通知</button></div>' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        '<label><input id="anom-enabled" type="checkbox" ' + (ac.enabled ? "checked" : "") + ' /> 有効</label>' +
+        '<label><input id="anom-dm" type="checkbox" ' + (ac.notifyOwnerDm ? "checked" : "") + ' /> 管理者 DM</label>' +
+        '<label><input id="anom-startup" type="checkbox" ' + (ac.notifyOnStartup ? "checked" : "") + ' /> 再起動時に通知</label>' +
+        buildChannelPicker("anom-ch", "通知先チャンネル (任意)", ac.channelId || "") +
+      '</div>' +
+      '<div class="row">' +
+        '<span class="muted">エラー急増しきい値 (5分間):</span><input id="anom-err-th" type="number" min="2" max="50" value="' + (ac.errorSpikeThreshold ?? 5) + '" style="width:68px" />' +
+        '<span class="muted">再接続ループしきい値 (5分間):</span><input id="anom-rec-th" type="number" min="2" max="20" value="' + (ac.reconnectThreshold ?? 3) + '" style="width:68px" />' +
+      '</div>' +
+    '</div>';
+  const remoteAndDbHtml =
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
+        '<h2 style="margin:0">📤 定期バックアップの外部送信（Discord 非公開チャンネル保管）</h2>' +
+        '<div class="row"><button type="button" onclick="saveRemoteBackupConfigDirect()">💾 設定保存</button><button type="button" onclick="sendRemoteBackupNowDirect()">📦 今すぐ ZIP 送信</button></div>' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:6px">' +
+        '<select id="rbk-freq"><option value="off"' + (rbk.frequency === "off" ? " selected" : "") + '>OFF</option><option value="daily"' + (rbk.frequency === "daily" ? " selected" : "") + '>毎日</option><option value="weekly"' + (rbk.frequency === "weekly" ? " selected" : "") + '>毎週</option></select>' +
+        buildChannelPicker("rbk-ch", "保管先非公開チャンネル", rbk.channelId || "") +
+        '<input id="rbk-hour" type="number" min="0" max="23" value="' + (rbk.hourJst ?? 4) + '" style="width:68px" title="送信時刻 (JST)" /><span class="muted">時 (JST)</span>' +
+        '<select id="rbk-dow" title="週次の場合の曜日">' +
+          ["日", "月", "火", "水", "木", "金", "土"].map((d, i) => '<option value="' + i + '"' + ((rbk.dayOfWeek ?? 1) === i ? " selected" : "") + '>' + d + '曜</option>').join("") +
+        '</select>' +
+      '</div>' +
+      '<div class="muted" style="font-size:0.78rem">最終送信: ' + (rbk.lastSentAt ? new Date(rbk.lastSentAt).toLocaleString() : "未送信") + '</div>' +
     '</div>' +
-    (() => {
-      const rel = state.reliability || {};
-      const anom = rel.anomaly || { recentErrors5m: 0, recentReconnects5m: 0, config: { enabled: true, channelId: null, notifyOwnerDm: true, notifyOnStartup: true, errorSpikeThreshold: 5, reconnectThreshold: 3 } };
-      const ac = anom.config || {};
-      const rbk = rel.remoteBackup || { frequency: "off", channelId: null, hourJst: 4, dayOfWeek: 1 };
-      const sq = rel.sqlite || { available: false, enabled: false, exists: false, sizeKb: 0, sliceCount: 0 };
-      const upd = state.updates;
-      const updBadge = !upd
-        ? '<span class="badge">読み込み中...</span>'
-        : upd.status === "up_to_date"
-          ? '<span class="badge ok">✅ 最新です</span>'
-          : upd.status === "update_available"
-            ? '<span class="badge warn">⬆️ 更新あり (' + esc(upd.remoteShortSha || "") + ')</span>'
-            : '<span class="badge">⚪ オフライン / 未確認</span>';
-      const commitRows = !upd || !(upd.recentCommits || []).length
-        ? '<tr><td colspan="3" class="muted">コミット履歴を取得できませんでした</td></tr>'
-        : upd.recentCommits.slice(0, 8).map((c) =>
-            '<tr><td><code>' + esc(c.shortSha) + '</code></td><td>' + esc(c.subject) + '</td><td class="muted" style="white-space:nowrap">' + esc(c.date) + '</td></tr>'
-          ).join("");
-      return (
-        '<div class="card">' +
-          '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
-            '<h2 style="margin:0">🚨 異常検知・管理者通知（直近5分: エラー ' + (anom.recentErrors5m || 0) + '件 / 再接続 ' + (anom.recentReconnects5m || 0) + '回）</h2>' +
-            '<div class="row"><button type="button" onclick="saveAnomalyAlertConfigDirect()">💾 設定保存</button><button type="button" onclick="testAnomalyAlertDirect()">🧪 テスト通知</button></div>' +
-          '</div>' +
-          '<div class="row" style="margin-bottom:8px">' +
-            '<label><input id="anom-enabled" type="checkbox" ' + (ac.enabled ? "checked" : "") + ' /> 有効</label>' +
-            '<label><input id="anom-dm" type="checkbox" ' + (ac.notifyOwnerDm ? "checked" : "") + ' /> 管理者 DM</label>' +
-            '<label><input id="anom-startup" type="checkbox" ' + (ac.notifyOnStartup ? "checked" : "") + ' /> 再起動時に通知</label>' +
-            buildChannelPicker("anom-ch", "通知先チャンネル (任意)", ac.channelId || "") +
-          '</div>' +
-          '<div class="row">' +
-            '<span class="muted">エラー急増しきい値 (5分間):</span><input id="anom-err-th" type="number" min="2" max="50" value="' + (ac.errorSpikeThreshold ?? 5) + '" style="width:68px" />' +
-            '<span class="muted">再接続ループしきい値 (5分間):</span><input id="anom-rec-th" type="number" min="2" max="20" value="' + (ac.reconnectThreshold ?? 3) + '" style="width:68px" />' +
-          '</div>' +
+    '<div class="grid-2">' +
+      '<div class="card">' +
+        '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
+          '<h2 style="margin:0">🗄️ SQLite ストレージ管理 (node:sqlite WAL)</h2>' +
+          '<button type="button" onclick="migrateStateToSqliteDirect()"' + (sq.available ? "" : " disabled") + '>🔄 state.json → SQLite 同期</button>' +
         '</div>' +
-        '<div class="card">' +
-          '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
-            '<h2 style="margin:0">📤 定期バックアップの外部送信（Discord 非公開チャンネル保管）</h2>' +
-            '<div class="row"><button type="button" onclick="saveRemoteBackupConfigDirect()">💾 設定保存</button><button type="button" onclick="sendRemoteBackupNowDirect()">📦 今すぐ ZIP 送信</button></div>' +
-          '</div>' +
-          '<div class="row" style="margin-bottom:6px">' +
-            '<select id="rbk-freq"><option value="off"' + (rbk.frequency === "off" ? " selected" : "") + '>OFF</option><option value="daily"' + (rbk.frequency === "daily" ? " selected" : "") + '>毎日</option><option value="weekly"' + (rbk.frequency === "weekly" ? " selected" : "") + '>毎週</option></select>' +
-            buildChannelPicker("rbk-ch", "保管先非公開チャンネル", rbk.channelId || "") +
-            '<input id="rbk-hour" type="number" min="0" max="23" value="' + (rbk.hourJst ?? 4) + '" style="width:68px" title="送信時刻 (JST)" /><span class="muted">時 (JST)</span>' +
-            '<select id="rbk-dow" title="週次の場合の曜日">' +
-              ["日", "月", "火", "水", "木", "金", "土"].map((d, i) => '<option value="' + i + '"' + ((rbk.dayOfWeek ?? 1) === i ? " selected" : "") + '>' + d + '曜</option>').join("") +
-            '</select>' +
-          '</div>' +
-          '<div class="muted" style="font-size:0.78rem">最終送信: ' + (rbk.lastSentAt ? new Date(rbk.lastSentAt).toLocaleString() : "未送信") + '</div>' +
+        '<div class="row" style="margin-bottom:6px">' +
+          '<span class="badge ' + (sq.available ? "ok" : "open") + '">node:sqlite: ' + (sq.available ? "利用可能" : "非対応") + '</span>' +
+          '<span class="badge ' + (sq.enabled ? "ok" : "") + '">バックエンド: ' + (sq.enabled ? "SQLite 有効" : "JSON (任意で .env に STATE_STORAGE_BACKEND=sqlite)") + '</span>' +
         '</div>' +
-        '<div class="grid-2">' +
-          '<div class="card">' +
-            '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
-              '<h2 style="margin:0">🗄️ SQLite ストレージ管理 (node:sqlite WAL)</h2>' +
-              '<button type="button" onclick="migrateStateToSqliteDirect()"' + (sq.available ? "" : " disabled") + '>🔄 state.json → SQLite 同期</button>' +
-            '</div>' +
-            '<div class="row" style="margin-bottom:6px">' +
-              '<span class="badge ' + (sq.available ? "ok" : "open") + '">node:sqlite: ' + (sq.available ? "利用可能" : "非対応") + '</span>' +
-              '<span class="badge ' + (sq.enabled ? "ok" : "") + '">バックエンド: ' + (sq.enabled ? "SQLite 有効" : "JSON (任意で .env に STATE_STORAGE_BACKEND=sqlite)") + '</span>' +
-            '</div>' +
-            '<div class="muted" style="font-size:0.8rem">' +
-              (sq.exists ? 'DB ファイル: <code>state.db</code> (' + sq.sizeKb + ' KB / ' + sq.sliceCount + ' セクション)' + (sq.lastSavedAt ? ' ・ 最終同期: ' + new Date(sq.lastSavedAt).toLocaleString() : '') : 'まだ state.db は作成されていません（「同期」ボタンで即作成できます）。') +
-            '</div>' +
-          '</div>' +
-          '<div class="card">' +
-            '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
-              '<h2 style="margin:0">🚀 更新チェック＆変更履歴ビューア</h2>' +
-              '<div class="row">' + updBadge + '<button type="button" onclick="checkDashboardUpdatesDirect(true)">🔄 今すぐ確認</button></div>' +
-            '</div>' +
-            (upd
-              ? '<div class="muted" style="font-size:0.8rem;margin-bottom:6px">ブランチ: <code>' + esc(upd.branch) + '</code> / ローカル: <code>' + esc(upd.localShortSha || "-") + '</code>' + (upd.remoteShortSha ? ' / GitHub最新: <code>' + esc(upd.remoteShortSha) + '</code>' : '') + (upd.remoteSubject ? ' — ' + esc(upd.remoteSubject) : '') + '</div>'
-              : '') +
-            '<table><thead><tr><th>SHA</th><th>コミット内容</th><th>日付</th></tr></thead><tbody>' + commitRows + '</tbody></table>' +
-          '</div>' +
-        '</div>'
-      );
-    })()
+        '<div class="muted" style="font-size:0.8rem">' +
+          (sq.exists ? 'DB ファイル: <code>state.db</code> (' + sq.sizeKb + ' KB / ' + sq.sliceCount + ' セクション)' + (sq.lastSavedAt ? ' ・ 最終同期: ' + new Date(sq.lastSavedAt).toLocaleString() : '') : 'まだ state.db は作成されていません（「同期」ボタンで即作成できます）。') +
+        '</div>' +
+      '</div>' +
+      '<div class="card">' +
+        '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
+          '<h2 style="margin:0">🚀 更新チェック＆変更履歴ビューア</h2>' +
+          '<div class="row">' + updBadge + '<button type="button" onclick="checkDashboardUpdatesDirect(true)">🔄 今すぐ確認</button></div>' +
+        '</div>' +
+        (upd
+          ? '<div class="muted" style="font-size:0.8rem;margin-bottom:6px">ブランチ: <code>' + esc(upd.branch) + '</code> / ローカル: <code>' + esc(upd.localShortSha || "-") + '</code>' + (upd.remoteShortSha ? ' / GitHub最新: <code>' + esc(upd.remoteShortSha) + '</code>' : '') + (upd.remoteSubject ? ' — ' + esc(upd.remoteSubject) : '') + '</div>'
+          : '') +
+        '<table><thead><tr><th>SHA</th><th>コミット内容</th><th>日付</th></tr></thead><tbody>' + commitRows + '</tbody></table>' +
+      '</div>' +
+    '</div>';
+
+  return (
+    opSubtabsHtml +
+    (showOpBackup ? storageBackupHtml + remoteAndDbHtml : "") +
+    (showOpAccess ? tsCardHtml + accessSessionHtml + anomalyCardHtml : "") +
+    (showOpBot ? botOpsHtml : "")
   );
 }
 

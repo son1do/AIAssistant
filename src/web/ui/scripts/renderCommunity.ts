@@ -460,9 +460,9 @@ function renderCommunity() {
   const vcHourly = Array.isArray(vc.hourlySeconds) && vc.hourlySeconds.length === 24 ? vc.hourlySeconds : Array(24).fill(0);
   const vcMaxHourSec = Math.max(1, ...vcHourly);
   const vcHourBarsHtml = vcHourly.map((sec, hr) => {
-    const h = Math.max(3, Math.round((sec / vcMaxHourSec) * 76));
+    const h = sec > 0 ? Math.max(6, Math.round((sec / vcMaxHourSec) * 76)) : 3;
     const tip = hr + "時台\\n通話合計: " + fmtVcDur(sec);
-    return '<div class="mini-bar-col" data-tip="' + esc(tip) + '" title="' + esc(hr + "時台: " + fmtVcDur(sec)) + '"><div class="mini-bar" style="height:' + h + 'px;opacity:' + (sec > 0 ? "1" : "0.22") + '"></div><div class="mini-bar-lbl">' + (hr % 3 === 0 ? hr : "") + '</div></div>';
+    return '<div class="mini-bar-col" data-tip="' + esc(tip) + '" title="' + esc(hr + "時台: " + fmtVcDur(sec)) + '"><div class="mini-bar" style="height:' + h + 'px;opacity:' + (sec > 0 ? "1" : "0.22") + '"></div><div class="mini-bar-lbl">' + (hr % 3 === 0 ? hr : "&nbsp;") + '</div></div>';
   }).join("");
   const vcPeakLabel = (vc.peakHours || []).length > 0
     ? vc.peakHours[0].hour + "時台 (" + fmtVcDur(vc.peakHours[0].seconds) + ")"

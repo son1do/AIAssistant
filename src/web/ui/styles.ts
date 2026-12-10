@@ -176,10 +176,10 @@ export const DASHBOARD_STYLES = `<style>
   .log-box { background: var(--log-bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.78rem; max-height: 520px; overflow: auto; white-space: pre-wrap; word-break: break-all; line-height: 1.45; }
   .log-err { color: #ff7b72; }
   .log-warn { color: #e3b341; }
-  .mini-bars { display: flex; align-items: flex-end; gap: 4px; height: 96px; padding-top: 8px; }
-  .mini-bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; justify-content: flex-end; }
-  .mini-bar { width: 100%; background: var(--accent); border-radius: 3px 3px 0 0; min-height: 2px; }
-  .mini-bar-lbl { font-size: 0.68rem; color: var(--muted); }
+  .mini-bars { display: flex; align-items: flex-end; gap: 4px; height: 108px; padding-top: 8px; }
+  .mini-bar-col { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; justify-content: flex-end; }
+  .mini-bar { width: 100%; background: var(--accent); border-radius: 3px 3px 0 0; min-height: 3px; flex-shrink: 0; }
+  .mini-bar-lbl { font-size: 0.68rem; color: var(--muted); height: 16px; line-height: 16px; white-space: nowrap; flex-shrink: 0; }
   .embed-preview { border-left: 4px solid var(--accent); background: var(--card2); border-radius: 6px; padding: 10px 12px; margin-top: 8px; }
   .embed-preview-title { font-weight: 700; margin-bottom: 4px; }
   .embed-preview-desc { white-space: pre-wrap; font-size: 0.85rem; }
@@ -215,7 +215,7 @@ export const DASHBOARD_STYLES = `<style>
   .cp-item:hover, .cp-item.active { background: var(--hover-bg); border-color: var(--accent); }
   .cp-cat { font-size: 0.74rem; color: var(--muted); white-space: nowrap; }
   .cp-foot { padding: 8px 14px; border-top: 1px solid var(--border); font-size: 0.76rem; color: var(--muted); display: flex; justify-content: space-between; }
-  .user-link { background: transparent; border: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; font-weight: 600; text-decoration: underline dotted rgba(88, 166, 255, .55); text-underline-offset: 2px; }
+  .user-link { background: transparent; border: none; padding: 0; min-height: 0; color: var(--accent); cursor: pointer; font: inherit; font-weight: 600; text-decoration: underline dotted rgba(88, 166, 255, .55); text-underline-offset: 2px; }
   .user-link:hover { color: var(--text); text-decoration: underline solid var(--accent); background: transparent; }
   .ud-modal { width: min(760px, 95vw); max-height: 86vh; overflow-y: auto; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; box-shadow: 0 20px 50px rgba(0, 0, 0, .5); }
   .ud-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin: 10px 0 14px; }
@@ -421,8 +421,8 @@ export const DASHBOARD_STYLES = `<style>
   .log-tag { color: var(--accent2); font-weight: 600; margin-right: 4px; }
   .log-hl { background: rgba(251, 191, 36, .35); color: var(--text); border-radius: 3px; padding: 0 2px; }
   .hbar-list { display: flex; flex-direction: column; gap: 7px; margin-bottom: 12px; }
-  .hbar-row { display: grid; grid-template-columns: minmax(110px, 160px) 1fr minmax(56px, auto); align-items: center; gap: 8px; font-size: 0.8rem; }
-  .hbar-lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+  .hbar-row { display: grid; grid-template-columns: minmax(110px, 160px) minmax(48px, 1fr) minmax(56px, auto); align-items: center; gap: 8px; font-size: 0.8rem; }
+  .hbar-lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hbar-track { height: 10px; border-radius: 999px; background: rgba(127, 127, 127, .16); overflow: hidden; }
   .hbar-fill { height: 100%; border-radius: 999px; background: var(--accent-grad); transition: width .3s ease; }
   .hbar-val { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }

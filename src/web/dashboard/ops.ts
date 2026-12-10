@@ -5,6 +5,14 @@ import { ApplicationCommandOptionType } from "discord.js";
 import { getRegisteredSlashCommands } from "../../commands/index.js";
 import { config } from "../../config.js";
 import { getRecentActivityEvents } from "../../discord/activityFeed.js";
+import {
+  getAnomalyStats,
+  updateAnomalyAlertConfig,
+} from "../../discord/anomalyNotifier.js";
+import {
+  getRemoteBackupConfig,
+  updateRemoteBackupConfig,
+} from "../../discord/backupExporter.js";
 import { externalApiBreaker } from "../../discord/circuitBreaker.js";
 import { runInMemoryCleanup } from "../../discord/memoryCleanup.js";
 import {
@@ -29,6 +37,10 @@ import {
   setBackupMaxGenerations,
   setErrorSummaryResetAt,
 } from "../../state/persistence.js";
+import {
+  getSqliteBackendStatus,
+  migrateJsonStateToSqlite,
+} from "../../state/sqliteBackend.js";
 import type {
   PersistedState,
   PresenceActivityKind,
@@ -68,6 +80,7 @@ import {
 } from "./http.js";
 import { monitorLastCheckMap } from "./monitorsTasks.js";
 import type { DashboardClientStats, DashboardRouteContext } from "./types.js";
+import { checkDashboardUpdates } from "./updateChecker.js";
 
 export function buildEnvChecklist() {
   const maskSecret = (present: boolean) => (present ? "••••••••" : "未設定");
@@ -1313,6 +1326,87 @@ export async function handleOpsRoutes(
     }
     const result = await options.onResyncCommands();
     sendJson(res, 200, { ok: true, ...result });
+    return true;
+  }
+
+  if (method === "GET" && url.pathname === "/api/ops/updates") {
+    const forceRefresh = url.searchParams.get("refresh") === "1";
+    const info = await checkDashboardUpdates({ forceRefresh });
+    sendJson(res, 200, info);
+    return true;
+  }
+
+  if (method === "GET" && url.pathname === "/api/ops/reliability") {
+    const sqlite = await getSqliteBackendStatus();
+    sendJson(res, 200, {
+      anomaly: getAnomalyStats(),
+      remoteBackup: getRemoteBackupConfig(),
+      sqlite,
+    });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/anomaly-alert/config") {
+    const body = (await readJsonBody(req)) as {
+      enabled?: boolean;
+      channelId?: string | null;
+      notifyOwnerDm?: boolean;
+      notifyOnStartup?: boolean;
+      errorSpikeThreshold?: number;
+      reconnectThreshold?: number;
+    };
+    const next = updateAnomalyAlertConfig(body);
+    sendJson(res, 200, { ok: true, config: next });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/anomaly-alert/test") {
+    if (!options.onTestAnomalyAlert) {
+      sendJson(res, 501, { error: "Anomaly alert sender not configured" });
+      return true;
+    }
+    const result = await options.onTestAnomalyAlert();
+    sendJson(res, 200, { ok: true, ...result });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/remote-backup/config") {
+    const body = (await readJsonBody(req)) as {
+      frequency?: "off" | "daily" | "weekly";
+      channelId?: string | null;
+      hourJst?: number;
+      dayOfWeek?: number;
+    };
+    const next = updateRemoteBackupConfig(body);
+    sendJson(res, 200, { ok: true, config: next });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/remote-backup/send-now") {
+    if (!options.onSendRemoteBackup) {
+      sendJson(res, 501, { error: "Remote backup sender not configured" });
+      return true;
+    }
+    const body = (await readJsonBody(req).catch(() => ({}))) as {
+      channelId?: string;
+    };
+    const chId =
+      body.channelId?.trim() || getRemoteBackupConfig().channelId || "";
+    if (!chId) {
+      sendJson(res, 400, { error: "channelId is required" });
+      return true;
+    }
+    const resSend = await options.onSendRemoteBackup(chId);
+    updateRemoteBackupConfig({ lastSentAt: Date.now() });
+    sendJson(res, 200, { ok: true, ...resSend });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/sqlite/migrate") {
+    flushPersistStateSync();
+    const resMig = await migrateJsonStateToSqlite();
+    const status = await getSqliteBackendStatus();
+    sendJson(res, 200, { ok: true, ...resMig, status });
     return true;
   }
 

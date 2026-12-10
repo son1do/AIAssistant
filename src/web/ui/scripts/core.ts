@@ -959,6 +959,8 @@ const state = {
   audit: null,
   access: null,
   pushConfig: null,
+  reliability: null,
+  updates: null,
 };
 let editingPostedAnnouncementId = "";
 let lastIssuedReadOnlyUrl = "";
@@ -1592,7 +1594,7 @@ async function refreshAll() {
     const logParams = new URLSearchParams({ level: logLevel, lines: String(logLines) });
     if (logDate) logParams.set("date", logDate);
 
-    const [overview, usage, pets, community, members, games, monitors, tasks, ai, guildadmin, commands, commandAnalytics, ops, logs, audit, access, pushConfig] = await Promise.all([
+    const [overview, usage, pets, community, members, games, monitors, tasks, ai, guildadmin, commands, commandAnalytics, ops, logs, audit, access, pushConfig, reliability] = await Promise.all([
       api("/api/overview"),
       api("/api/usage" + qMonth),
       api("/api/pets"),
@@ -1610,11 +1612,16 @@ async function refreshAll() {
       api("/api/audit-log"),
       api("/api/auth/access").catch(() => null),
       api("/api/push/config").catch(() => null),
+      api("/api/ops/reliability").catch(() => null),
     ]);
     state.overview = overview;
     state.usage = usage;
     state.access = access;
     state.pushConfig = pushConfig;
+    state.reliability = reliability;
+    if (!state.updates) {
+      api("/api/ops/updates").then((u) => { state.updates = u; if (activeTab === "ops") render(); }).catch(() => {});
+    }
     if (typeof document !== "undefined" && document.body) {
       const isRo = (overview?.auth?.role || access?.role) === "readonly";
       document.body.classList.toggle("readonly-mode", isRo);
@@ -1986,6 +1993,85 @@ async function sendWebPushTestDirect() {
     await refreshAll();
   } catch (err) {
     showToast("テスト通知エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
+async function checkDashboardUpdatesDirect(forceRefresh) {
+  try {
+    state.updates = await api("/api/ops/updates" + (forceRefresh ? "?refresh=1" : ""));
+    render();
+    showToast("🔄 更新チェックを完了しました", "ok");
+  } catch (err) {
+    showToast("更新チェックエラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
+async function saveAnomalyAlertConfigDirect() {
+  const enabled = Boolean(document.getElementById("anom-enabled")?.checked);
+  const channelId = document.getElementById("anom-ch")?.value?.trim() || null;
+  const notifyOwnerDm = Boolean(document.getElementById("anom-dm")?.checked);
+  const notifyOnStartup = Boolean(document.getElementById("anom-startup")?.checked);
+  const errorSpikeThreshold = Number(document.getElementById("anom-err-th")?.value || "5");
+  const reconnectThreshold = Number(document.getElementById("anom-rec-th")?.value || "3");
+  await api("/api/ops/anomaly-alert/config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled, channelId, notifyOwnerDm, notifyOnStartup, errorSpikeThreshold, reconnectThreshold }),
+  });
+  showToast("🚨 異常検知・管理者通知設定を保存しました", "ok");
+  await refreshAll();
+}
+
+async function testAnomalyAlertDirect() {
+  try {
+    const res = await api("/api/ops/anomaly-alert/test", { method: "POST" });
+    showToast("🧪 異常検知テスト通知を送信しました（チャンネル: " + (res.sentChannel ? "✅" : "-") + " / DM: " + (res.sentDm ? "✅" : "-") + "）", "ok");
+  } catch (err) {
+    showToast("テスト通知エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
+async function saveRemoteBackupConfigDirect() {
+  const frequency = document.getElementById("rbk-freq")?.value || "off";
+  const channelId = document.getElementById("rbk-ch")?.value?.trim() || null;
+  const hourJst = Number(document.getElementById("rbk-hour")?.value || "4");
+  const dayOfWeek = Number(document.getElementById("rbk-dow")?.value || "1");
+  await api("/api/ops/remote-backup/config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ frequency, channelId, hourJst, dayOfWeek }),
+  });
+  showToast("📦 定期バックアップ外部送信設定を保存しました", "ok");
+  await refreshAll();
+}
+
+async function sendRemoteBackupNowDirect() {
+  const channelId = document.getElementById("rbk-ch")?.value?.trim() || state.reliability?.remoteBackup?.channelId || "";
+  if (!channelId) {
+    showToast("送信先の非公開チャンネルを選択してください", "warn");
+    return;
+  }
+  try {
+    const res = await api("/api/ops/remote-backup/send-now", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ channelId }),
+    });
+    showToast("📦 バックアップ ZIP を Discord へ送信しました (" + res.fileName + " / " + res.sizeKb + " KB)", "ok");
+    await refreshAll();
+  } catch (err) {
+    showToast("外部バックアップ送信エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
+async function migrateStateToSqliteDirect() {
+  if (!(await showConfirmDialog("現在の state.json を SQLite (data/state.db・WALモード) へ同期・マイグレーションしますか？\\n（既存の state.json はそのまま残ります）", { title: "🗄️ SQLite 移行・同期", okLabel: "同期を実行", danger: false }))) return;
+  try {
+    const res = await api("/api/ops/sqlite/migrate", { method: "POST" });
+    showToast("🗄️ SQLite へ " + res.sliceCount + " セクションを同期しました (" + res.sizeKb + " KB)", "ok");
+    await refreshAll();
+  } catch (err) {
+    showToast("SQLite 同期エラー: " + (err instanceof Error ? err.message : String(err)), "err");
   }
 }
 

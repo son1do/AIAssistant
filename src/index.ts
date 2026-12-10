@@ -28,6 +28,15 @@ import {
   handleMessageUpdateAudit,
 } from "./discord/auditLog.js";
 import { handleAutoModMessage } from "./discord/autoMod.js";
+import {
+  attachAnomalyNotifier,
+  dispatchAdminAnomalyAlert,
+  notifyBotStartupIfEnabled,
+} from "./discord/anomalyNotifier.js";
+import {
+  sendBackupZipToChannel,
+  startRemoteBackupScheduler,
+} from "./discord/backupExporter.js";
 import { startBirthdayScheduler } from "./discord/birthdayManager.js";
 import { awardCommandCoins, awardMessageCoins } from "./discord/coinManager.js";
 import { startCountdownScheduler } from "./discord/countdownManager.js";
@@ -221,6 +230,9 @@ client.once(Events.ClientReady, async (readyClient) => {
   startMemoryCleanupScheduler();
   startScheduledAnnouncementScheduler(readyClient);
   startThreadKeeperScheduler(readyClient);
+  startRemoteBackupScheduler(readyClient);
+  attachAnomalyNotifier(readyClient);
+  void notifyBotStartupIfEnabled(readyClient);
   if (config.dashboardPort) {
     startDashboardServer({
       port: config.dashboardPort,
@@ -674,6 +686,17 @@ client.once(Events.ClientReady, async (readyClient) => {
         await guild.leave();
         return { guildId, guildName };
       },
+      onTestAnomalyAlert: async () =>
+        dispatchAdminAnomalyAlert(readyClient, {
+          kind: "test",
+          title: "🧪 異常検知・管理者通知テスト",
+          description:
+            "ダッシュボードからのテスト通知です。エラー急増・再接続ループ・Bot 再起動時にこの形式でお知らせします。",
+          color: 0x5865f2,
+          includeLogs: true,
+        }),
+      onSendRemoteBackup: async (channelId: string) =>
+        sendBackupZipToChannel(readyClient, channelId, "手動外部バックアップ"),
     })
       .then((running) => {
         dashboardServer = running;

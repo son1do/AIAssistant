@@ -127,6 +127,10 @@ export interface DashboardOptions {
   onLeaveGuild?: (
     guildId: string,
   ) => Promise<{ guildId: string; guildName: string }>;
+  onTestAnomalyAlert?: () => Promise<{ sentChannel: boolean; sentDm: boolean }>;
+  onSendRemoteBackup?: (
+    channelId: string,
+  ) => Promise<{ fileName: string; sizeKb: number }>;
 }
 
 export interface RunningDashboardServer {

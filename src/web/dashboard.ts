@@ -634,6 +634,8 @@ export async function startDashboardServer(
     onPublishRecap: options.onPublishRecap,
     onSyncGuildCommands: options.onSyncGuildCommands,
     onLeaveGuild: options.onLeaveGuild,
+    onTestAnomalyAlert: options.onTestAnomalyAlert,
+    onSendRemoteBackup: options.onSendRemoteBackup,
   });
 
   await new Promise<void>((resolve, reject) => {

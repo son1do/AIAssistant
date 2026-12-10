@@ -71,6 +71,7 @@ describe("translateBridge", () => {
       assert.deepEqual(getChannelTranslateBridge(chId), {
         channelId: chId,
         pair: "ja-ko",
+        useWebhook: true,
       });
 
       assert.equal(removeChannelTranslateBridge(chId), true);

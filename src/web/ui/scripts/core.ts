@@ -188,19 +188,23 @@ let activeTab = "overview";
 let guildAdminSubTab = (() => {
   try {
     const v = localStorage.getItem("dashboard-guildadmin-subtab");
-    if (v === "settings" || v === "community" || v === "events" || v === "vcmixer" || v === "all") return v;
+    if (v === "settings" || v === "vcmixer" || v === "calendar" || v === "community" || v === "events" || v === "all") return v;
   } catch {}
   return "settings";
 })();
 let vcMixerGuildId = "";
+let unifiedCalMonth = new Date().toISOString().slice(0, 7);
+let unifiedCalSelectedDate = new Date().toISOString().slice(0, 10);
+let unifiedCalFilter = "all";
+let unifiedCalData = null;
 function setGuildAdminSubTab(sub) {
-  if (sub !== "settings" && sub !== "community" && sub !== "events" && sub !== "vcmixer" && sub !== "all") return;
+  if (sub !== "settings" && sub !== "vcmixer" && sub !== "calendar" && sub !== "community" && sub !== "events" && sub !== "all") return;
   guildAdminSubTab = sub;
   try { localStorage.setItem("dashboard-guildadmin-subtab", sub); } catch {}
   render();
 }
 function openGuildAdminSubTab(sub) {
-  if (sub === "settings" || sub === "community" || sub === "events" || sub === "vcmixer" || sub === "all") {
+  if (sub === "settings" || sub === "vcmixer" || sub === "calendar" || sub === "community" || sub === "events" || sub === "all") {
     guildAdminSubTab = sub;
     try { localStorage.setItem("dashboard-guildadmin-subtab", sub); } catch {}
   }
@@ -1105,7 +1109,7 @@ function isSafeReadOnlyButton(btn) {
   }
   const oc = String(btn.getAttribute("onclick") || "");
   if (!oc) return false;
-  return /^(showTab|setGuildAdminSubTab|openGuildAdminSubTab|setOverviewSubTab|setUsageSubTab|setCommunitySubTab|setOpsSubTab|onGlobalGuildFilterChange|openUserDetailModal|copyText|jumpTo|setAllVisibleCardsCollapsed|logoutDashboardSession|checkDashboardUpdatesDirect|render\\(|sugStatusFilter=|schedulePollOnlyOpen=|expandedEventId=|matrixOnlyIncomplete=|actViewMode=|cmdRankScope=|cmdUnusedMode=|logLevel=|playgroundMode=|refreshAll\\()/i.test(
+  return /^(showTab|setGuildAdminSubTab|openGuildAdminSubTab|setOverviewSubTab|setUsageSubTab|setCommunitySubTab|setOpsSubTab|onGlobalGuildFilterChange|openUserDetailModal|copyText|jumpTo|setAllVisibleCardsCollapsed|logoutDashboardSession|checkDashboardUpdatesDirect|changeUnifiedCalMonth|selectUnifiedCalDate|setUnifiedCalFilter|render\\(|sugStatusFilter=|schedulePollOnlyOpen=|expandedEventId=|matrixOnlyIncomplete=|actViewMode=|cmdRankScope=|cmdUnusedMode=|logLevel=|playgroundMode=|refreshAll\\()/i.test(
     oc.trim(),
   );
 }

@@ -430,6 +430,105 @@ async function saveRecapConfigDirect(enabled) {
   await refreshAll();
 }
 
+async function fetchUnifiedCalendarMonth(month) {
+  try {
+    const qs = "month=" + encodeURIComponent(month) +
+      (globalGuildFilter ? "&guildId=" + encodeURIComponent(globalGuildFilter) : "");
+    unifiedCalData = await api("/api/guild-admin/unified-calendar?" + qs);
+    unifiedCalMonth = unifiedCalData.month || month;
+    render();
+  } catch (err) {
+    alert("カレンダー取得エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function changeUnifiedCalMonth(delta) {
+  if (delta === 0) {
+    const nowM = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 7);
+    unifiedCalSelectedDate = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    await fetchUnifiedCalendarMonth(nowM);
+    return;
+  }
+  const parts = unifiedCalMonth.split("-");
+  const y = Number(parts[0]) || new Date().getFullYear();
+  const m = (Number(parts[1]) || (new Date().getMonth() + 1)) - 1 + delta;
+  const d = new Date(y, m, 1);
+  const nextMonth = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
+  unifiedCalSelectedDate = nextMonth + "-01";
+  await fetchUnifiedCalendarMonth(nextMonth);
+}
+
+function selectUnifiedCalDate(isoDate) {
+  unifiedCalSelectedDate = isoDate;
+  render();
+}
+
+function setUnifiedCalFilter(filter) {
+  unifiedCalFilter = filter;
+  render();
+}
+
+async function quickAddCalEvent(isoDate) {
+  const channelId = document.getElementById("ucal-ev-ch")?.value?.trim() || "";
+  const title = document.getElementById("ucal-ev-title")?.value?.trim() || "";
+  const time = document.getElementById("ucal-ev-time")?.value?.trim() || "21:00";
+  if (!channelId || !title) { alert("通知チャンネルとイベント名を入力してください"); return; }
+  const eventAt = new Date(isoDate + "T" + time + ":00+09:00").getTime();
+  const chMeta = (state.overview?.textChannels || []).find((c) => c.id === channelId);
+  const guildId = chMeta?.guildId || globalGuildFilter || state.guildadmin?.guilds?.[0]?.guildId || "";
+  try {
+    await api("/api/guild-admin/events", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId, channelId, title, eventAt }),
+    });
+    showToast("📅 イベントを登録しました", "ok");
+    await refreshAll();
+    await fetchUnifiedCalendarMonth(unifiedCalMonth);
+  } catch (err) {
+    alert("イベント登録エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function quickAddCalCountdown(isoDate) {
+  const channelId = document.getElementById("ucal-cd-ch")?.value?.trim() || "";
+  const title = document.getElementById("ucal-cd-title")?.value?.trim() || "";
+  if (!channelId || !title) { alert("通知チャンネルとタイトルを入力してください"); return; }
+  try {
+    await api("/api/guild-admin/countdowns", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ channelId, title, targetDate: isoDate, mode: "milestones", hour: 8 }),
+    });
+    showToast("⏳ カウントダウンを登録しました", "ok");
+    await refreshAll();
+    await fetchUnifiedCalendarMonth(unifiedCalMonth);
+  } catch (err) {
+    alert("カウントダウン登録エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function quickAddCalBirthday(isoDate) {
+  const guildId = document.getElementById("ucal-bd-guild")?.value?.trim() || globalGuildFilter || state.guildadmin?.guilds?.[0]?.guildId || "";
+  const userName = document.getElementById("ucal-bd-name")?.value?.trim() || "";
+  if (!guildId || !userName) { alert("サーバーと名前を入力してください"); return; }
+  const parts = isoDate.split("-");
+  const month = Number(parts[1]);
+  const day = Number(parts[2]);
+  try {
+    await api("/api/guild-admin/birthdays", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId, userName, month, day, repeat: "yearly" }),
+    });
+    showToast("🎂 誕生日を登録しました", "ok");
+    await refreshAll();
+    await fetchUnifiedCalendarMonth(unifiedCalMonth);
+  } catch (err) {
+    alert("誕生日登録エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
 async function vcMixerPlaySfx(guildId, sfxId) {
   try {
     await api("/api/guild-admin/vc-mixer/sfx", {

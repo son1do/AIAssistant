@@ -59,6 +59,7 @@ import {
   getAllGuildEvents,
   getAllGuildRecapConfigs,
   getAllGuildUserVcJingles,
+  getAllScheduledAnnouncements,
   getAllSchedulePolls,
   getAllTrackedTempVcs,
   getAllTrainAlerts,
@@ -728,6 +729,210 @@ function buildGuildAdminResponse(
         guilds: mixerGuilds,
       };
     })(),
+    unifiedCalendar: buildUnifiedMonthlyCalendar({
+      month: formatRecapMonthKey(new Date()),
+      guildNames,
+    }),
+  };
+}
+
+export type UnifiedCalendarItemType =
+  | "event"
+  | "birthday"
+  | "countdown"
+  | "announcement"
+  | "ifttt";
+
+export interface UnifiedCalendarItem {
+  id: string;
+  type: UnifiedCalendarItemType;
+  date: string; // YYYY-MM-DD
+  time?: string; // HH:MM
+  title: string;
+  detail?: string;
+  guildId?: string;
+  guildName?: string;
+  channelId?: string;
+}
+
+export interface UnifiedMonthlyCalendarResult {
+  month: string; // YYYY-MM
+  year: number;
+  monthNum: number;
+  daysInMonth: number;
+  firstWeekday: number; // 0 (Sun) - 6 (Sat)
+  itemsByDate: Record<string, UnifiedCalendarItem[]>;
+  dailyIftttRules: Array<{
+    id: string;
+    guildId: string;
+    guildName: string;
+    name: string;
+    time: string;
+    actionType: string;
+    channelId?: string;
+  }>;
+  counts: {
+    event: number;
+    birthday: number;
+    countdown: number;
+    announcement: number;
+    ifttt: number;
+  };
+}
+
+function formatJstDateKey(ts: number): { date: string; time: string } {
+  const jst = new Date(ts + 9 * 60 * 60 * 1000);
+  const y = jst.getUTCFullYear();
+  const m = String(jst.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(jst.getUTCDate()).padStart(2, "0");
+  const hh = String(jst.getUTCHours()).padStart(2, "0");
+  const mm = String(jst.getUTCMinutes()).padStart(2, "0");
+  return { date: `${y}-${m}-${d}`, time: `${hh}:${mm}` };
+}
+
+export function buildUnifiedMonthlyCalendar(input: {
+  month: string;
+  guildNames: Record<string, string>;
+  guildFilter?: string;
+}): UnifiedMonthlyCalendarResult {
+  const mMatch = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(input.month);
+  const now = new Date();
+  const year = mMatch ? Number(mMatch[1]) : now.getFullYear();
+  const monthNum = mMatch ? Number(mMatch[2]) : now.getMonth() + 1;
+  const month = `${year}-${String(monthNum).padStart(2, "0")}`;
+  const daysInMonth = new Date(year, monthNum, 0).getDate();
+  const firstWeekday = new Date(year, monthNum - 1, 1).getDay();
+  const guildNames = input.guildNames;
+  const gf = input.guildFilter?.trim() || "";
+
+  const itemsByDate: Record<string, UnifiedCalendarItem[]> = {};
+  const counts = {
+    event: 0,
+    birthday: 0,
+    countdown: 0,
+    announcement: 0,
+    ifttt: 0,
+  };
+
+  const pushItem = (item: UnifiedCalendarItem) => {
+    if (!item.date.startsWith(`${month}-`)) return;
+    const list = itemsByDate[item.date] ?? [];
+    list.push(item);
+    itemsByDate[item.date] = list;
+    counts[item.type] += 1;
+  };
+
+  // 1. /event
+  for (const ev of getAllGuildEvents()) {
+    if (gf && ev.guildId && ev.guildId !== gf) continue;
+    const { date, time } = formatJstDateKey(ev.eventAt);
+    if (!date.startsWith(`${month}-`)) continue;
+    const rsvpCount = getEventRsvpGroups(ev).joined.length;
+    pushItem({
+      id: `ev:${ev.id}`,
+      type: "event",
+      date,
+      time,
+      title: ev.title,
+      detail: `${ev.closed ? "締切済" : "募集中"}・参加 ${rsvpCount}人`,
+      guildId: ev.guildId,
+      guildName: ev.guildId ? (guildNames[ev.guildId] ?? ev.guildId) : undefined,
+      channelId: ev.channelId,
+    });
+  }
+
+  // 2. /birthday
+  const guildIdsForBd = new Set<string>([
+    ...Object.keys(guildNames),
+    ...getAllGuildBirthdayConfigs().map((c) => c.guildId),
+  ]);
+  for (const gid of guildIdsForBd) {
+    if (gf && gid !== gf) continue;
+    for (const bd of getGuildBirthdays(gid)) {
+      if (bd.month !== monthNum) continue;
+      if (bd.day < 1 || bd.day > daysInMonth) continue;
+      const date = `${month}-${String(bd.day).padStart(2, "0")}`;
+      pushItem({
+        id: `bd:${gid}:${bd.userId}`,
+        type: "birthday",
+        date,
+        title: `${bd.userName} の誕生日`,
+        detail: bd.repeat === "once" ? "1回きり" : "毎年お祝い",
+        guildId: gid,
+        guildName: guildNames[gid] ?? gid,
+      });
+    }
+  }
+
+  // 3. /countdown
+  for (const cd of getAllCountdowns()) {
+    if (!cd.targetDate.startsWith(`${month}-`)) continue;
+    pushItem({
+      id: `cd:${cd.id}`,
+      type: "countdown",
+      date: cd.targetDate,
+      time: `${String(cd.hour ?? 8).padStart(2, "0")}:00`,
+      title: cd.title,
+      detail: cd.mode === "daily" ? "毎日通知" : "節目通知",
+      channelId: cd.channelId,
+    });
+  }
+
+  // 4. 予約投稿 (scheduledAnnouncements)
+  for (const sa of getAllScheduledAnnouncements()) {
+    const { date, time } = formatJstDateKey(sa.sendAt);
+    if (!date.startsWith(`${month}-`)) continue;
+    const title =
+      sa.embed?.title?.trim() ||
+      sa.content?.replace(/\s+/g, " ").trim().slice(0, 40) ||
+      "予約投稿";
+    pushItem({
+      id: `sa:${sa.id}`,
+      type: "announcement",
+      date,
+      time,
+      title,
+      detail: sa.embed?.mode === "v2" ? "Components V2 予約投稿" : "予約アナウンス",
+      channelId: sa.channelId,
+    });
+  }
+
+  // 5. 定時 IFTTT ルール（毎日 JST HH:MM）
+  const dailyIftttRules = getAllAutomationRules()
+    .filter(
+      (r) =>
+        r.enabled &&
+        r.triggerType === "schedule_time" &&
+        Boolean(r.triggerTimeJst) &&
+        (!gf || r.guildId === gf),
+    )
+    .map((r) => ({
+      id: r.id,
+      guildId: r.guildId,
+      guildName: guildNames[r.guildId] ?? r.guildId,
+      name: r.name,
+      time: r.triggerTimeJst ?? "09:00",
+      actionType: r.actionType,
+      channelId: r.actionChannelId,
+    }))
+    .sort((a, b) => a.time.localeCompare(b.time));
+  counts.ifttt = dailyIftttRules.length;
+
+  for (const date of Object.keys(itemsByDate)) {
+    itemsByDate[date].sort((a, b) =>
+      (a.time ?? "99:99").localeCompare(b.time ?? "99:99"),
+    );
+  }
+
+  return {
+    month,
+    year,
+    monthNum,
+    daysInMonth,
+    firstWeekday,
+    itemsByDate,
+    dailyIftttRules,
+    counts,
   };
 }
 
@@ -2372,6 +2577,23 @@ export async function handleGuildAdminRoutes(
     const existing = getAutomationRuleById(id);
     const removed = removeAutomationRule(id);
     sendJson(res, removed ? 200 : 404, { ok: removed, id, removedRule: existing ?? null });
+    return true;
+  }
+
+  if (method === "GET" && url.pathname === "/api/guild-admin/unified-calendar") {
+    const monthParam = url.searchParams.get("month")?.trim();
+    const month = monthParam || formatRecapMonthKey(new Date());
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+      sendJson(res, 400, { error: "month must be YYYY-MM" });
+      return true;
+    }
+    const guildFilter = url.searchParams.get("guildId")?.trim() || "";
+    const result = buildUnifiedMonthlyCalendar({
+      month,
+      guildNames,
+      guildFilter,
+    });
+    sendJson(res, 200, result);
     return true;
   }
 

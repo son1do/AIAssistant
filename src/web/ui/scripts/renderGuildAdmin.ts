@@ -1184,9 +1184,178 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
     '</div>';
   })();
 
+  const ucal =
+    unifiedCalData && unifiedCalData.month === unifiedCalMonth
+      ? unifiedCalData
+      : (rawGa.unifiedCalendar && rawGa.unifiedCalendar.month === unifiedCalMonth
+          ? rawGa.unifiedCalendar
+          : rawGa.unifiedCalendar || {
+              month: unifiedCalMonth,
+              year: Number(unifiedCalMonth.slice(0, 4)) || new Date().getFullYear(),
+              monthNum: Number(unifiedCalMonth.slice(5, 7)) || (new Date().getMonth() + 1),
+              daysInMonth: 31,
+              firstWeekday: 0,
+              itemsByDate: {},
+              dailyIftttRules: [],
+              counts: { event: 0, birthday: 0, countdown: 0, announcement: 0, ifttt: 0 },
+            });
+  const ucalTotalItems =
+    (ucal.counts?.event || 0) +
+    (ucal.counts?.birthday || 0) +
+    (ucal.counts?.countdown || 0) +
+    (ucal.counts?.announcement || 0) +
+    (ucal.counts?.ifttt || 0);
+
+  const unifiedCalendarSectionHtml = (() => {
+    const typeMeta = {
+      event: { icon: "📅", label: "イベント", color: "#3b82f6" },
+      birthday: { icon: "🎂", label: "誕生日", color: "#ec4899" },
+      countdown: { icon: "⏳", label: "カウントダウン", color: "#f59e0b" },
+      announcement: { icon: "📣", label: "予約投稿", color: "#8b5cf6" },
+      ifttt: { icon: "⏰", label: "定時IFTTT", color: "#10b981" },
+    };
+    const todayIso = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    if (!unifiedCalSelectedDate || !unifiedCalSelectedDate.startsWith(ucal.month + "-")) {
+      unifiedCalSelectedDate = todayIso.startsWith(ucal.month + "-")
+        ? todayIso
+        : (ucal.month + "-01");
+    }
+
+    const filterButtons = [
+      { key: "all", label: "すべて (" + ucalTotalItems + ")" },
+      { key: "event", label: "📅 イベント (" + (ucal.counts?.event || 0) + ")" },
+      { key: "birthday", label: "🎂 誕生日 (" + (ucal.counts?.birthday || 0) + ")" },
+      { key: "countdown", label: "⏳ カウントダウン (" + (ucal.counts?.countdown || 0) + ")" },
+      { key: "announcement", label: "📣 予約投稿 (" + (ucal.counts?.announcement || 0) + ")" },
+      { key: "ifttt", label: "⏰ 定時IFTTT (" + (ucal.counts?.ifttt || 0) + ")" },
+    ].map((f) =>
+      '<button type="button" class="' + (unifiedCalFilter === f.key ? "active" : "") + '" onclick="setUnifiedCalFilter(\\'' + f.key + '\\')">' + f.label + '</button>',
+    ).join("");
+
+    const weekdays = ["日", "月", "火", "水", "木", "金", "土"];
+    const headerCells = weekdays.map((w, idx) =>
+      '<div style="text-align:center;font-size:0.78rem;font-weight:700;padding:4px 0;color:' + (idx === 0 ? "#f87171" : idx === 6 ? "#60a5fa" : "var(--muted)") + '">' + w + '</div>',
+    ).join("");
+
+    const cells = [];
+    for (let i = 0; i < (ucal.firstWeekday || 0); i++) {
+      cells.push('<div style="min-height:76px;border-radius:6px;background:rgba(128,128,128,0.04)"></div>');
+    }
+    const dailyIftttCount = (ucal.dailyIftttRules || []).length;
+    for (let day = 1; day <= (ucal.daysInMonth || 31); day++) {
+      const dd = String(day).padStart(2, "0");
+      const iso = ucal.month + "-" + dd;
+      const rawItems = (ucal.itemsByDate && ucal.itemsByDate[iso]) || [];
+      const filteredItems = unifiedCalFilter === "all"
+        ? rawItems
+        : rawItems.filter((it) => it.type === unifiedCalFilter);
+      const showIftttBadge = dailyIftttCount > 0 && (unifiedCalFilter === "all" || unifiedCalFilter === "ifttt");
+      const isToday = iso === todayIso;
+      const isSelected = iso === unifiedCalSelectedDate;
+      const pills = filteredItems.slice(0, 3).map((it) => {
+        const tm = typeMeta[it.type] || { icon: "•", color: "#64748b" };
+        return '<div style="font-size:0.7rem;line-height:1.25;padding:1px 4px;margin-top:2px;border-radius:4px;background:' + tm.color + '22;border-left:2px solid ' + tm.color + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' +
+          tm.icon + ' ' + esc(it.title) +
+        '</div>';
+      }).join("");
+      const moreHtml = filteredItems.length > 3
+        ? '<div class="muted" style="font-size:0.68rem;margin-top:1px">+' + (filteredItems.length - 3) + '件</div>'
+        : "";
+      const iftttMini = showIftttBadge
+        ? '<div style="font-size:0.66rem;color:#10b981;margin-top:2px">⏰ 毎日×' + dailyIftttCount + '</div>'
+        : "";
+      cells.push(
+        '<div onclick="selectUnifiedCalDate(\\'' + iso + '\\')" style="min-height:78px;padding:4px 5px;border-radius:6px;cursor:pointer;border:1px solid ' +
+        (isSelected ? "var(--accent)" : isToday ? "#f59e0b" : "var(--border)") +
+        ';background:' + (isSelected ? "rgba(88,166,255,0.12)" : "var(--bg)") + ';overflow:hidden">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center">' +
+            '<span style="font-size:0.78rem;font-weight:' + (isToday || isSelected ? "800" : "600") + ';color:' + (isToday ? "#f59e0b" : "inherit") + '">' + day + '</span>' +
+            (filteredItems.length > 0 ? '<span class="muted" style="font-size:0.68rem">' + filteredItems.length + '</span>' : '') +
+          '</div>' +
+          pills + moreHtml + iftttMini +
+        '</div>',
+      );
+    }
+
+    const selRawItems = (ucal.itemsByDate && ucal.itemsByDate[unifiedCalSelectedDate]) || [];
+    const selItems = unifiedCalFilter === "all"
+      ? selRawItems
+      : selRawItems.filter((it) => it.type === unifiedCalFilter);
+    const selListHtml = selItems.length === 0
+      ? '<div class="muted" style="margin-bottom:8px">この日の予定はありません。下のフォームからそのまま新規登録できます。</div>'
+      : selItems.map((it) => {
+          const tm = typeMeta[it.type] || { icon: "•", label: it.type, color: "#64748b" };
+          return '<div style="padding:8px 10px;border-radius:6px;border-left:3px solid ' + tm.color + ';background:var(--bg);margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">' +
+            '<div>' +
+              '<span class="badge" style="border-color:' + tm.color + '">' + tm.icon + ' ' + tm.label + '</span> ' +
+              (it.time ? '<code>' + esc(it.time) + '</code> ' : '') +
+              '<strong>' + esc(it.title) + '</strong>' +
+              (it.detail ? ' <span class="muted">(' + esc(it.detail) + ')</span>' : '') +
+            '</div>' +
+            '<div class="muted" style="font-size:0.78rem">' +
+              (it.guildName ? esc(it.guildName) : '') +
+              (it.channelId ? ' / ' + esc(getChannelLabel(it.channelId)) : '') +
+            '</div>' +
+          '</div>';
+        }).join("");
+
+    const dailyIftttHtml = (ucal.dailyIftttRules || []).length > 0 && (unifiedCalFilter === "all" || unifiedCalFilter === "ifttt")
+      ? '<div style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border)">' +
+          '<div style="font-size:0.8rem;font-weight:700;margin-bottom:4px">⏰ 毎日定時実行 IFTTT ルール（' + ucal.dailyIftttRules.length + '件）</div>' +
+          ucal.dailyIftttRules.map((r) =>
+            '<div style="font-size:0.8rem;margin-bottom:3px"><code>' + esc(r.time) + '</code> <strong>' + esc(r.name) + '</strong> <span class="muted">(' + esc(r.guildName) + ' / ' + esc(r.actionType) + ')</span></div>',
+          ).join("") +
+        '</div>'
+      : "";
+
+    const selParts = unifiedCalSelectedDate.split("-");
+    const selLabel = selParts.length === 3 ? (selParts[0] + "年" + Number(selParts[1]) + "月" + Number(selParts[2]) + "日") : unifiedCalSelectedDate;
+
+    return '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap">' +
+        '<h2>📅 統合イベントカレンダー（' + ucal.year + '年' + ucal.monthNum + '月）</h2>' +
+        '<div class="row" style="gap:6px">' +
+          '<button type="button" onclick="changeUnifiedCalMonth(-1)">◀ 先月</button>' +
+          '<button type="button" onclick="changeUnifiedCalMonth(0)">今月</button>' +
+          '<button type="button" onclick="changeUnifiedCalMonth(1)">来月 ▶</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:10px">' + filterButtons + '</div>' +
+      '<div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px">' + headerCells + cells.join("") + '</div>' +
+    '</div>' +
+    '<div class="card">' +
+      '<h2>📌 ' + esc(selLabel) + ' の予定詳細 ＆ クイック新規登録</h2>' +
+      selListHtml +
+      dailyIftttHtml +
+      '<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border)">' +
+        '<div style="font-size:0.84rem;font-weight:700;margin-bottom:8px">➕ ' + esc(selLabel) + ' にクイック登録</div>' +
+        '<div class="row" style="margin-bottom:6px;flex-wrap:wrap">' +
+          '<strong style="font-size:0.8rem;min-width:110px">📅 イベント:</strong>' +
+          buildChannelPicker("ucal-ev-ch", "通知チャンネル") +
+          '<input id="ucal-ev-title" placeholder="イベント名" style="flex:1;min-width:140px" />' +
+          '<input id="ucal-ev-time" type="time" value="21:00" style="width:105px" />' +
+          '<button type="button" onclick="quickAddCalEvent(\\'' + esc(unifiedCalSelectedDate) + '\\')">＋ 追加</button>' +
+        '</div>' +
+        '<div class="row" style="margin-bottom:6px;flex-wrap:wrap">' +
+          '<strong style="font-size:0.8rem;min-width:110px">⏳ カウントダウン:</strong>' +
+          buildChannelPicker("ucal-cd-ch", "通知チャンネル") +
+          '<input id="ucal-cd-title" placeholder="記念日・発売日など" style="flex:1;min-width:140px" />' +
+          '<button type="button" onclick="quickAddCalCountdown(\\'' + esc(unifiedCalSelectedDate) + '\\')">＋ 追加</button>' +
+        '</div>' +
+        '<div class="row" style="flex-wrap:wrap">' +
+          '<strong style="font-size:0.8rem;min-width:110px">🎂 誕生日:</strong>' +
+          '<select id="ucal-bd-guild" style="min-width:150px">' + guildOpts + '</select>' +
+          '<input id="ucal-bd-name" placeholder="お祝い対象の名前" style="flex:1;min-width:140px" />' +
+          '<button type="button" onclick="quickAddCalBirthday(\\'' + esc(unifiedCalSelectedDate) + '\\')">＋ 追加</button>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  })();
+
   const subTabBarHtml =
     '<div id="guildadmin-subtabs" class="subtabs" role="tablist" aria-label="サーバー管理・投稿カテゴリ">' +
       '<button type="button" role="tab" aria-selected="' + (guildAdminSubTab === "settings") + '" class="subtab-btn' + (guildAdminSubTab === "settings" ? " active" : "") + '" onclick="setGuildAdminSubTab(\\'settings\\')">🛡️ 基本設定・権限<span class="subtab-badge">' + coveragePct + '%</span></button>' +
+      '<button type="button" role="tab" aria-selected="' + (guildAdminSubTab === "calendar") + '" class="subtab-btn' + (guildAdminSubTab === "calendar" ? " active" : "") + '" onclick="setGuildAdminSubTab(\\'calendar\\')">📅 統合カレンダー<span class="subtab-badge">' + ucalTotalItems + '</span></button>' +
       '<button type="button" role="tab" aria-selected="' + (guildAdminSubTab === "vcmixer") + '" class="subtab-btn' + (guildAdminSubTab === "vcmixer" ? " active" : "") + '" onclick="setGuildAdminSubTab(\\'vcmixer\\')">🎙️ VCミキサー<span class="subtab-badge">' + (activeVcCount + activePomoCount) + '</span></button>' +
       '<button type="button" role="tab" aria-selected="' + (guildAdminSubTab === "community") + '" class="subtab-btn' + (guildAdminSubTab === "community" ? " active" : "") + '" onclick="setGuildAdminSubTab(\\'community\\')">🎂 コミュニティ（誕生日・意見箱・名言）<span class="subtab-badge">' + (g.birthdays.length + sugStats.pendingCount) + '</span></button>' +
       '<button type="button" role="tab" aria-selected="' + (guildAdminSubTab === "events") + '" class="subtab-btn' + (guildAdminSubTab === "events" ? " active" : "") + '" onclick="setGuildAdminSubTab(\\'events\\')">📣 投稿・イベント・パネル<span class="subtab-badge">' + (g.events.length + openPollCount) + '</span></button>' +
@@ -1196,13 +1365,15 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
   const bodyHtml =
     guildAdminSubTab === "settings"
       ? settingsSectionHtml
-      : guildAdminSubTab === "vcmixer"
-        ? vcMixerSectionHtml
-        : guildAdminSubTab === "community"
-          ? communitySectionHtml
-          : guildAdminSubTab === "events"
-            ? eventsSectionHtml
-            : settingsSectionHtml + vcMixerSectionHtml + communitySectionHtml + eventsSectionHtml;
+      : guildAdminSubTab === "calendar"
+        ? unifiedCalendarSectionHtml
+        : guildAdminSubTab === "vcmixer"
+          ? vcMixerSectionHtml
+          : guildAdminSubTab === "community"
+            ? communitySectionHtml
+            : guildAdminSubTab === "events"
+              ? eventsSectionHtml
+              : settingsSectionHtml + unifiedCalendarSectionHtml + vcMixerSectionHtml + communitySectionHtml + eventsSectionHtml;
 
   return subTabBarHtml + bodyHtml;
 }

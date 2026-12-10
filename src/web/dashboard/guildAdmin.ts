@@ -1930,10 +1930,7 @@ export async function handleGuildAdminRoutes(
     url.pathname.endsWith("/close")
   ) {
     const id = decodeURIComponent(
-      url.pathname.slice(
-        "/api/guild-admin/recruits/".length,
-        -"/close".length,
-      ),
+      url.pathname.slice("/api/guild-admin/recruits/".length, -"/close".length),
     );
     const current = getGuildRecruit(id);
     if (!current) {
@@ -2063,6 +2060,34 @@ export async function handleGuildAdminRoutes(
     const id = decodeURIComponent(parts[1] ?? "");
     const removed = removeGuildKeywordTrigger(guildId, id);
     sendJson(res, removed ? 200 : 404, { ok: removed, guildId, id });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/guild-admin/leave-guild") {
+    const body = (await readJsonBody(req)) as { guildId?: string };
+    const guildId = body.guildId?.trim();
+    if (!guildId) {
+      sendJson(res, 400, { error: "guildId is required" });
+      return true;
+    }
+    if (!options.onLeaveGuild) {
+      sendJson(res, 501, {
+        error: "Bot が起動していないためサーバーから脱退できません",
+      });
+      return true;
+    }
+    try {
+      const result = await options.onLeaveGuild(guildId);
+      sendJson(res, 200, {
+        ok: true,
+        guildId: result.guildId,
+        guildName: result.guildName,
+      });
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "サーバー脱退に失敗しました";
+      sendJson(res, 500, { error: message });
+    }
     return true;
   }
 

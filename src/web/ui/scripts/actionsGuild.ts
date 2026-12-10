@@ -759,4 +759,29 @@ async function removeKeywordTriggerDirect(guildId, id) {
   await api("/api/guild-admin/triggers/" + encodeURIComponent(guildId) + "/" + encodeURIComponent(id), { method: "DELETE" });
   await refreshAll();
 }
+
+async function leaveGuildFromDashboard(guildId, guildName) {
+  const label = guildName || guildId;
+  if (!confirm("サーバー「" + label + "」(" + guildId + ") から Bot を脱退させますか？\\n\\n※再招待するまでこのサーバーでは Bot を利用できなくなります。")) return;
+  try {
+    const res = await api("/api/guild-admin/leave-guild", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId }),
+    });
+    if (typeof showToast === "function") {
+      showToast("🚪 サーバー「" + (res.guildName || label) + "」から脱退しました", "ok");
+    }
+    if (globalGuildFilter === guildId) {
+      onGlobalGuildFilterChange("");
+    }
+    await refreshAll();
+  } catch (e) {
+    if (typeof showToast === "function") {
+      showToast("❌ 脱退に失敗しました: " + (e.message || e), "err");
+    } else {
+      alert("脱退に失敗しました: " + (e.message || e));
+    }
+  }
+}
 `;

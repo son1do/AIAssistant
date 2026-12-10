@@ -118,6 +118,9 @@ export interface DashboardOptions {
   onSyncGuildCommands?: (
     guildId: string,
   ) => Promise<{ commandCount: number; aiHidden: boolean }>;
+  onLeaveGuild?: (
+    guildId: string,
+  ) => Promise<{ guildId: string; guildName: string }>;
 }
 
 export interface RunningDashboardServer {

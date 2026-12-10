@@ -360,6 +360,7 @@ export async function startDashboardServer(
     onCleanupEmptyTempVcs: options.onCleanupEmptyTempVcs,
     onPublishRecap: options.onPublishRecap,
     onSyncGuildCommands: options.onSyncGuildCommands,
+    onLeaveGuild: options.onLeaveGuild,
   });
 
   await new Promise<void>((resolve, reject) => {

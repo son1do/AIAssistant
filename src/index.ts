@@ -647,6 +647,17 @@ client.once(Events.ClientReady, async (readyClient) => {
       },
       onSyncGuildCommands: (guildId) =>
         registerSlashCommandsForGuild(readyClient.user.id, guildId),
+      onLeaveGuild: async (guildId) => {
+        const guild =
+          readyClient.guilds.cache.get(guildId) ??
+          (await readyClient.guilds.fetch(guildId).catch(() => null));
+        if (!guild) {
+          throw new Error("指定されたサーバーに参加していません");
+        }
+        const guildName = guild.name;
+        await guild.leave();
+        return { guildId, guildName };
+      },
     })
       .then((running) => {
         dashboardServer = running;

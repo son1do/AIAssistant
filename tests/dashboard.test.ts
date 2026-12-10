@@ -88,14 +88,23 @@ describe("local web dashboard", () => {
       createdAt: Date.now(),
     });
     externalApiBreaker.reset();
-    externalApiBreaker.recordFailure("watch:youtube", new Error("503"), Date.now(), {
-      failureThreshold: 1,
-      baseBackoffMs: 60_000,
-      maxBackoffMs: 60_000,
-    });
+    externalApiBreaker.recordFailure(
+      "watch:youtube",
+      new Error("503"),
+      Date.now(),
+      {
+        failureThreshold: 1,
+        baseBackoffMs: 60_000,
+        maxBackoffMs: 60_000,
+      },
+    );
 
     const pollCalls: string[] = [];
-    const announced: Array<{ channelId: string; content?: string; embedTitle?: string }> = [];
+    const announced: Array<{
+      channelId: string;
+      content?: string;
+      embedTitle?: string;
+    }> = [];
     let resyncCount = 0;
     const playgroundCalls: Array<{
       prompt: string;
@@ -131,7 +140,11 @@ describe("local web dashboard", () => {
       mentionJoined: boolean;
       mentionMaybe: boolean;
     }> = [];
-    const usageNotifyTests: Array<{ id: string; targetType: string; targetId: string }> = [];
+    const usageNotifyTests: Array<{
+      id: string;
+      targetType: string;
+      targetId: string;
+    }> = [];
     const deletedTempVcs: string[] = [];
     let cleanupTempVcCalls = 0;
     const recapPublishes: Array<{
@@ -247,7 +260,12 @@ describe("local web dashboard", () => {
         welcomeTests.push({ channelId, welcomeMessage, sendLeave });
         return { messageId: "msg-wel-001", embedCount: sendLeave ? 2 : 1 };
       },
-      onRemindEvent: async ({ event, message, mentionJoined, mentionMaybe }) => {
+      onRemindEvent: async ({
+        event,
+        message,
+        mentionJoined,
+        mentionMaybe,
+      }) => {
         eventReminds.push({
           eventId: event.id,
           message,
@@ -355,7 +373,11 @@ describe("local web dashboard", () => {
         permissionChecks: Array<{ guildId: string; missing: string[] }>;
         textChannels: Array<{ id: string; name: string }>;
         recentActivities: Array<{ kind: string; summary: string }>;
-        metricsHistory: Array<{ rssMb: number; heapMb: number; pingMs: number }>;
+        metricsHistory: Array<{
+          rssMb: number;
+          heapMb: number;
+          pingMs: number;
+        }>;
         circuitBreakers: Array<{ key: string; state: string }>;
       };
       assert.equal(ov.client.guilds, 2);
@@ -428,10 +450,18 @@ describe("local web dashboard", () => {
       assert.ok(cmdAn.trends.totalCurrent7d >= 3);
       assert.ok(cmdAn.trends.risingTop.some((t) => t.feature === "/pet"));
       const dormantDice = cmdAn.unused30d.find((u) => u.name === "dice");
-      assert.ok(dormantDice && dormantDice.neverUsed === false && Boolean(dormantDice.lastUsedDate));
-      assert.ok(cmdAn.ranking.some((r) => r.feature === "/pet" && r.count >= 2));
+      assert.ok(
+        dormantDice &&
+          dormantDice.neverUsed === false &&
+          Boolean(dormantDice.lastUsedDate),
+      );
+      assert.ok(
+        cmdAn.ranking.some((r) => r.feature === "/pet" && r.count >= 2),
+      );
       assert.ok(!cmdAn.ranking.some((r) => r.feature === "/dice"));
-      assert.ok(cmdAn.rankingAllTime.some((r) => r.feature === "/dice" && r.count >= 1));
+      assert.ok(
+        cmdAn.rankingAllTime.some((r) => r.feature === "/dice" && r.count >= 1),
+      );
       assert.ok(!cmdAn.unused30d.some((u) => u.name === "pet"));
       assert.ok(!cmdAn.unusedAllTime.some((u) => u.name === "dice"));
       assert.ok(
@@ -492,15 +522,18 @@ describe("local web dashboard", () => {
       });
 
       // 4a) 特定サーバーのみ課金機能を停止・ガード検証・再開
-      const guildStopRes = await fetch(`${running.url}/api/gemini/billing/guild`, {
-        method: "POST",
-        headers: { ...authHeaders, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          guildId,
-          enabled: false,
-          reason: "このサーバーのテスト節約",
-        }),
-      });
+      const guildStopRes = await fetch(
+        `${running.url}/api/gemini/billing/guild`,
+        {
+          method: "POST",
+          headers: { ...authHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            guildId,
+            enabled: false,
+            reason: "このサーバーのテスト節約",
+          }),
+        },
+      );
       assert.equal(guildStopRes.status, 200);
       const guildStopData = (await guildStopRes.json()) as {
         ok: boolean;
@@ -549,7 +582,10 @@ describe("local web dashboard", () => {
       const guildResumeData = (await guildResumeRes.json()) as {
         geminiBilling: { disabledGuilds?: Record<string, unknown> };
       };
-      assert.equal(guildResumeData.geminiBilling.disabledGuilds?.[guildId], undefined);
+      assert.equal(
+        guildResumeData.geminiBilling.disabledGuilds?.[guildId],
+        undefined,
+      );
       await runWithUsageUser(
         { userId: "u1", userName: "Alice", guildId },
         async () => {
@@ -587,7 +623,12 @@ describe("local web dashboard", () => {
       assert.equal(addUnRes.status, 200);
       const addUnData = (await addUnRes.json()) as {
         ok: boolean;
-        entry: { id: string; frequency: string; time: string; skipIfEmpty: boolean };
+        entry: {
+          id: string;
+          frequency: string;
+          time: string;
+          skipIfEmpty: boolean;
+        };
       };
       assert.equal(addUnData.ok, true);
       assert.equal(addUnData.entry.id, "channel:ch-un");
@@ -598,11 +639,18 @@ describe("local web dashboard", () => {
       const usageWithNotify = (await (
         await fetch(`${running.url}/api/usage`, { headers: authHeaders })
       ).json()) as {
-        usageNotifies: Array<{ id: string; frequency: string; skipIfEmpty: boolean }>;
+        usageNotifies: Array<{
+          id: string;
+          frequency: string;
+          skipIfEmpty: boolean;
+        }>;
       };
       assert.ok(
         usageWithNotify.usageNotifies.some(
-          (n) => n.id === "channel:ch-un" && n.frequency === "weekly" && n.skipIfEmpty,
+          (n) =>
+            n.id === "channel:ch-un" &&
+            n.frequency === "weekly" &&
+            n.skipIfEmpty,
         ),
       );
 
@@ -611,7 +659,10 @@ describe("local web dashboard", () => {
         { method: "POST", headers: authHeaders },
       );
       assert.equal(testUnRes.status, 200);
-      const testUnData = (await testUnRes.json()) as { ok: boolean; outcome: string };
+      const testUnData = (await testUnRes.json()) as {
+        ok: boolean;
+        outcome: string;
+      };
       assert.equal(testUnData.ok, true);
       assert.equal(testUnData.outcome, "sent");
       assert.equal(usageNotifyTests.length, 1);
@@ -665,7 +716,9 @@ describe("local web dashboard", () => {
       };
       assert.ok(
         usageWithTa.tokenAlerts.rules.some(
-          (r) => r.id === `guild:monthly:${guildId}` && r.targetName === "テストサーバー",
+          (r) =>
+            r.id === `guild:monthly:${guildId}` &&
+            r.targetName === "テストサーバー",
         ),
       );
 
@@ -680,7 +733,11 @@ describe("local web dashboard", () => {
         headers: authHeaders,
       });
       const petsData = (await petsRes.json()) as {
-        active: Array<{ guildId: string; guildName: string | null; name: string }>;
+        active: Array<{
+          guildId: string;
+          guildName: string | null;
+          name: string;
+        }>;
         hallOfFame: unknown[];
       };
       assert.ok(
@@ -802,27 +859,33 @@ describe("local web dashboard", () => {
       assert.equal(commAfterAdj.adjustmentLogs[0]?.memo, "レベル補正");
 
       // 6c) ロール報酬（レベル達成ロール）直接編集
-      const rrUpsertRes = await fetch(`${running.url}/api/community/rank-rewards`, {
-        method: "POST",
-        headers: { ...authHeaders, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          guildId,
-          action: "upsert",
-          level: 5,
-          roleId: "role-notify",
-        }),
-      });
+      const rrUpsertRes = await fetch(
+        `${running.url}/api/community/rank-rewards`,
+        {
+          method: "POST",
+          headers: { ...authHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            guildId,
+            action: "upsert",
+            level: 5,
+            roleId: "role-notify",
+          }),
+        },
+      );
       assert.equal(rrUpsertRes.status, 200);
-      const rrNotifyRes = await fetch(`${running.url}/api/community/rank-rewards`, {
-        method: "POST",
-        headers: { ...authHeaders, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          guildId,
-          action: "notify",
-          notifyLevelUp: true,
-          notifyChannelId: "ch-general",
-        }),
-      });
+      const rrNotifyRes = await fetch(
+        `${running.url}/api/community/rank-rewards`,
+        {
+          method: "POST",
+          headers: { ...authHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            guildId,
+            action: "notify",
+            notifyLevelUp: true,
+            notifyChannelId: "ch-general",
+          }),
+        },
+      );
       assert.equal(rrNotifyRes.status, 200);
       const rrNotifyData = (await rrNotifyRes.json()) as {
         rankConfig: {
@@ -847,7 +910,11 @@ describe("local web dashboard", () => {
         rankCurve: {
           maxLevel: number;
           highestMemberLevel: number;
-          points: Array<{ level: number; requiredXp: number; roleId: string | null }>;
+          points: Array<{
+            level: number;
+            requiredXp: number;
+            roleId: string | null;
+          }>;
           rewardMilestones: Array<{
             level: number;
             roleId: string;
@@ -860,13 +927,19 @@ describe("local web dashboard", () => {
       assert.equal(commWithCurve.rankCurve.points[4]?.level, 5);
       assert.equal(commWithCurve.rankCurve.points[4]?.requiredXp, 700);
       assert.equal(commWithCurve.rankCurve.points[4]?.roleId, "role-notify");
-      assert.equal(commWithCurve.rankCurve.rewardMilestones[0]?.achievedUsers, 1);
+      assert.equal(
+        commWithCurve.rankCurve.rewardMilestones[0]?.achievedUsers,
+        1,
+      );
 
-      const rrRemoveRes = await fetch(`${running.url}/api/community/rank-rewards`, {
-        method: "POST",
-        headers: { ...authHeaders, "Content-Type": "application/json" },
-        body: JSON.stringify({ guildId, action: "remove", level: 5 }),
-      });
+      const rrRemoveRes = await fetch(
+        `${running.url}/api/community/rank-rewards`,
+        {
+          method: "POST",
+          headers: { ...authHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify({ guildId, action: "remove", level: 5 }),
+        },
+      );
       assert.equal(rrRemoveRes.status, 200);
       const rrAfterRemove = (await rrRemoveRes.json()) as {
         rankConfig: { roleRewards: unknown[] };
@@ -877,7 +950,9 @@ describe("local web dashboard", () => {
       const monRes = await fetch(`${running.url}/api/monitors`, {
         headers: authHeaders,
       });
-      const monitors = (await monRes.json()) as { watch: Array<{ id: string }> };
+      const monitors = (await monRes.json()) as {
+        watch: Array<{ id: string }>;
+      };
       assert.ok(monitors.watch.some((w) => w.id === watchId));
       const delRes = await fetch(
         `${running.url}/api/monitors/watch/${encodeURIComponent(watchId)}`,
@@ -947,18 +1022,21 @@ describe("local web dashboard", () => {
           assert.equal(dupRes.status, 409);
 
           // 詳細設定（表示名・通知先チャンネル・ロール解除・Shorts/配信トグル）の更新
-          const optRes = await fetch(`${running.url}/api/monitors/watch/options`, {
-            method: "POST",
-            headers: { ...authHeaders, "Content-Type": "application/json" },
-            body: JSON.stringify({
-              id: created.id,
-              channelId: "ch-general",
-              displayName: "更新後チャンネル名",
-              mentionRoleId: null,
-              includeShorts: true,
-              includeLive: false,
-            }),
-          });
+          const optRes = await fetch(
+            `${running.url}/api/monitors/watch/options`,
+            {
+              method: "POST",
+              headers: { ...authHeaders, "Content-Type": "application/json" },
+              body: JSON.stringify({
+                id: created.id,
+                channelId: "ch-general",
+                displayName: "更新後チャンネル名",
+                mentionRoleId: null,
+                includeShorts: true,
+                includeLive: false,
+              }),
+            },
+          );
           assert.equal(optRes.status, 200);
           const optData = (await optRes.json()) as {
             ok: boolean;
@@ -1006,7 +1084,10 @@ describe("local web dashboard", () => {
         }),
       });
       assert.equal(remRes.status, 200);
-      const remCreated = (await remRes.json()) as { id: string; repeat: string };
+      const remCreated = (await remRes.json()) as {
+        id: string;
+        repeat: string;
+      };
       assert.equal(remCreated.repeat, "weekly");
       const remDelRes = await fetch(
         `${running.url}/api/tasks/reminder/${encodeURIComponent(remCreated.id)}`,
@@ -1031,9 +1112,12 @@ describe("local web dashboard", () => {
       assert.equal(digDelRes.status, 200);
 
       // 9) ログビューア API
-      const logsRes = await fetch(`${running.url}/api/logs?level=ALL&lines=20`, {
-        headers: authHeaders,
-      });
+      const logsRes = await fetch(
+        `${running.url}/api/logs?level=ALL&lines=20`,
+        {
+          headers: authHeaders,
+        },
+      );
       assert.equal(logsRes.status, 200);
       const logs = (await logsRes.json()) as {
         files: unknown[];
@@ -1061,7 +1145,10 @@ describe("local web dashboard", () => {
       const addMemRes = await fetch(`${running.url}/api/memories`, {
         method: "POST",
         headers: { ...authHeaders, "Content-Type": "application/json" },
-        body: JSON.stringify({ channelId: "ch-mem-test", text: "ルール: 挨拶を大切に" }),
+        body: JSON.stringify({
+          channelId: "ch-mem-test",
+          text: "ルール: 挨拶を大切に",
+        }),
       });
       assert.equal(addMemRes.status, 200);
       const addedMem = (await addMemRes.json()) as { entry: { id: string } };
@@ -1070,7 +1157,11 @@ describe("local web dashboard", () => {
       });
       const aiData = (await aiRes.json()) as {
         memories: Array<{ id: string; text: string }>;
-        personaPresets: Array<{ key: string; label: string; instruction: string }>;
+        personaPresets: Array<{
+          key: string;
+          label: string;
+          instruction: string;
+        }>;
       };
       assert.ok(aiData.memories.some((m) => m.id === addedMem.entry.id));
       assert.ok(aiData.personaPresets.length > 0);
@@ -1086,7 +1177,9 @@ describe("local web dashboard", () => {
         }),
       });
       assert.equal(updMemRes.status, 200);
-      const updMemData = (await updMemRes.json()) as { entry: { text: string } };
+      const updMemData = (await updMemRes.json()) as {
+        entry: { text: string };
+      };
       assert.equal(updMemData.entry.text, "ルール: 挨拶と感謝を大切に");
 
       const copyMemRes = await fetch(`${running.url}/api/memories/copy`, {
@@ -1123,7 +1216,10 @@ describe("local web dashboard", () => {
         }),
       });
       assert.equal(impMemRes.status, 200);
-      const impData = (await impMemRes.json()) as { imported: number; skipped: number };
+      const impData = (await impMemRes.json()) as {
+        imported: number;
+        skipped: number;
+      };
       assert.equal(impData.imported, 1);
       assert.equal(impData.skipped, 1);
 
@@ -1134,7 +1230,9 @@ describe("local web dashboard", () => {
       const impAfterAi = (await (
         await fetch(`${running.url}/api/ai-settings`, { headers: authHeaders })
       ).json()) as { memories: Array<{ channelId: string; id: string }> };
-      const impEntry = impAfterAi.memories.find((m) => m.channelId === "ch-mem-imp");
+      const impEntry = impAfterAi.memories.find(
+        (m) => m.channelId === "ch-mem-imp",
+      );
       if (impEntry) {
         await fetch(`${running.url}/api/memories/ch-mem-imp/${impEntry.id}`, {
           method: "DELETE",
@@ -1231,11 +1329,17 @@ describe("local web dashboard", () => {
           intensity: number;
         }>;
       };
-      assert.ok(usageHm.dailyHeatmap.length >= 28 && usageHm.dailyHeatmap.length <= 31);
+      assert.ok(
+        usageHm.dailyHeatmap.length >= 28 && usageHm.dailyHeatmap.length <= 31,
+      );
       assert.equal(usageHm.dailyHeatmap[0]?.day, 1);
       assert.ok(
         usageHm.dailyHeatmap.every(
-          (d) => d.weekday >= 0 && d.weekday <= 6 && d.intensity >= 0 && d.intensity <= 4,
+          (d) =>
+            d.weekday >= 0 &&
+            d.weekday <= 6 &&
+            d.intensity >= 0 &&
+            d.intensity <= 4,
         ),
       );
 
@@ -1334,7 +1438,8 @@ describe("local web dashboard", () => {
           headers: { ...authHeaders, "Content-Type": "application/json" },
           body: JSON.stringify({
             status: "accepted",
-            reviewNote: "素晴らしいアイデアなので次回アップデートで採用します！",
+            reviewNote:
+              "素晴らしいアイデアなので次回アップデートで採用します！",
             notifyDiscord: true,
           }),
         },
@@ -1392,11 +1497,14 @@ describe("local web dashboard", () => {
         { guildId, feature: "welcome", enabled: true, channelId: "ch-wel-mx" },
         { guildId, feature: "tempvc", enabled: true, channelId: "vc-lobby-mx" },
       ]) {
-        const res = await fetch(`${running.url}/api/guild-admin/matrix-toggle`, {
-          method: "POST",
-          headers: { ...authHeaders, "Content-Type": "application/json" },
-          body: JSON.stringify(reqBody),
-        });
+        const res = await fetch(
+          `${running.url}/api/guild-admin/matrix-toggle`,
+          {
+            method: "POST",
+            headers: { ...authHeaders, "Content-Type": "application/json" },
+            body: JSON.stringify(reqBody),
+          },
+        );
         assert.equal(res.status, 200);
       }
       const gaAfterOn = (await (
@@ -1421,20 +1529,33 @@ describe("local web dashboard", () => {
       assert.equal(mxGuild?.tempVcLobbyId, "vc-lobby-mx");
 
       // チャンネル必須機能で channelId 欠落は 400
-      const badAudit = await fetch(`${running.url}/api/guild-admin/matrix-toggle`, {
-        method: "POST",
-        headers: { ...authHeaders, "Content-Type": "application/json" },
-        body: JSON.stringify({ guildId, feature: "audit", enabled: true }),
-      });
+      const badAudit = await fetch(
+        `${running.url}/api/guild-admin/matrix-toggle`,
+        {
+          method: "POST",
+          headers: { ...authHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify({ guildId, feature: "audit", enabled: true }),
+        },
+      );
       assert.equal(badAudit.status, 400);
 
       // すべて OFF に戻す
-      for (const feature of ["guard", "automod", "ticket", "audit", "welcome", "tempvc"]) {
-        const offRes = await fetch(`${running.url}/api/guild-admin/matrix-toggle`, {
-          method: "POST",
-          headers: { ...authHeaders, "Content-Type": "application/json" },
-          body: JSON.stringify({ guildId, feature, enabled: false }),
-        });
+      for (const feature of [
+        "guard",
+        "automod",
+        "ticket",
+        "audit",
+        "welcome",
+        "tempvc",
+      ]) {
+        const offRes = await fetch(
+          `${running.url}/api/guild-admin/matrix-toggle`,
+          {
+            method: "POST",
+            headers: { ...authHeaders, "Content-Type": "application/json" },
+            body: JSON.stringify({ guildId, feature, enabled: false }),
+          },
+        );
         assert.equal(offRes.status, 200);
       }
 
@@ -1461,7 +1582,10 @@ describe("local web dashboard", () => {
         },
       );
       assert.equal(evToggleRes.status, 200);
-      assert.equal(((await evToggleRes.json()) as { closed: boolean }).closed, true);
+      assert.equal(
+        ((await evToggleRes.json()) as { closed: boolean }).closed,
+        true,
+      );
       const evRemRes = await fetch(
         `${running.url}/api/guild-admin/events/${encodeURIComponent(evCreated.id)}/remind`,
         {
@@ -1494,18 +1618,21 @@ describe("local web dashboard", () => {
       );
       assert.equal(evDelRes.status, 200);
 
-      const bdCreateRes = await fetch(`${running.url}/api/guild-admin/birthdays`, {
-        method: "POST",
-        headers: { ...authHeaders, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          guildId,
-          userId: "u-bday",
-          userName: "Bob",
-          month: 7,
-          day: 14,
-          repeat: "once",
-        }),
-      });
+      const bdCreateRes = await fetch(
+        `${running.url}/api/guild-admin/birthdays`,
+        {
+          method: "POST",
+          headers: { ...authHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            guildId,
+            userId: "u-bday",
+            userName: "Bob",
+            month: 7,
+            day: 14,
+            repeat: "once",
+          }),
+        },
+      );
       assert.equal(bdCreateRes.status, 200);
       const gaAfterBd = (await (
         await fetch(`${running.url}/api/guild-admin`, { headers: authHeaders })
@@ -1582,16 +1709,25 @@ describe("local web dashboard", () => {
         {
           method: "PATCH",
           headers: { ...authHeaders, "Content-Type": "application/json" },
-          body: JSON.stringify({ repeat: "yearly", note: "ショートケーキ好き" }),
+          body: JSON.stringify({
+            repeat: "yearly",
+            note: "ショートケーキ好き",
+          }),
         },
       );
       assert.equal(bdPatchRes.status, 200);
       const gaAfterPatch = (await (
         await fetch(`${running.url}/api/guild-admin`, { headers: authHeaders })
       ).json()) as {
-        birthdays: Array<{ userId: string; repeat: string; note: string | null }>;
+        birthdays: Array<{
+          userId: string;
+          repeat: string;
+          note: string | null;
+        }>;
       };
-      const patchedBd = gaAfterPatch.birthdays.find((b) => b.userId === "u-bday");
+      const patchedBd = gaAfterPatch.birthdays.find(
+        (b) => b.userId === "u-bday",
+      );
       assert.equal(patchedBd?.repeat, "yearly");
       assert.equal(patchedBd?.note, "ショートケーキ好き");
 
@@ -1621,7 +1757,9 @@ describe("local web dashboard", () => {
           mentionRoleId: string | null;
         }>;
       };
-      const savedBdc = gaAfterBdc.birthdayConfigs.find((c) => c.guildId === guildId);
+      const savedBdc = gaAfterBdc.birthdayConfigs.find(
+        (c) => c.guildId === guildId,
+      );
       assert.equal(savedBdc?.channelId, "ch-bday");
       assert.equal(savedBdc?.hour, 9);
       assert.equal(savedBdc?.mentionRoleId, "role-bday");
@@ -1645,7 +1783,12 @@ describe("local web dashboard", () => {
       const rcRes = await fetch(`${running.url}/api/guild-admin/recap-config`, {
         method: "POST",
         headers: { ...authHeaders, "Content-Type": "application/json" },
-        body: JSON.stringify({ guildId, enabled: true, channelId: "ch-recap", hour: 10 }),
+        body: JSON.stringify({
+          guildId,
+          enabled: true,
+          channelId: "ch-recap",
+          hour: 10,
+        }),
       });
       assert.equal(rcRes.status, 200);
 
@@ -1667,24 +1810,34 @@ describe("local web dashboard", () => {
       assert.ok(rcPrevData.defaultEditorial.includes("2026年12月号"));
       assert.equal(typeof rcPrevData.data.totalRequests, "number");
 
-      const rcPubBad = await fetch(`${running.url}/api/guild-admin/recap/publish`, {
-        method: "POST",
-        headers: { ...authHeaders, "Content-Type": "application/json" },
-        body: JSON.stringify({ guildId, channelId: "ch-recap", monthKey: "bad" }),
-      });
+      const rcPubBad = await fetch(
+        `${running.url}/api/guild-admin/recap/publish`,
+        {
+          method: "POST",
+          headers: { ...authHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            guildId,
+            channelId: "ch-recap",
+            monthKey: "bad",
+          }),
+        },
+      );
       assert.equal(rcPubBad.status, 400);
 
-      const rcPubRes = await fetch(`${running.url}/api/guild-admin/recap/publish`, {
-        method: "POST",
-        headers: { ...authHeaders, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          guildId,
-          channelId: "ch-recap",
-          monthKey: "2026-12",
-          useAi: false,
-          customEditorial: "今月の特別号です！",
-        }),
-      });
+      const rcPubRes = await fetch(
+        `${running.url}/api/guild-admin/recap/publish`,
+        {
+          method: "POST",
+          headers: { ...authHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            guildId,
+            channelId: "ch-recap",
+            monthKey: "2026-12",
+            useAi: false,
+            customEditorial: "今月の特別号です！",
+          }),
+        },
+      );
       assert.equal(rcPubRes.status, 200);
       const rcPubData = (await rcPubRes.json()) as {
         ok: boolean;
@@ -1695,11 +1848,18 @@ describe("local web dashboard", () => {
       assert.equal(rcPubData.messageId, "msg-recap-001");
       assert.equal(recapPublishes.length, 1);
       assert.equal(recapPublishes[0]?.customEditorial, "今月の特別号です！");
-      const trAddRes = await fetch(`${running.url}/api/guild-admin/train-alerts`, {
-        method: "POST",
-        headers: { ...authHeaders, "Content-Type": "application/json" },
-        body: JSON.stringify({ channelId: "ch-train", lineName: "山手線", commuteOnly: false }),
-      });
+      const trAddRes = await fetch(
+        `${running.url}/api/guild-admin/train-alerts`,
+        {
+          method: "POST",
+          headers: { ...authHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            channelId: "ch-train",
+            lineName: "山手線",
+            commuteOnly: false,
+          }),
+        },
+      );
       assert.equal(trAddRes.status, 200);
       const trAdded = (await trAddRes.json()) as { id: string };
       const trPatchRes = await fetch(
@@ -1715,8 +1875,16 @@ describe("local web dashboard", () => {
         await fetch(`${running.url}/api/guild-admin`, { headers: authHeaders })
       ).json()) as {
         guilds: Array<{ guildId: string; quoteThreshold: number }>;
-        recapConfigs: Array<{ guildId: string; channelId: string; hour: number }>;
-        trainAlerts: Array<{ id: string; lineName: string; commuteOnly: boolean }>;
+        recapConfigs: Array<{
+          guildId: string;
+          channelId: string;
+          hour: number;
+        }>;
+        trainAlerts: Array<{
+          id: string;
+          lineName: string;
+          commuteOnly: boolean;
+        }>;
       };
       assert.equal(
         gaAfterDirect.guilds.find((g) => g.guildId === guildId)?.quoteThreshold,
@@ -1765,7 +1933,13 @@ describe("local web dashboard", () => {
           config: {
             ...exported,
             adminGuard: true,
-            autoMod: { blockInvites: true, blockSpam: true, spamMaxMessages: 6, spamWindowSec: 10, deleteOffending: true },
+            autoMod: {
+              blockInvites: true,
+              blockSpam: true,
+              spamMaxMessages: 6,
+              spamWindowSec: 10,
+              deleteOffending: true,
+            },
             memoriesByChannel: {
               "ch-src": [{ text: "複製テスト用メモ", addedBy: "tester" }],
             },
@@ -1775,7 +1949,12 @@ describe("local web dashboard", () => {
       assert.equal(impRes.status, 200);
       const impJson = (await impRes.json()) as {
         ok: boolean;
-        applied: { adminGuard: boolean; autoMod: boolean; birthdays: number; memories: number };
+        applied: {
+          adminGuard: boolean;
+          autoMod: boolean;
+          birthdays: number;
+          memories: number;
+        };
       };
       assert.equal(impJson.ok, true);
       assert.equal(impJson.applied.adminGuard, true);
@@ -1804,7 +1983,11 @@ describe("local web dashboard", () => {
         note: "20時開始予定",
         candidates: ["12/18(金)", "12/19(土)"],
         responses: {
-          u1: { userId: "u1", name: "Alice", marks: { "0": "maybe", "1": "ok" } },
+          u1: {
+            userId: "u1",
+            name: "Alice",
+            marks: { "0": "maybe", "1": "ok" },
+          },
           u2: { userId: "u2", name: "Bob", marks: { "0": "ng", "1": "ok" } },
         },
         closed: false,
@@ -1818,7 +2001,12 @@ describe("local web dashboard", () => {
           respondentCount: number;
           bestCandidates: string[];
           closed: boolean;
-          candidates: Array<{ label: string; okCount: number; isAllOk: boolean; isBest: boolean }>;
+          candidates: Array<{
+            label: string;
+            okCount: number;
+            isAllOk: boolean;
+            isBest: boolean;
+          }>;
         }>;
       };
       const foundPoll = gaWithPoll.schedulePolls.find((p) => p.id === pollId);
@@ -1839,17 +2027,20 @@ describe("local web dashboard", () => {
       );
       assert.equal(pollDelRes.status, 200);
 
-      const cdCreateRes = await fetch(`${running.url}/api/guild-admin/countdowns`, {
-        method: "POST",
-        headers: { ...authHeaders, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          channelId: "ch-general",
-          title: "周年イベント",
-          targetDate: "2027-01-01",
-          mode: "daily",
-          hour: 9,
-        }),
-      });
+      const cdCreateRes = await fetch(
+        `${running.url}/api/guild-admin/countdowns`,
+        {
+          method: "POST",
+          headers: { ...authHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            channelId: "ch-general",
+            title: "周年イベント",
+            targetDate: "2027-01-01",
+            mode: "daily",
+            hour: 9,
+          }),
+        },
+      );
       assert.equal(cdCreateRes.status, 200);
       const cdCreated = (await cdCreateRes.json()) as { id: string };
       const cdDelRes = await fetch(
@@ -1862,7 +2053,11 @@ describe("local web dashboard", () => {
       const presRes = await fetch(`${running.url}/api/ops/presence`, {
         method: "POST",
         headers: { ...authHeaders, "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: "manual", kind: "watching", text: "ダッシュボード" }),
+        body: JSON.stringify({
+          mode: "manual",
+          kind: "watching",
+          text: "ダッシュボード",
+        }),
       });
       assert.equal(presRes.status, 200);
       const bkRes = await fetch(`${running.url}/api/ops/backup`, {
@@ -1889,7 +2084,10 @@ describe("local web dashboard", () => {
       assert.ok(opsData.backups.length >= 1);
       assert.ok(opsData.storage.totalBytes >= 0);
       assert.ok(Array.isArray(opsData.storage.sections));
-      assert.equal(opsData.storage.sectionCount, opsData.storage.sections.length);
+      assert.equal(
+        opsData.storage.sectionCount,
+        opsData.storage.sections.length,
+      );
       assert.ok(["ok", "warn", "high"].includes(opsData.storage.warningLevel));
 
       // 14) ゲーム・ガチャ・おみくじ API & 大喜利殿堂入りギャラリー & 会話履歴リセット & 手動チェック & アナウンス
@@ -1949,10 +2147,13 @@ describe("local web dashboard", () => {
       assert.ok(Array.isArray(gamesData.gachaCollections));
       assert.ok(Array.isArray(gamesData.todayFortunes));
 
-      const clearHistRes = await fetch(`${running.url}/api/history/ch-hist-dash`, {
-        method: "DELETE",
-        headers: authHeaders,
-      });
+      const clearHistRes = await fetch(
+        `${running.url}/api/history/ch-hist-dash`,
+        {
+          method: "DELETE",
+          headers: authHeaders,
+        },
+      );
       assert.equal(clearHistRes.status, 200);
 
       const pollRes = await fetch(`${running.url}/api/ops/poll`, {
@@ -1992,7 +2193,9 @@ describe("local web dashboard", () => {
       const progAbove = calculatePriceAlertProgress(150, 160, "above");
       assert.equal(progAbove.reached, false);
       assert.equal(progAbove.progressPercent, 94);
-      assert.ok(progAbove.remainingPercent > 6 && progAbove.remainingPercent < 7);
+      assert.ok(
+        progAbove.remainingPercent > 6 && progAbove.remainingPercent < 7,
+      );
       const progBelow = calculatePriceAlertProgress(100, 100, "below");
       assert.equal(progBelow.reached, true);
       assert.equal(progBelow.progressPercent, 100);
@@ -2012,10 +2215,13 @@ describe("local web dashboard", () => {
       });
       assert.equal(priceAddRes.status, 200);
       const priceAdded = (await priceAddRes.json()) as { id: string };
-      const priceRefRes = await fetch(`${running.url}/api/monitors/price/refresh`, {
-        method: "POST",
-        headers: authHeaders,
-      });
+      const priceRefRes = await fetch(
+        `${running.url}/api/monitors/price/refresh`,
+        {
+          method: "POST",
+          headers: authHeaders,
+        },
+      );
       assert.equal(priceRefRes.status, 200);
       const monWithPrice = (await (
         await fetch(`${running.url}/api/monitors`, { headers: authHeaders })
@@ -2023,7 +2229,11 @@ describe("local web dashboard", () => {
         price: Array<{
           id: string;
           lastPrice: number | null;
-          progress: { progressPercent: number; remainingPercent: number; reached: boolean } | null;
+          progress: {
+            progressPercent: number;
+            remainingPercent: number;
+            reached: boolean;
+          } | null;
         }>;
       };
       const foundPrice = monWithPrice.price.find((p) => p.id === priceAdded.id);
@@ -2059,7 +2269,10 @@ describe("local web dashboard", () => {
         }),
       });
       assert.equal(schedRes.status, 200);
-      const schedData = (await schedRes.json()) as { scheduled: boolean; id: string };
+      const schedData = (await schedRes.json()) as {
+        scheduled: boolean;
+        id: string;
+      };
       assert.equal(schedData.scheduled, true);
 
       // 予約投稿の本文・Embed・時刻を編集して即時送信
@@ -2104,21 +2317,27 @@ describe("local web dashboard", () => {
       assert.equal(resyncCount, resyncBefore + 1);
 
       // 認証パネル (/verify) ビルダー投稿テスト
-      const welTestBad = await fetch(`${running.url}/api/guild-admin/welcome/test`, {
-        method: "POST",
-        headers: { ...authHeaders, "Content-Type": "application/json" },
-        body: JSON.stringify({}),
-      });
+      const welTestBad = await fetch(
+        `${running.url}/api/guild-admin/welcome/test`,
+        {
+          method: "POST",
+          headers: { ...authHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        },
+      );
       assert.equal(welTestBad.status, 400);
-      const welTestRes = await fetch(`${running.url}/api/guild-admin/welcome/test`, {
-        method: "POST",
-        headers: { ...authHeaders, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          channelId: "ch-welcome",
-          welcomeMessage: "ようこそ {user} さん！{server} へ！",
-          sendLeave: true,
-        }),
-      });
+      const welTestRes = await fetch(
+        `${running.url}/api/guild-admin/welcome/test`,
+        {
+          method: "POST",
+          headers: { ...authHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            channelId: "ch-welcome",
+            welcomeMessage: "ようこそ {user} さん！{server} へ！",
+            sendLeave: true,
+          }),
+        },
+      );
       assert.equal(welTestRes.status, 200);
       assert.equal(welcomeTests.length, 1);
       assert.equal(welcomeTests[0]?.channelId, "ch-welcome");
@@ -2304,7 +2523,9 @@ describe("local web dashboard", () => {
           stickyCooldownSec: number | null;
         }>;
       };
-      const stickyCh = aiAfterSticky.channels.find((c) => c.channelId === "ch-direct");
+      const stickyCh = aiAfterSticky.channels.find(
+        (c) => c.channelId === "ch-direct",
+      );
       assert.equal(stickyCh?.stickyContent, "ルールを守ろう");
       assert.equal(stickyCh?.stickyCooldownSec, 25);
       assert.equal(
@@ -2451,7 +2672,10 @@ describe("local web dashboard", () => {
         { headers: authHeaders },
       );
       assert.equal(stateDlRes.status, 200);
-      assert.match(stateDlRes.headers.get("content-type") ?? "", /application\/json/);
+      assert.match(
+        stateDlRes.headers.get("content-type") ?? "",
+        /application\/json/,
+      );
 
       const badDlRes = await fetch(
         `${running.url}/api/ops/backup/download?file=..%2F.env`,
@@ -2500,7 +2724,9 @@ describe("local web dashboard", () => {
             lastRunAt: number | null;
           }>;
         };
-        const foundSch = ovWithSch.schedulers.find((s) => s.name === testSchName);
+        const foundSch = ovWithSch.schedulers.find(
+          (s) => s.name === testSchName,
+        );
         assert.ok(foundSch);
         assert.equal(foundSch.status, "ok");
         assert.equal(foundSch.runCount, 1);
@@ -2621,13 +2847,21 @@ describe("local web dashboard", () => {
       // リアルタイムログ配信 (event: log) とエラーサマリー集計の検証
       const tmpLogDir = fs.mkdtempSync(path.join(os.tmpdir(), "dash-log-"));
       try {
-        appendLogLine(tmpLogDir, "ERROR", "[Quake] ポーリングエラー: AbortError");
+        appendLogLine(
+          tmpLogDir,
+          "ERROR",
+          "[Quake] ポーリングエラー: AbortError",
+        );
         const logChunk = await reader.read();
         const logText = decoder.decode(logChunk.value);
         assert.match(logText, /event: log/);
         assert.match(logText, /\[Quake\]/);
 
-        appendLogLine(tmpLogDir, "ERROR", "[Quake] ポーリングエラー: AbortError");
+        appendLogLine(
+          tmpLogDir,
+          "ERROR",
+          "[Quake] ポーリングエラー: AbortError",
+        );
         appendLogLine(tmpLogDir, "ERROR", "[RSS] タイムアウト 504");
         const summary = summarizeRecentErrors({
           logDir: tmpLogDir,
@@ -2719,12 +2953,84 @@ describe("local web dashboard", () => {
     assert.deepEqual(empty.topRated, []);
 
     const stats = buildSuggestionStats([
-      { id: "s1", guildId: "g1", guildName: "G", number: 1, content: "A", authorName: "U1", status: "accepted", upvotes: 5, downvotes: 1, score: 4, createdAt: 100 },
-      { id: "s2", guildId: "g1", guildName: "G", number: 2, content: "B", authorName: "U2", status: "accepted", upvotes: 8, downvotes: 0, score: 8, createdAt: 200 },
-      { id: "s3", guildId: "g1", guildName: "G", number: 3, content: "C", authorName: "U3", status: "declined", upvotes: 1, downvotes: 3, score: -2, createdAt: 300 },
-      { id: "s4", guildId: "g1", guildName: "G", number: 4, content: "D", authorName: "U4", status: "open", upvotes: 6, downvotes: 2, score: 4, createdAt: 400 },
-      { id: "s5", guildId: "g1", guildName: "G", number: 5, content: "E", authorName: "U5", status: "reviewing", upvotes: 3, downvotes: 0, score: 3, createdAt: 500 },
-      { id: "s6", guildId: "g1", guildName: "G", number: 6, content: "F", authorName: "U6", status: "open", upvotes: 0, downvotes: 0, score: 0, createdAt: 600 },
+      {
+        id: "s1",
+        guildId: "g1",
+        guildName: "G",
+        number: 1,
+        content: "A",
+        authorName: "U1",
+        status: "accepted",
+        upvotes: 5,
+        downvotes: 1,
+        score: 4,
+        createdAt: 100,
+      },
+      {
+        id: "s2",
+        guildId: "g1",
+        guildName: "G",
+        number: 2,
+        content: "B",
+        authorName: "U2",
+        status: "accepted",
+        upvotes: 8,
+        downvotes: 0,
+        score: 8,
+        createdAt: 200,
+      },
+      {
+        id: "s3",
+        guildId: "g1",
+        guildName: "G",
+        number: 3,
+        content: "C",
+        authorName: "U3",
+        status: "declined",
+        upvotes: 1,
+        downvotes: 3,
+        score: -2,
+        createdAt: 300,
+      },
+      {
+        id: "s4",
+        guildId: "g1",
+        guildName: "G",
+        number: 4,
+        content: "D",
+        authorName: "U4",
+        status: "open",
+        upvotes: 6,
+        downvotes: 2,
+        score: 4,
+        createdAt: 400,
+      },
+      {
+        id: "s5",
+        guildId: "g1",
+        guildName: "G",
+        number: 5,
+        content: "E",
+        authorName: "U5",
+        status: "reviewing",
+        upvotes: 3,
+        downvotes: 0,
+        score: 3,
+        createdAt: 500,
+      },
+      {
+        id: "s6",
+        guildId: "g1",
+        guildName: "G",
+        number: 6,
+        content: "F",
+        authorName: "U6",
+        status: "open",
+        upvotes: 0,
+        downvotes: 0,
+        score: 0,
+        createdAt: 600,
+      },
     ]);
     assert.equal(stats.total, 6);
     assert.equal(stats.openCount, 2);
@@ -2749,10 +3055,46 @@ describe("local web dashboard", () => {
     const now = new Date("2026-12-20T03:00:00Z");
     const cal = buildBirthdayCalendar(
       [
-        { guildId: "g1", guildName: "G1", userId: "u1", userName: "Alice", month: 12, day: 25, repeat: "yearly", note: null },
-        { guildId: "g1", guildName: "G1", userId: "u2", userName: "Bob", month: 12, day: 20, repeat: "once", note: "今日" },
-        { guildId: "g1", guildName: "G1", userId: "u3", userName: "Carol", month: 1, day: 5, repeat: "yearly", note: null },
-        { guildId: "g2", guildName: "G2", userId: "u4", userName: "Dave", month: 12, day: 1, repeat: "yearly", note: null },
+        {
+          guildId: "g1",
+          guildName: "G1",
+          userId: "u1",
+          userName: "Alice",
+          month: 12,
+          day: 25,
+          repeat: "yearly",
+          note: null,
+        },
+        {
+          guildId: "g1",
+          guildName: "G1",
+          userId: "u2",
+          userName: "Bob",
+          month: 12,
+          day: 20,
+          repeat: "once",
+          note: "今日",
+        },
+        {
+          guildId: "g1",
+          guildName: "G1",
+          userId: "u3",
+          userName: "Carol",
+          month: 1,
+          day: 5,
+          repeat: "yearly",
+          note: null,
+        },
+        {
+          guildId: "g2",
+          guildName: "G2",
+          userId: "u4",
+          userName: "Dave",
+          month: 12,
+          day: 1,
+          repeat: "yearly",
+          note: null,
+        },
       ],
       now,
     );
@@ -2783,10 +3125,28 @@ describe("local web dashboard", () => {
     const now = new Date(2026, 11, 9, 12, 0, 0); // 2026-12-09
     const perDay = new Map<string, Map<string, number>>([
       // 直近7日 (12/03 - 12/09)
-      ["2026-12-09", new Map([["/pet", 10], ["/newcmd", 4]])],
-      ["2026-12-08", new Map([["/pet", 5], ["/oldcmd", 1]])],
+      [
+        "2026-12-09",
+        new Map([
+          ["/pet", 10],
+          ["/newcmd", 4],
+        ]),
+      ],
+      [
+        "2026-12-08",
+        new Map([
+          ["/pet", 5],
+          ["/oldcmd", 1],
+        ]),
+      ],
       // 前7日 (11/26 - 12/02)
-      ["2026-12-01", new Map([["/pet", 5], ["/oldcmd", 6]])],
+      [
+        "2026-12-01",
+        new Map([
+          ["/pet", 5],
+          ["/oldcmd", 6],
+        ]),
+      ],
     ]);
     const tr = buildCommandTrends(perDay, now);
     assert.equal(tr.dailySeries14d.length, 14);
@@ -2863,23 +3223,65 @@ describe("local web dashboard", () => {
     const daily = {
       ...emptyBucket,
       byGuild: {
-        g1: { name: "MainServer", requests: 10, promptTokens: 0, candidatesTokens: 0, thoughtsTokens: 0, totalTokens: 12000 },
+        g1: {
+          name: "MainServer",
+          requests: 10,
+          promptTokens: 0,
+          candidatesTokens: 0,
+          thoughtsTokens: 0,
+          totalTokens: 12000,
+        },
       },
       byUser: {
-        u1: { name: "Alice", requests: 5, promptTokens: 0, candidatesTokens: 0, thoughtsTokens: 0, totalTokens: 8500 },
+        u1: {
+          name: "Alice",
+          requests: 5,
+          promptTokens: 0,
+          candidatesTokens: 0,
+          thoughtsTokens: 0,
+          totalTokens: 8500,
+        },
       },
     };
     const monthly = {
       ...emptyBucket,
       byGuild: {
-        g1: { name: "MainServer", requests: 40, promptTokens: 0, candidatesTokens: 0, thoughtsTokens: 0, totalTokens: 30000 },
+        g1: {
+          name: "MainServer",
+          requests: 40,
+          promptTokens: 0,
+          candidatesTokens: 0,
+          thoughtsTokens: 0,
+          totalTokens: 30000,
+        },
       },
     };
     const res = evaluateUsageTokenAlerts(
       [
-        { id: "guild:daily:g1", scope: "guild", targetId: "g1", period: "daily", maxTokens: 10000, createdAt: 1 },
-        { id: "user:daily:u1", scope: "user", targetId: "u1", period: "daily", maxTokens: 10000, createdAt: 2 },
-        { id: "guild:monthly:g1", scope: "guild", targetId: "g1", period: "monthly", maxTokens: 100000, createdAt: 3 },
+        {
+          id: "guild:daily:g1",
+          scope: "guild",
+          targetId: "g1",
+          period: "daily",
+          maxTokens: 10000,
+          createdAt: 1,
+        },
+        {
+          id: "user:daily:u1",
+          scope: "user",
+          targetId: "u1",
+          period: "daily",
+          maxTokens: 10000,
+          createdAt: 2,
+        },
+        {
+          id: "guild:monthly:g1",
+          scope: "guild",
+          targetId: "g1",
+          period: "monthly",
+          maxTokens: 100000,
+          createdAt: 3,
+        },
       ],
       daily,
       monthly,
@@ -3162,7 +3564,10 @@ describe("local web dashboard", () => {
     assert.match(match[1], /function enhanceEmptyStates\(/);
     assert.match(DASHBOARD_HTML, /\.table-wrap\.table-tall thead th/);
     assert.match(DASHBOARD_HTML, /\.empty-state-icon/);
-    assert.match(DASHBOARD_HTML, /rel="manifest" href="\/manifest\.webmanifest"/);
+    assert.match(
+      DASHBOARD_HTML,
+      /rel="manifest" href="\/manifest\.webmanifest"/,
+    );
     assert.match(DASHBOARD_HTML, /id="chart-tooltip"/);
     assert.match(DASHBOARD_HTML, /id="toast-container"/);
     assert.match(DASHBOARD_HTML, /id="shortcuts-backdrop"/);
@@ -3202,7 +3607,9 @@ describe("local web dashboard", () => {
           { id: "ch1", name: "general", guildId: "g1", guildName: "テスト鯖" },
         ],
         voiceChannels: [],
-        roles: [{ id: "r1", name: "Member", guildId: "g1", guildName: "テスト鯖" }],
+        roles: [
+          { id: "r1", name: "Member", guildId: "g1", guildName: "テスト鯖" },
+        ],
       }),
     });
     try {
@@ -3351,6 +3758,53 @@ describe("local web dashboard", () => {
           `guildadmin sub-tab ${sub} should render`,
         );
       }
+    } finally {
+      await running.close();
+    }
+  });
+
+  it("POST /api/guild-admin/leave-guild で指定サーバーからの Bot 脱退を実行できる", async () => {
+    const leftGuilds: string[] = [];
+    const running = await startDashboardServer({
+      port: 0,
+      onLeaveGuild: async (guildId) => {
+        if (guildId === "missing-guild") {
+          throw new Error("指定されたサーバーに参加していません");
+        }
+        leftGuilds.push(guildId);
+        return { guildId, guildName: "テスト脱退サーバー" };
+      },
+    });
+    try {
+      const bad = await fetch(`${running.url}/api/guild-admin/leave-guild`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ guildId: "" }),
+      });
+      assert.equal(bad.status, 400);
+
+      const okRes = await fetch(`${running.url}/api/guild-admin/leave-guild`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ guildId: "g-leave-1" }),
+      });
+      assert.equal(okRes.status, 200);
+      const data = (await okRes.json()) as {
+        ok: boolean;
+        guildId: string;
+        guildName: string;
+      };
+      assert.equal(data.ok, true);
+      assert.equal(data.guildId, "g-leave-1");
+      assert.equal(data.guildName, "テスト脱退サーバー");
+      assert.deepEqual(leftGuilds, ["g-leave-1"]);
+
+      const errRes = await fetch(`${running.url}/api/guild-admin/leave-guild`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ guildId: "missing-guild" }),
+      });
+      assert.equal(errRes.status, 500);
     } finally {
       await running.close();
     }

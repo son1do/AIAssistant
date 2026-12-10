@@ -585,6 +585,19 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
       '<div style="margin-top:8px;font-size:0.82rem"><strong>✅ 付与される認証ロール</strong><br/>@' + esc(vpSelectedRoleName) + (verifyPanelDraft.challenge ? '（かんたん計算クイズ認証付き）' : '') + '</div>' +
       '<div class="row" style="margin-top:8px"><span style="display:inline-block;padding:5px 12px;border-radius:5px;background:#248046;color:#fff;font-size:0.78rem;font-weight:600">✅ ルールに同意して参加する</span></div>' +
     '</div>';
+  const joinedGuildEntries = Object.entries(state.overview?.guildNames || {})
+    .filter(([gid]) => !globalGuildFilter || gid === globalGuildFilter)
+    .sort((a, b) => String(a[1] || a[0]).localeCompare(String(b[1] || b[0]), "ja"));
+  const joinedGuildRows = joinedGuildEntries.length === 0
+    ? '<tr><td colspan="3" class="muted">参加中のサーバーはありません</td></tr>'
+    : joinedGuildEntries.map(([gid, gname]) =>
+        '<tr>' +
+          '<td><strong>' + esc(gname || gid) + '</strong></td>' +
+          '<td><code class="copyable-code" title="クリックでIDをコピー" onclick="copyTextValue(\\'' + esc(gid) + '\\',\\'サーバーID\\')">' + esc(gid) + '</code></td>' +
+          '<td><button type="button" class="danger" onclick="leaveGuildFromDashboard(\\'' + esc(gid) + '\\',\\'' + esc(gname || gid) + '\\')">🚪 サーバーから抜ける</button></td>' +
+        '</tr>'
+      ).join("");
+
   const settingsSectionHtml =
     '<div class="card">' +
       '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
@@ -597,6 +610,11 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
       '</div>' +
       '<table><thead><tr><th>サーバー</th><th>充足</th><th>Guard</th><th>AutoMod</th><th>Audit</th><th>Welcome</th><th>Ticket</th><th>TempVC</th></tr></thead><tbody>' + gRows + '</tbody></table>' +
       pendingMatrixBar +
+    '</div>' +
+    '<div class="card">' +
+      '<h2>🚪 参加中サーバー管理・Bot 脱退 (' + joinedGuildEntries.length + 'サーバー)</h2>' +
+      '<div class="muted" style="margin-bottom:8px;font-size:0.8rem">不要になったサーバーから Bot を脱退させます（再招待するまでそのサーバーでは動作しなくなります）。</div>' +
+      '<table><thead><tr><th>サーバー名</th><th>サーバー ID</th><th>操作</th></tr></thead><tbody>' + joinedGuildRows + '</tbody></table>' +
     '</div>' +
     '<div class="card"><h2>📦 サーバー設定エクスポート／インポート（別サーバーへ複製）</h2>' +
       '<div class="row" style="margin-bottom:8px">' +

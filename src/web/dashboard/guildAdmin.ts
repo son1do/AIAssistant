@@ -6,6 +6,18 @@ import {
 import { getEventRsvpGroups } from "../../discord/eventManager.js";
 import { addGuildKeywordTrigger } from "../../discord/keywordTrigger.js";
 import {
+  cycleMusicLoopMode,
+  enqueueMusicTrack,
+  getMusicSnapshot,
+  moveMusicQueueItem,
+  removeMusicQueueItem,
+  resolveMusicTrack,
+  setMusicVolume,
+  skipMusicTrack,
+  stopMusicPlayer,
+  toggleMusicPause,
+} from "../../discord/musicManager.js";
+import {
   advancePomodoroPhase,
   cyclePomodoroAmbientPreset,
   getPomodoroSession,
@@ -72,13 +84,17 @@ import {
   getGuildBirthdays,
   getGuildEvent,
   getGuildKeywordTriggers,
+  getGuildMusicPlaylistById,
+  getGuildMusicPlaylists,
   getGuildQaEntry,
   getGuildQuoteThreshold,
   getGuildTtsConfig,
   getGuildUserVcJingle,
+  removeGuildMusicPlaylist,
   removeGuildTtsDictionaryWord,
   setGuildTtsDictionaryWord,
   setGuildUserVcJingle,
+  upsertGuildMusicPlaylist,
   getGuildRankConfig,
   getGuildRecruit,
   getGuildSuggestion,
@@ -711,6 +727,8 @@ function buildGuildAdminResponse(
             dictionary: ttsConfig.dictionary,
           },
           jingles,
+          music: getMusicSnapshot(gid),
+          playlists: getGuildMusicPlaylists(gid),
         };
       });
       return {
@@ -2594,6 +2612,217 @@ export async function handleGuildAdminRoutes(
       guildFilter,
     });
     sendJson(res, 200, result);
+    return true;
+  }
+
+  if (
+    method === "POST" &&
+    url.pathname === "/api/guild-admin/vc-mixer/music/play"
+  ) {
+    const body = (await readJsonBody(req)) as {
+      guildId?: string;
+      query?: string;
+    };
+    const guildId = body.guildId?.trim() ?? "";
+    const query = body.query?.trim() ?? "";
+    if (!guildId || !query) {
+      sendJson(res, 400, { error: "guildId と曲名または URL を入力してください" });
+      return true;
+    }
+    if (!isTtsActiveInGuild(guildId)) {
+      sendJson(res, 409, {
+        error: "このサーバーで Bot が VC に接続していません（先に Discord で VC に接続してください）",
+      });
+      return true;
+    }
+    const resolved = await resolveMusicTrack({
+      query,
+      requestedBy: "Dashboard DJ",
+    });
+    if (!resolved.ok || !resolved.track) {
+      sendJson(res, 400, {
+        error: resolved.error ?? "楽曲の解決に失敗しました",
+      });
+      return true;
+    }
+    const enq = enqueueMusicTrack(guildId, resolved.track);
+    if (enq.error) {
+      sendJson(res, 400, { error: enq.error });
+      return true;
+    }
+    sendJson(res, 200, {
+      ok: true,
+      startedImmediately: enq.startedImmediately,
+      position: enq.position,
+      music: getMusicSnapshot(guildId),
+    });
+    return true;
+  }
+
+  if (
+    method === "POST" &&
+    url.pathname === "/api/guild-admin/vc-mixer/music/control"
+  ) {
+    const body = (await readJsonBody(req)) as {
+      guildId?: string;
+      action?: string;
+      volumePct?: number;
+      index?: number;
+      direction?: "up" | "down";
+    };
+    const guildId = body.guildId?.trim() ?? "";
+    const action = body.action?.trim() ?? "";
+    if (!guildId || !action) {
+      sendJson(res, 400, { error: "guildId and action are required" });
+      return true;
+    }
+    if (action === "pause") {
+      const paused = toggleMusicPause(guildId);
+      sendJson(res, 200, { ok: paused !== null, paused, music: getMusicSnapshot(guildId) });
+      return true;
+    }
+    if (action === "skip") {
+      const skipped = skipMusicTrack(guildId);
+      sendJson(res, 200, { ok: Boolean(skipped), music: getMusicSnapshot(guildId) });
+      return true;
+    }
+    if (action === "loop") {
+      const loopMode = cycleMusicLoopMode(guildId);
+      sendJson(res, 200, { ok: true, loopMode, music: getMusicSnapshot(guildId) });
+      return true;
+    }
+    if (action === "volume") {
+      const vol = Number(body.volumePct);
+      if (!Number.isFinite(vol)) {
+        sendJson(res, 400, { error: "volumePct must be a number" });
+        return true;
+      }
+      const applied = setMusicVolume(guildId, vol);
+      sendJson(res, 200, { ok: true, volumePct: applied, music: getMusicSnapshot(guildId) });
+      return true;
+    }
+    if (action === "stop") {
+      stopMusicPlayer(guildId, false);
+      sendJson(res, 200, { ok: true, music: getMusicSnapshot(guildId) });
+      return true;
+    }
+    if (action === "remove") {
+      const idx = Number(body.index);
+      const removed = Number.isInteger(idx) ? removeMusicQueueItem(guildId, idx) : null;
+      sendJson(res, removed ? 200 : 404, { ok: Boolean(removed), music: getMusicSnapshot(guildId) });
+      return true;
+    }
+    if (action === "move") {
+      const idx = Number(body.index);
+      const to = body.direction === "up" ? idx - 1 : idx + 1;
+      const moved = Number.isInteger(idx) ? moveMusicQueueItem(guildId, idx, to) : false;
+      sendJson(res, moved ? 200 : 400, { ok: moved, music: getMusicSnapshot(guildId) });
+      return true;
+    }
+    sendJson(res, 400, { error: "invalid music control action" });
+    return true;
+  }
+
+  if (
+    method === "POST" &&
+    url.pathname === "/api/guild-admin/vc-mixer/music/playlists"
+  ) {
+    const body = (await readJsonBody(req)) as {
+      guildId?: string;
+      name?: string;
+      queries?: string[] | string;
+    };
+    const guildId = body.guildId?.trim() ?? "";
+    const name = body.name?.trim().slice(0, 60) ?? "";
+    const rawList = Array.isArray(body.queries)
+      ? body.queries
+      : String(body.queries ?? "").split(/\r?\n/);
+    const queries = rawList
+      .map((q) => String(q).trim())
+      .filter(Boolean)
+      .slice(0, 20);
+    if (!guildId || !name || queries.length === 0) {
+      sendJson(res, 400, {
+        error: "guildId、プレイリスト名、1曲以上の曲リストが必要です",
+      });
+      return true;
+    }
+    const now = Date.now();
+    const entry = {
+      id: `pl-${crypto.randomBytes(4).toString("hex")}`,
+      guildId,
+      name,
+      queries,
+      createdAt: now,
+      updatedAt: now,
+    };
+    upsertGuildMusicPlaylist(entry);
+    sendJson(res, 200, { ok: true, playlist: entry });
+    return true;
+  }
+
+  if (
+    method === "DELETE" &&
+    url.pathname.startsWith("/api/guild-admin/vc-mixer/music/playlists/")
+  ) {
+    const id = decodeURIComponent(
+      url.pathname.slice("/api/guild-admin/vc-mixer/music/playlists/".length),
+    );
+    const removed = removeGuildMusicPlaylist(id);
+    sendJson(res, removed ? 200 : 404, { ok: removed, id });
+    return true;
+  }
+
+  if (
+    method === "POST" &&
+    url.pathname === "/api/guild-admin/vc-mixer/music/playlists/load"
+  ) {
+    const body = (await readJsonBody(req)) as {
+      guildId?: string;
+      playlistId?: string;
+    };
+    const guildId = body.guildId?.trim() ?? "";
+    const playlistId = body.playlistId?.trim() ?? "";
+    if (!guildId || !playlistId) {
+      sendJson(res, 400, { error: "guildId and playlistId are required" });
+      return true;
+    }
+    if (!isTtsActiveInGuild(guildId)) {
+      sendJson(res, 409, {
+        error: "このサーバーで Bot が VC に接続していません",
+      });
+      return true;
+    }
+    const pl = getGuildMusicPlaylistById(playlistId);
+    if (!pl || pl.guildId !== guildId) {
+      sendJson(res, 404, { error: "プレイリストが見つかりません" });
+      return true;
+    }
+    let added = 0;
+    let failed = 0;
+    for (const q of pl.queries) {
+      const resolved = await resolveMusicTrack({
+        query: q,
+        requestedBy: `Playlist: ${pl.name}`,
+      });
+      if (!resolved.ok || !resolved.track) {
+        failed++;
+        continue;
+      }
+      const enq = enqueueMusicTrack(guildId, resolved.track);
+      if (enq.error) {
+        failed++;
+        break;
+      }
+      added++;
+    }
+    sendJson(res, 200, {
+      ok: added > 0,
+      playlistName: pl.name,
+      added,
+      failed,
+      music: getMusicSnapshot(guildId),
+    });
     return true;
   }
 

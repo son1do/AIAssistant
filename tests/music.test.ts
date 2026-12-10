@@ -9,8 +9,11 @@ import {
   enqueueMusicTrack,
   formatTrackDuration,
   getMusicGuildState,
+  getMusicSnapshot,
   isSafePublicAudioUrl,
   isYouTubeUrl,
+  moveMusicQueueItem,
+  removeMusicQueueItem,
   resetMusicStatesForTests,
   setMusicLoopMode,
   setMusicVolume,
@@ -18,6 +21,11 @@ import {
   stopMusicPlayer,
   type MusicTrack,
 } from "../src/discord/musicManager.js";
+import {
+  getGuildMusicPlaylists,
+  resetCommunityExtrasForTests,
+} from "../src/state.js";
+import { startDashboardServer } from "../src/web/dashboard.js";
 
 function makeTrack(id: string, title: string, sec = 30): MusicTrack {
   return {
@@ -96,5 +104,98 @@ describe("VC 音楽プレイヤー (/music)", () => {
     stopMusicPlayer(gid, false);
     assert.equal(getMusicGuildState(gid)?.current, null);
     assert.equal(getMusicGuildState(gid)?.queue.length, 0);
+  });
+
+  it("Web DJ ブース: キュー並び替え・個別削除・プレイリスト保存/削除・音量APIが一貫動作する", async () => {
+    resetMusicStatesForTests();
+    resetCommunityExtrasForTests();
+    const gid = "g-dj-api";
+
+    // キュー操作単体テスト
+    enqueueMusicTrack(gid, makeTrack("a", "Track A"));
+    const st = getMusicGuildState(gid)!;
+    st.current = makeTrack("a", "Track A");
+    enqueueMusicTrack(gid, makeTrack("b", "Track B"));
+    enqueueMusicTrack(gid, makeTrack("c", "Track C"));
+    assert.equal(moveMusicQueueItem(gid, 1, 0), true);
+    assert.equal(getMusicSnapshot(gid).queue[0]?.id, "c");
+    assert.equal(removeMusicQueueItem(gid, 0)?.id, "c");
+    assert.equal(getMusicSnapshot(gid).queue.length, 1);
+
+    const running = await startDashboardServer({
+      port: 0,
+      host: "127.0.0.1",
+      getClientStats: () => ({
+        guilds: 1,
+        pingMs: 10,
+        guildNames: { [gid]: "DJ鯖" },
+      }),
+    });
+    try {
+      // 1. 音量 API (1〜100%)
+      const volRes = await fetch(
+        `${running.url}/api/guild-admin/vc-mixer/music/control`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ guildId: gid, action: "volume", volumePct: 12 }),
+        },
+      );
+      assert.equal(volRes.status, 200);
+      assert.equal(getMusicSnapshot(gid).volumePct, 12);
+
+      // 2. ループ API
+      const loopRes = await fetch(
+        `${running.url}/api/guild-admin/vc-mixer/music/control`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ guildId: gid, action: "loop" }),
+        },
+      );
+      assert.equal(loopRes.status, 200);
+      assert.equal(getMusicSnapshot(gid).loopMode, "track");
+
+      // 3. プレイリスト保存 -> スナップショット確認 -> 削除
+      const plRes = await fetch(
+        `${running.url}/api/guild-admin/vc-mixer/music/playlists`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            guildId: gid,
+            name: "作業用BGM",
+            queries: "YOASOBI アイドル\n米津玄師 Lemon",
+          }),
+        },
+      );
+      assert.equal(plRes.status, 200);
+      const plJson = (await plRes.json()) as {
+        ok: boolean;
+        playlist: { id: string; queries: string[] };
+      };
+      assert.equal(plJson.playlist.queries.length, 2);
+      assert.equal(getGuildMusicPlaylists(gid).length, 1);
+
+      // 4. VC未接続時の再生・プレイリスト読込は 409
+      const playRes = await fetch(
+        `${running.url}/api/guild-admin/vc-mixer/music/play`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ guildId: gid, query: "Lemon" }),
+        },
+      );
+      assert.equal(playRes.status, 409);
+
+      const delRes = await fetch(
+        `${running.url}/api/guild-admin/vc-mixer/music/playlists/${encodeURIComponent(plJson.playlist.id)}`,
+        { method: "DELETE" },
+      );
+      assert.equal(delRes.status, 200);
+      assert.equal(getGuildMusicPlaylists(gid).length, 0);
+    } finally {
+      await running.close();
+    }
   });
 });

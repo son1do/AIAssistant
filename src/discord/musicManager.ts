@@ -86,6 +86,88 @@ export function getMusicGuildState(guildId: string): MusicGuildState | null {
   return guildMusicStates.get(guildId) ?? null;
 }
 
+export interface MusicTrackSummary {
+  id: string;
+  title: string;
+  artist: string;
+  sourceLabel: string;
+  requestedBy: string;
+  durationSec: number;
+  url?: string;
+}
+
+export interface MusicGuildSnapshot {
+  current: MusicTrackSummary | null;
+  queue: MusicTrackSummary[];
+  paused: boolean;
+  loopMode: MusicLoopMode;
+  volumePct: number;
+}
+
+function summarizeTrack(t: MusicTrack): MusicTrackSummary {
+  return {
+    id: t.id,
+    title: t.title,
+    artist: t.artist,
+    sourceLabel: t.sourceLabel,
+    requestedBy: t.requestedBy,
+    durationSec: t.durationSec,
+    url: t.url,
+  };
+}
+
+export function getMusicSnapshot(guildId: string): MusicGuildSnapshot {
+  const st = guildMusicStates.get(guildId);
+  if (!st) {
+    return {
+      current: null,
+      queue: [],
+      paused: false,
+      loopMode: "off",
+      volumePct: DEFAULT_MUSIC_VOLUME,
+    };
+  }
+  return {
+    current: st.current ? summarizeTrack(st.current) : null,
+    queue: st.queue.map(summarizeTrack),
+    paused: st.paused,
+    loopMode: st.loopMode,
+    volumePct: st.volumePct,
+  };
+}
+
+export function removeMusicQueueItem(
+  guildId: string,
+  index: number,
+): MusicTrack | null {
+  const st = guildMusicStates.get(guildId);
+  if (!st || index < 0 || index >= st.queue.length) return null;
+  const [removed] = st.queue.splice(index, 1);
+  return removed ?? null;
+}
+
+export function moveMusicQueueItem(
+  guildId: string,
+  fromIndex: number,
+  toIndex: number,
+): boolean {
+  const st = guildMusicStates.get(guildId);
+  if (
+    !st ||
+    fromIndex < 0 ||
+    fromIndex >= st.queue.length ||
+    toIndex < 0 ||
+    toIndex >= st.queue.length ||
+    fromIndex === toIndex
+  ) {
+    return false;
+  }
+  const [item] = st.queue.splice(fromIndex, 1);
+  if (!item) return false;
+  st.queue.splice(toIndex, 0, item);
+  return true;
+}
+
 export function resetMusicStatesForTests(): void {
   guildMusicStates.clear();
 }

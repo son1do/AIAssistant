@@ -529,6 +529,85 @@ async function quickAddCalBirthday(isoDate) {
   }
 }
 
+async function vcMixerMusicPlay(guildId) {
+  const input = document.getElementById("vcm-music-query");
+  const query = input?.value?.trim() || "";
+  if (!query) { alert("曲名または URL を入力してください"); return; }
+  try {
+    const res = await api("/api/guild-admin/vc-mixer/music/play", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId, query }),
+    });
+    if (input) input.value = "";
+    showToast(res.startedImmediately ? "🎵 再生を開始しました" : "🎵 キュー #" + res.position + " に追加しました", "ok");
+    await refreshAll();
+  } catch (err) {
+    alert("音楽再生エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function vcMixerMusicControl(guildId, action, extra) {
+  try {
+    await api("/api/guild-admin/vc-mixer/music/control", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId, action, ...(extra || {}) }),
+    });
+    showToast("🎵 音楽プレイヤーを更新しました", "ok");
+    await refreshAll();
+  } catch (err) {
+    alert("音楽操作エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function vcMixerSavePlaylist(guildId) {
+  const nameEl = document.getElementById("vcm-pl-name");
+  const qEl = document.getElementById("vcm-pl-queries");
+  const name = nameEl?.value?.trim() || "";
+  const queries = qEl?.value?.trim() || "";
+  if (!name || !queries) { alert("プレイリスト名と曲リストを入力してください"); return; }
+  try {
+    await api("/api/guild-admin/vc-mixer/music/playlists", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId, name, queries }),
+    });
+    if (nameEl) nameEl.value = "";
+    if (qEl) qEl.value = "";
+    showToast("💾 プレイリストを保存しました", "ok");
+    await refreshAll();
+  } catch (err) {
+    alert("プレイリスト保存エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function vcMixerDeletePlaylist(id) {
+  try {
+    await api("/api/guild-admin/vc-mixer/music/playlists/" + encodeURIComponent(id), {
+      method: "DELETE",
+    });
+    showToast("🗑️ プレイリストを削除しました", "ok");
+    await refreshAll();
+  } catch (err) {
+    alert("プレイリスト削除エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function vcMixerLoadPlaylist(guildId, playlistId) {
+  try {
+    const res = await api("/api/guild-admin/vc-mixer/music/playlists/load", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId, playlistId }),
+    });
+    showToast("▶️ 「" + (res.playlistName || "プレイリスト") + "」から " + (res.added || 0) + " 曲をキューへ投入しました", "ok");
+    await refreshAll();
+  } catch (err) {
+    alert("プレイリスト読込エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
 async function vcMixerPlaySfx(guildId, sfxId) {
   try {
     await api("/api/guild-admin/vc-mixer/sfx", {

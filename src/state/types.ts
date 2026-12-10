@@ -857,6 +857,15 @@ export interface GuildUserVcJingleEntry {
   updatedAt: number;
 }
 
+export interface GuildMusicPlaylistEntry {
+  id: string;
+  guildId: string;
+  name: string;
+  queries: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
 export type GuildSuggestStatus = "open" | "reviewing" | "accepted" | "declined";
 
 export interface GuildSuggestConfig {
@@ -1158,6 +1167,7 @@ export interface PersistedState {
   guildIntroStats?: Record<string, Record<string, GuildIntroStatsEntry>>;
   guildThanksMonthly?: Record<string, GuildThanksMonthlyBucket>;
   guildUserVcJingles?: Record<string, GuildUserVcJingleEntry>;
+  guildMusicPlaylists?: GuildMusicPlaylistEntry[];
   guildFaqs?: GuildFaqEntry[];
   autoModelRoutingChannels?: string[];
   personaSchedules?: Record<string, PersonaScheduleRule[]>;

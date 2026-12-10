@@ -1132,6 +1132,87 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
           '</tr>';
         }).join("");
 
+    const mState = mg.music || { current: null, queue: [], paused: false, loopMode: "off", volumePct: 40 };
+    const mVol = mState.volumePct ?? 40;
+    const mLoopLabel = mState.loopMode === "track" ? "🔂 1曲ループ" : mState.loopMode === "queue" ? "🔁 全曲ループ" : "➡️ ループOFF";
+    const fmtSec = (sec) => {
+      const s = Math.max(0, Math.round(sec || 0));
+      return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+    };
+    const nowPlayingHtml = mState.current
+      ? '<div style="padding:10px 12px;border-radius:8px;background:var(--bg);border-left:4px solid #1db954;margin-bottom:10px">' +
+          '<div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap">' +
+            '<div>' +
+              '<span class="badge ' + (mState.paused ? "warn" : "ok") + '">' + (mState.paused ? "⏸️ 一時停止中" : "▶️ 再生中") + '</span> ' +
+              '<strong>' + esc(mState.current.title) + '</strong> <span class="muted">— ' + esc(mState.current.artist) + '</span>' +
+            '</div>' +
+            '<div class="muted" style="font-size:0.8rem">' + fmtSec(mState.current.durationSec) + ' / ' + esc(mState.current.sourceLabel) + '</div>' +
+          '</div>' +
+        '</div>'
+      : '<div class="muted" style="margin-bottom:10px">現在再生中のトラックはありません。下の入力欄から曲名または URL を送信して再生できます。</div>';
+
+    const mQueueRowsHtml = (mState.queue || []).length === 0
+      ? '<tr><td colspan="4" class="muted">待機キューは空です</td></tr>'
+      : mState.queue.map((t, idx) =>
+          '<tr>' +
+            '<td>#' + (idx + 1) + '</td>' +
+            '<td><strong>' + esc(t.title) + '</strong> <span class="muted">— ' + esc(t.artist) + '</span></td>' +
+            '<td class="muted">' + fmtSec(t.durationSec) + '</td>' +
+            '<td class="row" style="gap:4px">' +
+              '<button type="button" ' + (idx === 0 ? 'disabled ' : '') + 'onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'move\\',{index:' + idx + ',direction:\\'up\\'})">⬆️</button>' +
+              '<button type="button" ' + (idx === mState.queue.length - 1 ? 'disabled ' : '') + 'onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'move\\',{index:' + idx + ',direction:\\'down\\'})">⬇️</button>' +
+              '<button type="button" class="danger" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'remove\\',{index:' + idx + '})">🗑️</button>' +
+            '</td>' +
+          '</tr>',
+        ).join("");
+
+    const plList = mg.playlists || [];
+    const plRowsHtml = plList.length === 0
+      ? '<tr><td colspan="3" class="muted">保存済みプレイリストはまだありません</td></tr>'
+      : plList.map((pl) =>
+          '<tr>' +
+            '<td><strong>' + esc(pl.name) + '</strong> <span class="muted">(' + (pl.queries || []).length + '曲)</span></td>' +
+            '<td class="muted" style="font-size:0.78rem">' + esc((pl.queries || []).slice(0, 3).join(" / ")) + ((pl.queries || []).length > 3 ? " …" : "") + '</td>' +
+            '<td class="row" style="gap:4px">' +
+              '<button type="button" ' + (!isConnected ? 'disabled ' : '') + 'onclick="vcMixerLoadPlaylist(\\'' + gidEsc + '\\',\\'' + esc(pl.id) + '\\')">▶️ 一括投入</button>' +
+              '<button type="button" class="danger" onclick="vcMixerDeletePlaylist(\\'' + esc(pl.id) + '\\')">削除</button>' +
+            '</td>' +
+          '</tr>',
+        ).join("");
+
+    const djBoothCardHtml =
+      '<div class="card">' +
+        '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap">' +
+          '<h2>🎵 Web DJ ブース（/music 音楽プレイヤー＆キュー管理）</h2>' +
+          '<div class="row" style="align-items:center;gap:6px;flex-wrap:wrap">' +
+            '<span class="muted" style="font-size:0.8rem">音楽音量: <strong id="vcm-music-vol-lbl">' + mVol + '%</strong></span>' +
+            '<input id="vcm-music-vol" type="range" min="1" max="100" step="1" value="' + mVol + '" oninput="document.getElementById(\\'vcm-music-vol-lbl\\').textContent=this.value+\\'%\\'" onchange="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'volume\\',{volumePct:Number(this.value)})" style="width:120px" />' +
+          '</div>' +
+        '</div>' +
+        nowPlayingHtml +
+        '<div class="row" style="margin-bottom:10px;flex-wrap:wrap;gap:6px">' +
+          '<input id="vcm-music-query" placeholder="曲名・アーティスト名・音声URL・YouTube URL を入力..." style="flex:1;min-width:200px" ' + (!isConnected ? 'disabled ' : '') + 'onkeydown="if(event.key===\\'Enter\\'){vcMixerMusicPlay(\\'' + gidEsc + '\\')}" />' +
+          '<button type="button" ' + (!isConnected ? 'disabled ' : '') + 'onclick="vcMixerMusicPlay(\\'' + gidEsc + '\\')">🎵 再生 / キュー追加</button>' +
+        '</div>' +
+        '<div class="row" style="margin-bottom:10px;flex-wrap:wrap;gap:6px">' +
+          '<button type="button" ' + (!mState.current ? 'disabled ' : '') + 'onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'pause\\')">' + (mState.paused ? "▶️ 再開" : "⏸️ 一時停止") + '</button>' +
+          '<button type="button" ' + (!mState.current ? 'disabled ' : '') + 'onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'skip\\')">⏭️ スキップ</button>' +
+          '<button type="button" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'loop\\')">' + mLoopLabel + '</button>' +
+          '<button type="button" class="danger" ' + (!mState.current && (mState.queue || []).length === 0 ? 'disabled ' : '') + 'onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'stop\\')">⏹️ 停止＆キュー消去</button>' +
+        '</div>' +
+        '<h3 style="font-size:0.86rem;margin:8px 0 4px">📋 待機キュー（' + (mState.queue || []).length + '曲）</h3>' +
+        '<table><thead><tr><th>順</th><th>トラック</th><th>時間</th><th>操作</th></tr></thead><tbody>' + mQueueRowsHtml + '</tbody></table>' +
+        '<div style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--border)">' +
+          '<h3 style="font-size:0.86rem;margin:0 0 6px">💾 サーバー別プレイリスト（' + plList.length + '件）</h3>' +
+          '<div class="row" style="margin-bottom:6px;flex-wrap:wrap">' +
+            '<input id="vcm-pl-name" placeholder="プレイリスト名 (例: 作業用 / 盛り上げ用)" style="min-width:200px;flex:1" />' +
+            '<button type="button" onclick="vcMixerSavePlaylist(\\'' + gidEsc + '\\')">💾 プレイリスト保存</button>' +
+          '</div>' +
+          '<textarea id="vcm-pl-queries" rows="3" placeholder="1行に1曲（曲名・アーティスト名・音声URL）を入力&#10;例:&#10;YOASOBI アイドル&#10;米津玄師 Lemon" style="width:100%;font-size:0.8rem;margin-bottom:8px"></textarea>' +
+          '<table><thead><tr><th>プレイリスト</th><th>収録曲</th><th>操作</th></tr></thead><tbody>' + plRowsHtml + '</tbody></table>' +
+        '</div>' +
+      '</div>';
+
     return '<div class="card">' +
       '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap">' +
         '<h2>🎙️ VC・オーディオ Web ミキサー＆リモコン</h2>' +
@@ -1141,7 +1222,7 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
           (isConnected ? '<button type="button" onclick="vcMixerControl(\\'' + gidEsc + '\\',\\'skip\\')">⏭️ 再生スキップ</button><button type="button" class="danger" onclick="vcMixerControl(\\'' + gidEsc + '\\',\\'leave\\')">👋 VC切断</button>' : '') +
         '</div>' +
       '</div>' +
-      (!isConnected ? '<div class="muted" style="margin-bottom:10px">※ 効果音・環境音・読み上げの遠隔再生は、Discord 側で Bot を VC に接続（<code>/tts join</code> や <code>/sfx panel</code>）すると有効になります。</div>' : '') +
+      (!isConnected ? '<div class="muted" style="margin-bottom:10px">※ 効果音・環境音・読み上げ・音楽の遠隔再生は、Discord 側で Bot を VC に接続（<code>/tts join</code> や <code>/music play</code>）すると有効になります。</div>' : '') +
       '<div style="margin-bottom:12px">' +
         '<div style="font-size:0.84rem;font-weight:700;margin-bottom:6px">🔊 サウンドボード（ワンタップ効果音 /sfx）</div>' +
         '<div class="row" style="flex-wrap:wrap;gap:6px">' + sfxButtonsHtml + '</div>' +
@@ -1165,6 +1246,7 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
         '</div>' +
       '</div>' +
     '</div>' +
+    djBoothCardHtml +
     '<div class="card"><h2>🍅 ポモドーロタイマー ライブモニター＆遠隔操作</h2>' + pomoCardHtml + '</div>' +
     '<div class="card"><h2>📖 TTS 読み上げ辞書（' + dictEntries.length + '件）＆ CSV 一括インポート</h2>' +
       '<div class="row" style="margin-bottom:8px;flex-wrap:wrap">' +

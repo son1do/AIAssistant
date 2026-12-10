@@ -4,6 +4,7 @@ import type {
   GuildAutomationRule,
   GuildBetEvent,
   GuildIntroStatsEntry,
+  GuildMusicPlaylistEntry,
   GuildRecruitTemplate,
   GuildThanksMonthlyBucket,
   GuildThanksUserEntry,
@@ -276,6 +277,40 @@ export function resetCommunityExtrasForTests(): void {
   guildIntroStatsStore.clear();
   guildThanksMonthlyStore.clear();
   guildUserVcJingleStore.clear();
+  guildMusicPlaylistStore.clear();
+}
+
+// --- サーバー別音楽プレイリスト ---
+const guildMusicPlaylistStore = new Map<string, GuildMusicPlaylistEntry>();
+
+export function getGuildMusicPlaylists(
+  guildId: string,
+): GuildMusicPlaylistEntry[] {
+  return [...guildMusicPlaylistStore.values()]
+    .filter((p) => p.guildId === guildId)
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .map((p) => ({ ...p, queries: [...p.queries] }));
+}
+
+export function getGuildMusicPlaylistById(
+  id: string,
+): GuildMusicPlaylistEntry | undefined {
+  const p = guildMusicPlaylistStore.get(id);
+  return p ? { ...p, queries: [...p.queries] } : undefined;
+}
+
+export function upsertGuildMusicPlaylist(entry: GuildMusicPlaylistEntry): void {
+  guildMusicPlaylistStore.set(entry.id, {
+    ...entry,
+    queries: [...entry.queries],
+  });
+  persistState();
+}
+
+export function removeGuildMusicPlaylist(id: string): boolean {
+  const removed = guildMusicPlaylistStore.delete(id);
+  if (removed) persistState();
+  return removed;
 }
 
 // --- 個人専用 VC 入室ジングル ---
@@ -694,6 +729,7 @@ registerStateSlice({
     guildIntroStats: Object.fromEntries(guildIntroStatsStore),
     guildThanksMonthly: Object.fromEntries(guildThanksMonthlyStore),
     guildUserVcJingles: Object.fromEntries(guildUserVcJingleStore),
+    guildMusicPlaylists: [...guildMusicPlaylistStore.values()],
   }),
   hydrate: (parsed) => {
     if (Array.isArray(parsed.recruitTemplates)) {
@@ -878,6 +914,27 @@ registerStateSlice({
               ? j.unlockedSfxIds.filter((x): x is string => typeof x === "string")
               : [],
             updatedAt: Number(j.updatedAt) || Date.now(),
+          });
+        }
+      }
+    }
+    if (Array.isArray(parsed.guildMusicPlaylists)) {
+      for (const p of parsed.guildMusicPlaylists) {
+        if (
+          p &&
+          typeof p.id === "string" &&
+          typeof p.guildId === "string" &&
+          typeof p.name === "string"
+        ) {
+          guildMusicPlaylistStore.set(p.id, {
+            id: p.id,
+            guildId: p.guildId,
+            name: p.name,
+            queries: Array.isArray(p.queries)
+              ? p.queries.filter((q): q is string => typeof q === "string" && q.trim().length > 0)
+              : [],
+            createdAt: Number(p.createdAt) || Date.now(),
+            updatedAt: Number(p.updatedAt) || Date.now(),
           });
         }
       }

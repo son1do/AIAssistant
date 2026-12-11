@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { type Client, EmbedBuilder } from "discord.js";
 import { config } from "../config.js";
+import { dispatchExternalWebhookEvent } from "./externalWebhookHub.js";
 import { readRecentLogLines, subscribeLogLine } from "../logger.js";
 import { STATE_FILE_PATH } from "../state/persistence.js";
 
@@ -144,6 +145,13 @@ export async function dispatchAdminAnomalyAlert(
     }
     lastNotifiedAt.set(input.kind, Date.now());
   }
+
+  void dispatchExternalWebhookEvent("anomaly", {
+    title: input.title,
+    message: input.description,
+    severity: input.kind === "startup" || input.kind === "test" ? "info" : "error",
+    meta: { anomalyKind: input.kind },
+  });
 
   const embed = new EmbedBuilder()
     .setColor(input.color ?? (input.kind === "startup" ? 0x22c55e : 0xef4444))

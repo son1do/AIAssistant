@@ -14,6 +14,10 @@ import {
   updateRemoteBackupConfig,
 } from "../../discord/backupExporter.js";
 import { externalApiBreaker } from "../../discord/circuitBreaker.js";
+import {
+  maskWebhookUrl,
+  sendExternalWebhookTest,
+} from "../../discord/externalWebhookHub.js";
 import { runInMemoryCleanup } from "../../discord/memoryCleanup.js";
 import {
   getRegisteredSchedulers,
@@ -67,6 +71,12 @@ import {
   savePostedAnnouncement,
   saveScheduledAnnouncement,
   setBotPresenceConfig,
+  getAllExternalWebhooks,
+  getExternalWebhook,
+  removeExternalWebhook,
+  upsertExternalWebhook,
+  type ExternalWebhookEventKind,
+  type ExternalWebhookFormat,
   setEphemeralAutoDeleteSeconds,
 } from "../../state.js";
 import { listStateBackups } from "../../statePersistence.js";
@@ -1019,6 +1029,21 @@ export async function handleOpsRoutes(
       voiceChannels: clientStats.voiceChannels ?? [],
       roles: clientStats.roles ?? [],
       recentActivities: getRecentActivityEvents(50),
+      externalWebhooks: getAllExternalWebhooks().map((w) => ({
+        id: w.id,
+        name: w.name,
+        maskedUrl: maskWebhookUrl(w.url),
+        format: w.format,
+        enabled: w.enabled,
+        events: w.events,
+        secretConfigured: Boolean(w.secret),
+        createdAt: w.createdAt,
+        lastSentAt: w.lastSentAt ?? null,
+        lastStatus: w.lastStatus ?? null,
+        lastError: w.lastError ?? null,
+        sentCount: w.sentCount ?? 0,
+        errorCount: w.errorCount ?? 0,
+      })),
       metricsHistory,
       schedulers: getRegisteredSchedulers(),
       circuitBreakers: externalApiBreaker.getAllStatuses(),
@@ -1717,6 +1742,136 @@ export async function handleOpsRoutes(
     const saved = setEphemeralAutoDeleteSeconds(Number(body.seconds ?? 0));
     sendJson(res, 200, { ok: true, ephemeralAutoDeleteSec: saved });
     return true;
+  }
+
+  if (method === "GET" && url.pathname === "/api/ops/external-webhooks") {
+    const webhooks = getAllExternalWebhooks().map((w) => ({
+      id: w.id,
+      name: w.name,
+      maskedUrl: maskWebhookUrl(w.url),
+      format: w.format,
+      enabled: w.enabled,
+      events: w.events,
+      secretConfigured: Boolean(w.secret),
+      createdAt: w.createdAt,
+      lastSentAt: w.lastSentAt ?? null,
+      lastStatus: w.lastStatus ?? null,
+      lastError: w.lastError ?? null,
+      sentCount: w.sentCount ?? 0,
+      errorCount: w.errorCount ?? 0,
+    }));
+    sendJson(res, 200, { ok: true, webhooks });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/external-webhooks") {
+    const body = (await readJsonBody(req)) as {
+      name?: string;
+      url?: string;
+      format?: string;
+      events?: string[];
+      secret?: string;
+      enabled?: boolean;
+    };
+    const name = body.name?.trim().slice(0, 80) || "";
+    const rawUrl = body.url?.trim() || "";
+    if (!name) {
+      sendJson(res, 400, { error: "Webhook 名を入力してください" });
+      return true;
+    }
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(rawUrl);
+    } catch {
+      sendJson(res, 400, { error: "有効な Webhook URL (http/https) を入力してください" });
+      return true;
+    }
+    if (parsedUrl.protocol !== "https:" && parsedUrl.protocol !== "http:") {
+      sendJson(res, 400, { error: "Webhook URL は http:// または https:// のみ対応しています" });
+      return true;
+    }
+    const validFormats: ExternalWebhookFormat[] = ["generic", "slack", "discord"];
+    const format: ExternalWebhookFormat = validFormats.includes(
+      body.format as ExternalWebhookFormat,
+    )
+      ? (body.format as ExternalWebhookFormat)
+      : "generic";
+    const validEvents: ExternalWebhookEventKind[] = [
+      "anomaly",
+      "budget",
+      "monitor",
+      "error",
+      "breaker",
+    ];
+    const events = Array.isArray(body.events)
+      ? body.events.filter((e): e is ExternalWebhookEventKind =>
+          validEvents.includes(e as ExternalWebhookEventKind),
+        )
+      : validEvents;
+    const saved = upsertExternalWebhook({
+      id: `ewh_${crypto.randomBytes(4).toString("hex")}`,
+      name,
+      url: parsedUrl.toString(),
+      format,
+      enabled: body.enabled !== false,
+      events: events.length > 0 ? events : validEvents,
+      secret: body.secret?.trim().slice(0, 128) || undefined,
+      createdAt: Date.now(),
+      sentCount: 0,
+      errorCount: 0,
+    });
+    sendJson(res, 200, {
+      ok: true,
+      webhook: {
+        id: saved.id,
+        name: saved.name,
+        maskedUrl: maskWebhookUrl(saved.url),
+        format: saved.format,
+        enabled: saved.enabled,
+        events: saved.events,
+        secretConfigured: Boolean(saved.secret),
+      },
+    });
+    return true;
+  }
+
+  if (url.pathname.startsWith("/api/ops/external-webhooks/")) {
+    const rest = url.pathname
+      .slice("/api/ops/external-webhooks/".length)
+      .split("/")
+      .map((p) => decodeURIComponent(p));
+    const targetId = rest[0] || "";
+    if (!targetId) {
+      sendJson(res, 400, { error: "Invalid webhook id" });
+      return true;
+    }
+
+    if (method === "POST" && rest[1] === "test") {
+      const result = await sendExternalWebhookTest(targetId);
+      sendJson(res, result.notFound ? 404 : result.ok ? 200 : 502, result);
+      return true;
+    }
+
+    if (method === "PATCH" && rest.length === 1) {
+      const cur = getExternalWebhook(targetId);
+      if (!cur) {
+        sendJson(res, 404, { error: "Webhook が見つかりません" });
+        return true;
+      }
+      const body = (await readJsonBody(req)) as { enabled?: boolean };
+      const updated = upsertExternalWebhook({
+        ...cur,
+        enabled: typeof body.enabled === "boolean" ? body.enabled : !cur.enabled,
+      });
+      sendJson(res, 200, { ok: true, id: updated.id, enabled: updated.enabled });
+      return true;
+    }
+
+    if (method === "DELETE" && rest.length === 1) {
+      const removed = removeExternalWebhook(targetId);
+      sendJson(res, removed ? 200 : 404, { ok: removed, id: targetId });
+      return true;
+    }
   }
 
   if (method === "POST" && url.pathname === "/api/circuit-breaker/reset") {

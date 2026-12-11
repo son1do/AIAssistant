@@ -1,4 +1,73 @@
-export const DASHBOARD_SCRIPT_RENDER_OPS_AUDIT = `function renderOps() {
+export const DASHBOARD_SCRIPT_RENDER_OPS_AUDIT = `async function addExternalWebhookDirect() {
+  const nameEl = document.getElementById("ewh-name");
+  const urlEl = document.getElementById("ewh-url");
+  const fmtEl = document.getElementById("ewh-format");
+  const secEl = document.getElementById("ewh-secret");
+  const name = nameEl ? nameEl.value.trim() : "";
+  const url = urlEl ? urlEl.value.trim() : "";
+  const format = fmtEl ? fmtEl.value : "generic";
+  const secret = secEl ? secEl.value.trim() : "";
+  const events = ["anomaly", "budget", "monitor", "error", "breaker"].filter((k) => {
+    const cb = document.getElementById("ewh-ev-" + k);
+    return cb && cb.checked;
+  });
+  if (!name || !url) {
+    showToast("Webhook 名と URL を入力してください", "err");
+    return;
+  }
+  try {
+    await api("/api/ops/external-webhooks", {
+      method: "POST",
+      body: JSON.stringify({ name, url, format, secret: secret || undefined, events }),
+    });
+    if (nameEl) nameEl.value = "";
+    if (urlEl) urlEl.value = "";
+    if (secEl) secEl.value = "";
+    showToast("🌐 外部 Webhook「" + name + "」を登録しました", "ok");
+    await refreshAll();
+  } catch (err) {
+    showToast("登録エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
+async function toggleExternalWebhookDirect(id, enabled) {
+  try {
+    await api("/api/ops/external-webhooks/" + encodeURIComponent(id), {
+      method: "PATCH",
+      body: JSON.stringify({ enabled: Boolean(enabled) }),
+    });
+    showToast(enabled ? "✅ Webhook 転送を有効化しました" : "⏸️ Webhook 転送を停止しました", "ok");
+    await refreshAll();
+  } catch (err) {
+    showToast("切替エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
+async function testExternalWebhookDirect(id) {
+  try {
+    const res = await api("/api/ops/external-webhooks/" + encodeURIComponent(id) + "/test", {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+    showToast("🧪 テスト送信成功 (HTTP " + (res.status || 200) + ")", "ok");
+    await refreshAll();
+  } catch (err) {
+    showToast("テスト送信失敗: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
+async function removeExternalWebhookDirect(id, name) {
+  if (!(await showConfirmDialog("外部 Webhook「" + name + "」を削除しますか？", { title: "🗑️ 外部 Webhook の削除", okLabel: "削除する" }))) return;
+  try {
+    await api("/api/ops/external-webhooks/" + encodeURIComponent(id), { method: "DELETE" });
+    showToast("🗑️ 外部 Webhook を削除しました", "ok");
+    await refreshAll();
+  } catch (err) {
+    showToast("削除エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
+function renderOps() {
   const o = state.ops;
   const p = o.presence;
   const bkRows = o.backups.length === 0
@@ -282,6 +351,55 @@ export const DASHBOARD_SCRIPT_RENDER_OPS_AUDIT = `function renderOps() {
         '</div>' +
         '<table><thead><tr><th>Push サービス</th><th>端末</th><th>登録日時</th><th>操作</th></tr></thead><tbody>' + subRows + '</tbody></table>' +
       '</div>';
+    })() +
+    (() => {
+      const ewhList = o.externalWebhooks || [];
+      const evLabels = { anomaly: "異常検知", budget: "予算", monitor: "/monitor", error: "エラー", breaker: "ブレーカー" };
+      const fmtLabels = { generic: "JSON (Make/n8n/API)", slack: "Slack", discord: "Discord" };
+      const ewhRows = ewhList.length === 0
+        ? '<tr><td colspan="6" class="muted">登録済みの外部 Webhook はありません</td></tr>'
+        : ewhList.map((w) => {
+            const evBadges = (w.events || []).map((e) => '<span class="badge">' + esc(evLabels[e] || e) + '</span>').join(" ");
+            const stat = w.lastSentAt
+              ? '成功 ' + (w.sentCount || 0) + ' / 失敗 ' + (w.errorCount || 0) +
+                (w.lastStatus ? ' <span class="muted">(HTTP ' + w.lastStatus + ')</span>' : '') +
+                (w.lastError ? '<div style="color:#f87171;font-size:0.74rem">' + esc(w.lastError) + '</div>' : '')
+              : '<span class="muted">未送信</span>';
+            return '<tr>' +
+              '<td><strong>' + esc(w.name) + '</strong>' + (w.secretConfigured ? ' <span class="badge ok">🔐 HMAC</span>' : '') + '</td>' +
+              '<td>' + esc(fmtLabels[w.format] || w.format) + '</td>' +
+              '<td><code>' + esc(w.maskedUrl) + '</code></td>' +
+              '<td>' + evBadges + '</td>' +
+              '<td style="font-size:0.8rem">' + stat + '</td>' +
+              '<td><div class="row" style="gap:4px">' +
+                '<button type="button" class="' + (w.enabled ? 'active' : '') + '" style="padding:3px 8px;font-size:0.76rem" onclick="toggleExternalWebhookDirect(\\'' + esc(w.id) + '\\',' + (!w.enabled) + ')">' + (w.enabled ? 'ON' : 'OFF') + '</button>' +
+                '<button type="button" style="padding:3px 8px;font-size:0.76rem" onclick="testExternalWebhookDirect(\\'' + esc(w.id) + '\\')">🧪 テスト</button>' +
+                '<button type="button" class="danger" style="padding:3px 8px;font-size:0.76rem" onclick="removeExternalWebhookDirect(\\'' + esc(w.id) + '\\',\\'' + esc(w.name) + '\\')">削除</button>' +
+              '</div></td>' +
+            '</tr>';
+          }).join("");
+      return '<div class="card">' +
+        '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap">' +
+          '<div><h2 style="margin:0">🌐 外部 Webhook 転送ハブ (' + ewhList.length + '件)</h2><div class="muted" style="font-size:0.8rem">異常検知・月間予算アラート・/monitor 検知・エラーなどを Slack / Make / n8n / 自前 API へ自動 JSON 転送します。</div></div>' +
+        '</div>' +
+        '<div class="row" style="margin-bottom:8px;gap:6px;flex-wrap:wrap">' +
+          '<input id="ewh-name" placeholder="転送先名 (例: Slack運営通知 / n8n)" style="min-width:170px;flex:1" />' +
+          '<input id="ewh-url" placeholder="https://hooks.slack.com/... または Webhook URL" style="min-width:240px;flex:2" />' +
+          '<select id="ewh-format"><option value="generic">標準 JSON (Make / n8n / 自前 API)</option><option value="slack">Slack Incoming Webhook</option><option value="discord">Discord Webhook</option></select>' +
+          '<input id="ewh-secret" type="password" placeholder="署名シークレット (任意・HMAC-SHA256)" style="min-width:190px" />' +
+        '</div>' +
+        '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap">' +
+          '<div class="settings-checks">' +
+            '<label><input id="ewh-ev-anomaly" type="checkbox" checked /> 🚨 異常検知</label>' +
+            '<label><input id="ewh-ev-budget" type="checkbox" checked /> 💰 予算アラート</label>' +
+            '<label><input id="ewh-ev-monitor" type="checkbox" checked /> 📡 /monitor 検知</label>' +
+            '<label><input id="ewh-ev-error" type="checkbox" checked /> 🔥 エラーログ</label>' +
+            '<label><input id="ewh-ev-breaker" type="checkbox" checked /> ⚡ ブレーカー</label>' +
+          '</div>' +
+          '<button type="button" class="primary" onclick="addExternalWebhookDirect()">＋ Webhook を追加</button>' +
+        '</div>' +
+        '<table><thead><tr><th>名前</th><th>形式</th><th>URL (マスク済)</th><th>購読イベント</th><th>送信実績</th><th>操作</th></tr></thead><tbody>' + ewhRows + '</tbody></table>' +
+      '</div>';
     })();
   const storageBackupHtml =
     '<div class="card">' +
@@ -505,7 +623,7 @@ refreshAll();
 let sseConnected = false;
 let pendingRefreshAfterEdit = false;
 
-const EDIT_INPUT_IDS = new Set(["budget-input", "cmd-palette-input", "member-search-input", "ogiri-hof-search", "ov-gemini-reason", "us-gemini-reason", "mem-ch", "mem-text", "mem-search", "mem-edit-text", "mem-copy-ch", "presence-text", "ann-ch", "ann-msg", "ann-emb-mode", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-emb-thumb", "ann-emb-btns", "ann-send-at", "ro-token-label", "ro-token-days", "log-search", "livetail-search", "cmd-search", "audit-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "ev-rem-msg", "bd-uid", "bd-name", "bd-m", "bd-d", "bd-note", "bdc-hour", "qc-threshold", "rc-hour", "tr-line", "cd-title", "cd-date", "cd-hour", "rem-msg", "rem-at", "dig-time", "dig-topic", "sched-edit-at", "sched-edit-content", "sched-edit-title", "sched-edit-desc", "rp-title", "rp-desc", "rp-label", "vp-title", "vp-desc", "tvc-lobby", "tvc-tpl", "tvc-limit", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-model-a", "pg-model-b", "pg-tpl-name", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave", "trig-kw", "trig-react", "trig-reply", "trig-cd", "ifttt-name", "ifttt-trig-kw", "ifttt-trig-cnt", "ifttt-trig-emoji", "ifttt-trig-time", "ifttt-act-coins", "ifttt-act-msg", "ifttt-act-thread", "ifttt-act-emoji", "ifttt-cd", "vcm-tts-text", "vcm-dict-word", "vcm-dict-read", "vcm-dict-csv", "vcm-music-query", "vcm-pl-name", "vcm-pl-queries", "cmd-ctrl-search", "ucal-ev-title", "ucal-ev-time", "ucal-cd-title", "ucal-bd-name"]);
+const EDIT_INPUT_IDS = new Set(["budget-input", "cmd-palette-input", "member-search-input", "ogiri-hof-search", "ov-gemini-reason", "us-gemini-reason", "mem-ch", "mem-text", "mem-search", "mem-edit-text", "mem-copy-ch", "presence-text", "ann-ch", "ann-msg", "ann-emb-mode", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-emb-thumb", "ann-emb-btns", "ann-send-at", "ro-token-label", "ro-token-days", "ewh-name", "ewh-url", "ewh-secret", "log-search", "livetail-search", "cmd-search", "audit-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "ev-rem-msg", "bd-uid", "bd-name", "bd-m", "bd-d", "bd-note", "bdc-hour", "qc-threshold", "rc-hour", "tr-line", "cd-title", "cd-date", "cd-hour", "rem-msg", "rem-at", "dig-time", "dig-topic", "sched-edit-at", "sched-edit-content", "sched-edit-title", "sched-edit-desc", "rp-title", "rp-desc", "rp-label", "vp-title", "vp-desc", "tvc-lobby", "tvc-tpl", "tvc-limit", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-model-a", "pg-model-b", "pg-tpl-name", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave", "trig-kw", "trig-react", "trig-reply", "trig-cd", "ifttt-name", "ifttt-trig-kw", "ifttt-trig-cnt", "ifttt-trig-emoji", "ifttt-trig-time", "ifttt-act-coins", "ifttt-act-msg", "ifttt-act-thread", "ifttt-act-emoji", "ifttt-cd", "vcm-tts-text", "vcm-dict-word", "vcm-dict-read", "vcm-dict-csv", "vcm-music-query", "vcm-pl-name", "vcm-pl-queries", "cmd-ctrl-search", "ucal-ev-title", "ucal-ev-time", "ucal-cd-title", "ucal-bd-name"]);
 
 function isEditingInput(el) {
   if (!el) return false;

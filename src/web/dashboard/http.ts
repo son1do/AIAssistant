@@ -283,6 +283,16 @@ export function describeDashboardAuditAction(
       label: "Gemini API 課金機能切替・自動停止設定",
     };
   }
+  if (pathname.startsWith("/api/ops/external-webhooks")) {
+    return {
+      category: "運用",
+      label: pathname.endsWith("/test")
+        ? "外部 Webhook テスト送信"
+        : method === "DELETE"
+          ? "外部 Webhook 削除"
+          : "外部 Webhook 追加・設定変更",
+    };
+  }
   if (pathname === "/api/ops/verify-panel") {
     return { category: "サーバー管理", label: "認証パネル (/verify) 投稿" };
   }

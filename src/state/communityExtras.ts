@@ -1,6 +1,9 @@
 import { persistState, registerStateSlice } from "./persistence.js";
 import type {
   BlueskyWatchEntry,
+  ExternalWebhookEventKind,
+  ExternalWebhookFormat,
+  ExternalWebhookTarget,
   GuildAutomationRule,
   GuildBetEvent,
   GuildIntroStatsEntry,
@@ -291,6 +294,59 @@ export function resetCommunityExtrasForTests(): void {
   guildUserVcJingleStore.clear();
   guildMusicPlaylistStore.clear();
   guildDisabledCommandsStore.clear();
+  externalWebhookStore.clear();
+}
+
+// --- 外部 Webhook 転送ハブ ---
+const externalWebhookStore = new Map<string, ExternalWebhookTarget>();
+
+export function getAllExternalWebhooks(): ExternalWebhookTarget[] {
+  return [...externalWebhookStore.values()]
+    .sort((a, b) => a.createdAt - b.createdAt)
+    .map((w) => ({ ...w, events: [...w.events] }));
+}
+
+export function getExternalWebhook(
+  id: string,
+): ExternalWebhookTarget | undefined {
+  const found = externalWebhookStore.get(id);
+  return found ? { ...found, events: [...found.events] } : undefined;
+}
+
+export function upsertExternalWebhook(
+  entry: ExternalWebhookTarget,
+): ExternalWebhookTarget {
+  const saved: ExternalWebhookTarget = {
+    ...entry,
+    events: [...new Set(entry.events)],
+  };
+  externalWebhookStore.set(saved.id, saved);
+  persistState();
+  return { ...saved, events: [...saved.events] };
+}
+
+export function removeExternalWebhook(id: string): boolean {
+  const deleted = externalWebhookStore.delete(id);
+  if (deleted) persistState();
+  return deleted;
+}
+
+export function recordExternalWebhookDelivery(
+  id: string,
+  result: { ok: boolean; status?: number; error?: string; ts?: number },
+): void {
+  const cur = externalWebhookStore.get(id);
+  if (!cur) return;
+  cur.lastSentAt = result.ts ?? Date.now();
+  cur.lastStatus = result.status;
+  if (result.ok) {
+    cur.sentCount = (cur.sentCount ?? 0) + 1;
+    cur.lastError = undefined;
+  } else {
+    cur.errorCount = (cur.errorCount ?? 0) + 1;
+    cur.lastError = result.error?.slice(0, 200) || "delivery failed";
+  }
+  persistState();
 }
 
 // --- サーバー別コマンド ON/OFF 管理 ---
@@ -806,6 +862,7 @@ registerStateSlice({
     guildUserVcJingles: Object.fromEntries(guildUserVcJingleStore),
     guildMusicPlaylists: [...guildMusicPlaylistStore.values()],
     guildDisabledCommands: getAllGuildDisabledCommands(),
+    externalWebhooks: getAllExternalWebhooks(),
   }),
   hydrate: (parsed) => {
     if (Array.isArray(parsed.recruitTemplates)) {
@@ -1028,6 +1085,59 @@ registerStateSlice({
           .filter((x) => x && !PROTECTED_GUILD_COMMANDS.has(x));
         if (clean.length > 0) {
           guildDisabledCommandsStore.set(gid, new Set(clean));
+        }
+      }
+    }
+    if (Array.isArray(parsed.externalWebhooks)) {
+      const validFormats = new Set<ExternalWebhookFormat>([
+        "generic",
+        "slack",
+        "discord",
+      ]);
+      const validEvents = new Set<ExternalWebhookEventKind>([
+        "anomaly",
+        "budget",
+        "monitor",
+        "error",
+        "breaker",
+        "test",
+      ]);
+      for (const w of parsed.externalWebhooks) {
+        if (
+          w &&
+          typeof w.id === "string" &&
+          typeof w.name === "string" &&
+          typeof w.url === "string"
+        ) {
+          const events = Array.isArray(w.events)
+            ? w.events.filter((e): e is ExternalWebhookEventKind =>
+                validEvents.has(e as ExternalWebhookEventKind),
+              )
+            : [];
+          externalWebhookStore.set(w.id, {
+            id: w.id,
+            name: w.name,
+            url: w.url,
+            format: validFormats.has(w.format) ? w.format : "generic",
+            enabled: w.enabled !== false,
+            events:
+              events.length > 0
+                ? events
+                : ["anomaly", "budget", "monitor", "error", "breaker"],
+            secret:
+              typeof w.secret === "string" && w.secret.trim()
+                ? w.secret.trim()
+                : undefined,
+            createdAt: Number(w.createdAt) || Date.now(),
+            lastSentAt:
+              typeof w.lastSentAt === "number" ? w.lastSentAt : undefined,
+            lastStatus:
+              typeof w.lastStatus === "number" ? w.lastStatus : undefined,
+            lastError:
+              typeof w.lastError === "string" ? w.lastError : undefined,
+            sentCount: Number(w.sentCount) || 0,
+            errorCount: Number(w.errorCount) || 0,
+          });
         }
       }
     }

@@ -14,6 +14,12 @@ import {
   resetPendingMemorySuggestionsForTests,
 } from "../src/discord/memorySuggest.js";
 import { evaluateChannelPermissions } from "../src/discord/permissionCheck.js";
+import {
+  buildExternalWebhookPayload,
+  dispatchExternalWebhookEvent,
+  signWebhookPayload,
+} from "../src/discord/externalWebhookHub.js";
+import { resetCommunityExtrasForTests } from "../src/state.js";
 import { PermissionFlagsBits } from "discord.js";
 import { createInitialGuildPet } from "../src/discord/petManager.js";
 import { calculatePriceAlertProgress } from "../src/discord/priceAlert.js";
@@ -4183,6 +4189,103 @@ describe("local web dashboard", () => {
       assert.ok(received.includes("リアルタイム発火テスト"));
     } finally {
       clearActivityFeedForTest();
+      await running.close();
+    }
+  });
+
+  it("外部 Webhook 転送ハブの登録・切替・削除・Slack/JSON 整形・HMAC 署名付き転送が動作する", async () => {
+    resetCommunityExtrasForTests();
+    const slackPayload = buildExternalWebhookPayload("slack", "monitor", {
+      title: "新着テスト",
+      message: "監視ターゲットが更新されました",
+    });
+    assert.ok(typeof slackPayload.text === "string");
+    assert.ok(Array.isArray(slackPayload.blocks));
+
+    const sig = signWebhookPayload("my-secret", '{"hello":"world"}');
+    assert.ok(sig.startsWith("sha256="));
+
+    const running = await startDashboardServer({ port: 0 });
+    try {
+      // 1. 不正 URL は 400
+      const bad = await fetch(`${running.url}/api/ops/external-webhooks`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "bad", url: "ftp://example.com" }),
+      });
+      assert.equal(bad.status, 400);
+
+      // 2. 登録成功
+      const addRes = await fetch(`${running.url}/api/ops/external-webhooks`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "n8n 運用ハブ",
+          url: "https://example.invalid/webhook/abc123456789",
+          format: "generic",
+          secret: "top-secret-key",
+          events: ["anomaly", "budget", "monitor"],
+        }),
+      });
+      assert.equal(addRes.status, 200);
+      const addJson = (await addRes.json()) as {
+        ok: boolean;
+        webhook: { id: string; maskedUrl: string; secretConfigured: boolean };
+      };
+      assert.equal(addJson.ok, true);
+      assert.equal(addJson.webhook.secretConfigured, true);
+      assert.ok(!addJson.webhook.maskedUrl.includes("abc123456789"));
+      const whId = addJson.webhook.id;
+
+      // 3. dispatchExternalWebhookEvent で署名付き JSON が POST されること
+      const captured: Array<{ url: string; headers: Record<string, string>; body: string }> = [];
+      const mockFetch = (async (url: string | URL, init?: RequestInit) => {
+        captured.push({
+          url: String(url),
+          headers: (init?.headers ?? {}) as Record<string, string>,
+          body: String(init?.body ?? ""),
+        });
+        return new Response("ok", { status: 200 });
+      }) as unknown as typeof fetch;
+
+      const dispatched = await dispatchExternalWebhookEvent(
+        "budget",
+        { title: "予算 80%", message: "¥800 / ¥1,000" },
+        { fetchFn: mockFetch },
+      );
+      assert.equal(dispatched.delivered, 1);
+      assert.equal(captured.length, 1);
+      assert.equal(captured[0].headers["X-Webhook-Event"], "budget");
+      assert.equal(
+        captured[0].headers["X-Webhook-Signature"],
+        signWebhookPayload("top-secret-key", captured[0].body),
+      );
+
+      // 4. OFF にすると配信対象から外れる
+      const offRes = await fetch(
+        `${running.url}/api/ops/external-webhooks/${encodeURIComponent(whId)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enabled: false }),
+        },
+      );
+      assert.equal(offRes.status, 200);
+      const skipped = await dispatchExternalWebhookEvent(
+        "budget",
+        { title: "予算 100%", message: "¥1,000 / ¥1,000" },
+        { fetchFn: mockFetch },
+      );
+      assert.equal(skipped.attempted, 0);
+
+      // 5. 削除
+      const delRes = await fetch(
+        `${running.url}/api/ops/external-webhooks/${encodeURIComponent(whId)}`,
+        { method: "DELETE" },
+      );
+      assert.equal(delRes.status, 200);
+    } finally {
+      resetCommunityExtrasForTests();
       await running.close();
     }
   });

@@ -1091,6 +1091,32 @@ export interface GuildTtsConfig {
   dictionary: Record<string, string>;
 }
 
+export type ExternalWebhookEventKind =
+  | "anomaly"
+  | "budget"
+  | "monitor"
+  | "error"
+  | "breaker"
+  | "test";
+
+export type ExternalWebhookFormat = "generic" | "slack" | "discord";
+
+export interface ExternalWebhookTarget {
+  id: string;
+  name: string;
+  url: string;
+  format: ExternalWebhookFormat;
+  enabled: boolean;
+  events: ExternalWebhookEventKind[];
+  secret?: string;
+  createdAt: number;
+  lastSentAt?: number;
+  lastStatus?: number;
+  lastError?: string;
+  sentCount?: number;
+  errorCount?: number;
+}
+
 export interface PersistedState {
   personas?: Record<string, PersonaConfig>;
   thinkingLevels?: Record<string, ThinkingLevelKey>;
@@ -1171,6 +1197,7 @@ export interface PersistedState {
   guildUserVcJingles?: Record<string, GuildUserVcJingleEntry>;
   guildMusicPlaylists?: GuildMusicPlaylistEntry[];
   guildDisabledCommands?: Record<string, string[]>;
+  externalWebhooks?: ExternalWebhookTarget[];
   guildFaqs?: GuildFaqEntry[];
   autoModelRoutingChannels?: string[];
   personaSchedules?: Record<string, PersonaScheduleRule[]>;

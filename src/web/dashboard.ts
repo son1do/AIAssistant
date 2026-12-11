@@ -3,6 +3,7 @@ import {
   getRecentActivityEvents,
   subscribeActivityFeed,
 } from "../discord/activityFeed.js";
+import { dispatchExternalWebhookEvent } from "../discord/externalWebhookHub.js";
 import { externalApiBreaker } from "../discord/circuitBreaker.js";
 import { subscribeLogLine } from "../logger.js";
 import { subscribeStateChange } from "../state/persistence.js";
@@ -161,6 +162,12 @@ export function createDashboardServer(
         body: `${snap.key} で連続エラーが発生し一時遮断されました`,
         tag: "dashboard-breaker",
       });
+      void dispatchExternalWebhookEvent("breaker", {
+        title: "⚡ サーキットブレーカー発動",
+        message: `${snap.key} で連続エラーが発生し一時遮断されました`,
+        severity: "warn",
+        meta: { key: snap.key },
+      });
     }
   });
   const unsubActivity = subscribeActivityFeed((ev) => {
@@ -179,6 +186,12 @@ export function createDashboardServer(
         body: `${ev.guildName ? `[${ev.guildName}] ` : ""}${ev.summary}`,
         tag: "dashboard-monitor",
       });
+      void dispatchExternalWebhookEvent("monitor", {
+        title: "📡 /monitor 新着検知",
+        message: `${ev.guildName ? `[${ev.guildName}] ` : ""}${ev.summary}`,
+        severity: "info",
+        meta: { guildName: ev.guildName, channelName: ev.channelName },
+      });
     }
   });
   const unsubLog = subscribeLogLine((ev) => {
@@ -195,6 +208,11 @@ export function createDashboardServer(
         title: "🚨 Bot エラー検知",
         body: String(ev.line || "エラーログが記録されました").slice(0, 140),
         tag: "dashboard-error",
+      });
+      void dispatchExternalWebhookEvent("error", {
+        title: "🚨 Bot エラー検知",
+        message: String(ev.line || "エラーログが記録されました").slice(0, 400),
+        severity: "error",
       });
     }
   });
@@ -246,6 +264,15 @@ export function createDashboardServer(
                 : "⚠️ 月間 AI 予算 80% 到達",
             body: `今月 (${monthKey}) の推定利用額が ¥${costJpy.toLocaleString()} / ¥${budget.monthlyBudgetJpy.toLocaleString()} (${pct}%) に達しました`,
             tag: `dashboard-budget-${monthKey}`,
+          });
+          void dispatchExternalWebhookEvent("budget", {
+            title:
+              threshold >= 100
+                ? "🚨 月間 AI 予算 100% 到達"
+                : "⚠️ 月間 AI 予算 80% 到達",
+            message: `今月 (${monthKey}) の推定利用額が ¥${costJpy.toLocaleString()} / ¥${budget.monthlyBudgetJpy.toLocaleString()} (${pct}%) に達しました`,
+            severity: threshold >= 100 ? "error" : "warn",
+            meta: { monthKey, costJpy, budgetJpy: budget.monthlyBudgetJpy, pct },
           });
         }
       }

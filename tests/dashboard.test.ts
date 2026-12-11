@@ -3744,6 +3744,7 @@ describe("local web dashboard", () => {
         "audit",
         "pets",
         "community",
+        "members",
         "vcstats",
         "games",
         "webdj",
@@ -3762,6 +3763,11 @@ describe("local web dashboard", () => {
           `tab ${tab} should render non-empty HTML`,
         );
       }
+      vm.runInContext(`activeTab = "members"; render();`, ctx);
+      assert.ok(
+        getEl("app").innerHTML.includes("メンバー横断プロフィール検索"),
+        "members tab should render member profile search",
+      );
       vm.runInContext(`activeTab = "vcstats"; render();`, ctx);
       assert.ok(
         getEl("app").innerHTML.includes("通話（VC）統計＆月間 MVP レポート"),

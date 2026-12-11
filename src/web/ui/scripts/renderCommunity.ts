@@ -162,7 +162,7 @@ async function refreshMemberSearch() {
   state.members = await api(
     "/api/community/members" + (params.toString() ? "?" + params.toString() : ""),
   );
-  if (activeTab === "community") render();
+  if (activeTab === "members" || activeTab === "community") render();
 }
 
 function renderMemberSearchSection() {
@@ -339,9 +339,8 @@ function applyGoldenTimeToSchedule(isoStr, label) {
 
 function renderCommunity() {
   const c = state.community;
-  const memberSearchHtml = renderMemberSearchSection();
   if (c.guilds.length === 0) {
-    return memberSearchHtml + '<div class="card muted">サーバーのランキング・統計データはまだありません</div>';
+    return '<div class="card muted">サーバーのランキング・統計データはまだありません</div>';
   }
   const opts = c.guilds.map((g) => '<option value="' + esc(g.guildId) + '"' + (g.guildId === c.selectedGuildId ? ' selected' : '') + '>' + esc(g.guildName) + '</option>').join("");
   const coinRows = c.topCoins.length === 0
@@ -355,25 +354,6 @@ function renderCommunity() {
     const hPct = Math.round((d.count / maxMsg) * 100);
     return '<div class="mini-bar-col" title="' + esc(d.date) + ': ' + d.count + '件"><div class="mini-bar" style="height:' + Math.max(3, hPct) + '%"></div><div class="mini-bar-lbl">' + esc(d.date.slice(5)) + '</div></div>';
   }).join("");
-
-  const userOpts = ['<option value="">既知ユーザーから選択...</option>']
-    .concat((c.knownUsers || []).map((u) => '<option value="' + esc(u.userId) + '">' + esc(u.userName) + ' (Coin: ' + u.balance.toLocaleString() + ' / Lv.' + u.level + ')</option>'))
-    .join("");
-  const adjLogs = c.adjustmentLogs || [];
-  const adjRows = adjLogs.length === 0
-    ? '<tr><td colspan="5" class="muted">まだ手動調整の履歴はありません</td></tr>'
-    : adjLogs.map((l) => {
-        const changes = [];
-        if (l.coinDelta !== 0) changes.push("Coin " + (l.coinDelta > 0 ? "+" : "") + l.coinDelta + " (" + l.beforeBalance + "→" + l.afterBalance + ")");
-        if (l.xpDelta !== 0 || l.setLevel !== null) changes.push("XP " + (l.xpDelta >= 0 ? "+" : "") + l.xpDelta + " (Lv." + l.beforeLevel + "→Lv." + l.afterLevel + ")");
-        return '<tr>' +
-          '<td class="muted" style="white-space:nowrap">' + esc(formatAxisTime(l.ts)) + '</td>' +
-          '<td>' + esc(l.guildName) + '</td>' +
-          '<td>' + renderUserLink(l.userId, l.userName) + ' <span class="muted">(' + esc(l.userId) + ')</span></td>' +
-          '<td><code>' + esc(changes.join(" / ")) + '</code></td>' +
-          '<td>' + esc(l.memo) + '</td>' +
-        '</tr>';
-      }).join("");
 
   const rc = c.rankConfig || { notifyLevelUp: false, notifyChannelId: null, roleRewards: [] };
   const guildRoles = (state.overview?.roles || []).filter((r) => r.guildId === c.selectedGuildId);
@@ -434,16 +414,6 @@ function renderCommunity() {
         '<div class="card" style="margin:0;padding:8px"><div class="kpi-label">目安発言数</div><div class="kpi" style="font-size:1.2rem">' + (simRemainXp === 0 ? "到達済み 🎉" : "約 " + simEstMsgs.toLocaleString() + " 回") + '</div><div class="muted" style="font-size:0.74rem">1日 ' + simDailySafe + ' 発言ペース</div></div>' +
         '<div class="card" style="margin:0;padding:8px"><div class="kpi-label">到達予想日数</div><div class="kpi" style="font-size:1.2rem;color:var(--accent)">' + (simRemainXp === 0 ? "0 日" : "約 " + simEstDays.toLocaleString() + " 日") + '</div><div class="muted" style="font-size:0.74rem">' + (simNextReward ? "次の報酬: Lv." + simNextReward.level + " " + esc(getRoleLabel(simNextReward.roleId)) : "未獲得の報酬なし") + '</div></div>' +
       '</div>' +
-    '</div>';
-
-  const cmSub = communitySubTab === "manage" || communitySubTab === "all" ? communitySubTab : "rankings";
-  const showCmRankings = cmSub === "rankings" || cmSub === "all";
-  const showCmManage = cmSub === "manage" || cmSub === "all";
-  const cmSubtabsHtml =
-    '<div id="community-subtabs" class="subtabs" role="tablist" aria-label="ランキング＆統計セクション切替">' +
-      '<button type="button" role="tab" aria-selected="' + (cmSub === "rankings") + '" class="subtab-btn' + (cmSub === "rankings" ? " active" : "") + '" onclick="setCommunitySubTab(\\'rankings\\')">🏆 ランキング＆活動</button>' +
-      '<button type="button" role="tab" aria-selected="' + (cmSub === "manage") + '" class="subtab-btn' + (cmSub === "manage" ? " active" : "") + '" onclick="setCommunitySubTab(\\'manage\\')">🔎 メンバー検索・調整<span class="subtab-badge">' + adjLogs.length + '</span></button>' +
-      '<button type="button" role="tab" aria-selected="' + (cmSub === "all") + '" class="subtab-btn' + (cmSub === "all" ? " active" : "") + '" onclick="setCommunitySubTab(\\'all\\')">📋 すべて表示</button>' +
     '</div>';
 
   const gt = c.goldenTime;
@@ -523,63 +493,88 @@ function renderCommunity() {
   })();
 
   return (
-    cmSubtabsHtml +
     '<div class="card row"><strong>対象サーバー:</strong><select onchange="selectedGuildId=this.value;refreshAll()">' + opts + '</select><span class="muted">直近14日間 合計発言: ' + c.totalMessages14d.toLocaleString() + '件</span></div>' +
-    (showCmRankings ? (
-      '<div class="grid-2">' +
-        '<div class="card"><h2>🪙 コイン富豪 Top 10</h2><table><thead><tr><th>ユーザー</th><th>所持コイン</th><th>累計獲得</th></tr></thead><tbody>' + coinRows + '</tbody></table></div>' +
-        '<div class="card"><h2>⭐ XP レベル Top 10</h2><table><thead><tr><th>ユーザー</th><th>レベル</th><th>総XP</th></tr></thead><tbody>' + xpRows + '</tbody></table></div>' +
+    '<div class="grid-2">' +
+      '<div class="card"><h2>🪙 コイン富豪 Top 10</h2><table><thead><tr><th>ユーザー</th><th>所持コイン</th><th>累計獲得</th></tr></thead><tbody>' + coinRows + '</tbody></table></div>' +
+      '<div class="card"><h2>⭐ XP レベル Top 10</h2><table><thead><tr><th>ユーザー</th><th>レベル</th><th>総XP</th></tr></thead><tbody>' + xpRows + '</tbody></table></div>' +
+    '</div>' +
+    '<div class="card"><h2>📈 直近 14 日間の日別発言アクティビティ</h2><div class="mini-bars">' + bars + '</div></div>' +
+    gtHtml +
+    '<div class="card"><h2>🎖️ ランク報酬（/rank）レベル曲線＆XPシミュレーター</h2>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        '<input id="rr-level" type="number" min="1" max="500" placeholder="達成Lv (例: 5)" style="width:130px" />' +
+        rrRolePicker +
+        '<button onclick="saveRankRoleReward()">＋ ロール報酬を追加／更新</button>' +
       '</div>' +
-      '<div class="card"><h2>📈 直近 14 日間の日別発言アクティビティ</h2><div class="mini-bars">' + bars + '</div></div>' +
-      gtHtml +
-      '<div class="card"><h2>🎖️ ランク報酬（/rank）レベル曲線＆XPシミュレーター</h2>' +
-        '<div class="row" style="margin-bottom:8px">' +
-          '<input id="rr-level" type="number" min="1" max="500" placeholder="達成Lv (例: 5)" style="width:130px" />' +
-          rrRolePicker +
-          '<button onclick="saveRankRoleReward()">＋ ロール報酬を追加／更新</button>' +
-        '</div>' +
-        '<div class="row" style="margin-bottom:10px">' +
-          '<label><input id="rr-notify" type="checkbox"' + (rc.notifyLevelUp ? " checked" : "") + ' /> レベルアップ通知を ON にする</label>' +
-          rrChPicker +
-          '<button onclick="saveRankNotifyConfig()">💾 通知設定を保存</button>' +
-        '</div>' +
-        (rankCurveSvgHtml
-          ? '<div style="margin-bottom:10px">' +
-              '<div class="row" style="justify-content:space-between;font-size:0.8rem;margin-bottom:4px">' +
-                '<strong>📈 レベル別 必要XP曲線（Lv.1〜' + c.rankCurve.maxLevel + '）</strong>' +
-                '<span class="muted">青線: 累計必要XP ／ 🟡縦線: ロール報酬 ／ 🟢点: 最高到達 (Lv.' + c.rankCurve.highestMemberLevel + ')</span>' +
-              '</div>' +
-              rankCurveSvgHtml +
-            '</div>'
-          : '') +
-        '<table><thead><tr><th>達成レベル</th><th>必要XP（目安発言）</th><th>称号</th><th>付与ロール</th><th>到達人数</th><th>操作</th></tr></thead><tbody>' + rrRows + '</tbody></table>' +
-        rankSimHtml +
-      '</div>'
-    ) : "") +
-    (showCmManage ? (
-      memberSearchHtml +
-      '<div class="card"><h2>🎁 コイン・XP・レベル手動付与／調整（イベント景品配布）</h2>' +
-        '<div class="row" style="margin-bottom:8px">' +
-          '<select id="adj-user-select" style="min-width:240px" onchange="onSelectAdjustUser()">' + userOpts + '</select>' +
-          '<input id="adj-user-id" placeholder="ユーザーID (手入力可)" style="min-width:170px" />' +
-          '<input id="adj-user-name" placeholder="表示名 (任意)" style="min-width:140px" />' +
-        '</div>' +
-        '<div class="row" style="margin-bottom:8px">' +
-          '<input id="adj-coin" type="number" placeholder="コイン増減 (例: 500 / -100)" style="width:190px" />' +
-          '<input id="adj-xp" type="number" placeholder="XP増減 (例: 300 / -50)" style="width:175px" />' +
-          '<input id="adj-level" type="number" min="1" max="500" placeholder="レベル直接指定 (任意)" style="width:165px" />' +
-          '<button type="button" onclick="quickFillAdjust(\\'adj-coin\\',100)">+100 C</button>' +
-          '<button type="button" onclick="quickFillAdjust(\\'adj-coin\\',500)">+500 C</button>' +
-          '<button type="button" onclick="quickFillAdjust(\\'adj-xp\\',100)">+100 XP</button>' +
-          '<button type="button" onclick="quickFillAdjust(\\'adj-xp\\',500)">+500 XP</button>' +
-        '</div>' +
-        '<div class="row">' +
-          '<input id="adj-memo" style="flex:1;min-width:240px" placeholder="監査メモ（例: 週末イベント優勝賞品 / 誤付与の補填）" />' +
-          '<button onclick="submitCommunityAdjust()">🎁 付与／調整を実行</button>' +
-        '</div>' +
+      '<div class="row" style="margin-bottom:10px">' +
+        '<label><input id="rr-notify" type="checkbox"' + (rc.notifyLevelUp ? " checked" : "") + ' /> レベルアップ通知を ON にする</label>' +
+        rrChPicker +
+        '<button onclick="saveRankNotifyConfig()">💾 通知設定を保存</button>' +
       '</div>' +
-      '<div class="card"><h2>📜 手動調整の監査履歴 (' + adjLogs.length + '件)</h2><table><thead><tr><th>時刻</th><th>サーバー</th><th>対象ユーザー</th><th>変更内容</th><th>監査メモ</th></tr></thead><tbody>' + adjRows + '</tbody></table></div>'
-    ) : "")
+      (rankCurveSvgHtml
+        ? '<div style="margin-bottom:10px">' +
+            '<div class="row" style="justify-content:space-between;font-size:0.8rem;margin-bottom:4px">' +
+              '<strong>📈 レベル別 必要XP曲線（Lv.1〜' + c.rankCurve.maxLevel + '）</strong>' +
+              '<span class="muted">青線: 累計必要XP ／ 🟡縦線: ロール報酬 ／ 🟢点: 最高到達 (Lv.' + c.rankCurve.highestMemberLevel + ')</span>' +
+            '</div>' +
+            rankCurveSvgHtml +
+          '</div>'
+        : '') +
+      '<table><thead><tr><th>達成レベル</th><th>必要XP（目安発言）</th><th>称号</th><th>付与ロール</th><th>到達人数</th><th>操作</th></tr></thead><tbody>' + rrRows + '</tbody></table>' +
+      rankSimHtml +
+    '</div>'
+  );
+}
+
+function renderMembers() {
+  const c = state.community || { guilds: [], selectedGuildId: "", totalMessages14d: 0, knownUsers: [], adjustmentLogs: [] };
+  const memberSearchHtml = renderMemberSearchSection();
+  const guilds = c.guilds || [];
+  const opts = guilds.map((g) => '<option value="' + esc(g.guildId) + '"' + (g.guildId === c.selectedGuildId ? ' selected' : '') + '>' + esc(g.guildName) + '</option>').join("");
+  const userOpts = ['<option value="">既知ユーザーから選択...</option>']
+    .concat((c.knownUsers || []).map((u) => '<option value="' + esc(u.userId) + '">' + esc(u.userName) + ' (Coin: ' + u.balance.toLocaleString() + ' / Lv.' + u.level + ')</option>'))
+    .join("");
+  const adjLogs = c.adjustmentLogs || [];
+  const adjRows = adjLogs.length === 0
+    ? '<tr><td colspan="5" class="muted">まだ手動調整の履歴はありません</td></tr>'
+    : adjLogs.map((l) => {
+        const changes = [];
+        if (l.coinDelta !== 0) changes.push("Coin " + (l.coinDelta > 0 ? "+" : "") + l.coinDelta + " (" + l.beforeBalance + "→" + l.afterBalance + ")");
+        if (l.xpDelta !== 0 || l.setLevel !== null) changes.push("XP " + (l.xpDelta >= 0 ? "+" : "") + l.xpDelta + " (Lv." + l.beforeLevel + "→Lv." + l.afterLevel + ")");
+        return '<tr>' +
+          '<td class="muted" style="white-space:nowrap">' + esc(formatAxisTime(l.ts)) + '</td>' +
+          '<td>' + esc(l.guildName) + '</td>' +
+          '<td>' + renderUserLink(l.userId, l.userName) + ' <span class="muted">(' + esc(l.userId) + ')</span></td>' +
+          '<td><code>' + esc(changes.join(" / ")) + '</code></td>' +
+          '<td>' + esc(l.memo) + '</td>' +
+        '</tr>';
+      }).join("");
+  return (
+    (guilds.length > 0
+      ? '<div class="card row"><strong>対象サーバー:</strong><select onchange="selectedGuildId=this.value;refreshAll()">' + opts + '</select><span class="muted">直近14日間 合計発言: ' + (c.totalMessages14d || 0).toLocaleString() + '件</span></div>'
+      : '') +
+    memberSearchHtml +
+    '<div class="card"><h2>🎁 コイン・XP・レベル手動付与／調整（イベント景品配布）</h2>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        '<select id="adj-user-select" style="min-width:240px" onchange="onSelectAdjustUser()">' + userOpts + '</select>' +
+        '<input id="adj-user-id" placeholder="ユーザーID (手入力可)" style="min-width:170px" />' +
+        '<input id="adj-user-name" placeholder="表示名 (任意)" style="min-width:140px" />' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        '<input id="adj-coin" type="number" placeholder="コイン増減 (例: 500 / -100)" style="width:190px" />' +
+        '<input id="adj-xp" type="number" placeholder="XP増減 (例: 300 / -50)" style="width:175px" />' +
+        '<input id="adj-level" type="number" min="1" max="500" placeholder="レベル直接指定 (任意)" style="width:165px" />' +
+        '<button type="button" onclick="quickFillAdjust(\\'adj-coin\\',100)">+100 C</button>' +
+        '<button type="button" onclick="quickFillAdjust(\\'adj-coin\\',500)">+500 C</button>' +
+        '<button type="button" onclick="quickFillAdjust(\\'adj-xp\\',100)">+100 XP</button>' +
+        '<button type="button" onclick="quickFillAdjust(\\'adj-xp\\',500)">+500 XP</button>' +
+      '</div>' +
+      '<div class="row">' +
+        '<input id="adj-memo" style="flex:1;min-width:240px" placeholder="監査メモ（例: 週末イベント優勝賞品 / 誤付与の補填）" />' +
+        '<button onclick="submitCommunityAdjust()">🎁 付与／調整を実行</button>' +
+      '</div>' +
+    '</div>' +
+    '<div class="card"><h2>📜 手動調整の監査履歴 (' + adjLogs.length + '件)</h2><table><thead><tr><th>時刻</th><th>サーバー</th><th>対象ユーザー</th><th>変更内容</th><th>監査メモ</th></tr></thead><tbody>' + adjRows + '</tbody></table></div>'
   );
 }
 

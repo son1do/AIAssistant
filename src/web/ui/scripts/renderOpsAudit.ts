@@ -575,6 +575,7 @@ function render() {
   else if (activeTab === "usage") el.innerHTML = renderGlobalGuildBanner() + renderUsage();
   else if (activeTab === "pets") el.innerHTML = renderGlobalGuildBanner() + renderPets();
   else if (activeTab === "community") el.innerHTML = renderGlobalGuildBanner() + renderCommunity();
+  else if (activeTab === "members") el.innerHTML = renderGlobalGuildBanner() + renderMembers();
   else if (activeTab === "vcstats") el.innerHTML = renderGlobalGuildBanner() + renderVcStats();
   else if (activeTab === "games") el.innerHTML = renderGlobalGuildBanner() + renderGames();
   else if (activeTab === "webdj") el.innerHTML = renderGlobalGuildBanner() + renderWebDj();
@@ -1085,6 +1086,7 @@ const CP_TAB_MAP = {
   audit: { title: "🕵️ 操作監査ログ", keywords: "audit history 監査 履歴" },
   pets: { title: "🐾 ペット＆殿堂入り", keywords: "pets gif hall ペット" },
   community: { title: "🏆 ランキング＆統計", keywords: "community coin xp level rank ランキング コイン 経験値" },
+  members: { title: "🔎 メンバー検索・調整", keywords: "members profile user coin xp adjust メンバー 検索 プロフィール 手動調整 付与" },
   games: { title: "🎮 ゲーム・ガチャ・おみくじ", keywords: "games gacha fortune ogiri synchro ゲーム ガチャ" },
   webdj: { title: "🎵 Web DJ ブース", keywords: "webdj dj music player queue playlist ai dj eq 音楽 再生 キュー プレイリスト イコライザー" },
   vcstats: { title: "🎙️ 通話（VC）統計", keywords: "vc voice stats mvp 通話 統計 入退室 ペア" },
@@ -1140,7 +1142,7 @@ function buildCommandPaletteItems() {
     { cat: "機能ジャンプ", title: "⚖️ ルール同意・認証パネル (/verify) ビルダー", keywords: "verify panel 認証 ルール", run: () => openGuildAdminSubTab("events") },
     { cat: "機能ジャンプ", title: "🎭 ロールパネルビルダー", keywords: "rolepanel ロール パネル", run: () => openGuildAdminSubTab("events") },
     { cat: "機能ジャンプ", title: "📌 固定メッセージ (/sticky) ビルダー", keywords: "sticky 固定 メッセージ", run: () => showTab("ai") },
-    { cat: "機能ジャンプ", title: "🔎 メンバー横断プロフィール検索", keywords: "member profile user メンバー 検索 プロフィール", run: () => showTab("community") },
+    { cat: "機能ジャンプ", title: "🔎 メンバー横断プロフィール検索", keywords: "member profile user メンバー 検索 プロフィール", run: () => showTab("members") },
     { cat: "機能ジャンプ", title: "📦 サーバー設定エクスポート／インポート", keywords: "guild export import clone 複製 引っ越し JSON", run: () => openGuildAdminSubTab("settings") },
     { cat: "機能ジャンプ", title: "🏆 ゲーム＆コミュニティ通算アリーナボード", keywords: "arena intro anison bet thanks quiz ogiri アリーナ ランキング 横断", run: () => showTab("games") },
     { cat: "機能ジャンプ", title: "🎭 大喜利 (/ogiri) 殿堂入りギャラリー", keywords: "ogiri hof 大喜利 殿堂入り 名回答", run: () => showTab("games") },

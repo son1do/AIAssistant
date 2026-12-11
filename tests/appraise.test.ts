@@ -6,6 +6,7 @@ import {
   extractImageUrlFromMessage,
   parseDiscordMessageReference,
 } from "../src/commands/appraise.js";
+import { messageContextCommands } from "../src/commands/contextMenus.js";
 
 describe("/appraise 過去投稿・直近画像対応", () => {
   it("コマンド定義で image が任意になり message オプションが追加されている", () => {
@@ -77,5 +78,16 @@ describe("/appraise 過去投稿・直近画像対応", () => {
       embeds: [],
     } as unknown as Pick<Message, "attachments" | "embeds">;
     assert.equal(extractImageUrlFromMessage(textOnly), null);
+  });
+
+  it("右クリックメニューに「🏺 画像を鑑定する」が登録され「音声を文字起こし＆要約」が削除されている", () => {
+    assert.ok(messageContextCommands.length <= 5);
+    assert.ok(
+      messageContextCommands.some((c) => c.data.name === "🏺 画像を鑑定する"),
+    );
+    assert.equal(
+      messageContextCommands.some((c) => c.data.name === "音声を文字起こし＆要約"),
+      false,
+    );
   });
 });

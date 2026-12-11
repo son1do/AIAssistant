@@ -4,18 +4,17 @@ import {
   ContextMenuCommandBuilder,
   type MessageContextMenuCommandInteraction,
 } from "discord.js";
+import {
+  appraiseImageFromUrl,
+  extractImageUrlFromMessage,
+} from "./appraise.js";
 import { createStreamUpdater, formatErrorMessage } from "../discord/stream.js";
 import { handleThanksContextMenu } from "../discord/thanksManager.js";
 import {
   runMessageActionStream,
-  transcribeAndSummarizeAudioStream,
   type MessageContextAction,
 } from "../gemini.js";
-import {
-  extractAttachments,
-  isAudioAttachment,
-  splitMessage,
-} from "../utils.js";
+import { splitMessage } from "../utils.js";
 
 export interface MessageContextCommand {
   data: Pick<ContextMenuCommandBuilder, "name" | "toJSON">;
@@ -93,54 +92,55 @@ export const messageContextCommands: MessageContextCommand[] = [
   ),
   {
     data: new ContextMenuCommandBuilder()
-      .setName("音声を文字起こし＆要約")
+      .setName("🏺 画像を鑑定する")
       .setType(ApplicationCommandType.Message),
 
     async execute(
       interaction: MessageContextMenuCommandInteraction,
     ): Promise<void> {
-      const audioFiles = [
-        ...interaction.targetMessage.attachments.values(),
-      ].filter(isAudioAttachment);
-      if (audioFiles.length === 0) {
+      const targetMsg = interaction.targetMessage;
+      const imageUrl = extractImageUrlFromMessage(targetMsg);
+      if (!imageUrl) {
         await interaction.reply({
           content:
-            "このメッセージには対応する音声ファイル（ボイスメッセージ / `.mp3` / `.ogg` / `.wav` / `.m4a` 等）が含まれていません。",
+            "このメッセージには鑑定できる画像（添付画像 / Embed 画像）が含まれていません。",
           flags: MessageFlags.Ephemeral,
         });
         return;
       }
 
-      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-      const updater = createStreamUpdater((content) =>
-        interaction.editReply(content),
-      );
+      await interaction.deferReply();
 
       try {
-        const attachments = await extractAttachments(audioFiles);
-        if (attachments.length === 0) {
-          await updater.stop();
+        const requester =
+          interaction.user.displayName || interaction.user.username;
+        const sourceAuthorName =
+          targetMsg.member?.displayName ||
+          targetMsg.author.displayName ||
+          targetMsg.author.username;
+        const note = targetMsg.content?.trim().slice(0, 100) || undefined;
+
+        const appraised = await appraiseImageFromUrl({
+          imageUrl,
+          requester,
+          appraiser: "antique",
+          note,
+          sourceAuthorName,
+          sourceMessageUrl: targetMsg.url,
+        });
+        if (!appraised) {
           await interaction.editReply(
-            "音声ファイルの読み込みに失敗しました（20MB 上限を超えている可能性があります）。",
+            "画像の読み込みに失敗しました（10MB以下の画像でお試しください）。",
           );
           return;
         }
-        const result = await transcribeAndSummarizeAudioStream(
-          interaction.channelId,
-          attachments,
-          undefined,
-          (text) => updater.push(text),
-        );
-        await updater.stop();
 
-        const chunks = splitMessage(result);
-        await interaction.editReply(chunks[0]);
-        for (const chunk of chunks.slice(1)) {
-          await interaction.followUp({ content: chunk, flags: MessageFlags.Ephemeral });
-        }
+        await interaction.editReply({
+          embeds: [appraised.embed],
+          files: appraised.files,
+        });
       } catch (error) {
-        await updater.stop();
-        console.error("Gemini API error (context: audio transcribe):", error);
+        console.error("Gemini API error (context: appraise image):", error);
         await interaction.editReply(formatErrorMessage(error));
       }
     },

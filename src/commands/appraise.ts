@@ -55,6 +55,67 @@ export function extractImageUrlFromMessage(
   return null;
 }
 
+export async function appraiseImageFromUrl(params: {
+  imageUrl: string;
+  requester: string;
+  appraiser?: AppraiserStyle;
+  note?: string;
+  sourceAuthorName?: string;
+  sourceMessageUrl?: string;
+}): Promise<{ embed: EmbedBuilder; files: AttachmentBuilder[] } | null> {
+  const appraiser = params.appraiser ?? "antique";
+  const downloaded = await downloadImageBuffer(params.imageUrl);
+  if (!downloaded) return null;
+
+  const result = await appraiseImage(
+    {
+      mimeType: downloaded.mimeType,
+      data: downloaded.buffer.toString("base64"),
+    },
+    appraiser,
+    params.note,
+  );
+
+  const fileName = `appraise_${Date.now()}.${downloaded.ext}`;
+  const imageFile = new AttachmentBuilder(downloaded.buffer, {
+    name: fileName,
+  });
+
+  const descLines = [
+    `💰 **鑑定額**: **${result.estimatedValue}**`,
+    `🏆 **総合評価**: **${result.score} / 100点**（ランク: **${result.rank}**）`,
+    "",
+    `> 「${result.catchphrase}」`,
+  ];
+  if (params.sourceAuthorName && params.sourceMessageUrl) {
+    descLines.push(
+      "",
+      `📌 **対象投稿**: ${params.sourceAuthorName} さんの画像（[元メッセージを見る](${params.sourceMessageUrl})）`,
+    );
+  }
+
+  const embed = new EmbedBuilder()
+    .setColor(0xf39c12)
+    .setTitle(`🏺 鑑定結果：『${result.itemTitle}』`)
+    .setDescription(descLines.join("\n"))
+    .setImage(`attachment://${fileName}`)
+    .addFields(
+      {
+        name: "✨ 注目ポイント",
+        value: result.goodPoints.map((p) => `• ${p}`).join("\n").slice(0, 1020),
+      },
+      {
+        name: `🎙️ 鑑定コメント（${APPRAISER_LABELS[appraiser]}）`,
+        value: result.critique.slice(0, 1020),
+      },
+    )
+    .setFooter({
+      text: `依頼人: ${params.requester}${params.sourceAuthorName ? `｜投稿者: ${params.sourceAuthorName}` : ""}${params.note ? `｜補足: ${params.note}` : ""}`,
+    });
+
+  return { embed, files: [imageFile] };
+}
+
 export const appraiseCommand: SlashCommand = {
   data: new SlashCommandBuilder()
     .setName("appraise")
@@ -206,65 +267,26 @@ export const appraiseCommand: SlashCommand = {
         }
       }
 
-      const downloaded = await downloadImageBuffer(targetImageUrl);
-      if (!downloaded) {
+      const requester =
+        interaction.user.displayName || interaction.user.username;
+      const appraised = await appraiseImageFromUrl({
+        imageUrl: targetImageUrl,
+        requester,
+        appraiser,
+        note,
+        sourceAuthorName,
+        sourceMessageUrl,
+      });
+      if (!appraised) {
         await interaction.editReply(
           "画像の読み込みに失敗しました（10MB以下の画像でお試しください）。",
         );
         return;
       }
 
-      const result = await appraiseImage(
-        {
-          mimeType: downloaded.mimeType,
-          data: downloaded.buffer.toString("base64"),
-        },
-        appraiser,
-        note,
-      );
-
-      const fileName = `appraise_${Date.now()}.${downloaded.ext}`;
-      const imageFile = new AttachmentBuilder(downloaded.buffer, {
-        name: fileName,
-      });
-      const requester =
-        interaction.user.displayName || interaction.user.username;
-
-      const descLines = [
-        `💰 **鑑定額**: **${result.estimatedValue}**`,
-        `🏆 **総合評価**: **${result.score} / 100点**（ランク: **${result.rank}**）`,
-        "",
-        `> 「${result.catchphrase}」`,
-      ];
-      if (sourceAuthorName && sourceMessageUrl) {
-        descLines.push(
-          "",
-          `📌 **対象投稿**: ${sourceAuthorName} さんの画像（[元メッセージを見る](${sourceMessageUrl})）`,
-        );
-      }
-
-      const embed = new EmbedBuilder()
-        .setColor(0xf39c12)
-        .setTitle(`🏺 鑑定結果：『${result.itemTitle}』`)
-        .setDescription(descLines.join("\n"))
-        .setImage(`attachment://${fileName}`)
-        .addFields(
-          {
-            name: "✨ 注目ポイント",
-            value: result.goodPoints.map((p) => `• ${p}`).join("\n").slice(0, 1020),
-          },
-          {
-            name: `🎙️ 鑑定コメント（${APPRAISER_LABELS[appraiser]}）`,
-            value: result.critique.slice(0, 1020),
-          },
-        )
-        .setFooter({
-          text: `依頼人: ${requester}${sourceAuthorName ? `｜投稿者: ${sourceAuthorName}` : ""}${note ? `｜補足: ${note}` : ""}`,
-        });
-
       await interaction.editReply({
-        embeds: [embed],
-        files: [imageFile],
+        embeds: [appraised.embed],
+        files: appraised.files,
       });
     } catch (error) {
       console.error("Gemini API error (/appraise):", error);

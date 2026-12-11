@@ -194,6 +194,101 @@ describe("VC 音楽プレイヤー (/music)", () => {
       );
       assert.equal(delRes.status, 200);
       assert.equal(getGuildMusicPlaylists(gid).length, 0);
+
+      // 5. シーク・シャッフル・再生履歴・スリープタイマー・エフェクト・フェード停止 API
+      resetMusicStatesForTests();
+      enqueueMusicTrack(gid, {
+        id: "t-dj-1",
+        title: "Track One",
+        artist: "Artist A",
+        sourceLabel: "YouTube",
+        requestedBy: "DJ",
+        durationSec: 180,
+        pcm: Buffer.alloc(192_000 * 2),
+      });
+      enqueueMusicTrack(gid, {
+        id: "t-dj-2",
+        title: "Track Two",
+        artist: "Artist B",
+        sourceLabel: "YouTube",
+        requestedBy: "DJ",
+        durationSec: 120,
+        pcm: Buffer.alloc(192_000 * 2),
+      });
+      enqueueMusicTrack(gid, {
+        id: "t-dj-3",
+        title: "Track Three",
+        artist: "Artist C",
+        sourceLabel: "YouTube",
+        requestedBy: "DJ",
+        durationSec: 90,
+        pcm: Buffer.alloc(192_000 * 2),
+      });
+
+      assert.ok(getMusicSnapshot(gid).history.length >= 1);
+
+      const seekRes = await fetch(
+        `${running.url}/api/guild-admin/vc-mixer/music/control`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ guildId: gid, action: "seek", seconds: 45 }),
+        },
+      );
+      assert.equal(seekRes.status, 200);
+      const seekJson = (await seekRes.json()) as { ok: boolean; elapsedSec: number };
+      assert.equal(seekJson.ok, true);
+      assert.equal(seekJson.elapsedSec, 45);
+
+      const shufRes = await fetch(
+        `${running.url}/api/guild-admin/vc-mixer/music/control`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ guildId: gid, action: "shuffle" }),
+        },
+      );
+      assert.equal(shufRes.status, 200);
+
+      const sleepRes = await fetch(
+        `${running.url}/api/guild-admin/vc-mixer/music/control`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            guildId: gid,
+            action: "sleep_timer",
+            mode: "duration",
+            minutes: 30,
+            leaveVc: true,
+          }),
+        },
+      );
+      assert.equal(sleepRes.status, 200);
+      assert.equal(getMusicSnapshot(gid).sleepTimer.mode, "duration");
+      assert.equal(getMusicSnapshot(gid).sleepTimer.leaveVc, true);
+
+      const fxRes = await fetch(
+        `${running.url}/api/guild-admin/vc-mixer/music/control`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ guildId: gid, action: "effect", effect: "bass" }),
+        },
+      );
+      assert.equal(fxRes.status, 200);
+      assert.equal(getMusicSnapshot(gid).effect, "bass");
+
+      const fadeRes = await fetch(
+        `${running.url}/api/guild-admin/vc-mixer/music/control`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ guildId: gid, action: "fade_stop", leaveVc: false }),
+        },
+      );
+      assert.equal(fadeRes.status, 200);
+      assert.equal(getMusicSnapshot(gid).current, null);
     } finally {
       await running.close();
     }

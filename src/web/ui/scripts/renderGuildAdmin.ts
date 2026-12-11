@@ -1187,21 +1187,43 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
           '</tr>';
         }).join("");
 
-    const mState = mg.music || { current: null, queue: [], paused: false, loopMode: "off", volumePct: 20 };
+    const mState = mg.music || {
+      current: null,
+      queue: [],
+      paused: false,
+      loopMode: "off",
+      volumePct: 20,
+      elapsedSec: 0,
+      activeDurationSec: 0,
+      effect: "normal",
+      history: [],
+      sleepTimer: { mode: "off", endsAtMs: null, leaveVc: false },
+    };
     const mVol = mState.volumePct ?? 20;
     const mLoopLabel = mState.loopMode === "track" ? "🔂 1曲ループ" : mState.loopMode === "queue" ? "🔁 全曲ループ" : "➡️ ループOFF";
+    const mEffect = mState.effect || "normal";
+    const mSleep = mState.sleepTimer || { mode: "off", endsAtMs: null, leaveVc: false };
+    const mDur = Math.max(1, mState.activeDurationSec || mState.current?.durationSec || 1);
+    const mElapsed = Math.min(mDur, Math.max(0, Number(mState.elapsedSec || 0)));
     const fmtSec = (sec) => {
       const s = Math.max(0, Math.round(sec || 0));
       return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
     };
     const nowPlayingHtml = mState.current
       ? '<div style="padding:10px 12px;border-radius:8px;background:var(--bg);border-left:4px solid #1db954;margin-bottom:10px">' +
-          '<div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap">' +
+          '<div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;margin-bottom:6px">' +
             '<div>' +
               '<span class="badge ' + (mState.paused ? "warn" : "ok") + '">' + (mState.paused ? "⏸️ 一時停止中" : "▶️ 再生中") + '</span> ' +
               '<strong>' + esc(mState.current.title) + '</strong> <span class="muted">— ' + esc(mState.current.artist) + '</span>' +
             '</div>' +
-            '<div class="muted" style="font-size:0.8rem">' + fmtSec(mState.current.durationSec) + ' / ' + esc(mState.current.sourceLabel) + '</div>' +
+            '<div class="muted" style="font-size:0.8rem">' + esc(mState.current.sourceLabel) + '</div>' +
+          '</div>' +
+          '<div class="row" style="align-items:center;gap:8px;flex-wrap:nowrap">' +
+            '<button type="button" style="padding:2px 7px;font-size:0.74rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'seek\\',{deltaSec:-15})">⏪ -15s</button>' +
+            '<span id="vcm-seek-cur" class="muted" style="font-size:0.78rem;min-width:38px;text-align:right;font-variant-numeric:tabular-nums">' + fmtSec(mElapsed) + '</span>' +
+            '<input id="vcm-seek-bar" type="range" min="0" max="' + mDur + '" step="1" value="' + mElapsed + '" style="flex:1" oninput="const el=document.getElementById(\\'vcm-seek-cur\\');if(el){const s=Number(this.value);el.textContent=Math.floor(s/60)+\\':\\'+String(s%60).padStart(2,\\'0\\');}" onchange="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'seek\\',{seconds:Number(this.value)})" />' +
+            '<span class="muted" style="font-size:0.78rem;min-width:38px;font-variant-numeric:tabular-nums">' + fmtSec(mDur) + '</span>' +
+            '<button type="button" style="padding:2px 7px;font-size:0.74rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'seek\\',{deltaSec:15})">⏩ +15s</button>' +
           '</div>' +
         '</div>'
       : '<div class="muted" style="margin-bottom:10px">現在再生中のトラックはありません。下の入力欄から曲名または URL を送信して再生できます。</div>';
@@ -1252,11 +1274,57 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
         '<div class="row" style="margin-bottom:10px;flex-wrap:wrap;gap:6px">' +
           '<button type="button" ' + (!mState.current ? 'disabled ' : '') + 'onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'pause\\')">' + (mState.paused ? "▶️ 再開" : "⏸️ 一時停止") + '</button>' +
           '<button type="button" ' + (!mState.current ? 'disabled ' : '') + 'onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'skip\\')">⏭️ スキップ</button>' +
+          '<button type="button" ' + ((mState.queue || []).length < 2 ? 'disabled ' : '') + 'onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'shuffle\\')">🔀 シャッフル</button>' +
           '<button type="button" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'loop\\')">' + mLoopLabel + '</button>' +
+          '<button type="button" ' + (!mState.current ? 'disabled ' : '') + 'onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'fade_stop\\',{leaveVc:false})">🌅 フェード停止</button>' +
           '<button type="button" class="danger" ' + (!mState.current && (mState.queue || []).length === 0 ? 'disabled ' : '') + 'onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'stop\\')">⏹️ 停止＆キュー消去</button>' +
         '</div>' +
+        '<div class="row" style="margin-bottom:8px;flex-wrap:wrap;gap:5px;align-items:center">' +
+          '<span class="muted" style="font-size:0.78rem">🎛️ エフェクト:</span>' +
+          [
+            ["normal", "🎵 標準"],
+            ["nightcore", "⚡ Nightcore (1.2x)"],
+            ["lofi", "🌙 Lo-Fi (0.85x)"],
+            ["bass", "🔊 重低音 (Bass)"],
+          ].map(([k, lbl]) => '<button type="button" class="' + (mEffect === k ? 'active' : '') + '" style="padding:3px 8px;font-size:0.76rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'effect\\',{effect:\\'' + k + '\\'})">' + lbl + '</button>').join("") +
+        '</div>' +
+        (() => {
+          const sleepRemainMin = mSleep.mode === "duration" && mSleep.endsAtMs
+            ? Math.max(1, Math.ceil((mSleep.endsAtMs - Date.now()) / 60000))
+            : null;
+          const sleepStatusBadge = mSleep.mode === "off"
+            ? ""
+            : '<span class="badge warn">💤 ' + (mSleep.mode === "after_track" ? "今の曲で停止" : mSleep.mode === "after_queue" ? "キュー終了後停止" : "あと約" + sleepRemainMin + "分") + (mSleep.leaveVc ? "＋VC退出" : "") + '</span>';
+          const leaveChk = 'document.getElementById(\\'vcm-sleep-leave\\')?.checked';
+          return '<div class="row" style="margin-bottom:10px;flex-wrap:wrap;gap:5px;align-items:center">' +
+            '<span class="muted" style="font-size:0.78rem">💤 スリープ:</span>' +
+            '<button type="button" class="' + (mSleep.mode === 'off' ? 'active' : '') + '" style="padding:3px 8px;font-size:0.76rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'sleep_timer\\',{mode:\\'off\\'})">OFF</button>' +
+            '<button type="button" class="' + (mSleep.mode === 'after_track' ? 'active' : '') + '" style="padding:3px 8px;font-size:0.76rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'sleep_timer\\',{mode:\\'after_track\\',leaveVc:Boolean(' + leaveChk + ')})">今の曲で終了</button>' +
+            '<button type="button" class="' + (mSleep.mode === 'after_queue' ? 'active' : '') + '" style="padding:3px 8px;font-size:0.76rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'sleep_timer\\',{mode:\\'after_queue\\',leaveVc:Boolean(' + leaveChk + ')})">キュー終了後</button>' +
+            [15, 30, 60].map((min) => '<button type="button" style="padding:3px 8px;font-size:0.76rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'sleep_timer\\',{mode:\\'duration\\',minutes:' + min + ',leaveVc:Boolean(' + leaveChk + ')})">' + min + '分後</button>').join("") +
+            '<label style="font-size:0.76rem;display:inline-flex;align-items:center;gap:4px;margin-left:4px"><input id="vcm-sleep-leave" type="checkbox"' + (mSleep.leaveVc ? ' checked' : '') + ' /> 終了時VC退出</label>' +
+            sleepStatusBadge +
+          '</div>';
+        })() +
         '<h3 style="font-size:0.86rem;margin:8px 0 4px">📋 待機キュー（' + (mState.queue || []).length + '曲）</h3>' +
         '<table><thead><tr><th>順</th><th>トラック</th><th>時間</th><th>操作</th></tr></thead><tbody>' + mQueueRowsHtml + '</tbody></table>' +
+        (() => {
+          const hist = mState.history || [];
+          const histRows = hist.length === 0
+            ? '<tr><td colspan="4" class="muted">まだ再生履歴はありません</td></tr>'
+            : hist.slice(0, 10).map((h) =>
+                '<tr>' +
+                  '<td class="muted" style="white-space:nowrap;font-size:0.76rem">' + new Date(Number(h.playedAt || 0)).toLocaleTimeString("ja-JP") + '</td>' +
+                  '<td><strong>' + esc(h.title) + '</strong> <span class="muted">— ' + esc(h.artist) + '</span></td>' +
+                  '<td class="muted">' + fmtSec(h.durationSec) + '</td>' +
+                  '<td><button type="button" style="padding:2px 8px;font-size:0.75rem" onclick="vcMixerMusicPlayQuery(\\'' + gidEsc + '\\',\\'' + esc(h.query).replace(/\\\\/g, "\\\\\\\\").replace(/\\'/g, "\\\\\\'") + '\\')">🔁 もう1回</button></td>' +
+                '</tr>'
+              ).join("");
+          return '<div style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--border)">' +
+            '<h3 style="font-size:0.86rem;margin:0 0 6px">🕘 再生履歴（直近 ' + hist.length + '曲）</h3>' +
+            '<table><thead><tr><th>時刻</th><th>トラック</th><th>時間</th><th>操作</th></tr></thead><tbody>' + histRows + '</tbody></table>' +
+          '</div>';
+        })() +
         '<div style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--border)">' +
           '<h3 style="font-size:0.86rem;margin:0 0 6px">💾 サーバー別プレイリスト（' + plList.length + '件）</h3>' +
           '<div class="row" style="margin-bottom:6px;flex-wrap:wrap">' +

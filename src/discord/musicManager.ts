@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
@@ -24,6 +24,7 @@ import {
   resolveFfmpegBinary,
 } from "./audioDecoder.js";
 import {
+  fadeOutActiveMusicPlayer,
   getTtsSessionInfo,
   isTtsActiveInGuild,
   joinTtsChannel,
@@ -56,6 +57,30 @@ export interface MusicTrack {
   url?: string;
 }
 
+export type MusicAudioEffect = "normal" | "nightcore" | "lofi" | "bass";
+export type MusicSleepTimerMode = "off" | "after_track" | "after_queue" | "duration";
+
+const MAX_HISTORY_LENGTH = 20;
+const PCM_BYTES_PER_SEC = 48_000 * 2 * 2; // 192,000 bytes/sec
+
+export interface MusicHistoryItem {
+  id: string;
+  title: string;
+  artist: string;
+  sourceLabel: string;
+  durationSec: number;
+  url?: string;
+  query: string;
+  playedAt: number;
+}
+
+export interface MusicSleepTimerState {
+  mode: MusicSleepTimerMode;
+  endsAtMs?: number;
+  leaveVc: boolean;
+  timer?: ReturnType<typeof setTimeout>;
+}
+
 export interface MusicGuildState {
   guildId: string;
   current: MusicTrack | null;
@@ -64,6 +89,19 @@ export interface MusicGuildState {
   loopMode: MusicLoopMode;
   volumePct: number;
   playGeneration: number;
+  startedAtMs: number;
+  seekBaseSec: number;
+  pausedAtSec: number;
+  activeDurationSec: number;
+  effect: MusicAudioEffect;
+  effectPcmCache?: {
+    trackId: string;
+    effect: MusicAudioEffect;
+    pcm: Buffer;
+    durationSec: number;
+  };
+  history: MusicHistoryItem[];
+  sleepTimer: MusicSleepTimerState;
 }
 
 const guildMusicStates = new Map<string, MusicGuildState>();
@@ -79,6 +117,13 @@ function ensureGuildMusicState(guildId: string): MusicGuildState {
       loopMode: "off",
       volumePct: DEFAULT_MUSIC_VOLUME,
       playGeneration: 0,
+      startedAtMs: 0,
+      seekBaseSec: 0,
+      pausedAtSec: 0,
+      activeDurationSec: 0,
+      effect: "normal",
+      history: [],
+      sleepTimer: { mode: "off", leaveVc: false },
     };
     guildMusicStates.set(guildId, st);
   }
@@ -105,6 +150,15 @@ export interface MusicGuildSnapshot {
   paused: boolean;
   loopMode: MusicLoopMode;
   volumePct: number;
+  elapsedSec: number;
+  activeDurationSec: number;
+  effect: MusicAudioEffect;
+  history: MusicHistoryItem[];
+  sleepTimer: {
+    mode: MusicSleepTimerMode;
+    endsAtMs: number | null;
+    leaveVc: boolean;
+  };
 }
 
 function summarizeTrack(t: MusicTrack): MusicTrackSummary {
@@ -119,6 +173,20 @@ function summarizeTrack(t: MusicTrack): MusicTrackSummary {
   };
 }
 
+export function getMusicElapsedSeconds(
+  st: MusicGuildState,
+  nowMs = Date.now(),
+): number {
+  if (!st.current) return 0;
+  const maxDur = Math.max(1, st.activeDurationSec || st.current.durationSec || 1);
+  if (st.paused) {
+    return Math.max(0, Math.min(maxDur, Math.floor(st.pausedAtSec)));
+  }
+  if (!st.startedAtMs) return Math.max(0, Math.min(maxDur, Math.floor(st.seekBaseSec)));
+  const elapsed = st.seekBaseSec + Math.max(0, (nowMs - st.startedAtMs) / 1000);
+  return Math.max(0, Math.min(maxDur, Math.floor(elapsed)));
+}
+
 export function getMusicSnapshot(guildId: string): MusicGuildSnapshot {
   const st = guildMusicStates.get(guildId);
   if (!st) {
@@ -128,14 +196,31 @@ export function getMusicSnapshot(guildId: string): MusicGuildSnapshot {
       paused: false,
       loopMode: "off",
       volumePct: DEFAULT_MUSIC_VOLUME,
+      elapsedSec: 0,
+      activeDurationSec: 0,
+      effect: "normal",
+      history: [],
+      sleepTimer: { mode: "off", endsAtMs: null, leaveVc: false },
     };
   }
+  const activeDurationSec = st.current
+    ? Math.max(1, st.activeDurationSec || st.current.durationSec || 1)
+    : 0;
   return {
     current: st.current ? summarizeTrack(st.current) : null,
     queue: st.queue.map(summarizeTrack),
     paused: st.paused,
     loopMode: st.loopMode,
     volumePct: st.volumePct,
+    elapsedSec: getMusicElapsedSeconds(st),
+    activeDurationSec,
+    effect: st.effect,
+    history: st.history.map((h) => ({ ...h })),
+    sleepTimer: {
+      mode: st.sleepTimer.mode,
+      endsAtMs: st.sleepTimer.endsAtMs ?? null,
+      leaveVc: st.sleepTimer.leaveVc,
+    },
   };
 }
 
@@ -172,6 +257,9 @@ export function moveMusicQueueItem(
 }
 
 export function resetMusicStatesForTests(): void {
+  for (const st of guildMusicStates.values()) {
+    clearSleepTimerInternal(st);
+  }
   guildMusicStates.clear();
 }
 
@@ -586,27 +674,204 @@ export async function resolveMusicTrack(input: {
   };
 }
 
-function startPlayingCurrentTrack(guildId: string): boolean {
+function getFfmpegAudioFilterForEffect(effect: MusicAudioEffect): string | null {
+  switch (effect) {
+    case "nightcore":
+      return "asetrate=48000*1.2,aresample=48000";
+    case "lofi":
+      return "asetrate=48000*0.85,aresample=48000,lowpass=f=3800";
+    case "bass":
+      return "bass=g=8:f=110:w=0.6,acompressor=threshold=0.5:ratio=3";
+    default:
+      return null;
+  }
+}
+
+export async function applyAudioEffectToPcm(
+  pcm: Buffer,
+  effect: MusicAudioEffect,
+): Promise<Buffer> {
+  const filter = getFfmpegAudioFilterForEffect(effect);
+  if (!filter || pcm.length === 0) return pcm;
+  const ffmpegBin = resolveFfmpegBinary();
+  return await new Promise<Buffer>((resolve) => {
+    try {
+      const child = spawn(
+        ffmpegBin,
+        [
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-f",
+          "s16le",
+          "-ar",
+          "48000",
+          "-ac",
+          "2",
+          "-i",
+          "pipe:0",
+          "-af",
+          filter,
+          "-f",
+          "s16le",
+          "-ar",
+          "48000",
+          "-ac",
+          "2",
+          "pipe:1",
+        ],
+        { windowsHide: true },
+      );
+      const chunks: Buffer[] = [];
+      let total = 0;
+      const timer = setTimeout(() => {
+        try {
+          child.kill();
+        } catch {}
+        resolve(pcm);
+      }, 20_000);
+      child.stdout.on("data", (chunk: Buffer) => {
+        chunks.push(chunk);
+        total += chunk.length;
+      });
+      child.on("error", () => {
+        clearTimeout(timer);
+        resolve(pcm);
+      });
+      child.on("close", (code) => {
+        clearTimeout(timer);
+        if (code === 0 && total > 0) {
+          resolve(Buffer.concat(chunks, total));
+        } else {
+          resolve(pcm);
+        }
+      });
+      child.stdin.on("error", () => {});
+      child.stdin.end(pcm);
+    } catch {
+      resolve(pcm);
+    }
+  });
+}
+
+function recordHistoryEntry(st: MusicGuildState, track: MusicTrack): void {
+  const query = track.url || `${track.title} ${track.artist}`.trim();
+  const top = st.history[0];
+  if (top && top.id === track.id) return;
+  st.history.unshift({
+    id: track.id,
+    title: track.title,
+    artist: track.artist,
+    sourceLabel: track.sourceLabel,
+    durationSec: track.durationSec,
+    url: track.url,
+    query,
+    playedAt: Date.now(),
+  });
+  if (st.history.length > MAX_HISTORY_LENGTH) {
+    st.history.length = MAX_HISTORY_LENGTH;
+  }
+}
+
+function getPlayablePcmForState(st: MusicGuildState): {
+  pcm: Buffer;
+  durationSec: number;
+} | null {
+  if (!st.current) return null;
+  if (
+    st.effect !== "normal" &&
+    st.effectPcmCache &&
+    st.effectPcmCache.trackId === st.current.id &&
+    st.effectPcmCache.effect === st.effect
+  ) {
+    return {
+      pcm: st.effectPcmCache.pcm,
+      durationSec: st.effectPcmCache.durationSec,
+    };
+  }
+  return { pcm: st.current.pcm, durationSec: st.current.durationSec };
+}
+
+function startPlayingCurrentTrack(
+  guildId: string,
+  seekSec = 0,
+  recordHistory = true,
+): boolean {
   const st = ensureGuildMusicState(guildId);
   if (!st.current) return false;
+  if (recordHistory) {
+    recordHistoryEntry(st, st.current);
+  }
+  const playable = getPlayablePcmForState(st);
+  if (!playable) return false;
+
+  const clampedSeek = Math.max(
+    0,
+    Math.min(Math.max(0, playable.durationSec - 1), Math.floor(seekSec)),
+  );
+  st.activeDurationSec = playable.durationSec;
+  st.seekBaseSec = clampedSeek;
+  st.pausedAtSec = clampedSeek;
+  st.startedAtMs = Date.now();
+  st.paused = false;
+
   if (!isTtsActiveInGuild(guildId)) {
-    st.current = null;
-    st.paused = false;
+    // テスト環境等で VC 未接続でも状態・シーク位置は保持
     return false;
   }
 
+  // エフェクト有効かつ未キャッシュなら非同期変換して再適用
+  if (
+    st.effect !== "normal" &&
+    (!st.effectPcmCache ||
+      st.effectPcmCache.trackId !== st.current.id ||
+      st.effectPcmCache.effect !== st.effect)
+  ) {
+    const targetTrack = st.current;
+    const targetEffect = st.effect;
+    const targetGen = ++st.playGeneration;
+    void applyAudioEffectToPcm(targetTrack.pcm, targetEffect).then((fxPcm) => {
+      const latest = guildMusicStates.get(guildId);
+      if (
+        !latest ||
+        latest.playGeneration !== targetGen ||
+        latest.current?.id !== targetTrack.id ||
+        latest.effect !== targetEffect
+      ) {
+        return;
+      }
+      const fxDur = estimatePcmDurationSec(fxPcm);
+      latest.effectPcmCache = {
+        trackId: targetTrack.id,
+        effect: targetEffect,
+        pcm: fxPcm,
+        durationSec: fxDur,
+      };
+      startPlayingCurrentTrack(guildId, clampedSeek, false);
+    });
+    return true;
+  }
+
   const gen = ++st.playGeneration;
-  st.paused = false;
+  const startByteOffset = Math.floor(clampedSeek * PCM_BYTES_PER_SEC);
   return playMusicPcmOnTtsPlayer(
     guildId,
-    st.current.pcm,
+    playable.pcm,
     () => {
       const latest = guildMusicStates.get(guildId);
       if (!latest || latest.playGeneration !== gen) return;
       handleTrackFinished(guildId);
     },
     st.volumePct,
+    startByteOffset,
   );
+}
+
+function clearSleepTimerInternal(st: MusicGuildState): void {
+  if (st.sleepTimer.timer) {
+    clearTimeout(st.sleepTimer.timer);
+  }
+  st.sleepTimer = { mode: "off", leaveVc: false };
 }
 
 function handleTrackFinished(guildId: string): void {
@@ -614,8 +879,15 @@ function handleTrackFinished(guildId: string): void {
   if (!st) return;
   const finished = st.current;
 
+  if (st.sleepTimer.mode === "after_track") {
+    const leaveVc = st.sleepTimer.leaveVc;
+    clearSleepTimerInternal(st);
+    stopMusicPlayer(guildId, leaveVc);
+    return;
+  }
+
   if (finished && st.loopMode === "track") {
-    startPlayingCurrentTrack(guildId);
+    startPlayingCurrentTrack(guildId, 0, false);
     return;
   }
   if (finished && st.loopMode === "queue") {
@@ -623,10 +895,21 @@ function handleTrackFinished(guildId: string): void {
   }
 
   const next = st.queue.shift() ?? null;
+  if (!next && st.sleepTimer.mode === "after_queue") {
+    const leaveVc = st.sleepTimer.leaveVc;
+    clearSleepTimerInternal(st);
+    stopMusicPlayer(guildId, leaveVc);
+    return;
+  }
   st.current = next;
   st.paused = false;
   if (next) {
-    startPlayingCurrentTrack(guildId);
+    startPlayingCurrentTrack(guildId, 0, true);
+  } else {
+    st.startedAtMs = 0;
+    st.seekBaseSec = 0;
+    st.pausedAtSec = 0;
+    st.activeDurationSec = 0;
   }
 }
 
@@ -717,13 +1000,119 @@ export function toggleMusicPause(guildId: string): boolean | null {
   const st = guildMusicStates.get(guildId);
   if (!st || !st.current) return null;
   if (!st.paused) {
+    st.pausedAtSec = getMusicElapsedSeconds(st);
     pauseTtsPlayer(guildId);
     st.paused = true;
   } else {
+    st.seekBaseSec = st.pausedAtSec;
+    st.startedAtMs = Date.now();
     unpauseTtsPlayer(guildId);
     st.paused = false;
   }
   return st.paused;
+}
+
+export function seekMusicTrack(
+  guildId: string,
+  input: { seconds?: number; deltaSec?: number },
+): { ok: boolean; elapsedSec: number; durationSec: number } {
+  const st = guildMusicStates.get(guildId);
+  if (!st || !st.current) {
+    return { ok: false, elapsedSec: 0, durationSec: 0 };
+  }
+  const dur = Math.max(1, st.activeDurationSec || st.current.durationSec || 1);
+  const cur = getMusicElapsedSeconds(st);
+  const target =
+    typeof input.seconds === "number" && Number.isFinite(input.seconds)
+      ? input.seconds
+      : cur + (Number(input.deltaSec) || 0);
+  const clamped = Math.max(0, Math.min(Math.max(0, dur - 1), Math.floor(target)));
+  startPlayingCurrentTrack(guildId, clamped, false);
+  return { ok: true, elapsedSec: clamped, durationSec: dur };
+}
+
+export function shuffleMusicQueue(guildId: string): number {
+  const st = guildMusicStates.get(guildId);
+  if (!st || st.queue.length < 2) return st?.queue.length ?? 0;
+  for (let i = st.queue.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [st.queue[i], st.queue[j]] = [st.queue[j], st.queue[i]];
+  }
+  return st.queue.length;
+}
+
+export async function fadeOutAndStopMusic(
+  guildId: string,
+  disconnectVc = false,
+  fadeMs = 1500,
+): Promise<boolean> {
+  await fadeOutActiveMusicPlayer(guildId, fadeMs);
+  return stopMusicPlayer(guildId, disconnectVc);
+}
+
+export function setMusicSleepTimer(
+  guildId: string,
+  input: {
+    mode: MusicSleepTimerMode;
+    minutes?: number;
+    leaveVc?: boolean;
+  },
+): { mode: MusicSleepTimerMode; endsAtMs: number | null; leaveVc: boolean } {
+  const st = ensureGuildMusicState(guildId);
+  clearSleepTimerInternal(st);
+  const leaveVc = Boolean(input.leaveVc);
+  if (input.mode === "off") {
+    return { mode: "off", endsAtMs: null, leaveVc: false };
+  }
+  if (input.mode === "duration") {
+    const mins = Math.max(1, Math.min(240, Math.round(Number(input.minutes) || 30)));
+    const ms = mins * 60_000;
+    const endsAtMs = Date.now() + ms;
+    const timer = setTimeout(() => {
+      const latest = guildMusicStates.get(guildId);
+      if (!latest) return;
+      clearSleepTimerInternal(latest);
+      void fadeOutAndStopMusic(guildId, leaveVc, 1500);
+    }, ms);
+    timer.unref();
+    st.sleepTimer = { mode: "duration", endsAtMs, leaveVc, timer };
+    return { mode: "duration", endsAtMs, leaveVc };
+  }
+  st.sleepTimer = { mode: input.mode, leaveVc };
+  return { mode: input.mode, endsAtMs: null, leaveVc };
+}
+
+export async function setMusicAudioEffect(
+  guildId: string,
+  effect: MusicAudioEffect,
+): Promise<MusicAudioEffect> {
+  const st = ensureGuildMusicState(guildId);
+  const valid: MusicAudioEffect[] = ["normal", "nightcore", "lofi", "bass"];
+  const next: MusicAudioEffect = valid.includes(effect) ? effect : "normal";
+  const prevEffect = st.effect;
+  st.effect = next;
+  if (prevEffect === next || !st.current) {
+    return st.effect;
+  }
+  const prevDur = Math.max(1, st.activeDurationSec || st.current.durationSec || 1);
+  const curRatio = Math.min(0.99, getMusicElapsedSeconds(st) / prevDur);
+  if (next === "normal") {
+    st.effectPcmCache = undefined;
+    const newSeek = Math.floor(st.current.durationSec * curRatio);
+    startPlayingCurrentTrack(guildId, newSeek, false);
+    return st.effect;
+  }
+  const fxPcm = await applyAudioEffectToPcm(st.current.pcm, next);
+  const fxDur = estimatePcmDurationSec(fxPcm);
+  st.effectPcmCache = {
+    trackId: st.current.id,
+    effect: next,
+    pcm: fxPcm,
+    durationSec: fxDur,
+  };
+  const newSeek = Math.floor(fxDur * curRatio);
+  startPlayingCurrentTrack(guildId, newSeek, false);
+  return st.effect;
 }
 
 export function setMusicLoopMode(
@@ -762,6 +1151,12 @@ export function stopMusicPlayer(guildId: string, disconnectVc = false): boolean 
     st.current = null;
     st.queue.length = 0;
     st.paused = false;
+    st.startedAtMs = 0;
+    st.seekBaseSec = 0;
+    st.pausedAtSec = 0;
+    st.activeDurationSec = 0;
+    st.effectPcmCache = undefined;
+    clearSleepTimerInternal(st);
   }
   if (disconnectVc) {
     leaveTtsChannel(guildId);

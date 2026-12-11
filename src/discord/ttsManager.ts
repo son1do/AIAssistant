@@ -440,6 +440,7 @@ export function playMusicPcmOnTtsPlayer(
   pcm48kStereo: Buffer,
   onFinished?: () => void,
   initialVolumePct = 100,
+  startByteOffset = 0,
 ): boolean {
   const s = sessions.get(guildId);
   if (!s || s.destroyed || pcm48kStereo.length === 0) return false;
@@ -452,7 +453,11 @@ export function playMusicPcmOnTtsPlayer(
   s.queue.length = 0;
 
   const chunkSize = 19_200; // 0.1秒チャンクでストリーム供給
-  let offset = 0;
+  const alignedStart = Math.min(
+    Math.max(0, Math.floor(startByteOffset / 4) * 4),
+    Math.max(0, pcm48kStereo.length - 4),
+  );
+  let offset = alignedStart;
   const stream = new Readable({
     read() {
       if (offset >= pcm48kStereo.length) {
@@ -501,6 +506,29 @@ export function setActiveMusicPlayerVolume(
   if (!s || s.destroyed || !s.activeMusicResource?.volume) return false;
   const clamped = Math.max(1, Math.min(100, Math.round(volumePct)));
   s.activeMusicResource.volume.setVolume(clamped / 100);
+  return true;
+}
+
+/**
+ * 再生中の音楽トラックを durationMs かけて滑らかにフェードアウトする
+ */
+export async function fadeOutActiveMusicPlayer(
+  guildId: string,
+  durationMs = 1500,
+): Promise<boolean> {
+  const s = sessions.get(guildId);
+  const vol = s?.activeMusicResource?.volume;
+  if (!s || s.destroyed || !vol) return false;
+  const startVol = Math.max(0.01, vol.volume);
+  const steps = Math.max(3, Math.min(20, Math.round(durationMs / 100)));
+  const stepMs = Math.max(30, Math.round(durationMs / steps));
+  const targetResource = s.activeMusicResource;
+  for (let i = 1; i <= steps; i++) {
+    if (s.destroyed || s.activeMusicResource !== targetResource) return false;
+    const nextVol = Math.max(0.005, startVol * (1 - i / steps));
+    vol.setVolume(nextVol);
+    await new Promise((r) => setTimeout(r, stepMs));
+  }
   return true;
 }
 

@@ -9,14 +9,21 @@ import { addGuildKeywordTrigger } from "../../discord/keywordTrigger.js";
 import {
   cycleMusicLoopMode,
   enqueueMusicTrack,
+  fadeOutAndStopMusic,
   getMusicSnapshot,
   moveMusicQueueItem,
   removeMusicQueueItem,
   resolveMusicTrack,
+  seekMusicTrack,
+  setMusicAudioEffect,
+  setMusicSleepTimer,
   setMusicVolume,
+  shuffleMusicQueue,
   skipMusicTrack,
   stopMusicPlayer,
   toggleMusicPause,
+  type MusicAudioEffect,
+  type MusicSleepTimerMode,
 } from "../../discord/musicManager.js";
 import {
   advancePomodoroPhase,
@@ -2803,6 +2810,12 @@ export async function handleGuildAdminRoutes(
       volumePct?: number;
       index?: number;
       direction?: "up" | "down";
+      seconds?: number;
+      deltaSec?: number;
+      leaveVc?: boolean;
+      mode?: string;
+      minutes?: number;
+      effect?: string;
     };
     const guildId = body.guildId?.trim() ?? "";
     const action = body.action?.trim() ?? "";
@@ -2833,6 +2846,77 @@ export async function handleGuildAdminRoutes(
       }
       const applied = setMusicVolume(guildId, vol);
       sendJson(res, 200, { ok: true, volumePct: applied, music: getMusicSnapshot(guildId) });
+      return true;
+    }
+    if (action === "seek") {
+      const resSeek = seekMusicTrack(guildId, {
+        seconds: typeof body.seconds === "number" ? body.seconds : undefined,
+        deltaSec: typeof body.deltaSec === "number" ? body.deltaSec : undefined,
+      });
+      sendJson(res, 200, {
+        ok: resSeek.ok,
+        elapsedSec: resSeek.elapsedSec,
+        durationSec: resSeek.durationSec,
+        music: getMusicSnapshot(guildId),
+      });
+      return true;
+    }
+    if (action === "shuffle") {
+      const count = shuffleMusicQueue(guildId);
+      sendJson(res, 200, { ok: true, count, music: getMusicSnapshot(guildId) });
+      return true;
+    }
+    if (action === "fade_stop") {
+      const stopped = await fadeOutAndStopMusic(
+        guildId,
+        Boolean(body.leaveVc),
+        1500,
+      );
+      sendJson(res, 200, { ok: stopped, music: getMusicSnapshot(guildId) });
+      return true;
+    }
+    if (action === "sleep_timer") {
+      const validModes: MusicSleepTimerMode[] = [
+        "off",
+        "after_track",
+        "after_queue",
+        "duration",
+      ];
+      const mode: MusicSleepTimerMode = validModes.includes(
+        body.mode as MusicSleepTimerMode,
+      )
+        ? (body.mode as MusicSleepTimerMode)
+        : "off";
+      const sleepTimer = setMusicSleepTimer(guildId, {
+        mode,
+        minutes: typeof body.minutes === "number" ? body.minutes : undefined,
+        leaveVc: Boolean(body.leaveVc),
+      });
+      sendJson(res, 200, {
+        ok: true,
+        sleepTimer,
+        music: getMusicSnapshot(guildId),
+      });
+      return true;
+    }
+    if (action === "effect") {
+      const validEffects: MusicAudioEffect[] = [
+        "normal",
+        "nightcore",
+        "lofi",
+        "bass",
+      ];
+      const effect: MusicAudioEffect = validEffects.includes(
+        body.effect as MusicAudioEffect,
+      )
+        ? (body.effect as MusicAudioEffect)
+        : "normal";
+      const applied = await setMusicAudioEffect(guildId, effect);
+      sendJson(res, 200, {
+        ok: true,
+        effect: applied,
+        music: getMusicSnapshot(guildId),
+      });
       return true;
     }
     if (action === "stop") {

@@ -569,6 +569,22 @@ async function toggleGuildCommandCategoryDirect(guildId, categoryId, enabled) {
   }
 }
 
+async function vcMixerMusicPlayQuery(guildId, rawQuery) {
+  const query = String(rawQuery || "").trim();
+  if (!query) return;
+  try {
+    const res = await api("/api/guild-admin/vc-mixer/music/play", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId, query }),
+    });
+    showToast(res.startedImmediately ? "🎵 再生を開始しました" : "🎵 キュー #" + res.position + " に追加しました", "ok");
+    await refreshAll();
+  } catch (err) {
+    alert("音楽再生エラー: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
 async function vcMixerMusicPlay(guildId) {
   const input = document.getElementById("vcm-music-query");
   const query = input?.value?.trim() || "";

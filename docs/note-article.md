@@ -363,6 +363,7 @@ RSS はホスト名ごと（`rss:<hostname>`）、配信監視はプラットフ
 - **音楽再生エラー／スタック自動復旧**: `AudioPlayer` のエラー発火や 15 秒ごとのヘルスチェックで曲長超過・`Idle` スタックを検知すると、プレイヤーを自動再初期化して次曲へスキップ（連続上書き再生時の `MaxListenersExceededWarning` 防止リスナー解除も実装）。
 - **`yt-dlp` 403 クライアント切替＆自動アップデート再試行**: YouTube で HTTP 403 等が出た場合、`android,tv_embedded` / `ios,mweb`＋`--force-ipv4` へ自動フォールバック。連続失敗時は 6 時間クールダウン付きで `yt-dlp -U` を自動実行してから再試行（任意の `YT_DLP_COOKIES_FILE` / `YT_DLP_COOKIES_FROM_BROWSER` にも対応）。
 - **VC 切断・セッション不整合の自動リカバリ**: `Disconnected` 時に `rejoin()` による再接続を試行し、復帰不能時は VC・音楽双方のセッション状態を連動クリーンアップ。
+- **音楽 PCM のオンデマンド・ディスク退避（RSS 省メモリ化）**: 待機キューや戻る履歴の非圧縮 PCM（48kHz Stereo・約 11.5MB/分）を `os.tmpdir()` へ自動退避して RAM から即解放し、再生直前にだけ復元・不要時に自動削除することで、多数キュー投入時でもメモリ上の生 PCM を常に「再生中 1 曲分」に抑制。
 - **クラッシュログ永続化＆自動再起動ラッパー (`npm run start:watchdog`)**: 未捕捉例外を `data/crash-reports.jsonl`（秘密情報マスク・1MB ローテート）へ保存し、短時間の連続例外ストーム検知時は安全終了 → `scripts/watchdog.mjs` が指数バックオフ（3〜60 秒・無限ループ停止ガード付き）で自動再起動。
 
 ### 5. テスト環境での完全データ隔離と 312 件の自動テスト ＋ Biome CI

@@ -18,6 +18,7 @@ import {
   getMusicGuildState,
   getMusicSnapshot,
   handleVoiceSpeakingChange,
+  hydrateTrackPcmFromDisk,
   isAppleMusicPlaylistUrl,
   isSafePublicAudioUrl,
   isSpotifyPlaylistUrl,
@@ -25,6 +26,7 @@ import {
   isYouTubePlaylistUrl,
   isYouTubeUrl,
   moveMusicQueueItem,
+  offloadTrackPcmToDisk,
   parseAppleMusicHtml,
   parseSpotifyEmbedHtml,
   pickVibrantAccentFromRgb24,
@@ -242,6 +244,32 @@ describe("VC 音楽プレイヤー (/music)", () => {
     assert.ok(peqFilter && peqFilter.includes("equalizer=f=31:width_type=q:width=2.8:g=6"));
     assert.ok(peqFilter && peqFilter.includes("equalizer=f=1000:width_type=q:width=2.8:g=4"));
     assert.ok(peqFilter && peqFilter.includes("equalizer=f=16000:width_type=q:width=2.8:g=-3"));
+  });
+
+  it("待機キュー・履歴の PCM を一時ディスク退避して RAM を解放し、再生時に復元＆停止時に掃除できる", async () => {
+    resetMusicStatesForTests();
+    const gid = "g-music-offload";
+    const t1 = makeTrack("off-1", "Current Song", 60);
+    const t2 = makeTrack("off-2", "Queued Song", 60);
+    t2.pcm.fill(0x5a);
+    const expectedLen = t2.pcm.length;
+
+    enqueueMusicTrack(gid, t1);
+    enqueueMusicTrack(gid, t2);
+    const offloaded = await offloadTrackPcmToDisk(gid, t2);
+    assert.equal(offloaded, true);
+    assert.equal(t2.pcm.length, 0, "queued track PCM should be freed from RAM");
+    assert.ok(t2.pcmDiskPath, "disk path should be assigned");
+
+    // スキップで t2 が再生対象になると自動復元される
+    skipMusicTrack(gid);
+    assert.equal(t2.pcm.length, expectedLen, "PCM should be hydrated on playback");
+    assert.equal(t2.pcm[0], 0x5a);
+    assert.equal(hydrateTrackPcmFromDisk(t2), true);
+
+    stopMusicPlayer(gid, false);
+    assert.equal(t2.pcmDiskPath, undefined);
+    assert.equal(t2.pcm.length, 0);
   });
 
   it("キュー追加・ループ切替・音量調整・スキップ・停止・Components V2パネルが一貫動作する", () => {

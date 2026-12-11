@@ -67,6 +67,8 @@ export interface MusicTrack {
   themeColor?: string;
   themeColorRgb?: string;
   waveform?: number[];
+  /** 一時ディスクへ退避した生 PCM ファイルパス（RAM 削減用） */
+  pcmDiskPath?: string;
 }
 
 export type MusicAudioEffect =
@@ -325,6 +327,8 @@ export interface MusicTrackSummary {
   themeColor?: string;
   themeColorRgb?: string;
   waveform?: number[];
+  /** 一時ディスクへ退避した生 PCM ファイルパス（RAM 削減用） */
+  pcmDiskPath?: string;
 }
 
 export interface MusicGuildSnapshot {
@@ -683,6 +687,124 @@ export function getMusicSnapshot(guildId: string): MusicGuildSnapshot {
   };
 }
 
+const MUSIC_PCM_CACHE_DIR = path.join(
+  os.tmpdir(),
+  `aiassistant-music-pcm-${process.pid}`,
+);
+
+function isTrackReferencedInState(
+  st: MusicGuildState,
+  track: MusicTrack,
+): boolean {
+  return (
+    st.current === track ||
+    st.queue.includes(track) ||
+    st.previousTracks.includes(track)
+  );
+}
+
+function cleanupDiskFile(filePath?: string): void {
+  if (!filePath) return;
+  void fsp.unlink(filePath).catch(() => {});
+}
+
+function releaseUnusedTrackDiskFile(
+  st: MusicGuildState,
+  track?: MusicTrack | null,
+): void {
+  if (!track) return;
+  if (isTrackReferencedInState(st, track)) return;
+  const diskPath = track.pcmDiskPath;
+  track.pcmDiskPath = undefined;
+  track.pcm = Buffer.alloc(0);
+  cleanupDiskFile(diskPath);
+}
+
+function releaseAllStateTrackDiskFiles(st: MusicGuildState): void {
+  const seen = new Set<MusicTrack>();
+  const all: Array<MusicTrack | null | undefined> = [
+    st.current,
+    ...st.queue,
+    ...st.previousTracks,
+  ];
+  for (const t of all) {
+    if (!t || seen.has(t)) continue;
+    seen.add(t);
+    const diskPath = t.pcmDiskPath;
+    t.pcmDiskPath = undefined;
+    t.pcm = Buffer.alloc(0);
+    cleanupDiskFile(diskPath);
+  }
+}
+
+/**
+ * 待機中・履歴トラックの生 PCM を一時ディスクへ退避し、RAM（RSS）から解放する。
+ * すでに退避済みなら即座に RAM 側バッファを解放する。
+ */
+export async function offloadTrackPcmToDisk(
+  guildId: string,
+  track: MusicTrack,
+): Promise<boolean> {
+  if (!track.pcm || track.pcm.length === 0) {
+    return Boolean(track.pcmDiskPath);
+  }
+  const st = guildMusicStates.get(guildId);
+  if (st && st.current === track) return false;
+
+  if (track.pcmDiskPath && fs.existsSync(track.pcmDiskPath)) {
+    track.pcm = Buffer.alloc(0);
+    return true;
+  }
+
+  const pcmBuf = track.pcm;
+  const safeId = track.id.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64);
+  const diskPath = path.join(
+    MUSIC_PCM_CACHE_DIR,
+    `${safeId}-${Math.random().toString(36).slice(2, 6)}.pcm`,
+  );
+  try {
+    await fsp.mkdir(MUSIC_PCM_CACHE_DIR, { recursive: true });
+    await fsp.writeFile(diskPath, pcmBuf);
+    const latestSt = guildMusicStates.get(guildId);
+    if (!latestSt || !isTrackReferencedInState(latestSt, track)) {
+      cleanupDiskFile(diskPath);
+      return false;
+    }
+    track.pcmDiskPath = diskPath;
+    if (latestSt.current !== track) {
+      track.pcm = Buffer.alloc(0);
+    }
+    return true;
+  } catch {
+    cleanupDiskFile(diskPath);
+    return false;
+  }
+}
+
+/**
+ * ディスク退避済みトラックの生 PCM を再生直前に RAM へ復元する。
+ */
+export function hydrateTrackPcmFromDisk(track: MusicTrack): boolean {
+  if (track.pcm && track.pcm.length > 0) return true;
+  if (!track.pcmDiskPath) return false;
+  try {
+    const buf = fs.readFileSync(track.pcmDiskPath);
+    if (buf.length > 0) {
+      track.pcm = buf;
+      return true;
+    }
+  } catch {
+    // 読み込み失敗時は false
+  }
+  return false;
+}
+
+process.once("exit", () => {
+  try {
+    fs.rmSync(MUSIC_PCM_CACHE_DIR, { recursive: true, force: true });
+  } catch {}
+});
+
 export function removeMusicQueueItem(
   guildId: string,
   index: number,
@@ -690,6 +812,7 @@ export function removeMusicQueueItem(
   const st = guildMusicStates.get(guildId);
   if (!st || index < 0 || index >= st.queue.length) return null;
   const [removed] = st.queue.splice(index, 1);
+  releaseUnusedTrackDiskFile(st, removed);
   return removed ?? null;
 }
 
@@ -718,6 +841,8 @@ export function moveMusicQueueItem(
 export function resetMusicStatesForTests(): void {
   for (const st of guildMusicStates.values()) {
     clearSleepTimerInternal(st);
+    clearAutoDuckTimerInternal(st);
+    releaseAllStateTrackDiskFiles(st);
   }
   guildMusicStates.clear();
 }
@@ -1527,6 +1652,10 @@ function startPlayingCurrentTrack(
 ): boolean {
   const st = ensureGuildMusicState(guildId);
   if (!st.current) return false;
+  hydrateTrackPcmFromDisk(st.current);
+  if (st.effectPcmCache && st.effectPcmCache.trackId !== st.current.id) {
+    st.effectPcmCache = undefined;
+  }
   if (!st.current.waveform && st.current.pcm.length > 0) {
     st.current.waveform = computePcmWaveformBars(st.current.pcm, 96);
   }
@@ -1652,8 +1781,10 @@ registerVoiceSessionCleanupHook((guildId) => {
     `[MusicSelfHeal] VC セッション終了に伴い音楽状態をクリーンアップします (guild=${guildId})`,
   );
   st.playGeneration += 1;
+  releaseAllStateTrackDiskFiles(st);
   st.current = null;
   st.queue.length = 0;
+  st.previousTracks.length = 0;
   st.paused = false;
   st.startedAtMs = 0;
   st.seekBaseSec = 0;
@@ -1752,7 +1883,10 @@ function handleTrackFinished(guildId: string): void {
   }
   if (finished) {
     st.previousTracks.push(finished);
-    if (st.previousTracks.length > 5) st.previousTracks.shift();
+    if (st.previousTracks.length > 5) {
+      const evicted = st.previousTracks.shift();
+      releaseUnusedTrackDiskFile(st, evicted);
+    }
   }
 
   const next = st.queue.shift() ?? null;
@@ -1763,6 +1897,10 @@ function handleTrackFinished(guildId: string): void {
     return;
   }
   st.current = next;
+  st.effectPcmCache = undefined;
+  if (finished && finished !== next) {
+    void offloadTrackPcmToDisk(guildId, finished);
+  }
   st.paused = false;
   if (next) {
     startPlayingCurrentTrack(guildId, 0, true);
@@ -1859,6 +1997,7 @@ export function enqueueMusicTrack(
     };
   }
   st.queue.push(track);
+  void offloadTrackPcmToDisk(guildId, track);
   return { startedImmediately: false, position: st.queue.length };
 }
 
@@ -1871,9 +2010,16 @@ export function skipMusicTrack(guildId: string): MusicTrack | null {
     st.queue.push(skipped);
   }
   st.previousTracks.push(skipped);
-  if (st.previousTracks.length > 5) st.previousTracks.shift();
+  if (st.previousTracks.length > 5) {
+    const evicted = st.previousTracks.shift();
+    releaseUnusedTrackDiskFile(st, evicted);
+  }
   const next = st.queue.shift() ?? null;
   st.current = next;
+  st.effectPcmCache = undefined;
+  if (skipped !== next) {
+    void offloadTrackPcmToDisk(guildId, skipped);
+  }
   st.paused = false;
   if (next) {
     startPlayingCurrentTrack(guildId);
@@ -1895,9 +2041,12 @@ export function previousMusicTrack(
       return { ok: true, mode: "restart" };
     }
     const prev = st.previousTracks.pop()!;
+    const pushedBack = st.current;
     st.playGeneration += 1;
-    st.queue.unshift(st.current);
+    st.queue.unshift(pushedBack);
     st.current = prev;
+    st.effectPcmCache = undefined;
+    void offloadTrackPcmToDisk(guildId, pushedBack);
     st.paused = false;
     startPlayingCurrentTrack(guildId, 0, false);
     return { ok: true, mode: "previous" };
@@ -2246,6 +2395,7 @@ export function stopMusicPlayer(guildId: string, disconnectVc = false): boolean 
   const hadTrack = Boolean(st?.current || (st?.queue.length ?? 0) > 0);
   if (st) {
     st.playGeneration += 1;
+    releaseAllStateTrackDiskFiles(st);
     st.current = null;
     st.queue.length = 0;
     st.previousTracks.length = 0;

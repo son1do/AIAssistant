@@ -1501,9 +1501,10 @@ function renderWebDj() {
   const svgSleep = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
   const svgMic = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5 10.5a7 7 0 0 0 14 0"/><line x1="12" y1="17.5" x2="12" y2="21.5"/><line x1="8.5" y1="21.5" x2="15.5" y2="21.5"/></svg>';
   const svgAutoDuck = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18"/><path d="M8 7v10"/><path d="M16 7v10"/><path d="M4 10v4"/><path d="M20 10v4"/></svg>';
+  const svgNorm = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/><path d="M5 14l4-4 4 4 6-6"/></svg>';
   const svgStop = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg>';
   const mLoopTitle = mState.loopMode === "track" ? "1曲ループ中（クリックで全曲ループ）" : mState.loopMode === "queue" ? "全曲ループ中（クリックでOFF）" : "ループOFF（クリックで1曲ループ）";
-  const mEffectNames = { normal: "標準", nightcore: "Nightcore", lofi: "Lo-Fi", bass: "重低音", normalize: "均一化", vaporwave: "チル", hall: "ライブ会場", "8d": "8Dオーディオ", underwater: "水中", bitcrush: "8bitレトロ", karaoke: "カラオケ", radio: "ラジオ" };
+  const mEffectNames = { normal: "標準", nightcore: "Nightcore", lofi: "Lo-Fi", bass: "重低音", vaporwave: "チル", hall: "ライブ会場", "8d": "8Dオーディオ", underwater: "水中", bitcrush: "8bitレトロ", karaoke: "カラオケ", radio: "ラジオ" };
   const mEqObj = mState.eq || { bassDb: 0, midDb: 0, trebleDb: 0 };
   const mEqFlat = !mEqObj.bassDb && !mEqObj.midDb && !mEqObj.trebleDb;
   const fmtDb = (v) => (Number(v || 0) > 0 ? "+" + Number(v) : String(Number(v || 0))) + "dB";
@@ -1545,7 +1546,6 @@ function renderWebDj() {
             ["nightcore", "⚡ Nightcore (1.2x)"],
             ["lofi", "🌙 Lo-Fi (0.85x)"],
             ["bass", "🔊 重低音 (Bass)"],
-            ["normalize", "🎚️ 音量均一化"],
             ["vaporwave", "🌊 チル・リバーブ"],
             ["hall", "🏟️ ライブ会場"],
             ["8d", "🌀 8Dオーディオ"],
@@ -1600,6 +1600,7 @@ function renderWebDj() {
         '<button type="button" class="' + (eqOpen || !mEqFlat ? 'active' : '') + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="vcMusicPanelSection=(vcMusicPanelSection===\\'eq\\'?\\'\\':\\'eq\\');render()">' + svgEq + '<span>EQ: ' + mEqBadge + '</span></button>' +
         '<button type="button" class="' + (slOpen || mSleep.mode !== 'off' ? 'active' : '') + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="vcMusicPanelSection=(vcMusicPanelSection===\\'sleep\\'?\\'\\':\\'sleep\\');render()">' + svgSleep + '<span>スリープ: ' + mSleepLabel + '</span></button>' +
         '<button type="button" class="' + (adOpen || mAutoDuck.enabled ? 'active' : '') + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="vcMusicPanelSection=(vcMusicPanelSection===\\'autoduck\\'?\\'\\':\\'autoduck\\');render()" title="VC で誰かが話すと自動で音量を下げ、無音後に自動復帰します">' + svgAutoDuck + '<span>自動減音: ' + mAutoDuckLabel + '</span></button>' +
+        '<button type="button" class="' + (mState.normalizeVolume ? 'active' : '') + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'normalize\\')" title="曲ごとの音量差を自動で揃えます（任意のエフェクト・EQ と併用可能）">' + svgNorm + '<span>' + (mState.normalizeVolume ? '音量均一化 ON' : '音量均一化 OFF') + '</span></button>' +
         '<button type="button" class="' + (mState.ducking ? 'active' : '') + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'duck\\')" title="手動で音量を一時的に10%へ落とし、もう一度押すと元の音量へ戻します">' + svgMic + '<span>' + (mState.ducking ? 'トークオーバー ON（復帰: ' + (mState.preDuckVolumePct ?? mVol) + '%）' : 'トークオーバー OFF') + '</span></button>' +
         '<button type="button" class="danger" ' + (!mState.current && (mState.queue || []).length === 0 ? 'disabled ' : '') + 'style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'stop\\')">' + svgStop + '<span>停止＆キュー消去</span></button>' +
       '</div>' +

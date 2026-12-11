@@ -464,7 +464,7 @@ function renderDj() {
   const mEqObj = mState.eq || { bassDb: 0, midDb: 0, trebleDb: 0 };
   const mEqFlat = !mEqObj.bassDb && !mEqObj.midDb && !mEqObj.trebleDb;
   const mEqBadge = mEqFlat ? "フラット" : (fmtDb(mEqObj.bassDb) + "/" + fmtDb(mEqObj.midDb) + "/" + fmtDb(mEqObj.trebleDb));
-  const mEffectNames = { normal: "標準", nightcore: "Nightcore", lofi: "Lo-Fi", bass: "重低音", normalize: "均一化", vaporwave: "チル", hall: "ライブ会場", "8d": "8Dオーディオ", underwater: "水中", bitcrush: "8bitレトロ", karaoke: "カラオケ", radio: "ラジオ" };
+  const mEffectNames = { normal: "標準", nightcore: "Nightcore", lofi: "Lo-Fi", bass: "重低音", vaporwave: "チル", hall: "ライブ会場", "8d": "8Dオーディオ", underwater: "水中", bitcrush: "8bitレトロ", karaoke: "カラオケ", radio: "ラジオ" };
   const sleepRemainMinTop = mSleep.mode === "duration" && mSleep.endsAtMs
     ? Math.max(1, Math.ceil((mSleep.endsAtMs - Date.now()) / 60000))
     : null;
@@ -485,6 +485,7 @@ function renderDj() {
   const svgSleep = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
   const svgAutoDuck = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M8 7v10"/><path d="M16 7v10"/><path d="M4 10v4"/><path d="M20 10v4"/></svg>';
   const svgMic = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5 10.5a7 7 0 0 0 14 0"/><line x1="12" y1="17.5" x2="12" y2="21.5"/><line x1="8.5" y1="21.5" x2="15.5" y2="21.5"/></svg>';
+  const svgNorm = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/><path d="M5 14l4-4 4 4 6-6"/></svg>';
   const svgStop = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg>';
 
   const eqSlider = (key, label, val) =>
@@ -505,7 +506,7 @@ function renderDj() {
     ? '<div class="row" style="margin-top:8px;padding-top:8px;border-top:1px dashed rgba(128,128,128,0.22);flex-wrap:wrap;gap:5px;align-items:center">' +
         [
           ["normal", "🎵 標準"], ["nightcore", "⚡ Nightcore (1.2x)"], ["lofi", "🌙 Lo-Fi (0.85x)"],
-          ["bass", "🔊 重低音 (Bass)"], ["normalize", "🎚️ 音量均一化"], ["vaporwave", "🌊 チル・リバーブ"],
+          ["bass", "🔊 重低音 (Bass)"], ["vaporwave", "🌊 チル・リバーブ"],
           ["hall", "🏟️ ライブ会場"], ["8d", "🌀 8Dオーディオ"], ["underwater", "🌌 水中"],
           ["bitcrush", "👾 8bitレトロ"], ["karaoke", "🔇 ボーカルカット"], ["radio", "📻 ラジオ / 喫茶店"],
         ].map(([k, lbl]) => '<button type="button" class="' + (mEffect === k ? 'active' : '') + '" style="padding:3px 9px;font-size:0.76rem" onclick="djControl(\\'effect\\',{effect:\\'' + k + '\\'})">' + lbl + '</button>').join("") +
@@ -556,6 +557,7 @@ function renderDj() {
         '<button type="button" class="' + (eqOpen || !mEqFlat ? 'active' : '') + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="djPanelSection=(djPanelSection===\\'eq\\'?\\'\\':\\'eq\\');renderDj()">' + svgEq + '<span>EQ: ' + mEqBadge + '</span></button>' +
         '<button type="button" class="' + (slOpen || mSleep.mode !== 'off' ? 'active' : '') + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="djPanelSection=(djPanelSection===\\'sleep\\'?\\'\\':\\'sleep\\');renderDj()">' + svgSleep + '<span>スリープ: ' + mSleepLabel + '</span></button>' +
         '<button type="button" class="' + (adOpen || mAutoDuck.enabled ? 'active' : '') + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="djPanelSection=(djPanelSection===\\'autoduck\\'?\\'\\':\\'autoduck\\');renderDj()">' + svgAutoDuck + '<span>自動減音: ' + mAutoDuckLabel + '</span></button>' +
+        '<button type="button" class="' + (mState.normalizeVolume ? 'active' : '') + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="djControl(\\'normalize\\')" title="曲ごとの音量差を自動で揃えます">' + svgNorm + '<span>' + (mState.normalizeVolume ? '音量均一化 ON' : '音量均一化 OFF') + '</span></button>' +
         '<button type="button" class="' + (mState.ducking ? 'active' : '') + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="djControl(\\'duck\\')">' + svgMic + '<span>' + (mState.ducking ? 'トークオーバー ON（復帰: ' + (mState.preDuckVolumePct ?? mVol) + '%）' : 'トークオーバー OFF') + '</span></button>' +
         '<button type="button" class="danger" ' + (!mState.current && (mState.queue || []).length === 0 ? 'disabled ' : '') + 'style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="djControl(\\'stop\\')">' + svgStop + '<span>停止＆キュー消去</span></button>' +
       '</div>' +

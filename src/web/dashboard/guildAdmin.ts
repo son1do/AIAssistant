@@ -27,6 +27,7 @@ import {
   setMusicAudioEffect,
   setMusicAutoDuck,
   setMusicEq,
+  setMusicNormalizeVolume,
   setMusicSleepTimer,
   setMusicVolume,
   shuffleMusicQueue,
@@ -3363,7 +3364,6 @@ export async function handleGuildAdminRoutes(
         "nightcore",
         "lofi",
         "bass",
-        "normalize",
         "vaporwave",
         "hall",
         "8d",
@@ -3394,6 +3394,18 @@ export async function handleGuildAdminRoutes(
       sendJson(res, 200, {
         ok: true,
         eq: applied,
+        music: getMusicSnapshot(guildId),
+      });
+      return true;
+    }
+    if (action === "normalize") {
+      const normalized = await setMusicNormalizeVolume(
+        guildId,
+        typeof body.enabled === "boolean" ? body.enabled : undefined,
+      );
+      sendJson(res, 200, {
+        ok: true,
+        normalizeVolume: normalized,
         music: getMusicSnapshot(guildId),
       });
       return true;

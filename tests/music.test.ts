@@ -294,13 +294,13 @@ describe("VC 音楽プレイヤー (/music)", () => {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             guildId: gid,
-            action: "effect",
-            effect: "normalize",
+            action: "normalize",
+            enabled: true,
           }),
         },
       );
       assert.equal(normRes.status, 200);
-      assert.equal(getMusicSnapshot(gid).effect, "normalize");
+      assert.equal(getMusicSnapshot(gid).normalizeVolume, true);
 
       const vwRes = await fetch(
         `${running.url}/api/guild-admin/vc-mixer/music/control`,

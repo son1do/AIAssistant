@@ -67,7 +67,6 @@ export type MusicAudioEffect =
   | "nightcore"
   | "lofi"
   | "bass"
-  | "normalize"
   | "vaporwave"
   | "hall"
   | "8d"
@@ -107,6 +106,10 @@ function formatEqKey(eq: MusicEqSettings): string {
 
 function isFlatEq(eq: MusicEqSettings): boolean {
   return eq.bassDb === 0 && eq.midDb === 0 && eq.trebleDb === 0;
+}
+
+function formatProcessingKey(eq: MusicEqSettings, normalizeVolume: boolean): string {
+  return `${formatEqKey(eq)}:${normalizeVolume ? 1 : 0}`;
 }
 export type MusicSleepTimerMode = "off" | "after_track" | "after_queue" | "duration";
 
@@ -153,6 +156,7 @@ export interface MusicGuildState {
   activeDurationSec: number;
   effect: MusicAudioEffect;
   eq: MusicEqSettings;
+  normalizeVolume: boolean;
   effectPcmCache?: {
     trackId: string;
     effect: MusicAudioEffect;
@@ -191,6 +195,7 @@ function ensureGuildMusicState(guildId: string): MusicGuildState {
       activeDurationSec: 0,
       effect: "normal",
       eq: { ...DEFAULT_MUSIC_EQ },
+      normalizeVolume: false,
       history: [],
       previousTracks: [],
       sleepTimer: { mode: "off", leaveVc: false },
@@ -233,6 +238,7 @@ export interface MusicGuildSnapshot {
   activeDurationSec: number;
   effect: MusicAudioEffect;
   eq: MusicEqSettings;
+  normalizeVolume: boolean;
   history: MusicHistoryItem[];
   sleepTimer: {
     mode: MusicSleepTimerMode;
@@ -289,6 +295,7 @@ export function getMusicSnapshot(guildId: string): MusicGuildSnapshot {
       activeDurationSec: 0,
       effect: "normal",
       eq: { ...DEFAULT_MUSIC_EQ },
+      normalizeVolume: false,
       history: [],
       sleepTimer: { mode: "off", endsAtMs: null, leaveVc: false },
     };
@@ -314,6 +321,7 @@ export function getMusicSnapshot(guildId: string): MusicGuildSnapshot {
     activeDurationSec,
     effect: st.effect,
     eq: { ...st.eq },
+    normalizeVolume: st.normalizeVolume,
     history: st.history.map((h) => ({ ...h })),
     sleepTimer: {
       mode: st.sleepTimer.mode,
@@ -790,6 +798,7 @@ export async function resolveMusicTrack(input: {
 function getFfmpegAudioFilterForEffect(
   effect: MusicAudioEffect,
   eq: MusicEqSettings = DEFAULT_MUSIC_EQ,
+  normalizeVolume = false,
 ): string | null {
   const parts: string[] = [];
   switch (effect) {
@@ -801,9 +810,6 @@ function getFfmpegAudioFilterForEffect(
       break;
     case "bass":
       parts.push("bass=g=8:f=110:w=0.6,acompressor=threshold=0.5:ratio=3");
-      break;
-    case "normalize":
-      parts.push("dynaudnorm=f=150:g=15");
       break;
     case "vaporwave":
       parts.push("asetrate=48000*0.92,aresample=48000,aecho=0.8:0.88:60:0.4");
@@ -838,6 +844,9 @@ function getFfmpegAudioFilterForEffect(
   if (eq.trebleDb !== 0) {
     parts.push(`treble=g=${eq.trebleDb}:f=6000:w=0.6`);
   }
+  if (normalizeVolume) {
+    parts.push("dynaudnorm=f=150:g=15");
+  }
   return parts.length > 0 ? parts.join(",") : null;
 }
 
@@ -845,8 +854,9 @@ export async function applyAudioEffectToPcm(
   pcm: Buffer,
   effect: MusicAudioEffect,
   eq: MusicEqSettings = DEFAULT_MUSIC_EQ,
+  normalizeVolume = false,
 ): Promise<Buffer> {
-  const filter = getFfmpegAudioFilterForEffect(effect, eq);
+  const filter = getFfmpegAudioFilterForEffect(effect, eq, normalizeVolume);
   if (!filter || pcm.length === 0) return pcm;
   const ffmpegBin = resolveFfmpegBinary();
   return await new Promise<Buffer>((resolve) => {
@@ -940,8 +950,8 @@ function getPlayablePcmForState(st: MusicGuildState): {
   durationSec: number;
 } | null {
   if (!st.current) return null;
-  const needsFx = st.effect !== "normal" || !isFlatEq(st.eq);
-  const eqKey = formatEqKey(st.eq);
+  const needsFx = st.effect !== "normal" || !isFlatEq(st.eq) || st.normalizeVolume;
+  const eqKey = formatProcessingKey(st.eq, st.normalizeVolume);
   if (
     needsFx &&
     st.effectPcmCache &&
@@ -985,9 +995,9 @@ function startPlayingCurrentTrack(
     return false;
   }
 
-  // エフェクトまたは EQ が有効かつ未キャッシュなら非同期変換して再適用
-  const needsFx = st.effect !== "normal" || !isFlatEq(st.eq);
-  const targetEqKey = formatEqKey(st.eq);
+  // エフェクト・EQ・音量均一化が有効かつ未キャッシュなら非同期変換して再適用
+  const needsFx = st.effect !== "normal" || !isFlatEq(st.eq) || st.normalizeVolume;
+  const targetEqKey = formatProcessingKey(st.eq, st.normalizeVolume);
   if (
     needsFx &&
     (!st.effectPcmCache ||
@@ -998,15 +1008,16 @@ function startPlayingCurrentTrack(
     const targetTrack = st.current;
     const targetEffect = st.effect;
     const targetEq = { ...st.eq };
+    const targetNorm = st.normalizeVolume;
     const targetGen = ++st.playGeneration;
-    void applyAudioEffectToPcm(targetTrack.pcm, targetEffect, targetEq).then((fxPcm) => {
+    void applyAudioEffectToPcm(targetTrack.pcm, targetEffect, targetEq, targetNorm).then((fxPcm) => {
       const latest = guildMusicStates.get(guildId);
       if (
         !latest ||
         latest.playGeneration !== targetGen ||
         latest.current?.id !== targetTrack.id ||
         latest.effect !== targetEffect ||
-        formatEqKey(latest.eq) !== targetEqKey
+        formatProcessingKey(latest.eq, latest.normalizeVolume) !== targetEqKey
       ) {
         return;
       }
@@ -1295,15 +1306,20 @@ async function reapplyAudioProcessingForCurrentTrack(
   if (!st.current) return;
   const prevDur = Math.max(1, st.activeDurationSec || st.current.durationSec || 1);
   const curRatio = Math.min(0.99, getMusicElapsedSeconds(st) / prevDur);
-  const needsFx = st.effect !== "normal" || !isFlatEq(st.eq);
+  const needsFx = st.effect !== "normal" || !isFlatEq(st.eq) || st.normalizeVolume;
   if (!needsFx) {
     st.effectPcmCache = undefined;
     const newSeek = Math.floor(st.current.durationSec * curRatio);
     startPlayingCurrentTrack(guildId, newSeek, false);
     return;
   }
-  const eqKey = formatEqKey(st.eq);
-  const fxPcm = await applyAudioEffectToPcm(st.current.pcm, st.effect, st.eq);
+  const eqKey = formatProcessingKey(st.eq, st.normalizeVolume);
+  const fxPcm = await applyAudioEffectToPcm(
+    st.current.pcm,
+    st.effect,
+    st.eq,
+    st.normalizeVolume,
+  );
   const fxDur = estimatePcmDurationSec(fxPcm);
   st.effectPcmCache = {
     trackId: st.current.id,
@@ -1326,7 +1342,6 @@ export async function setMusicAudioEffect(
     "nightcore",
     "lofi",
     "bass",
-    "normalize",
     "vaporwave",
     "hall",
     "8d",
@@ -1361,6 +1376,23 @@ export async function setMusicEq(
   }
   await reapplyAudioProcessingForCurrentTrack(guildId, st);
   return { ...st.eq };
+}
+
+export async function setMusicNormalizeVolume(
+  guildId: string,
+  enabled?: boolean,
+): Promise<boolean> {
+  const st = ensureGuildMusicState(guildId);
+  const next = typeof enabled === "boolean" ? enabled : !st.normalizeVolume;
+  if (st.normalizeVolume === next) {
+    return st.normalizeVolume;
+  }
+  st.normalizeVolume = next;
+  if (!st.current) {
+    return st.normalizeVolume;
+  }
+  await reapplyAudioProcessingForCurrentTrack(guildId, st);
+  return st.normalizeVolume;
 }
 
 export function setMusicLoopMode(

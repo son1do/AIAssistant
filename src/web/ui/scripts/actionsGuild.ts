@@ -771,9 +771,14 @@ async function vcMixerFetchTrackTrivia(guildId, force) {
   }
 }
 
-async function vcMixerMusicPlayQuery(guildId, rawQuery) {
+async function vcMixerMusicPlayQuery(guildId, rawQuery, displayLabel) {
   const query = String(rawQuery || "").trim();
-  if (!query) return;
+  if (!query || vcMusicAdding) return;
+  const label = String(displayLabel || query).slice(0, 60);
+  vcMusicAdding = true;
+  vcMusicAddingLabel = label;
+  showToast("⏳ 曲を取得・デコード中: " + label, "ok");
+  render();
   try {
     const res = await api("/api/guild-admin/vc-mixer/music/play", {
       method: "POST",
@@ -784,24 +789,38 @@ async function vcMixerMusicPlayQuery(guildId, rawQuery) {
     await refreshAll();
   } catch (err) {
     alert("音楽再生エラー: " + (err instanceof Error ? err.message : String(err)));
+  } finally {
+    vcMusicAdding = false;
+    vcMusicAddingLabel = "";
+    render();
   }
 }
 
 async function vcMixerMusicPlay(guildId) {
+  if (vcMusicAdding) return;
   const input = document.getElementById("vcm-music-query");
   const query = input?.value?.trim() || "";
   if (!query) { alert("曲名または URL を入力してください"); return; }
+  vcMusicAdding = true;
+  vcMusicAddingLabel = query.slice(0, 60);
+  showToast("⏳ 曲を取得・デコード中: " + vcMusicAddingLabel, "ok");
+  render();
   try {
     const res = await api("/api/guild-admin/vc-mixer/music/play", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ guildId, query }),
     });
-    if (input) input.value = "";
+    const curInput = document.getElementById("vcm-music-query");
+    if (curInput) curInput.value = "";
     showToast(res.startedImmediately ? "🎵 再生を開始しました" : "🎵 キュー #" + res.position + " に追加しました", "ok");
     await refreshAll();
   } catch (err) {
     alert("音楽再生エラー: " + (err instanceof Error ? err.message : String(err)));
+  } finally {
+    vcMusicAdding = false;
+    vcMusicAddingLabel = "";
+    render();
   }
 }
 
@@ -943,6 +962,11 @@ async function vcMixerRevokeDjShareLink(guildId) {
 }
 
 async function vcMixerLoadPlaylist(guildId, playlistId) {
+  if (vcMusicAdding) return;
+  vcMusicAdding = true;
+  vcMusicAddingLabel = "プレイリスト一括投入";
+  showToast("⏳ プレイリストの曲を順番に取得・キュー追加中...", "ok");
+  render();
   try {
     const res = await api("/api/guild-admin/vc-mixer/music/playlists/load", {
       method: "POST",
@@ -953,6 +977,10 @@ async function vcMixerLoadPlaylist(guildId, playlistId) {
     await refreshAll();
   } catch (err) {
     alert("プレイリスト読込エラー: " + (err instanceof Error ? err.message : String(err)));
+  } finally {
+    vcMusicAdding = false;
+    vcMusicAddingLabel = "";
+    render();
   }
 }
 

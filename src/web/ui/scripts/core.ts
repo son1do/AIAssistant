@@ -885,6 +885,8 @@ let vcMusicShareUrlByGuild = {};
 let vcMusicShareLoading = false;
 let vcMusicLyricsLoading = false;
 let vcMusicLyricsData = null;
+let vcMusicAdding = false;
+let vcMusicAddingLabel = "";
 
 function computeLiveMusicElapsedSec(mState) {
   if (!mState || !mState.current) return 0;

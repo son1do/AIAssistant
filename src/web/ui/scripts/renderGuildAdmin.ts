@@ -1778,9 +1778,14 @@ function renderWebDj() {
     nowPlayingHtml +
     '<div class="row card-head-keep" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">' +
       '<input id="vcm-music-query" placeholder="曲名・アーティスト名・音声URL・YouTube URL を入力..." style="flex:1;min-width:200px" onkeydown="if(event.key===\\'Enter\\'){vcMixerMusicPlay(\\'' + gidEsc + '\\')}" />' +
-      '<button type="button" ' + (vcMusicSearching ? 'disabled ' : '') + 'onclick="vcMixerMusicSearchCandidates()">' + (vcMusicSearching ? '⏳ 検索中...' : '🔍 候補検索 (Top 5)') + '</button>' +
-      '<button type="button" class="primary" onclick="vcMixerMusicPlay(\\'' + gidEsc + '\\')">🎵 再生 / キュー追加</button>' +
+      '<button type="button" ' + (vcMusicSearching || vcMusicAdding ? 'disabled ' : '') + 'onclick="vcMixerMusicSearchCandidates()">' + (vcMusicSearching ? '⏳ 検索中...' : '🔍 候補検索 (Top 5)') + '</button>' +
+      '<button type="button" class="primary" ' + (vcMusicAdding ? 'disabled ' : '') + 'onclick="vcMixerMusicPlay(\\'' + gidEsc + '\\')">' + (vcMusicAdding ? '⏳ 追加中...' : '🎵 再生 / キュー追加') + '</button>' +
     '</div>' +
+    (vcMusicAdding
+      ? '<div style="margin-bottom:10px;padding:8px 12px;border-radius:8px;background:rgba(96,165,250,0.12);border:1px solid rgba(96,165,250,0.4);font-size:0.8rem;display:flex;align-items:center;gap:8px">' +
+          '<span>⏳</span><span><strong>キューへ追加中:</strong> ' + esc(vcMusicAddingLabel || "読み込み中...") + ' <span class="muted">（音声を取得・デコードしています）</span></span>' +
+        '</div>'
+      : '') +
     (() => {
       if (!vcMusicSearchResults || vcMusicSearchResults.length === 0) return "";
       return '<div style="margin-bottom:10px;padding:8px 10px;border-radius:8px;background:var(--card2);border:1px solid var(--border)">' +
@@ -1796,7 +1801,7 @@ function renderWebDj() {
               '<div style="font-weight:700;font-size:0.84rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(c.title) + '</div>' +
               '<div class="muted" style="font-size:0.74rem">' + esc(c.artist) + ' ・ ' + fmtSec(c.durationSec) + ' ・ YouTube</div>' +
             '</div>' +
-            '<button type="button" class="primary" style="padding:3px 9px;font-size:0.76rem;flex-shrink:0" onclick="vcMixerMusicPlayQuery(\\'' + gidEsc + '\\',\\'' + safeUrl + '\\')">▶️ 追加</button>' +
+            '<button type="button" class="primary" ' + (vcMusicAdding ? 'disabled ' : '') + 'style="padding:3px 9px;font-size:0.76rem;flex-shrink:0" onclick="vcMixerMusicPlayQuery(\\'' + gidEsc + '\\',\\'' + safeUrl + '\\',\\'' + esc(c.title).replace(/\\\\/g, "\\\\\\\\").replace(/\\'/g, "\\\\\\'") + '\\')">' + (vcMusicAdding ? '⏳ 追加中...' : '▶️ 追加') + '</button>' +
           '</div>';
         }).join("") +
       '</div>';

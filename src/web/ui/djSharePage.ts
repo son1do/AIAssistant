@@ -144,6 +144,8 @@ let djTriviaLoading = false;
 let djTriviaData = null;
 let djLyricsLoading = false;
 let djLyricsData = null;
+let djAdding = false;
+let djAddingLabel = "";
 
 function esc(s) {
   return String(s ?? "")
@@ -274,9 +276,14 @@ async function djControl(action, extra) {
   }
 }
 
-async function djPlayQuery(rawQuery) {
+async function djPlayQuery(rawQuery, displayLabel) {
   const query = String(rawQuery || "").trim();
-  if (!query) return;
+  if (!query || djAdding) return;
+  const label = String(displayLabel || query).slice(0, 60);
+  djAdding = true;
+  djAddingLabel = label;
+  showToast("⏳ 曲を取得・デコード中: " + label, "ok");
+  renderDj();
   try {
     const data = await djApi("/play", {
       method: "POST",
@@ -288,15 +295,20 @@ async function djPlayQuery(rawQuery) {
     await refreshDjState(true);
   } catch (err) {
     showToast("再生エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  } finally {
+    djAdding = false;
+    djAddingLabel = "";
+    renderDj();
   }
 }
 
 async function djPlayInput() {
+  if (djAdding) return;
   const input = document.getElementById("dj-query");
   const q = input ? input.value.trim() : "";
   if (!q) return;
   if (input) input.value = "";
-  await djPlayQuery(q);
+  await djPlayQuery(q, q);
 }
 
 async function djSearchCandidates() {
@@ -494,6 +506,11 @@ async function djSavePlaylist() {
 }
 
 async function djLoadPlaylist(playlistId) {
+  if (djAdding) return;
+  djAdding = true;
+  djAddingLabel = "プレイリスト一括投入";
+  showToast("⏳ プレイリストの曲を順番に取得・キュー追加中...", "ok");
+  renderDj();
   try {
     const data = await djApi("/playlists/load", {
       method: "POST",
@@ -504,6 +521,10 @@ async function djLoadPlaylist(playlistId) {
     await refreshDjState(true);
   } catch (err) {
     showToast("投入失敗: " + (err instanceof Error ? err.message : String(err)), "err");
+  } finally {
+    djAdding = false;
+    djAddingLabel = "";
+    renderDj();
   }
 }
 
@@ -786,9 +807,14 @@ function renderDj() {
       nowPlayingHtml +
       '<div class="row" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">' +
         '<input id="dj-query" placeholder="曲名・アーティスト名・音声URL・YouTube URL を入力..." style="flex:1;min-width:200px" onkeydown="if(event.key===\\'Enter\\'){djPlayInput()}" />' +
-        '<button type="button" ' + (djSearching ? 'disabled ' : '') + 'onclick="djSearchCandidates()">' + (djSearching ? '⏳ 検索中...' : '🔍 候補検索 (Top 5)') + '</button>' +
-        '<button type="button" class="primary" onclick="djPlayInput()">🎵 再生 / キュー追加</button>' +
+        '<button type="button" ' + (djSearching || djAdding ? 'disabled ' : '') + 'onclick="djSearchCandidates()">' + (djSearching ? '⏳ 検索中...' : '🔍 候補検索 (Top 5)') + '</button>' +
+        '<button type="button" class="primary" ' + (djAdding ? 'disabled ' : '') + 'onclick="djPlayInput()">' + (djAdding ? '⏳ 追加中...' : '🎵 再生 / キュー追加') + '</button>' +
       '</div>' +
+      (djAdding
+        ? '<div style="margin-bottom:10px;padding:8px 12px;border-radius:8px;background:rgba(96,165,250,0.12);border:1px solid rgba(96,165,250,0.4);font-size:0.8rem;display:flex;align-items:center;gap:8px">' +
+            '<span>⏳</span><span><strong>キューへ追加中:</strong> ' + esc(djAddingLabel || "読み込み中...") + ' <span class="muted">（音声を取得・デコードしています）</span></span>' +
+          '</div>'
+        : '') +
       (djSearchResults.length > 0
         ? '<div style="margin-bottom:10px;padding:8px 10px;border-radius:8px;background:var(--card2);border:1px solid var(--border)">' +
             '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px"><strong style="font-size:0.82rem">🔍 検索候補 Top ' + djSearchResults.length + '</strong><button type="button" style="padding:2px 8px;font-size:0.74rem" onclick="djSearchResults=[];renderDj()">✕ 閉じる</button></div>' +
@@ -797,7 +823,7 @@ function renderDj() {
               return '<div style="display:flex;align-items:center;gap:10px;padding:5px 0;border-top:1px dashed rgba(128,128,128,0.2)">' +
                 (c.thumbnail ? '<img src="' + esc(c.thumbnail) + '" referrerpolicy="no-referrer" alt="" style="width:56px;height:36px;object-fit:cover;border-radius:4px;flex-shrink:0" />' : '') +
                 '<div style="flex:1;min-width:0"><div style="font-weight:700;font-size:0.84rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(c.title) + '</div><div class="muted" style="font-size:0.74rem">' + esc(c.artist) + ' ・ ' + fmtSec(c.durationSec) + ' ・ YouTube</div></div>' +
-                '<button type="button" class="primary" style="padding:3px 9px;font-size:0.76rem;flex-shrink:0" onclick="djPlayQuery(\\'' + safeUrl + '\\')">▶️ 追加</button>' +
+                '<button type="button" class="primary" ' + (djAdding ? 'disabled ' : '') + 'style="padding:3px 9px;font-size:0.76rem;flex-shrink:0" onclick="djPlayQuery(\\'' + safeUrl + '\\',\\'' + esc(c.title).replace(/\\\\/g, "\\\\\\\\").replace(/\\'/g, "\\\\\\'") + '\\')">' + (djAdding ? '⏳ 追加中...' : '▶️ 追加') + '</button>' +
               '</div>';
             }).join("") +
           '</div>'

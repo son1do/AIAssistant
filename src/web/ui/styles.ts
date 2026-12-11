@@ -169,6 +169,8 @@ export const DASHBOARD_STYLES = `<style>
   .split-out { background: var(--ok); }
   input, select, textarea { background: var(--input-bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px; font-size: 0.84rem; max-width: 100%; transition: border-color .15s ease, box-shadow .15s ease; }
   input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(96, 165, 250, .18); }
+  input[type="range"] { padding: 0; border: none; background: transparent; box-shadow: none; min-height: auto; accent-color: var(--accent); cursor: pointer; }
+  input[type="range"]:focus { outline: none; box-shadow: none; border-color: transparent; }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .pet-card { display: grid; grid-template-columns: 240px 1fr; gap: 14px; background: var(--card2); border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
   @media (max-width: 680px) { .pet-card { grid-template-columns: 1fr; } }

@@ -960,6 +960,7 @@ function syncGlobalGuildSelect() {
 
 async function onGlobalGuildFilterChange(guildId) {
   globalGuildFilter = (guildId || "").trim();
+  unifiedCalData = null;
   try {
     if (globalGuildFilter) localStorage.setItem("dashboard-global-guild", globalGuildFilter);
     else localStorage.removeItem("dashboard-global-guild");
@@ -1144,7 +1145,7 @@ function isSafeReadOnlyButton(btn) {
   }
   const oc = String(btn.getAttribute("onclick") || "");
   if (!oc) return false;
-  return /^(showTab|setGuildAdminSubTab|openGuildAdminSubTab|setOverviewSubTab|setUsageSubTab|setCommunitySubTab|setOpsSubTab|onGlobalGuildFilterChange|openUserDetailModal|copyText|jumpTo|setAllVisibleCardsCollapsed|logoutDashboardSession|checkDashboardUpdatesDirect|changeUnifiedCalMonth|selectUnifiedCalDate|setUnifiedCalFilter|setArenaScope|loadArenaMonth|render\\(|sugStatusFilter=|schedulePollOnlyOpen=|expandedEventId=|matrixOnlyIncomplete=|actViewMode=|cmdRankScope=|cmdUnusedMode=|logLevel=|playgroundMode=|permMatrixOnlyMissing=|permMatrixKind=|memSugShowResolved=|goldenTimeMode=|liveTailKind=|liveTailPaused=|liveTailAutoScroll=|clearLiveTailDirect|refreshAll\\()/i.test(
+  return /^(showTab|setGuildAdminSubTab|openGuildAdminSubTab|setOverviewSubTab|setUsageSubTab|setCommunitySubTab|setOpsSubTab|onGlobalGuildFilterChange|openUserDetailModal|copyText|jumpTo|setAllVisibleCardsCollapsed|logoutDashboardSession|checkDashboardUpdatesDirect|changeUnifiedCalMonth|jumpUnifiedCalMonth|selectUnifiedCalDate|setUnifiedCalFilter|setArenaScope|loadArenaMonth|render\\(|sugStatusFilter=|schedulePollOnlyOpen=|expandedEventId=|matrixOnlyIncomplete=|actViewMode=|cmdRankScope=|cmdUnusedMode=|logLevel=|playgroundMode=|permMatrixOnlyMissing=|permMatrixKind=|memSugShowResolved=|goldenTimeMode=|liveTailKind=|liveTailPaused=|liveTailAutoScroll=|clearLiveTailDirect|refreshAll\\()/i.test(
     oc.trim(),
   );
 }
@@ -1814,6 +1815,18 @@ async function refreshAll() {
     state.tasks = tasks;
     state.ai = ai;
     state.guildadmin = guildadmin;
+    if (unifiedCalMonth && guildadmin?.unifiedCalendar?.month !== unifiedCalMonth) {
+      const uqs = "month=" + encodeURIComponent(unifiedCalMonth) +
+        (globalGuildFilter ? "&guildId=" + encodeURIComponent(globalGuildFilter) : "");
+      api("/api/guild-admin/unified-calendar?" + uqs)
+        .then((uc) => {
+          unifiedCalData = uc;
+          if (activeTab === "guildadmin") render();
+        })
+        .catch(() => {});
+    } else if (guildadmin?.unifiedCalendar) {
+      unifiedCalData = guildadmin.unifiedCalendar;
+    }
     state.commands = commands;
     state.commandAnalytics = commandAnalytics;
     state.ops = ops;

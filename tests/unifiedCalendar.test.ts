@@ -143,4 +143,38 @@ describe("統合イベントカレンダー（月間カレンダービュー）"
       await running.close();
     }
   });
+
+  it("ゼロ埋めなし・スラッシュ区切りの2月カウントダウンも正規化表示され scheduledMonths へ集約される", () => {
+    saveCountdown({
+      id: "cd-feb-unpadded",
+      channelId: "ch-ucal-1",
+      userId: "u-1",
+      title: "2月リリース記念",
+      targetDate: "2027-2-5",
+      mode: "milestones",
+      hour: 9,
+      note: "予約済み",
+      createdAt: Date.now(),
+    });
+    saveCountdown({
+      id: "cd-feb-slash",
+      channelId: "ch-ucal-1",
+      userId: "u-1",
+      title: "2月イベント",
+      targetDate: "2027/02/14",
+      mode: "daily",
+      hour: 8,
+      createdAt: Date.now(),
+    });
+    const febCal = buildUnifiedMonthlyCalendar({
+      month: "2027-02",
+      guildNames: { "g-ucal-1": "カレンダー鯖" },
+    });
+    assert.equal(febCal.counts.countdown, 2);
+    assert.equal(febCal.itemsByDate["2027-02-05"]?.[0]?.title, "2月リリース記念");
+    assert.equal(febCal.itemsByDate["2027-02-14"]?.[0]?.title, "2月イベント");
+    const febSummary = febCal.scheduledMonths.find((m) => m.month === "2027-02");
+    assert.ok(febSummary);
+    assert.equal(febSummary.countdownCount, 2);
+  });
 });

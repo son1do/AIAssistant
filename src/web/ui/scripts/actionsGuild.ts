@@ -458,6 +458,12 @@ async function changeUnifiedCalMonth(delta) {
   await fetchUnifiedCalendarMonth(nextMonth);
 }
 
+async function jumpUnifiedCalMonth(monthStr) {
+  if (!/^\\d{4}-(0[1-9]|1[0-2])$/.test(String(monthStr || "").trim())) return;
+  unifiedCalSelectedDate = monthStr + "-01";
+  await fetchUnifiedCalendarMonth(monthStr);
+}
+
 function selectUnifiedCalDate(isoDate) {
   unifiedCalSelectedDate = isoDate;
   render();

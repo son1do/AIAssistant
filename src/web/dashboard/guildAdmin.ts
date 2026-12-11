@@ -804,6 +804,22 @@ export interface UnifiedMonthlyCalendarResult {
     announcement: number;
     ifttt: number;
   };
+  scheduledMonths: Array<{
+    month: string;
+    label: string;
+    count: number;
+    countdownCount: number;
+  }>;
+}
+
+function normalizeCalendarDateKey(raw: string): string | null {
+  const m = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec((raw ?? "").trim());
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  return `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 }
 
 function formatJstDateKey(ts: number): { date: string; time: string } {
@@ -890,16 +906,38 @@ export function buildUnifiedMonthlyCalendar(input: {
     }
   }
 
-  // 3. /countdown
+  // 3. /countdown（YYYY-MM-DD / YYYY-M-D / YYYY/MM/DD いずれの表記も正規化して表示）
+  const monthSummaryMap = new Map<
+    string,
+    { count: number; countdownCount: number }
+  >();
+  const bumpMonthSummary = (ym: string, isCountdown = false) => {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(ym)) return;
+    const prev = monthSummaryMap.get(ym) ?? { count: 0, countdownCount: 0 };
+    prev.count += 1;
+    if (isCountdown) prev.countdownCount += 1;
+    monthSummaryMap.set(ym, prev);
+  };
+  for (const ev of getAllGuildEvents()) {
+    if (gf && ev.guildId && ev.guildId !== gf) continue;
+    bumpMonthSummary(formatJstDateKey(ev.eventAt).date.slice(0, 7), false);
+  }
+  for (const sa of getAllScheduledAnnouncements()) {
+    bumpMonthSummary(formatJstDateKey(sa.sendAt).date.slice(0, 7), false);
+  }
   for (const cd of getAllCountdowns()) {
-    if (!cd.targetDate.startsWith(`${month}-`)) continue;
+    const normDate = normalizeCalendarDateKey(cd.targetDate);
+    if (!normDate) continue;
+    bumpMonthSummary(normDate.slice(0, 7), true);
+    if (!normDate.startsWith(`${month}-`)) continue;
+    const baseDetail = cd.mode === "daily" ? "毎日通知" : "節目通知";
     pushItem({
       id: `cd:${cd.id}`,
       type: "countdown",
-      date: cd.targetDate,
+      date: normDate,
       time: `${String(cd.hour ?? 8).padStart(2, "0")}:00`,
       title: cd.title,
-      detail: cd.mode === "daily" ? "毎日通知" : "節目通知",
+      detail: cd.note ? `${baseDetail}・${cd.note}` : baseDetail,
       channelId: cd.channelId,
     });
   }
@@ -950,6 +988,18 @@ export function buildUnifiedMonthlyCalendar(input: {
     );
   }
 
+  const scheduledMonths = [...monthSummaryMap.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([ym, info]) => {
+      const [yy, mm] = ym.split("-");
+      return {
+        month: ym,
+        label: `${Number(yy)}年${Number(mm)}月`,
+        count: info.count,
+        countdownCount: info.countdownCount,
+      };
+    });
+
   return {
     month,
     year,
@@ -959,6 +1009,7 @@ export function buildUnifiedMonthlyCalendar(input: {
     itemsByDate,
     dailyIftttRules,
     counts,
+    scheduledMonths,
   };
 }
 

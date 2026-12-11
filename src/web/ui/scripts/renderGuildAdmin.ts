@@ -1448,15 +1448,28 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
     const selParts = unifiedCalSelectedDate.split("-");
     const selLabel = selParts.length === 3 ? (selParts[0] + "年" + Number(selParts[1]) + "月" + Number(selParts[2]) + "日") : unifiedCalSelectedDate;
 
+    const scheduledMonthsHtml = (ucal.scheduledMonths || []).length === 0
+      ? ""
+      : '<div class="row" style="flex-wrap:wrap;gap:5px;margin-bottom:8px;align-items:center">' +
+          '<span class="muted" style="font-size:0.76rem">📌 予定・カウントダウンがある月:</span>' +
+          (ucal.scheduledMonths || []).map((sm) =>
+            '<button type="button" class="' + (sm.month === ucal.month ? 'active' : '') + '" style="padding:2px 8px;font-size:0.75rem" onclick="jumpUnifiedCalMonth(\\'' + esc(sm.month) + '\\')">' +
+              (sm.countdownCount > 0 ? '⏳ ' : '📅 ') + esc(sm.label) + ' (' + sm.count + '件)' +
+            '</button>'
+          ).join("") +
+        '</div>';
+
     return '<div class="card">' +
       '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap">' +
         '<h2>📅 統合イベントカレンダー（' + ucal.year + '年' + ucal.monthNum + '月）</h2>' +
-        '<div class="row" style="gap:6px">' +
+        '<div class="row" style="gap:6px;flex-wrap:wrap">' +
           '<button type="button" onclick="changeUnifiedCalMonth(-1)">◀ 先月</button>' +
           '<button type="button" onclick="changeUnifiedCalMonth(0)">今月</button>' +
           '<button type="button" onclick="changeUnifiedCalMonth(1)">来月 ▶</button>' +
+          '<input type="month" value="' + esc(ucal.month) + '" onchange="jumpUnifiedCalMonth(this.value)" style="padding:4px 8px" title="年月を直接選択" />' +
         '</div>' +
       '</div>' +
+      scheduledMonthsHtml +
       '<div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:10px">' + filterButtons + '</div>' +
       '<div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px">' + headerCells + cells.join("") + '</div>' +
     '</div>' +

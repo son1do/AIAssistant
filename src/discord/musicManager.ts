@@ -195,7 +195,7 @@ function ensureGuildMusicState(guildId: string): MusicGuildState {
       wasPlayingInVc: false,
       effect: "normal",
       eq: { ...DEFAULT_MUSIC_EQ },
-      normalizeVolume: false,
+      normalizeVolume: true,
       history: [],
       previousTracks: [],
       sleepTimer: { mode: "off", leaveVc: false },
@@ -291,7 +291,7 @@ export function getMusicSnapshot(guildId: string): MusicGuildSnapshot {
       activeDurationSec: 0,
       effect: "normal",
       eq: { ...DEFAULT_MUSIC_EQ },
-      normalizeVolume: false,
+      normalizeVolume: true,
       history: [],
       sleepTimer: { mode: "off", endsAtMs: null, leaveVc: false },
     };

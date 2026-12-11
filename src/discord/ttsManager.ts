@@ -63,6 +63,7 @@ interface TtsSession {
   processing: boolean;
   ambient?: AmbientLoopState;
   activeMusicResource?: AudioResource;
+  cleanupMusicListeners?: () => void;
   ttsEnabled: boolean;
   connectedAt: number;
   destroyed: boolean;
@@ -177,6 +178,13 @@ function emitVoiceSpeakingChange(
   }
 }
 
+function detachMusicListeners(s: TtsSession): void {
+  const fn = s.cleanupMusicListeners;
+  if (!fn) return;
+  s.cleanupMusicListeners = undefined;
+  fn();
+}
+
 function cleanupSession(guildId: string, destroyConn = true): void {
   const s = sessions.get(guildId);
   if (!s) return;
@@ -186,6 +194,7 @@ function cleanupSession(guildId: string, destroyConn = true): void {
     s.ambient.active = false;
     stopAmbientStreamOnly(s);
   }
+  detachMusicListeners(s);
   s.activeMusicResource = undefined;
   s.queue.length = 0;
   try {
@@ -543,6 +552,9 @@ export function playMusicPcmOnTtsPlayer(
     },
   });
 
+  // 前回の音楽再生リスナーが残っていれば先に解除する（シーク・スキップ・EQ変更等の連続上書き再生による MaxListenersExceededWarning 防止）
+  detachMusicListeners(s);
+
   const resource = createAudioResource(stream, {
     inputType: StreamType.Raw,
     inlineVolume: true,
@@ -551,16 +563,23 @@ export function playMusicPcmOnTtsPlayer(
   s.activeMusicResource = resource;
 
   let done = false;
+  const detach = () => {
+    done = true;
+    s.player.off(AudioPlayerStatus.Idle, finish);
+    s.player.off("error", finish);
+    if (s.cleanupMusicListeners === detach) {
+      s.cleanupMusicListeners = undefined;
+    }
+  };
   const finish = () => {
     if (done) return;
-    done = true;
+    detach();
     if (s.activeMusicResource === resource) {
       s.activeMusicResource = undefined;
     }
-    s.player.off(AudioPlayerStatus.Idle, finish);
-    s.player.off("error", finish);
     onFinished?.();
   };
+  s.cleanupMusicListeners = detach;
   s.player.once(AudioPlayerStatus.Idle, finish);
   s.player.once("error", finish);
   s.player.play(resource);

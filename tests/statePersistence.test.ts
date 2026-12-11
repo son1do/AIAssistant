@@ -112,12 +112,21 @@ describe("statePersistence", () => {
       let asyncCount = 0;
       let syncCount = 0;
       let value = 0;
+      let resolveFirstWrite: (() => void) | null = null;
+      const firstWriteDone = new Promise<void>((resolve) => {
+        resolveFirstWrite = resolve;
+      });
       const persister = createDebouncedPersister({
         debounceMs: 40,
         maxWaitMs: 200,
         writeAsync: async () => {
           asyncCount += 1;
-          await writeJsonAtomicallyAsync(filePath, { value });
+          try {
+            await writeJsonAtomicallyAsync(filePath, { value });
+          } finally {
+            resolveFirstWrite?.();
+            resolveFirstWrite = null;
+          }
         },
         writeSync: () => {
           syncCount += 1;
@@ -130,7 +139,8 @@ describe("statePersistence", () => {
         persister.schedule();
       }
       assert.equal(persister.hasPending(), true);
-      await new Promise((r) => setTimeout(r, 90));
+      await firstWriteDone;
+      await persister.flushAsync();
       assert.equal(asyncCount, 1);
       assert.equal(persister.hasPending(), false);
       assert.deepEqual(JSON.parse(fs.readFileSync(filePath, "utf-8")), {

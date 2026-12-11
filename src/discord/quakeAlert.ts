@@ -212,7 +212,7 @@ export function buildQuakeEmbed(
 
 export async function fetchRecentQuakes(limit = 5): Promise<QuakeInfo[]> {
   const url = `https://api.p2pquake.net/v2/history?codes=551&limit=${Math.min(Math.max(limit, 1), 10)}`;
-  const data = await fetchJsonWithTimeout<unknown>(url, { timeoutMs: 10_000 });
+  const data = await fetchJsonWithTimeout<unknown>(url, { timeoutMs: 30_000 });
   return parseP2PQuakeRecords(data);
 }
 
@@ -241,7 +241,7 @@ async function pollQuakeAlerts(client: Client): Promise<void> {
   isPollingQuake = true;
   try {
     const data = await fetchJsonWithTimeout<unknown>(P2P_QUAKE_API_URL, {
-      timeoutMs: 10_000,
+      timeoutMs: 30_000,
     });
     externalApiBreaker.recordSuccess("quake-alert");
     const quakes = parseP2PQuakeRecords(data);

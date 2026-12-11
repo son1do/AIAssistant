@@ -316,7 +316,7 @@ describe("VC 音楽プレイヤー (/music)", () => {
       assert.equal(vwRes.status, 200);
       assert.equal(getMusicSnapshot(gid).effect, "vaporwave");
 
-      for (const eff of ["hall", "8d", "underwater", "bitcrush"] as const) {
+      for (const eff of ["hall", "8d", "underwater", "bitcrush", "karaoke"] as const) {
         const effRes = await fetch(
           `${running.url}/api/guild-admin/vc-mixer/music/control`,
           {

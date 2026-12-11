@@ -72,7 +72,8 @@ export type MusicAudioEffect =
   | "hall"
   | "8d"
   | "underwater"
-  | "bitcrush";
+  | "bitcrush"
+  | "karaoke";
 
 export interface MusicEqSettings {
   bassDb: number;
@@ -818,6 +819,9 @@ function getFfmpegAudioFilterForEffect(
     case "bitcrush":
       parts.push("acrusher=bits=6:mode=log:aa=1");
       break;
+    case "karaoke":
+      parts.push("stereotools=mlev=0.03");
+      break;
     default:
       break;
   }
@@ -1324,6 +1328,7 @@ export async function setMusicAudioEffect(
     "8d",
     "underwater",
     "bitcrush",
+    "karaoke",
   ];
   const next: MusicAudioEffect = valid.includes(effect) ? effect : "normal";
   const prevEffect = st.effect;

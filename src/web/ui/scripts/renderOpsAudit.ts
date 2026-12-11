@@ -873,7 +873,10 @@ function tickMusicSpectrumVisualizer() {
   const bytes = decodeSpectrumBytes(m.current.id, spec.data);
   if (!bytes || bytes.length < 4) return;
   const dur = Math.max(1, Number(m.activeDurationSec || m.current.durationSec || 1));
-  const fetchedAt = Number(state.guildadminFetchedAt || Date.now());
+  const fetchedAt =
+    typeof guildAdminFetchedAt === "number" && guildAdminFetchedAt > 0
+      ? guildAdminFetchedAt
+      : Date.now();
   const exactSec = Math.min(dur, Math.max(0, Number(m.elapsedSec || 0) + (Date.now() - fetchedAt) / 1000));
   const stepMs = Math.max(50, Number(spec.stepMs || 200));
   const frameFloat = (exactSec * 1000) / stepMs;
@@ -898,7 +901,7 @@ function tickMusicSpectrumVisualizer() {
     const t = pos - bLo;
     const energy = bands8[bLo] + (bands8[bHi] - bands8[bLo]) * t;
     const h = Math.max(8, Math.min(98, Math.round(8 + energy * 90)));
-    bars[i].style.setProperty("--viz-h", h + "%");
+    bars[i].style.height = h + "%";
   }
 }
 

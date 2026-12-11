@@ -596,13 +596,13 @@ export const DASHBOARD_STYLES = `<style>
   .dj-glass-viz {
     position: absolute;
     inset: auto 14px 4px 14px;
-    height: 76px;
+    height: 92px;
     display: flex;
     align-items: flex-end;
     gap: 3px;
     pointer-events: none;
     z-index: 0;
-    opacity: .68;
+    opacity: .78;
     mask-image: linear-gradient(90deg, transparent 0%, #000 8%, #000 92%, transparent 100%);
     -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 8%, #000 92%, transparent 100%);
   }

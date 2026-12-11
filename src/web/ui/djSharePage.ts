@@ -1077,7 +1077,7 @@ setInterval(() => {
     const t = pos - bLo;
     const energy = bands8[bLo] + (bands8[bHi] - bands8[bLo]) * t;
     const h = Math.max(8, Math.min(98, Math.round(8 + energy * 90)));
-    bars[i].style.setProperty("--viz-h", h + "%");
+    bars[i].style.height = h + "%";
   }
 }, 100);
 

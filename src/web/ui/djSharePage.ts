@@ -9,6 +9,51 @@ function escapeHtml(s: string): string {
     .replace(/'/g, "&#39;");
 }
 
+export interface DjShareOgpInfo {
+  title: string;
+  description: string;
+  siteName?: string;
+  imageUrl?: string;
+  url?: string;
+  themeColor?: string;
+}
+
+function buildOgpMetaTags(ogp?: DjShareOgpInfo): string {
+  if (!ogp) return "";
+  const lines: string[] = [
+    `<meta property="og:type" content="website" />`,
+    `<meta property="og:site_name" content="${escapeHtml(ogp.siteName || "Discord Gemini Bot · Web DJ")}" />`,
+    `<meta property="og:title" content="${escapeHtml(ogp.title)}" />`,
+    `<meta property="og:description" content="${escapeHtml(ogp.description)}" />`,
+    `<meta name="description" content="${escapeHtml(ogp.description)}" />`,
+    `<meta name="twitter:card" content="${ogp.imageUrl ? "summary_large_image" : "summary"}" />`,
+  ];
+  if (ogp.url) {
+    lines.push(`<meta property="og:url" content="${escapeHtml(ogp.url)}" />`);
+  }
+  if (ogp.imageUrl) {
+    lines.push(`<meta property="og:image" content="${escapeHtml(ogp.imageUrl)}" />`);
+  }
+  return lines.join("\n");
+}
+
+/**
+ * Discord 等の OGP クローラー向けにメタタグのみを返す軽量プレビュー HTML（トークン・操作 UI なし）
+ */
+export function buildGuildDjOgpPreviewHtml(ogp: DjShareOgpInfo): string {
+  const color = escapeHtml(ogp.themeColor || "#1db954");
+  return `<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="theme-color" content="${color}" />
+<title>${escapeHtml(ogp.title)}</title>
+${buildOgpMetaTags(ogp)}
+</head>
+<body><p>${escapeHtml(ogp.title)} — ${escapeHtml(ogp.description)}</p></body>
+</html>`;
+}
+
 /**
  * 特定ギルド専用の共有 Web DJ ブース HTML を生成する。
  * 管理ダッシュボードの他タブや他ギルドの情報は一切含まない。
@@ -16,18 +61,21 @@ function escapeHtml(s: string): string {
 export function buildGuildDjShareHtml(
   guildId: string,
   guildName: string,
+  ogp?: DjShareOgpInfo,
 ): string {
   const safeGuildName = escapeHtml(guildName || guildId);
   const jsonGuildId = JSON.stringify(guildId);
   const jsonGuildName = JSON.stringify(guildName || guildId);
+  const themeColor = escapeHtml(ogp?.themeColor || "#1db954");
 
   return `<!DOCTYPE html>
 <html lang="ja">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta name="theme-color" content="#0f172a" />
+<meta name="theme-color" content="${themeColor}" />
 <title>🎵 ${safeGuildName} — Web DJ ブース</title>
+${buildOgpMetaTags(ogp)}
 ${DASHBOARD_STYLES}
 <style>
   body { margin: 0; background: var(--bg); color: var(--fg); }

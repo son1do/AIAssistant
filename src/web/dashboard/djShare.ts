@@ -42,12 +42,17 @@ import {
   toggleGuildMusicFavorite,
   upsertGuildMusicPlaylist,
 } from "../../state.js";
-import { buildGuildDjShareHtml } from "../ui/djSharePage.js";
+import {
+  buildGuildDjOgpPreviewHtml,
+  buildGuildDjShareHtml,
+  type DjShareOgpInfo,
+} from "../ui/djSharePage.js";
 import {
   extractPresentedToken,
   findValidGuildDjShareToken,
+  getActiveGuildDjShareTokenMeta,
 } from "./accessControl.js";
-import { readJsonBody, sendJson } from "./http.js";
+import { detectTailscaleHttpsInfo, readJsonBody, sendJson } from "./http.js";
 import type { DashboardOptions } from "./types.js";
 
 const SHARE_TRIVIA_CACHE = new Map<
@@ -106,6 +111,64 @@ function resolveGuildMeta(
   return { guildName, voiceChannelName };
 }
 
+function isOgpCrawlerUserAgent(uaHeader: string | undefined): boolean {
+  if (!uaHeader) return false;
+  return /Discordbot|Twitterbot|Slackbot|facebookexternalhit|WhatsApp|Line|TelegramBot/i.test(
+    uaHeader,
+  );
+}
+
+function resolveRequestBaseUrl(req: http.IncomingMessage): string {
+  const envPublic = process.env.DASHBOARD_PUBLIC_URL?.trim().replace(/\/+$/, "");
+  if (envPublic) return envPublic;
+  const host = req.headers["x-forwarded-host"] || req.headers.host;
+  const protoHeader = req.headers["x-forwarded-proto"];
+  const proto =
+    typeof protoHeader === "string" && protoHeader.trim()
+      ? protoHeader.split(",")[0].trim()
+      : "https";
+  if (typeof host === "string" && host.trim() && !host.startsWith("127.0.0.1")) {
+    return `${proto}://${host.trim()}`;
+  }
+  const tsUrl = detectTailscaleHttpsInfo().httpsUrl;
+  if (tsUrl) return tsUrl.replace(/\/+$/, "");
+  return typeof host === "string" && host.trim() ? `http://${host.trim()}` : "";
+}
+
+function buildDjOgpInfo(
+  req: http.IncomingMessage,
+  guildId: string,
+  options: Pick<DashboardOptions, "token" | "getClientStats">,
+): DjShareOgpInfo {
+  const { guildName, voiceChannelName } = resolveGuildMeta(guildId, options);
+  const snap = getMusicSnapshot(guildId);
+  const tts = getTtsSessionInfo(guildId);
+  const baseUrl = resolveRequestBaseUrl(req);
+  const cleanUrl = baseUrl
+    ? `${baseUrl}/dj/${encodeURIComponent(guildId)}`
+    : undefined;
+  const fallbackImage = baseUrl ? `${baseUrl}/icon-192.png` : undefined;
+
+  let description: string;
+  if (snap.current) {
+    const qNote = snap.queue.length > 0 ? `（待機キュー ${snap.queue.length}曲）` : "";
+    description = `${snap.paused ? "⏸️ 一時停止中" : "▶️ 再生中"}: ${snap.current.title} — ${snap.current.artist}${qNote} | ブラウザから選曲・キュー操作・EQ・エフェクトが使えます`;
+  } else if (tts) {
+    description = `🟢 VC 接続中${voiceChannelName ? ` (${voiceChannelName})` : ""} | ブラウザから選曲・AI オート DJ・キュー操作・EQ・エフェクトが使えます`;
+  } else {
+    description = `🎧 ${guildName} 専用 Web DJ ブース | ブラウザから曲の再生・キュー操作・プレイリスト管理ができます`;
+  }
+
+  return {
+    title: `🎵 ${guildName} — Web DJ ブース`,
+    description,
+    siteName: "Discord Gemini Bot · Web DJ",
+    imageUrl: snap.current?.thumbnail || fallbackImage,
+    url: cleanUrl,
+    themeColor: snap.current ? "#1db954" : "#60a5fa",
+  };
+}
+
 /**
  * ギルド別共有 Web DJ ブース（`/dj/:guildId` および `/api/dj/:guildId/*`）を処理する。
  * 対象ギルドに紐づく有効な共有トークン（または管理者トークン）のみを許可し、他ギルド・管理 API へは一切越境させない。
@@ -131,6 +194,19 @@ export async function handleDjShareRequest(
     }
     const auth = authorizeGuildDjRequest(req, url, guildId, options.token);
     if (!auth.ok) {
+      // Discord 等の OGP クローラーがトークンなし URL を展開する際、共有リンクが有効なギルドのみ OGP プレビューを返す
+      if (
+        isOgpCrawlerUserAgent(req.headers["user-agent"]) &&
+        getActiveGuildDjShareTokenMeta(guildId)
+      ) {
+        const ogp = buildDjOgpInfo(req, guildId, options);
+        res.writeHead(200, {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+        });
+        res.end(buildGuildDjOgpPreviewHtml(ogp));
+        return true;
+      }
       res.writeHead(401, {
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-store",
@@ -141,7 +217,8 @@ export async function handleDjShareRequest(
       return true;
     }
     const { guildName } = resolveGuildMeta(guildId, options);
-    const html = buildGuildDjShareHtml(guildId, guildName);
+    const ogp = buildDjOgpInfo(req, guildId, options);
+    const html = buildGuildDjShareHtml(guildId, guildName, ogp);
     res.writeHead(200, {
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": "no-store",

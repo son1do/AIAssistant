@@ -756,14 +756,33 @@ describe("VC 音楽プレイヤー (/music)", () => {
         `https://sonido-sv.tailed5295.ts.net${issued.path}`,
       );
 
-      // 2. 共有 HTML ページが 200 で返り、インライン JS に構文エラーがない
+      // 2. 共有 HTML ページが 200 で返り、OGP メタタグと構文エラーのないインライン JS を含む
       const htmlRes = await fetch(`${running.url}${issued.path}`);
       assert.equal(htmlRes.status, 200);
       const html = await htmlRes.text();
       assert.ok(html.includes("Alpha Server — Web DJ ブース"));
+      assert.ok(html.includes('property="og:title"'));
+      assert.ok(html.includes('property="og:description"'));
+      assert.ok(!html.includes(`og:url" content="${issued.shareUrl}"`));
       const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
       assert.ok(scriptMatch && scriptMatch[1], "inline script should exist");
       new vm.Script(scriptMatch[1], { filename: "dj-share-inline.js" });
+
+      // 2b. Discordbot クローラーがトークンなし URL (/dj/:guildId) を展開すると OGP プレビューが 200 で返る（通常ブラウザは 401）
+      const discordBotRes = await fetch(`${running.url}/dj/${gidA}`, {
+        headers: {
+          "User-Agent": "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)",
+        },
+      });
+      assert.equal(discordBotRes.status, 200);
+      const ogpHtml = await discordBotRes.text();
+      assert.ok(ogpHtml.includes("Alpha Server — Web DJ ブース"));
+      assert.ok(ogpHtml.includes('property="og:description"'));
+
+      const anonBrowserRes = await fetch(`${running.url}/dj/${gidA}`, {
+        headers: { "User-Agent": "Mozilla/5.0 Chrome/130.0" },
+      });
+      assert.equal(anonBrowserRes.status, 401);
 
       // 3. gidA 専用 API で状態取得＆音量変更できる
       const stateRes = await fetch(`${running.url}/api/dj/${gidA}/state`, {

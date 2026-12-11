@@ -435,6 +435,14 @@ export function unpauseTtsPlayer(guildId: string): boolean {
 /**
  * 音楽トラック用の PCM バッファを VC プレイヤーで再生し、再生終了時にコールバックを呼ぶ。
  */
+/** 音楽プレイヤー 100% 時の最大リニアゲイン（旧 50% を新 100% としてスケーリング） */
+const MUSIC_VOLUME_MAX_GAIN = 0.5;
+
+export function musicVolumePctToGain(volumePct: number): number {
+  const clamped = Math.max(1, Math.min(100, Math.round(volumePct)));
+  return (clamped / 100) * MUSIC_VOLUME_MAX_GAIN;
+}
+
 export function playMusicPcmOnTtsPlayer(
   guildId: string,
   pcm48kStereo: Buffer,
@@ -474,8 +482,7 @@ export function playMusicPcmOnTtsPlayer(
     inputType: StreamType.Raw,
     inlineVolume: true,
   });
-  const clampedVol = Math.max(1, Math.min(100, Math.round(initialVolumePct)));
-  resource.volume?.setVolume(clampedVol / 100);
+  resource.volume?.setVolume(musicVolumePctToGain(initialVolumePct));
   s.activeMusicResource = resource;
 
   let done = false;
@@ -504,8 +511,7 @@ export function setActiveMusicPlayerVolume(
 ): boolean {
   const s = sessions.get(guildId);
   if (!s || s.destroyed || !s.activeMusicResource?.volume) return false;
-  const clamped = Math.max(1, Math.min(100, Math.round(volumePct)));
-  s.activeMusicResource.volume.setVolume(clamped / 100);
+  s.activeMusicResource.volume.setVolume(musicVolumePctToGain(volumePct));
   return true;
 }
 

@@ -642,7 +642,7 @@ function updateMusicMiniPlayerBar() {
   };
   const dur = Math.max(1, m.activeDurationSec || cur.durationSec || 1);
   const elap = computeLiveMusicElapsedSec(m);
-  const vol = m.volumePct ?? 20;
+  const vol = m.volumePct ?? 40;
   const thumbHtml = cur.thumbnail
     ? '<img src="' + esc(cur.thumbnail) + '" referrerpolicy="no-referrer" alt="" style="width:42px;height:42px;object-fit:cover;border-radius:6px;flex-shrink:0" />'
     : '<div style="width:42px;height:42px;border-radius:6px;background:linear-gradient(135deg,#1db954,#3b82f6);display:flex;align-items:center;justify-content:center;font-size:1.15rem;flex-shrink:0">🎵</div>';

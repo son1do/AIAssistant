@@ -40,7 +40,7 @@ import {
 const execFileAsync = promisify(execFile);
 
 export const MUSIC_BUTTON_PREFIX = "music:";
-export const DEFAULT_MUSIC_VOLUME = 20;
+export const DEFAULT_MUSIC_VOLUME = 40;
 const MAX_QUEUE_LENGTH = 30;
 const MAX_DOWNLOAD_BYTES = 25 * 1024 * 1024; // 25MB
 const MAX_MUSIC_DECODE_SECONDS = 600; // 最大10分
@@ -146,6 +146,7 @@ export interface MusicGuildState {
     durationSec: number;
   };
   history: MusicHistoryItem[];
+  previousTracks: MusicTrack[];
   sleepTimer: MusicSleepTimerState;
 }
 
@@ -171,6 +172,7 @@ function ensureGuildMusicState(guildId: string): MusicGuildState {
       effect: "normal",
       eq: { ...DEFAULT_MUSIC_EQ },
       history: [],
+      previousTracks: [],
       sleepTimer: { mode: "off", leaveVc: false },
     };
     guildMusicStates.set(guildId, st);
@@ -611,8 +613,10 @@ export async function resolveMusicTrack(input: {
   query?: string;
   attachment?: Attachment | null;
   requestedBy: string;
+  allowItunesFallback?: boolean;
 }): Promise<{ ok: boolean; track?: MusicTrack; error?: string }> {
   const { attachment, requestedBy } = input;
+  const allowItunesFallback = input.allowItunesFallback !== false;
   const query = input.query?.trim() || "";
 
   // 1. 添付音楽ファイル
@@ -727,16 +731,21 @@ export async function resolveMusicTrack(input: {
     };
   }
 
-  // 4. 曲名・アーティスト検索（yt-dlp があればフル尺優先、なければ iTunes 試聴）
+  // 4. 曲名・アーティスト検索（yt-dlp フル尺優先。Web DJ 等では iTunes 試聴フォールバック無効）
   const ytSearch = await resolveWithYtDlp(`ytsearch1:${query}`, requestedBy);
   if (ytSearch.ok) return { ok: true, track: ytSearch.track };
 
-  const itunesTrack = await searchItunesTrack(query, requestedBy);
-  if (itunesTrack) return { ok: true, track: itunesTrack };
+  if (allowItunesFallback) {
+    const itunesTrack = await searchItunesTrack(query, requestedBy);
+    if (itunesTrack) return { ok: true, track: itunesTrack };
+  }
 
   return {
     ok: false,
-    error: `「${query}」に一致する再生可能な楽曲が見つかりませんでした。別のキーワードや音声ファイル添付でお試しください。`,
+    error:
+      !allowItunesFallback && ytSearch.error
+        ? ytSearch.error
+        : `「${query}」に一致する再生可能な楽曲が見つかりませんでした。別のキーワードや音声ファイル添付でお試しください。`,
   };
 }
 
@@ -999,6 +1008,10 @@ function handleTrackFinished(guildId: string): void {
   if (finished && st.loopMode === "queue") {
     st.queue.push(finished);
   }
+  if (finished) {
+    st.previousTracks.push(finished);
+    if (st.previousTracks.length > 5) st.previousTracks.shift();
+  }
 
   const next = st.queue.shift() ?? null;
   if (!next && st.sleepTimer.mode === "after_queue") {
@@ -1091,6 +1104,8 @@ export function skipMusicTrack(guildId: string): MusicTrack | null {
   if (st.loopMode === "queue") {
     st.queue.push(skipped);
   }
+  st.previousTracks.push(skipped);
+  if (st.previousTracks.length > 5) st.previousTracks.shift();
   const next = st.queue.shift() ?? null;
   st.current = next;
   st.paused = false;
@@ -1100,6 +1115,35 @@ export function skipMusicTrack(guildId: string): MusicTrack | null {
     skipTtsCurrent(guildId, true);
   }
   return skipped;
+}
+
+export function previousMusicTrack(
+  guildId: string,
+): { ok: boolean; mode: "restart" | "previous" | "none" } {
+  const st = guildMusicStates.get(guildId);
+  if (!st) return { ok: false, mode: "none" };
+  if (st.current) {
+    const elapsed = getMusicElapsedSeconds(st);
+    if (elapsed >= 3 || st.previousTracks.length === 0) {
+      startPlayingCurrentTrack(guildId, 0, false);
+      return { ok: true, mode: "restart" };
+    }
+    const prev = st.previousTracks.pop()!;
+    st.playGeneration += 1;
+    st.queue.unshift(st.current);
+    st.current = prev;
+    st.paused = false;
+    startPlayingCurrentTrack(guildId, 0, false);
+    return { ok: true, mode: "previous" };
+  }
+  if (st.previousTracks.length > 0) {
+    const prev = st.previousTracks.pop()!;
+    st.current = prev;
+    st.paused = false;
+    startPlayingCurrentTrack(guildId, 0, false);
+    return { ok: true, mode: "previous" };
+  }
+  return { ok: false, mode: "none" };
 }
 
 export function toggleMusicPause(guildId: string): boolean | null {
@@ -1327,6 +1371,7 @@ export function stopMusicPlayer(guildId: string, disconnectVc = false): boolean 
     st.playGeneration += 1;
     st.current = null;
     st.queue.length = 0;
+    st.previousTracks.length = 0;
     st.paused = false;
     st.startedAtMs = 0;
     st.seekBaseSec = 0;
@@ -1511,7 +1556,7 @@ export interface MusicSearchCandidate {
   durationSec: number;
   thumbnail?: string;
   url: string;
-  source: "youtube" | "itunes";
+  source: "youtube";
 }
 
 export async function searchMusicCandidates(
@@ -1582,45 +1627,9 @@ export async function searchMusicCandidates(
     }
     if (results.length > 0) return results.slice(0, safeLimit);
   } catch {
-    // yt-dlp 利用不可時は iTunes へフォールバック
-  }
-
-  // 2. iTunes Search API フォールバック
-  try {
-    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(trimmed)}&media=music&entity=song&country=jp&limit=${safeLimit}`;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 10_000);
-    try {
-      const res = await fetch(url, { signal: controller.signal });
-      if (!res.ok) return [];
-      const json = (await res.json()) as {
-        results?: Array<{
-          trackId?: number;
-          trackName?: string;
-          artistName?: string;
-          previewUrl?: string;
-          artworkUrl100?: string;
-          trackTimeMillis?: number;
-        }>;
-      };
-      return (json.results ?? [])
-        .filter((r) => Boolean(r.previewUrl && r.trackName))
-        .slice(0, safeLimit)
-        .map((r, idx) => ({
-          id: String(r.trackId ?? `it-${idx}`),
-          title: r.trackName?.trim() || "不明なトラック",
-          artist: r.artistName?.trim() || "不明なアーティスト",
-          durationSec: 30,
-          thumbnail: r.artworkUrl100,
-          url: r.previewUrl!,
-          source: "itunes" as const,
-        }));
-    } finally {
-      clearTimeout(timer);
-    }
-  } catch {
     return [];
   }
+  return [];
 }
 
 export function isYouTubePlaylistUrl(raw: string): boolean {

@@ -880,6 +880,7 @@ let vcMusicTriviaData = null;
 let guildAdminFetchedAt = Date.now();
 let vcMusicSeeking = false;
 let vcMusicEndedSyncTrackId = "";
+let vcMusicPanelSection = "";
 
 function computeLiveMusicElapsedSec(mState) {
   if (!mState || !mState.current) return 0;

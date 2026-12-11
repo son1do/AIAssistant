@@ -27,10 +27,8 @@ import {
   getGuildMusicPlaylists,
   resetCommunityExtrasForTests,
 } from "../src/state.js";
-import {
-  parseAiDjResponseJson,
-  parseTrackTriviaJson,
-} from "../src/gemini/features.js";
+import { parseAiDjResponseJson, parseTrackTriviaJson } from "../src/gemini/features.js";
+import { musicVolumePctToGain } from "../src/discord/ttsManager.js";
 import { startDashboardServer } from "../src/web/dashboard.js";
 
 function makeTrack(id: string, title: string, sec = 30): MusicTrack {
@@ -575,6 +573,46 @@ describe("VC 音楽プレイヤー (/music)", () => {
         midDb: 0,
         trebleDb: 0,
       });
+
+      // 12. 戻るボタン (action: "previous": 頭出し / 前の曲へ戻る)
+      resetMusicStatesForTests();
+      enqueueMusicTrack(gid, {
+        id: "t-prev-1",
+        title: "Prev Track",
+        artist: "Artist P1",
+        sourceLabel: "YouTube",
+        requestedBy: "DJ",
+        durationSec: 120,
+        pcm: Buffer.alloc(192_000),
+      });
+      enqueueMusicTrack(gid, {
+        id: "t-prev-2",
+        title: "Next Track",
+        artist: "Artist P2",
+        sourceLabel: "YouTube",
+        requestedBy: "DJ",
+        durationSec: 120,
+        pcm: Buffer.alloc(192_000),
+      });
+      skipMusicTrack(gid);
+      assert.equal(getMusicSnapshot(gid).current?.id, "t-prev-2");
+
+      const prevRes = await fetch(
+        `${running.url}/api/guild-admin/vc-mixer/music/control`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ guildId: gid, action: "previous" }),
+        },
+      );
+      assert.equal(prevRes.status, 200);
+      assert.equal(getMusicSnapshot(gid).current?.id, "t-prev-1");
+      assert.equal(getMusicSnapshot(gid).queue[0]?.id, "t-prev-2");
+
+      // 13. 音楽音量スケーリング（旧 50% = 新 100%）
+      assert.equal(musicVolumePctToGain(100), 0.5);
+      assert.equal(musicVolumePctToGain(50), 0.25);
+      assert.equal(musicVolumePctToGain(40), 0.2);
     } finally {
       await running.close();
     }

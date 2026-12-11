@@ -19,6 +19,7 @@ import {
   fadeOutAndStopMusic,
   getMusicSnapshot,
   moveMusicQueueItem,
+  previousMusicTrack,
   removeMusicQueueItem,
   resolveMusicTrack,
   searchMusicCandidates,
@@ -2846,6 +2847,7 @@ export async function handleGuildAdminRoutes(
       const resolved = await resolveMusicTrack({
         query: entry.url,
         requestedBy: "Dashboard Playlist",
+        allowItunesFallback: false,
       });
       if (!resolved.ok || !resolved.track) {
         failed++;
@@ -3108,6 +3110,7 @@ export async function handleGuildAdminRoutes(
       const resolved = await resolveMusicTrack({
         query: t.query,
         requestedBy: `AI DJ (${mood || "Auto"})`,
+        allowItunesFallback: false,
       });
       if (!resolved.ok || !resolved.track) {
         failed++;
@@ -3199,6 +3202,7 @@ export async function handleGuildAdminRoutes(
     const resolved = await resolveMusicTrack({
       query,
       requestedBy: "Dashboard DJ",
+      allowItunesFallback: false,
     });
     if (!resolved.ok || !resolved.track) {
       sendJson(res, 400, {
@@ -3253,6 +3257,14 @@ export async function handleGuildAdminRoutes(
     if (action === "pause") {
       const paused = toggleMusicPause(guildId);
       sendJson(res, 200, { ok: paused !== null, paused, music: getMusicSnapshot(guildId) });
+      return true;
+    }
+    if (action === "previous") {
+      const result = previousMusicTrack(guildId);
+      sendJson(res, 200, {
+        ...result,
+        music: getMusicSnapshot(guildId),
+      });
       return true;
     }
     if (action === "skip") {
@@ -3490,6 +3502,7 @@ export async function handleGuildAdminRoutes(
       const resolved = await resolveMusicTrack({
         query: q,
         requestedBy: `Playlist: ${pl.name}`,
+        allowItunesFallback: false,
       });
       if (!resolved.ok || !resolved.track) {
         failed++;

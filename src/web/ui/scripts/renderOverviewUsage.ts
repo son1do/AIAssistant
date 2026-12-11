@@ -873,19 +873,6 @@ function renderUsage() {
       '</div>';
 
   const hmDays = u.dailyHeatmap || [];
-  const hmLeadingEmpty = hmDays.length > 0 ? hmDays[0].weekday : 0;
-  const hmHeads = ["日", "月", "火", "水", "木", "金", "土"]
-    .map((w) => '<div class="cal-head">' + w + '</div>')
-    .join("");
-  const hmEmptyCells = Array.from({ length: hmLeadingEmpty }, () => '<div class="cal-empty"></div>').join("");
-  const hmCells = hmDays.map((d) => {
-    const tip = d.date + ": " + d.requests + "回 / " + d.totalTokens.toLocaleString() + " tokens / ¥" + d.costJpy.toLocaleString() + " ($" + d.costUsd.toFixed(4) + ")";
-    const meta = d.requests > 0 ? ("¥" + d.costJpy.toLocaleString() + " / " + d.requests + "回") : "-";
-    return '<div class="cal-cell cal-lv' + d.intensity + '" data-tip="' + esc(tip) + '">' +
-      '<div class="cal-day">' + d.day + '</div>' +
-      '<div class="cal-meta">' + esc(meta) + '</div>' +
-    '</div>';
-  }).join("");
   const hmLegend =
     '<span class="cal-legend">少 ' +
       '<span class="cal-swatch cal-lv0"></span>' +
@@ -1024,7 +1011,7 @@ function renderUsage() {
       '</div>' +
       (u.budgetJpy ? '<div class="card"><div class="muted">月間予算進捗: ¥' + u.costJpy.toLocaleString() + ' / ¥' + u.budgetJpy.toLocaleString() + ' (' + u.budgetPercent + '%)</div><div class="bar-bg"><div class="bar-fill ' + budgetClass + '" style="width:' + pct + '%"></div></div></div>' : '') +
       renderGeminiBillingCard("us") +
-      '<div class="card"><div class="row" style="justify-content:space-between"><h2>🟩 アクティビティ・ヒートマップ ＆ 日別コストカレンダー（' + esc(u.monthKey) + '）</h2>' + hmLegend + '</div>' + ghHeatmapHtml + '<div class="cal-grid">' + hmHeads + hmEmptyCells + hmCells + '</div></div>' +
+      '<div class="card"><div class="row" style="justify-content:space-between"><h2>🟩 アクティビティ・ヒートマップ（' + esc(u.monthKey) + '）</h2>' + hmLegend + '</div>' + ghHeatmapHtml + '</div>' +
       '<div id="us-trend-card" class="card"><h2>📈 直近 6 ヶ月トレンド</h2>' + trendComboHtml + '<table><thead><tr><th>月</th><th>回数</th><th>総トークン</th><th>概算コスト</th></tr></thead><tbody>' + trendRows + '</tbody></table></div>' +
       '<div class="card"><h2>🕒 時間帯別アクティビティ（3時間ごと）</h2><div class="mini-bars">' + hourBars + '</div></div>'
     ) : "") +

@@ -30,6 +30,7 @@ import {
   setMusicAutoDuck,
   setMusicEq,
   setMusicNormalizeVolume,
+  setMusicPitch,
   setMusicSleepTimer,
   setMusicVolume,
   shuffleMusicQueue,
@@ -3286,6 +3287,8 @@ export async function handleGuildAdminRoutes(
       bassDb?: number;
       midDb?: number;
       trebleDb?: number;
+      semitones?: number;
+      pitchSemitones?: number;
     };
     const guildId = body.guildId?.trim() ?? "";
     const action = body.action?.trim() ?? "";
@@ -3434,6 +3437,16 @@ export async function handleGuildAdminRoutes(
       sendJson(res, 200, {
         ok: true,
         normalizeVolume: normalized,
+        music: getMusicSnapshot(guildId),
+      });
+      return true;
+    }
+    if (action === "pitch") {
+      const rawPitch = Number(body.semitones ?? body.pitchSemitones ?? 0);
+      const pitchSemitones = await setMusicPitch(guildId, rawPitch);
+      sendJson(res, 200, {
+        ok: true,
+        pitchSemitones,
         music: getMusicSnapshot(guildId),
       });
       return true;

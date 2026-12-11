@@ -607,8 +607,12 @@ function renderDj() {
 
   const fxOpen = djPanelSection === "effect";
   const eqOpen = djPanelSection === "eq";
+  const pitchOpen = djPanelSection === "pitch";
   const slOpen = djPanelSection === "sleep";
   const adOpen = djPanelSection === "autoduck";
+  const mPitch = Number(mState.pitchSemitones || 0);
+  const mPitchLabel = mPitch === 0 ? "原曲" : (mPitch > 0 ? "+" + mPitch : String(mPitch));
+  const svgPitch = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>';
   const leaveChk = 'document.getElementById(\\'dj-sleep-leave\\')?.checked';
   const detailHtml = fxOpen
     ? '<div class="row" style="margin-top:8px;padding-top:8px;border-top:1px dashed rgba(128,128,128,0.22);flex-wrap:wrap;gap:5px;align-items:center">' +
@@ -642,6 +646,19 @@ function renderDj() {
             eqSlider("trebleDb", "高音", mEqObj.trebleDb) +
           '</div>' +
         '</div>'
+      : pitchOpen
+        ? '<div style="margin-top:8px;padding-top:8px;border-top:1px dashed rgba(128,128,128,0.22)">' +
+            '<div class="row" style="flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px">' +
+              '<span class="muted" style="font-size:0.75rem">キー（再生速度はそのまま）:</span>' +
+              [-4, -2, -1, 0, 1, 2, 4].map((st) => '<button type="button" class="' + (mPitch === st ? 'active' : '') + '" style="padding:3px 8px;font-size:0.75rem" onclick="djControl(\\'pitch\\',{semitones:' + st + '})">' + (st === 0 ? '原曲 (0)' : (st > 0 ? '+' + st : String(st))) + '</button>').join("") +
+            '</div>' +
+            '<div class="row" style="align-items:center;gap:8px;flex-wrap:wrap">' +
+              '<span class="muted" style="font-size:0.74rem">-6 半音</span>' +
+              '<input type="range" min="-6" max="6" step="1" value="' + mPitch + '" style="width:200px" oninput="const el=document.getElementById(\\'dj-pitch-val\\');if(el){const n=Number(this.value);el.textContent=n===0?\\'原曲 (±0)\\':(n>0?\\'+\\'+n:String(n))+\\' 半音\\';}" onchange="djControl(\\'pitch\\',{semitones:Number(this.value)})" />' +
+              '<span class="muted" style="font-size:0.74rem">+6 半音</span>' +
+              '<strong id="dj-pitch-val" style="font-size:0.78rem;min-width:68px;font-variant-numeric:tabular-nums">' + (mPitch === 0 ? '原曲 (±0)' : (mPitch > 0 ? '+' + mPitch : String(mPitch)) + ' 半音') + '</strong>' +
+            '</div>' +
+          '</div>'
       : slOpen
         ? '<div class="row" style="margin-top:8px;padding-top:8px;border-top:1px dashed rgba(128,128,128,0.22);flex-wrap:wrap;gap:5px;align-items:center">' +
             '<button type="button" class="' + (mSleep.mode === 'off' ? 'active' : '') + '" style="padding:3px 8px;font-size:0.76rem" onclick="djControl(\\'sleep_timer\\',{mode:\\'off\\'})">OFF</button>' +
@@ -663,6 +680,7 @@ function renderDj() {
       '<div class="row" style="justify-content:center;align-items:center;gap:6px;flex-wrap:wrap">' +
         '<button type="button" class="' + (fxOpen || mEffect !== 'normal' ? 'active' : '') + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="djPanelSection=(djPanelSection===\\'effect\\'?\\'\\':\\'effect\\');renderDj()">' + svgFx + '<span>エフェクト: ' + (mEffectNames[mEffect] || mEffect) + '</span></button>' +
         '<button type="button" class="' + (eqOpen || !mEqFlat ? 'active' : '') + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="djPanelSection=(djPanelSection===\\'eq\\'?\\'\\':\\'eq\\');renderDj()">' + svgEq + '<span>EQ: ' + mEqBadge + '</span></button>' +
+        '<button type="button" class="' + (pitchOpen || mPitch !== 0 ? 'active' : '') + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="djPanelSection=(djPanelSection===\\'pitch\\'?\\'\\':\\'pitch\\');renderDj()" title="再生速度を変えずに音程（キー）を ±6 半音調整します">' + svgPitch + '<span>キー: ' + mPitchLabel + '</span></button>' +
         '<button type="button" class="' + (slOpen || mSleep.mode !== 'off' ? 'active' : '') + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="djPanelSection=(djPanelSection===\\'sleep\\'?\\'\\':\\'sleep\\');renderDj()">' + svgSleep + '<span>スリープ: ' + mSleepLabel + '</span></button>' +
         '<button type="button" class="' + (adOpen || mAutoDuck.enabled ? 'active' : '') + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="djPanelSection=(djPanelSection===\\'autoduck\\'?\\'\\':\\'autoduck\\');renderDj()">' + svgAutoDuck + '<span>自動減音: ' + mAutoDuckLabel + '</span></button>' +
         '<button type="button" class="' + (mState.normalizeVolume ? 'active' : '') + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="djControl(\\'normalize\\')" title="曲ごとの音量差を自動で揃えます">' + svgNorm + '<span>' + (mState.normalizeVolume ? '音量均一化 ON' : '音量均一化 OFF') + '</span></button>' +

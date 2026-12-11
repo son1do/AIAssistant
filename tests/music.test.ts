@@ -13,6 +13,7 @@ import {
   enqueueMusicTrack,
   formatTrackDuration,
   getEffectiveMusicVolumePct,
+  getFfmpegAudioFilterForEffect,
   getMusicGuildState,
   getMusicSnapshot,
   handleVoiceSpeakingChange,
@@ -108,6 +109,14 @@ describe("VC 音楽プレイヤー (/music)", () => {
       shouldTriggerYtDlpSelfUpdate(2, t0, t0 + 6 * 60 * 60 * 1000 + 1),
       true,
     );
+
+    // ピッチ（キー）変更 ±6 半音の ffmpeg フィルタ生成検証
+    assert.equal(getFfmpegAudioFilterForEffect("normal", undefined, false, 0), null);
+    const pitchUp = getFfmpegAudioFilterForEffect("normal", undefined, false, 3);
+    assert.ok(pitchUp && pitchUp.includes("asetrate=") && pitchUp.includes("atempo="));
+    const pitchClampHigh = getFfmpegAudioFilterForEffect("normal", undefined, false, 99);
+    const pitchMax = getFfmpegAudioFilterForEffect("normal", undefined, false, 6);
+    assert.equal(pitchClampHigh, pitchMax);
   });
 
   it("キュー追加・ループ切替・音量調整・スキップ・停止・Components V2パネルが一貫動作する", () => {
@@ -359,6 +368,37 @@ describe("VC 音楽プレイヤー (/music)", () => {
       );
       assert.equal(normRes.status, 200);
       assert.equal(getMusicSnapshot(gid).normalizeVolume, true);
+
+      // ピッチ（キー）変更 API 検証
+      assert.equal(getMusicSnapshot(gid).pitchSemitones, 0);
+      const pitchRes = await fetch(
+        `${running.url}/api/guild-admin/vc-mixer/music/control`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            guildId: gid,
+            action: "pitch",
+            semitones: -2,
+          }),
+        },
+      );
+      assert.equal(pitchRes.status, 200);
+      assert.equal(getMusicSnapshot(gid).pitchSemitones, -2);
+      const pitchResetRes = await fetch(
+        `${running.url}/api/guild-admin/vc-mixer/music/control`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            guildId: gid,
+            action: "pitch",
+            semitones: 0,
+          }),
+        },
+      );
+      assert.equal(pitchResetRes.status, 200);
+      assert.equal(getMusicSnapshot(gid).pitchSemitones, 0);
 
       const vwRes = await fetch(
         `${running.url}/api/guild-admin/vc-mixer/music/control`,

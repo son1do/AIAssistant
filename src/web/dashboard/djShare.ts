@@ -17,6 +17,7 @@ import {
   setMusicAutoDuck,
   setMusicEq,
   setMusicNormalizeVolume,
+  setMusicPitch,
   setMusicSleepTimer,
   setMusicVolume,
   shuffleMusicQueue,
@@ -341,6 +342,8 @@ export async function handleDjShareRequest(
       bassDb?: number;
       midDb?: number;
       trebleDb?: number;
+      semitones?: number;
+      pitchSemitones?: number;
     };
     const action = body.action?.trim() ?? "";
     if (!action) {
@@ -455,6 +458,12 @@ export async function handleDjShareRequest(
         typeof body.enabled === "boolean" ? body.enabled : undefined,
       );
       sendJson(res, 200, { ok: true, normalizeVolume: normalized, music: getMusicSnapshot(guildId) });
+      return true;
+    }
+    if (action === "pitch") {
+      const rawPitch = Number(body.semitones ?? body.pitchSemitones ?? 0);
+      const pitchSemitones = await setMusicPitch(guildId, rawPitch);
+      sendJson(res, 200, { ok: true, pitchSemitones, music: getMusicSnapshot(guildId) });
       return true;
     }
     if (action === "auto_duck") {

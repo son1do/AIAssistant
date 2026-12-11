@@ -110,8 +110,23 @@ function isFlatEq(eq: MusicEqSettings): boolean {
   return eq.bassDb === 0 && eq.midDb === 0 && eq.trebleDb === 0;
 }
 
-function formatProcessingKey(eq: MusicEqSettings, normalizeVolume: boolean): string {
-  return `${formatEqKey(eq)}:${normalizeVolume ? 1 : 0}`;
+function formatProcessingKey(
+  eq: MusicEqSettings,
+  normalizeVolume: boolean,
+  pitchSemitones = 0,
+): string {
+  return `${formatEqKey(eq)}:${normalizeVolume ? 1 : 0}:${pitchSemitones}`;
+}
+
+export const MIN_PITCH_SEMITONES = -6;
+export const MAX_PITCH_SEMITONES = 6;
+
+export function clampPitchSemitones(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(
+    MIN_PITCH_SEMITONES,
+    Math.min(MAX_PITCH_SEMITONES, Math.round(value)),
+  );
 }
 export type MusicSleepTimerMode = "off" | "after_track" | "after_queue" | "duration";
 
@@ -158,6 +173,7 @@ export interface MusicGuildState {
   effect: MusicAudioEffect;
   eq: MusicEqSettings;
   normalizeVolume: boolean;
+  pitchSemitones: number;
   effectPcmCache?: {
     trackId: string;
     effect: MusicAudioEffect;
@@ -196,6 +212,7 @@ function ensureGuildMusicState(guildId: string): MusicGuildState {
       effect: "normal",
       eq: { ...DEFAULT_MUSIC_EQ },
       normalizeVolume: true,
+      pitchSemitones: 0,
       history: [],
       previousTracks: [],
       sleepTimer: { mode: "off", leaveVc: false },
@@ -237,6 +254,7 @@ export interface MusicGuildSnapshot {
   effect: MusicAudioEffect;
   eq: MusicEqSettings;
   normalizeVolume: boolean;
+  pitchSemitones: number;
   history: MusicHistoryItem[];
   sleepTimer: {
     mode: MusicSleepTimerMode;
@@ -292,6 +310,7 @@ export function getMusicSnapshot(guildId: string): MusicGuildSnapshot {
       effect: "normal",
       eq: { ...DEFAULT_MUSIC_EQ },
       normalizeVolume: true,
+      pitchSemitones: 0,
       history: [],
       sleepTimer: { mode: "off", endsAtMs: null, leaveVc: false },
     };
@@ -316,6 +335,7 @@ export function getMusicSnapshot(guildId: string): MusicGuildSnapshot {
     effect: st.effect,
     eq: { ...st.eq },
     normalizeVolume: st.normalizeVolume,
+    pitchSemitones: st.pitchSemitones,
     history: st.history.map((h) => ({ ...h })),
     sleepTimer: {
       mode: st.sleepTimer.mode,
@@ -976,10 +996,11 @@ export async function resolveMusicTrack(input: {
   };
 }
 
-function getFfmpegAudioFilterForEffect(
+export function getFfmpegAudioFilterForEffect(
   effect: MusicAudioEffect,
   eq: MusicEqSettings = DEFAULT_MUSIC_EQ,
   normalizeVolume = false,
+  pitchSemitones = 0,
 ): string | null {
   const parts: string[] = [];
   switch (effect) {
@@ -1012,6 +1033,13 @@ function getFfmpegAudioFilterForEffect(
     default:
       break;
   }
+  const pitch = clampPitchSemitones(pitchSemitones);
+  if (pitch !== 0) {
+    const ratio = 2 ** (pitch / 12);
+    const rate = Math.round(48_000 * ratio);
+    const tempo = (1 / ratio).toFixed(6);
+    parts.push(`asetrate=${rate},aresample=48000,atempo=${tempo}`);
+  }
   if (eq.bassDb !== 0) {
     parts.push(`bass=g=${eq.bassDb}:f=110:w=0.6`);
   }
@@ -1032,8 +1060,14 @@ export async function applyAudioEffectToPcm(
   effect: MusicAudioEffect,
   eq: MusicEqSettings = DEFAULT_MUSIC_EQ,
   normalizeVolume = false,
+  pitchSemitones = 0,
 ): Promise<Buffer> {
-  const filter = getFfmpegAudioFilterForEffect(effect, eq, normalizeVolume);
+  const filter = getFfmpegAudioFilterForEffect(
+    effect,
+    eq,
+    normalizeVolume,
+    pitchSemitones,
+  );
   if (!filter || pcm.length === 0) return pcm;
   const ffmpegBin = resolveFfmpegBinary();
   return await new Promise<Buffer>((resolve) => {
@@ -1127,8 +1161,12 @@ function getPlayablePcmForState(st: MusicGuildState): {
   durationSec: number;
 } | null {
   if (!st.current) return null;
-  const needsFx = st.effect !== "normal" || !isFlatEq(st.eq) || st.normalizeVolume;
-  const eqKey = formatProcessingKey(st.eq, st.normalizeVolume);
+  const needsFx =
+    st.effect !== "normal" ||
+    !isFlatEq(st.eq) ||
+    st.normalizeVolume ||
+    st.pitchSemitones !== 0;
+  const eqKey = formatProcessingKey(st.eq, st.normalizeVolume, st.pitchSemitones);
   if (
     needsFx &&
     st.effectPcmCache &&
@@ -1172,9 +1210,17 @@ function startPlayingCurrentTrack(
     return false;
   }
 
-  // エフェクト・EQ・音量均一化が有効かつ未キャッシュなら非同期変換して再適用
-  const needsFx = st.effect !== "normal" || !isFlatEq(st.eq) || st.normalizeVolume;
-  const targetEqKey = formatProcessingKey(st.eq, st.normalizeVolume);
+  // エフェクト・EQ・音量均一化・ピッチ変更が有効かつ未キャッシュなら非同期変換して再適用
+  const needsFx =
+    st.effect !== "normal" ||
+    !isFlatEq(st.eq) ||
+    st.normalizeVolume ||
+    st.pitchSemitones !== 0;
+  const targetEqKey = formatProcessingKey(
+    st.eq,
+    st.normalizeVolume,
+    st.pitchSemitones,
+  );
   if (
     needsFx &&
     (!st.effectPcmCache ||
@@ -1186,15 +1232,26 @@ function startPlayingCurrentTrack(
     const targetEffect = st.effect;
     const targetEq = { ...st.eq };
     const targetNorm = st.normalizeVolume;
+    const targetPitch = st.pitchSemitones;
     const targetGen = ++st.playGeneration;
-    void applyAudioEffectToPcm(targetTrack.pcm, targetEffect, targetEq, targetNorm).then((fxPcm) => {
+    void applyAudioEffectToPcm(
+      targetTrack.pcm,
+      targetEffect,
+      targetEq,
+      targetNorm,
+      targetPitch,
+    ).then((fxPcm) => {
       const latest = guildMusicStates.get(guildId);
       if (
         !latest ||
         latest.playGeneration !== targetGen ||
         latest.current?.id !== targetTrack.id ||
         latest.effect !== targetEffect ||
-        formatProcessingKey(latest.eq, latest.normalizeVolume) !== targetEqKey
+        formatProcessingKey(
+          latest.eq,
+          latest.normalizeVolume,
+          latest.pitchSemitones,
+        ) !== targetEqKey
       ) {
         return;
       }
@@ -1598,19 +1655,24 @@ async function reapplyAudioProcessingForCurrentTrack(
   if (!st.current) return;
   const prevDur = Math.max(1, st.activeDurationSec || st.current.durationSec || 1);
   const curRatio = Math.min(0.99, getMusicElapsedSeconds(st) / prevDur);
-  const needsFx = st.effect !== "normal" || !isFlatEq(st.eq) || st.normalizeVolume;
+  const needsFx =
+    st.effect !== "normal" ||
+    !isFlatEq(st.eq) ||
+    st.normalizeVolume ||
+    st.pitchSemitones !== 0;
   if (!needsFx) {
     st.effectPcmCache = undefined;
     const newSeek = Math.floor(st.current.durationSec * curRatio);
     startPlayingCurrentTrack(guildId, newSeek, false);
     return;
   }
-  const eqKey = formatProcessingKey(st.eq, st.normalizeVolume);
+  const eqKey = formatProcessingKey(st.eq, st.normalizeVolume, st.pitchSemitones);
   const fxPcm = await applyAudioEffectToPcm(
     st.current.pcm,
     st.effect,
     st.eq,
     st.normalizeVolume,
+    st.pitchSemitones,
   );
   const fxDur = estimatePcmDurationSec(fxPcm);
   st.effectPcmCache = {
@@ -1683,6 +1745,23 @@ export async function setMusicNormalizeVolume(
   }
   await reapplyAudioProcessingForCurrentTrack(guildId, st);
   return st.normalizeVolume;
+}
+
+export async function setMusicPitch(
+  guildId: string,
+  semitones: number,
+): Promise<number> {
+  const st = ensureGuildMusicState(guildId);
+  const next = clampPitchSemitones(semitones);
+  if (st.pitchSemitones === next) {
+    return st.pitchSemitones;
+  }
+  st.pitchSemitones = next;
+  if (!st.current) {
+    return st.pitchSemitones;
+  }
+  await reapplyAudioProcessingForCurrentTrack(guildId, st);
+  return st.pitchSemitones;
 }
 
 export function setMusicLoopMode(

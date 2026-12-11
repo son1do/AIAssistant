@@ -483,9 +483,13 @@ function renderCommunity() {
     ? vc.peakHours[0].hour + "時台 (" + fmtVcDur(vc.peakHours[0].seconds) + ")"
     : "-";
   const vcAccessLogs = Array.isArray(vc.accessLogs) ? vc.accessLogs : [];
-  const vcAccessRowsHtml = vcAccessLogs.length === 0
-    ? '<tr><td colspan="5" class="muted">このサーバーの VC 入退室ログはまだありません（VC に参加・退出すると自動記録されます）</td></tr>'
-    : vcAccessLogs.map((log) => {
+  const filteredVcLogs = vcAccessLogFilter === "all"
+    ? vcAccessLogs
+    : vcAccessLogs.filter((log) => log.action === vcAccessLogFilter);
+  const visibleVcLogs = filteredVcLogs.slice(0, vcAccessLogLimit || 10);
+  const vcAccessRowsHtml = visibleVcLogs.length === 0
+    ? '<tr><td colspan="5" class="muted">' + (vcAccessLogs.length === 0 ? 'このサーバーの VC 入退室ログはまだありません（VC に参加・退出すると自動記録されます）' : '該当する操作のログはありません') + '</td></tr>'
+    : visibleVcLogs.map((log) => {
         const actionBadge = log.action === "join"
           ? '<span class="badge ok">🟢 入室</span>'
           : log.action === "move"
@@ -505,6 +509,18 @@ function renderCommunity() {
           '<td class="muted" style="white-space:nowrap">' + esc(durText) + '</td>' +
         '</tr>';
       }).join("");
+  const vcLogRemain = Math.max(0, filteredVcLogs.length - visibleVcLogs.length);
+  const vcLogPagerHtml = filteredVcLogs.length > 10
+    ? '<div class="row" style="justify-content:center;gap:8px;margin-top:8px">' +
+        (vcLogRemain > 0
+          ? '<button type="button" onclick="vcAccessLogLimit+=15;render()">▼ さらに表示（残り ' + vcLogRemain + '件）</button>' +
+            '<button type="button" onclick="vcAccessLogLimit=' + filteredVcLogs.length + ';render()">すべて表示 (' + filteredVcLogs.length + '件)</button>'
+          : '') +
+        (visibleVcLogs.length > 10
+          ? '<button type="button" onclick="vcAccessLogLimit=10;render()">▲ 10件に折りたたむ</button>'
+          : '') +
+      '</div>'
+    : '';
   const vcStatsCardHtml =
     '<div class="card">' +
       '<div class="row" style="justify-content:space-between;margin-bottom:10px">' +
@@ -529,8 +545,19 @@ function renderCommunity() {
         '<div class="mini-bars">' + vcHourBarsHtml + '</div>' +
       '</div>' +
       '<div style="margin-top:14px">' +
-        '<div style="font-weight:700;font-size:0.86rem;margin-bottom:6px">🚪 VC 入退室ログ（直近 ' + vcAccessLogs.length + '件）</div>' +
-        '<div style="max-height:320px;overflow-y:auto"><table><thead><tr><th>日時</th><th>操作</th><th>メンバー</th><th>チャンネル</th><th>滞在時間</th></tr></thead><tbody>' + vcAccessRowsHtml + '</tbody></table></div>' +
+        '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:6px">' +
+          '<div style="font-weight:700;font-size:0.86rem">🚪 VC 入退室ログ（' + visibleVcLogs.length + ' / ' + filteredVcLogs.length + '件）</div>' +
+          '<div class="row" style="gap:4px;flex-wrap:wrap">' +
+            [
+              ["all", "すべて"],
+              ["join", "🟢 入室"],
+              ["leave", "🔴 退出"],
+              ["move", "🔀 移動"],
+            ].map(([k, lbl]) => '<button type="button" class="' + (vcAccessLogFilter === k ? 'active' : '') + '" style="padding:2px 8px;font-size:0.75rem" onclick="vcAccessLogFilter=\\'' + k + '\\';vcAccessLogLimit=10;render()">' + lbl + '</button>').join("") +
+          '</div>' +
+        '</div>' +
+        '<table><thead><tr><th>日時</th><th>操作</th><th>メンバー</th><th>チャンネル</th><th>滞在時間</th></tr></thead><tbody>' + vcAccessRowsHtml + '</tbody></table>' +
+        vcLogPagerHtml +
       '</div>' +
     '</div>';
 

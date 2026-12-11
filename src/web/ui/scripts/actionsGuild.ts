@@ -853,6 +853,37 @@ async function vcMixerDeletePlaylist(id) {
   }
 }
 
+async function copyTextToClipboardSafe(text) {
+  const value = String(text ?? "");
+  if (!value) return false;
+  if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+    try {
+      await navigator.clipboard.writeText(value);
+      return true;
+    } catch {}
+  }
+  if (typeof document !== "undefined" && typeof document.createElement === "function" && document.body) {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = value;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.top = "-9999px";
+      ta.style.left = "-9999px";
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      if (typeof ta.setSelectionRange === "function") {
+        ta.setSelectionRange(0, value.length);
+      }
+      const ok = typeof document.execCommand === "function" && document.execCommand("copy");
+      document.body.removeChild(ta);
+      return Boolean(ok);
+    } catch {}
+  }
+  return false;
+}
+
 async function vcMixerIssueDjShareLink(guildId) {
   vcMusicShareLoading = true;
   render();
@@ -867,16 +898,13 @@ async function vcMixerIssueDjShareLink(guildId) {
     ).replace(/\\/+$/, "");
     const fullUrl = res.shareUrl || (fallbackOrigin + res.path);
     vcMusicShareUrlByGuild[guildId] = fullUrl;
-    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-      try {
-        await navigator.clipboard.writeText(fullUrl);
-        showToast("🔗 共有リンクを発行し、クリップボードにコピーしました", "ok");
-      } catch {
-        showToast("🔗 共有リンクを発行しました（URLをコピーして共有してください）", "ok");
-      }
-    } else {
-      showToast("🔗 共有リンクを発行しました", "ok");
-    }
+    const copied = await copyTextToClipboardSafe(fullUrl);
+    showToast(
+      copied
+        ? "🔗 共有リンクを発行し、クリップボードにコピーしました"
+        : "🔗 共有リンクを発行しました（URL欄からコピーしてください）",
+      "ok",
+    );
     await refreshAll();
   } catch (err) {
     showToast("共有リンク発行失敗: " + (err instanceof Error ? err.message : String(err)), "err");
@@ -889,12 +917,10 @@ async function vcMixerIssueDjShareLink(guildId) {
 async function vcMixerCopyDjShareLink(guildId) {
   const url = vcMusicShareUrlByGuild[guildId];
   if (!url) return;
-  try {
-    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-      await navigator.clipboard.writeText(url);
-      showToast("📋 共有リンクをコピーしました", "ok");
-    }
-  } catch {
+  const copied = await copyTextToClipboardSafe(url);
+  if (copied) {
+    showToast("📋 共有リンクをコピーしました", "ok");
+  } else {
     showToast("コピーに失敗しました。URL欄から手動コピーしてください", "warn");
   }
 }

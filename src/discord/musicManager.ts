@@ -515,45 +515,42 @@ export function computePcmSpectrumData(
 }
 
 /**
- * 48kHz Stereo 16-bit LE PCM バッファからビジュアライザー用の正規化エネルギー配列 (0..100) を高速抽出する。
+ * 48kHz Stereo 16-bit LE PCM バッファから波形描画用の正規化ピーク振幅配列 (0..100) を高速抽出する。
  */
 export function computePcmWaveformBars(
   pcm: Buffer,
-  barCount = 96,
+  barCount = 160,
 ): number[] {
-  const safeCount = Math.max(8, Math.min(160, Math.floor(barCount)));
+  const safeCount = Math.max(8, Math.min(240, Math.floor(barCount)));
   const totalFrames = Math.floor(pcm.length / 4);
   if (totalFrames <= 0) return [];
   const framesPerBar = Math.max(1, Math.floor(totalFrames / safeCount));
   const raw: number[] = [];
-  let maxRms = 0;
+  let maxPeak = 0;
 
   for (let b = 0; b < safeCount; b++) {
     const startFrame = b * framesPerBar;
     const endFrame = Math.min(totalFrames, startFrame + framesPerBar);
     const span = Math.max(1, endFrame - startFrame);
-    const step = Math.max(1, Math.floor(span / 128));
-    let sumSq = 0;
-    let samples = 0;
+    const step = Math.max(1, Math.floor(span / 160));
+    let peak = 0;
     for (let f = startFrame; f < endFrame; f += step) {
       const byteOff = f * 4;
       if (byteOff + 3 >= pcm.length) break;
-      const l = pcm.readInt16LE(byteOff) / 32768;
-      const r = pcm.readInt16LE(byteOff + 2) / 32768;
+      const l = Math.abs(pcm.readInt16LE(byteOff)) / 32768;
+      const r = Math.abs(pcm.readInt16LE(byteOff + 2)) / 32768;
       const mono = (l + r) * 0.5;
-      sumSq += mono * mono;
-      samples += 1;
+      if (mono > peak) peak = mono;
     }
-    const rms = samples > 0 ? Math.sqrt(sumSq / samples) : 0;
-    raw.push(rms);
-    if (rms > maxRms) maxRms = rms;
+    raw.push(peak);
+    if (peak > maxPeak) maxPeak = peak;
   }
 
-  if (maxRms <= 1e-6) {
-    return raw.map(() => 10);
+  if (maxPeak <= 1e-6) {
+    return raw.map(() => 6);
   }
   return raw.map((v) =>
-    Math.max(8, Math.min(100, Math.round((v / maxRms) * 100))),
+    Math.max(4, Math.min(100, Math.round((v / maxPeak) * 100))),
   );
 }
 
@@ -1798,7 +1795,7 @@ function startPlayingCurrentTrack(
     st.effectPcmCache = undefined;
   }
   if (!st.current.waveform && st.current.pcm.length > 0) {
-    st.current.waveform = computePcmWaveformBars(st.current.pcm, 96);
+    st.current.waveform = computePcmWaveformBars(st.current.pcm, 160);
   }
   if (!st.current.spectrum && st.current.pcm.length > 0) {
     st.current.spectrum = computePcmSpectrumData(st.current.pcm);

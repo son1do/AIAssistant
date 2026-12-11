@@ -1636,11 +1636,35 @@ function renderWebDj() {
       ? ' style="--dj-dyn:' + esc(mState.current.themeColor) + ';--dj-dyn-rgb:' + esc(mState.current.themeColorRgb) + '"'
       : "";
   const buildGlassVizHtml = (elId, curTrack, elapSec, durSec, paused) => {
-    const bars = [];
-    for (let i = 0; i < 28; i++) {
-      bars.push('<span class="dj-viz-bar" style="--viz-h:10%"></span>');
+    const wf = Array.isArray(curTrack && curTrack.waveform) && curTrack.waveform.length > 0 ? curTrack.waveform : [];
+    const n = wf.length || 120;
+    const W = 640;
+    const H = 88;
+    const mid = H / 2;
+    const dx = W / Math.max(1, n);
+    let d = "M0 " + mid;
+    for (let i = 0; i < n; i++) {
+      const ampRaw = wf.length > 0 ? Number(wf[i] || 4) : 14 + ((i * 37) % 45);
+      const amp = Math.max(1.5, Math.min(mid - 3, (ampRaw / 100) * (mid - 4)));
+      const x1 = (i * dx + dx * 0.25).toFixed(1);
+      const x2 = (i * dx + dx * 0.75).toFixed(1);
+      const yUp = (mid - amp).toFixed(1);
+      const yDn = (mid + amp * (0.86 + ((i * 7) % 5) * 0.035)).toFixed(1);
+      d += " L" + x1 + " " + yUp + " L" + x2 + " " + yDn;
     }
-    return '<div id="' + elId + '" class="dj-glass-viz' + (paused ? ' is-paused' : '') + '" aria-hidden="true">' + bars.join("") + '</div>';
+    d += " L" + W + " " + mid;
+    const pct = durSec > 0 ? Math.max(0, Math.min(100, (elapSec / durSec) * 100)).toFixed(2) : "0";
+    return '<div id="' + elId + '" class="dj-glass-viz' + (paused ? ' is-paused' : '') + '" style="--wave-pct:' + pct + '%" aria-hidden="true">' +
+      '<svg class="dj-wave-svg" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none">' +
+        '<line class="dj-wave-axis" x1="0" y1="' + mid + '" x2="' + W + '" y2="' + mid + '" />' +
+        '<path class="dj-wave-base" d="' + d + '" />' +
+      '</svg>' +
+      '<div class="dj-wave-progress-wrap">' +
+        '<svg class="dj-wave-svg" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none">' +
+          '<path class="dj-wave-progress" d="' + d + '" />' +
+        '</svg>' +
+      '</div>' +
+    '</div>';
   };
   const nowPlayingHtml = mState.current
     ? '<div class="dj-glass-player is-playing"' + dynColorStyle + '>' +

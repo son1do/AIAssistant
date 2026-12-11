@@ -1,4 +1,4 @@
-export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() {
+export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin(mode) {
   const rawGa = state.guildadmin;
   const g = globalGuildFilter
     ? (() => {
@@ -1260,9 +1260,12 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
     '</div>';
   })();
 
+  if (mode === "settings") {
+    return settingsSectionHtml;
+  }
+
   const subTabBarHtml =
     '<div id="guildadmin-subtabs" class="subtabs" role="tablist" aria-label="サーバー管理・投稿カテゴリ">' +
-      '<button type="button" role="tab" aria-selected="' + (guildAdminSubTab === "settings") + '" class="subtab-btn' + (guildAdminSubTab === "settings" ? " active" : "") + '" onclick="setGuildAdminSubTab(\\'settings\\')">🛡️ 基本設定・権限<span class="subtab-badge">' + coveragePct + '%</span></button>' +
       '<button type="button" role="tab" aria-selected="' + (guildAdminSubTab === "calendar") + '" class="subtab-btn' + (guildAdminSubTab === "calendar" ? " active" : "") + '" onclick="setGuildAdminSubTab(\\'calendar\\')">📅 統合カレンダー<span class="subtab-badge">' + ucalTotalItems + '</span></button>' +
       '<button type="button" role="tab" aria-selected="' + (guildAdminSubTab === "community") + '" class="subtab-btn' + (guildAdminSubTab === "community" ? " active" : "") + '" onclick="setGuildAdminSubTab(\\'community\\')">🎂 コミュニティ（誕生日・意見箱・名言）<span class="subtab-badge">' + (g.birthdays.length + sugStats.pendingCount) + '</span></button>' +
       '<button type="button" role="tab" aria-selected="' + (guildAdminSubTab === "events") + '" class="subtab-btn' + (guildAdminSubTab === "events" ? " active" : "") + '" onclick="setGuildAdminSubTab(\\'events\\')">📣 投稿・イベント・パネル<span class="subtab-badge">' + (g.events.length + openPollCount) + '</span></button>' +
@@ -1270,17 +1273,19 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
     '</div>';
 
   const bodyHtml =
-    guildAdminSubTab === "settings"
-      ? settingsSectionHtml
-      : guildAdminSubTab === "calendar"
-        ? unifiedCalendarSectionHtml
-        : guildAdminSubTab === "community"
-          ? communitySectionHtml
-          : guildAdminSubTab === "events"
-            ? eventsSectionHtml
-            : settingsSectionHtml + unifiedCalendarSectionHtml + communitySectionHtml + eventsSectionHtml;
+    guildAdminSubTab === "calendar"
+      ? unifiedCalendarSectionHtml
+      : guildAdminSubTab === "community"
+        ? communitySectionHtml
+        : guildAdminSubTab === "events"
+          ? eventsSectionHtml
+          : unifiedCalendarSectionHtml + communitySectionHtml + eventsSectionHtml;
 
   return subTabBarHtml + bodyHtml;
+}
+
+function renderGuildSettings() {
+  return renderGuildAdmin("settings");
 }
 
 function renderVcMixerSection(vcMixerData, mg) {

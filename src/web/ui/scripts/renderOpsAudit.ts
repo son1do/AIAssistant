@@ -583,6 +583,7 @@ function render() {
   else if (activeTab === "tasks") el.innerHTML = renderGlobalGuildBanner() + renderTasks();
   else if (activeTab === "ai") el.innerHTML = renderGlobalGuildBanner() + renderAiSettings();
   else if (activeTab === "playground") el.innerHTML = renderGlobalGuildBanner() + renderPlayground();
+  else if (activeTab === "guildsettings") el.innerHTML = renderGlobalGuildBanner() + renderGuildSettings();
   else if (activeTab === "guildadmin") el.innerHTML = renderGlobalGuildBanner() + renderGuildAdmin();
   else if (activeTab === "commands") el.innerHTML = renderGlobalGuildBanner() + renderCommands();
   else if (activeTab === "ops") el.innerHTML = renderGlobalGuildBanner() + renderOps();
@@ -1094,7 +1095,8 @@ const CP_TAB_MAP = {
   tasks: { title: "⏰ タスク・ミュート", keywords: "tasks remind digest announce mute リマインダー ダイジェスト 予約 アナウンス" },
   ai: { title: "⚙️ AI設定・記憶メモ", keywords: "ai model persona thinking memory sticky bridge モデル キャラ 記憶 固定" },
   playground: { title: "🧪 AI プレイグラウンド", keywords: "playground prompt ab compare 試運転 比較" },
-  guildadmin: { title: "🛡️ サーバー管理・投稿", keywords: "guildadmin matrix automod welcome ticket tempvc rolepanel verify birthday schedule event countdown 誕生日 日程 認証 チケット" },
+  guildsettings: { title: "🛡️ 基本設定・権限", keywords: "guildsettings settings matrix automod welcome ticket tempvc command export train 基本設定 権限 コマンド 複製 電車" },
+  guildadmin: { title: "📣 サーバー管理・投稿", keywords: "guildadmin rolepanel verify birthday schedule event countdown calendar 誕生日 日程 認証 チケット カレンダー" },
   commands: { title: "📚 コマンド一覧・ランキング", keywords: "commands analytics ranking コマンド 利用回数 未使用" },
   ops: { title: "🧰 バックアップ・操作", keywords: "ops backup restore presence announce バックアップ 復元 ステータス" },
 };
@@ -1134,7 +1136,7 @@ function buildCommandPaletteItems() {
     { cat: "外観・テーマ", title: "🟢 アクセントカラー: Emerald (緑)", keywords: "accent color emerald green カラー 緑", run: () => setAccentTheme("emerald") },
     { cat: "外観・テーマ", title: "🟠 アクセントカラー: Sunset (橙)", keywords: "accent color sunset orange カラー 橙", run: () => setAccentTheme("sunset") },
     { cat: "外観・テーマ", title: "⚪ アクセントカラー: Mono (モノクロ)", keywords: "accent color mono gray カラー モノクロ", run: () => setAccentTheme("mono") },
-    { cat: "機能ジャンプ", title: "🎛️ コマンド単位・カテゴリ別 ON/OFF 管理", keywords: "command toggle disable enable コマンド 無効 有効 カテゴリ", run: () => openGuildAdminSubTab("settings") },
+    { cat: "機能ジャンプ", title: "🎛️ コマンド単位・カテゴリ別 ON/OFF 管理", keywords: "command toggle disable enable コマンド 無効 有効 カテゴリ", run: () => showTab("guildsettings") },
     { cat: "機能ジャンプ", title: "📅 統合イベントカレンダー（月間ビュー）", keywords: "calendar event birthday countdown schedule ifttt カレンダー 予定 誕生日", run: () => openGuildAdminSubTab("calendar") },
     { cat: "機能ジャンプ", title: "🎙️ VC・オーディオ Web ミキサー＆リモコン", keywords: "vc mixer soundboard sfx ambient tts pomodoro jingle 効果音 環境音 辞書 ポモドーロ", run: () => showTab("webdj") },
     { cat: "機能ジャンプ", title: "🎂 誕生日登録＆自動お祝い設定", keywords: "birthday 誕生日 毎年 1回きり", run: () => openGuildAdminSubTab("community") },
@@ -1143,12 +1145,12 @@ function buildCommandPaletteItems() {
     { cat: "機能ジャンプ", title: "🎭 ロールパネルビルダー", keywords: "rolepanel ロール パネル", run: () => openGuildAdminSubTab("events") },
     { cat: "機能ジャンプ", title: "📌 固定メッセージ (/sticky) ビルダー", keywords: "sticky 固定 メッセージ", run: () => showTab("ai") },
     { cat: "機能ジャンプ", title: "🔎 メンバー横断プロフィール検索", keywords: "member profile user メンバー 検索 プロフィール", run: () => showTab("members") },
-    { cat: "機能ジャンプ", title: "📦 サーバー設定エクスポート／インポート", keywords: "guild export import clone 複製 引っ越し JSON", run: () => openGuildAdminSubTab("settings") },
+    { cat: "機能ジャンプ", title: "📦 サーバー設定エクスポート／インポート", keywords: "guild export import clone 複製 引っ越し JSON", run: () => showTab("guildsettings") },
     { cat: "機能ジャンプ", title: "🏆 ゲーム＆コミュニティ通算アリーナボード", keywords: "arena intro anison bet thanks quiz ogiri アリーナ ランキング 横断", run: () => showTab("games") },
     { cat: "機能ジャンプ", title: "🎭 大喜利 (/ogiri) 殿堂入りギャラリー", keywords: "ogiri hof 大喜利 殿堂入り 名回答", run: () => showTab("games") },
     { cat: "機能ジャンプ", title: "⭐ 名言しきい値・意見箱・名言集", keywords: "quote suggest 名言 意見箱", run: () => openGuildAdminSubTab("community") },
     { cat: "機能ジャンプ", title: "📰 月間ハイライト新聞 (/recap) プレビュー＆発行", keywords: "recap 新聞 ハイライト", run: () => openGuildAdminSubTab("events") },
-    { cat: "機能ジャンプ", title: "🚃 電車遅延アラート (/train) 設定", keywords: "train 電車 遅延", run: () => openGuildAdminSubTab("settings") },
+    { cat: "機能ジャンプ", title: "🚃 電車遅延アラート (/train) 設定", keywords: "train 電車 遅延", run: () => showTab("guildsettings") },
     { cat: "機能ジャンプ", title: "📦 state.json ストレージ容量内訳", keywords: "storage size state.json 容量 肥大化 バックアップ", run: () => showTab("ops") },
   );
 

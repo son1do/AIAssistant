@@ -3752,6 +3752,7 @@ describe("local web dashboard", () => {
         "tasks",
         "ai",
         "playground",
+        "guildsettings",
         "guildadmin",
         "commands",
         "ops",
@@ -3782,7 +3783,12 @@ describe("local web dashboard", () => {
         getEl("app").innerHTML.includes("VC・オーディオ Web ミキサー＆リモコン"),
         "webdj tab should render VC mixer section below Web DJ booth",
       );
-      for (const sub of ["settings", "calendar", "community", "events", "all"]) {
+      vm.runInContext(`activeTab = "guildsettings"; render();`, ctx);
+      assert.ok(
+        getEl("app").innerHTML.includes("サーバー別機能 ON/OFF マトリクス"),
+        "guildsettings tab should render server settings and permissions",
+      );
+      for (const sub of ["calendar", "community", "events", "all"]) {
         vm.runInContext(
           `activeTab = "guildadmin"; setGuildAdminSubTab("${sub}");`,
           ctx,

@@ -53,7 +53,8 @@ export const DASHBOARD_LAYOUT = `</head>
   <button id="tab-tasks" onclick="showTab('tasks')"><span>⏰ タスク・ミュート</span><span id="badge-tasks" class="nav-badge" style="display:none"></span></button>
   <button id="tab-ai" onclick="showTab('ai')"><span>⚙️ AI設定・記憶メモ</span></button>
   <button id="tab-playground" onclick="showTab('playground')"><span>🧪 AI プレイグラウンド</span></button>
-  <button id="tab-guildadmin" onclick="showTab('guildadmin')"><span>🛡️ サーバー管理・投稿</span></button>
+  <button id="tab-guildsettings" onclick="showTab('guildsettings')"><span>🛡️ 基本設定・権限</span></button>
+  <button id="tab-guildadmin" onclick="showTab('guildadmin')"><span>📣 サーバー管理・投稿</span></button>
   <button id="tab-commands" onclick="showTab('commands')"><span>📚 コマンド一覧</span><span id="badge-commands" class="nav-badge" style="display:none"></span></button>
   <button id="tab-ops" onclick="showTab('ops')"><span>🧰 バックアップ・操作</span></button>
 </nav>

@@ -1209,15 +1209,25 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
       const s = Math.max(0, Math.round(sec || 0));
       return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
     };
+    const svgPlay = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.5 4.8c0-1.1 1.2-1.8 2.2-1.2l10.6 6.7c.9.6.9 1.9 0 2.4L9.7 19.4c-1 .6-2.2-.1-2.2-1.2V4.8z"/></svg>';
+    const svgPause = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4.5" width="4.5" height="15" rx="1.5"/><rect x="13.5" y="4.5" width="4.5" height="15" rx="1.5"/></svg>';
+    const svgSkip = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5.5 5.6c0-1 1.1-1.6 2-1.1l8.4 5.4c.8.5.8 1.7 0 2.2l-8.4 5.4c-.9.5-2-.1-2-1.1V5.6z"/><rect x="17" y="5" width="2.5" height="14" rx="1.2"/></svg>';
+    const svgShuffle = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>';
+    const svgLoop = mState.loopMode === "track"
+      ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 2 21 6 17 10"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 22 3 18 7 14"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/><text x="12" y="15" text-anchor="middle" font-size="8.5" font-weight="700" fill="currentColor" stroke="none">1</text></svg>'
+      : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 2 21 6 17 10"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 22 3 18 7 14"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>';
+    const svgBack15 = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><polyline points="3 3 3 8 8 8"/></svg>';
+    const svgFwd15 = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><polyline points="21 3 21 8 16 8"/></svg>';
+    const mLoopTitle = mState.loopMode === "track" ? "1曲ループ中（クリックで全曲ループ）" : mState.loopMode === "queue" ? "全曲ループ中（クリックでOFF）" : "ループOFF（クリックで1曲ループ）";
     const nowPlayingHtml = mState.current
       ? '<div style="padding:10px 12px;border-radius:8px;background:var(--bg);border-left:4px solid #1db954;margin-bottom:10px">' +
-          '<div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;margin-bottom:6px;gap:10px">' +
+          '<div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;margin-bottom:8px;gap:10px">' +
             '<div style="display:flex;align-items:center;gap:10px;min-width:0">' +
               (mState.current.thumbnail
                 ? '<img src="' + esc(mState.current.thumbnail) + '" referrerpolicy="no-referrer" alt="" style="width:46px;height:46px;object-fit:cover;border-radius:6px;flex-shrink:0" />'
                 : '<div style="width:46px;height:46px;border-radius:6px;background:linear-gradient(135deg,#1db954,#3b82f6);display:flex;align-items:center;justify-content:center;font-size:1.25rem;flex-shrink:0">🎵</div>') +
               '<div style="min-width:0">' +
-                '<div><span class="badge ' + (mState.paused ? "warn" : "ok") + '">' + (mState.paused ? "⏸️ 一時停止中" : "▶️ 再生中") + '</span> ' +
+                '<div><span class="badge ' + (mState.paused ? "warn" : "ok") + '">' + (mState.paused ? "一時停止中" : "再生中") + '</span> ' +
                 '<strong>' + esc(mState.current.title) + '</strong></div>' +
                 '<div class="muted" style="font-size:0.8rem">' + esc(mState.current.artist) + '</div>' +
               '</div>' +
@@ -1227,12 +1237,18 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
               '<button type="button" style="padding:3px 9px;font-size:0.76rem" ' + (vcMusicTriviaLoading ? 'disabled ' : '') + 'onclick="vcMixerFetchTrackTrivia(\\'' + gidEsc + '\\',false)">' + (vcMusicTriviaLoading ? '⏳ 生成中...' : '📖 曲の解説') + '</button>' +
             '</div>' +
           '</div>' +
-          '<div class="row" style="align-items:center;gap:8px;flex-wrap:nowrap">' +
-            '<button type="button" style="padding:2px 7px;font-size:0.74rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'seek\\',{deltaSec:-15})">⏪ -15s</button>' +
+          '<div class="row" style="align-items:center;gap:8px;flex-wrap:nowrap;margin-bottom:8px">' +
             '<span id="vcm-seek-cur" class="muted" style="font-size:0.78rem;min-width:38px;text-align:right;font-variant-numeric:tabular-nums">' + fmtSec(mElapsed) + '</span>' +
             '<input id="vcm-seek-bar" type="range" min="0" max="' + mDur + '" step="1" value="' + mElapsed + '" style="flex:1" onpointerdown="vcMusicSeeking=true" onpointerup="vcMusicSeeking=false" onblur="vcMusicSeeking=false" oninput="vcMusicSeeking=true;const el=document.getElementById(\\'vcm-seek-cur\\');if(el){const s=Number(this.value);el.textContent=Math.floor(s/60)+\\':\\'+String(s%60).padStart(2,\\'0\\');}" onchange="vcMusicSeeking=false;vcMixerMusicControl(\\'' + gidEsc + '\\',\\'seek\\',{seconds:Number(this.value)})" />' +
             '<span class="muted" style="font-size:0.78rem;min-width:38px;font-variant-numeric:tabular-nums">' + fmtSec(mDur) + '</span>' +
-            '<button type="button" style="padding:2px 7px;font-size:0.74rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'seek\\',{deltaSec:15})">⏩ +15s</button>' +
+          '</div>' +
+          '<div class="row" style="justify-content:center;align-items:center;gap:8px;flex-wrap:wrap">' +
+            '<button type="button" ' + ((mState.queue || []).length < 2 ? 'disabled ' : '') + 'title="待機キューをシャッフル" style="display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border-radius:999px;font-size:0.76rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'shuffle\\')">' + svgShuffle + '<span>シャッフル</span></button>' +
+            '<button type="button" title="15秒巻き戻し" style="display:inline-flex;align-items:center;gap:4px;padding:6px 10px;border-radius:999px;font-size:0.76rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'seek\\',{deltaSec:-15})">' + svgBack15 + '<span>-15s</span></button>' +
+            '<button type="button" class="primary" title="' + (mState.paused ? '再生を再開' : '一時停止') + '" style="display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;padding:0;border-radius:50%" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'pause\\')">' + (mState.paused ? svgPlay : svgPause) + '</button>' +
+            '<button type="button" title="15秒早送り" style="display:inline-flex;align-items:center;gap:4px;padding:6px 10px;border-radius:999px;font-size:0.76rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'seek\\',{deltaSec:15})"><span>+15s</span>' + svgFwd15 + '</button>' +
+            '<button type="button" title="次の曲へスキップ" style="display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border-radius:999px;font-size:0.76rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'skip\\')">' + svgSkip + '<span>スキップ</span></button>' +
+            '<button type="button" class="' + (mState.loopMode !== 'off' ? 'active' : '') + '" title="' + mLoopTitle + '" style="display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border-radius:999px;font-size:0.76rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'loop\\')">' + svgLoop + '<span>' + (mState.loopMode === 'track' ? '1曲ループ' : mState.loopMode === 'queue' ? '全曲ループ' : 'ループOFF') + '</span></button>' +
           '</div>' +
           (() => {
             const curKey = (String(mState.current.title || "").toLowerCase() + "::" + String(mState.current.artist || "").toLowerCase());
@@ -1375,10 +1391,6 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
           '<div style="font-size:0.8rem">' + (vcMusicUploading ? '⏳ 音声ファイルをデコード＆VC 送信中...' : '📂 ローカル音声ファイル（.mp3 / .wav / .m4a / .ogg / .flac・最大16MB）をここにドロップ、またはクリックして即 VC 再生') + '</div>' +
         '</div>' +
         '<div class="row" style="margin-bottom:10px;flex-wrap:wrap;gap:6px">' +
-          '<button type="button" ' + (!mState.current ? 'disabled ' : '') + 'onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'pause\\')">' + (mState.paused ? "▶️ 再開" : "⏸️ 一時停止") + '</button>' +
-          '<button type="button" ' + (!mState.current ? 'disabled ' : '') + 'onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'skip\\')">⏭️ スキップ</button>' +
-          '<button type="button" ' + ((mState.queue || []).length < 2 ? 'disabled ' : '') + 'onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'shuffle\\')">🔀 シャッフル</button>' +
-          '<button type="button" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'loop\\')">' + mLoopLabel + '</button>' +
           '<button type="button" class="' + (mState.ducking ? 'active' : '') + '" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'duck\\')" title="通話中に音量を一時的に10%へ落とし、もう一度押すと元の音量へ戻します">' + (mState.ducking ? '🎙️ トークオーバー ON（復帰: ' + (mState.preDuckVolumePct ?? mVol) + '%）' : '🎙️ トークオーバー OFF') + '</button>' +
           '<button type="button" ' + (!mState.current ? 'disabled ' : '') + 'onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'fade_stop\\',{leaveVc:false})">🌅 フェード停止</button>' +
           '<button type="button" class="danger" ' + (!mState.current && (mState.queue || []).length === 0 ? 'disabled ' : '') + 'onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'stop\\')">⏹️ 停止＆キュー消去</button>' +

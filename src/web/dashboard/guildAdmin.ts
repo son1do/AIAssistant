@@ -35,7 +35,6 @@ import {
   shuffleMusicQueue,
   skipMusicTrack,
   stopMusicPlayer,
-  toggleMusicDucking,
   toggleMusicPause,
   type MusicAudioEffect,
   type MusicSleepTimerMode,
@@ -3435,21 +3434,6 @@ export async function handleGuildAdminRoutes(
       sendJson(res, 200, {
         ok: true,
         normalizeVolume: normalized,
-        music: getMusicSnapshot(guildId),
-      });
-      return true;
-    }
-    if (action === "duck") {
-      const duckResult = toggleMusicDucking(
-        guildId,
-        typeof body.enabled === "boolean" ? body.enabled : undefined,
-        typeof body.duckVolumePct === "number" && Number.isFinite(body.duckVolumePct)
-          ? body.duckVolumePct
-          : 10,
-      );
-      sendJson(res, 200, {
-        ok: true,
-        ...duckResult,
         music: getMusicSnapshot(guildId),
       });
       return true;

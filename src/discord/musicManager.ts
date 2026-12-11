@@ -139,8 +139,6 @@ export interface MusicGuildState {
   paused: boolean;
   loopMode: MusicLoopMode;
   volumePct: number;
-  ducking: boolean;
-  preDuckVolumePct: number | null;
   autoDuckEnabled: boolean;
   autoDuckHoldSec: number;
   autoDuckVolumePct: number;
@@ -179,8 +177,6 @@ function ensureGuildMusicState(guildId: string): MusicGuildState {
       paused: false,
       loopMode: "off",
       volumePct: DEFAULT_MUSIC_VOLUME,
-      ducking: false,
-      preDuckVolumePct: null,
       autoDuckEnabled: false,
       autoDuckHoldSec: DEFAULT_AUTO_DUCK_HOLD_SEC,
       autoDuckVolumePct: DEFAULT_AUTO_DUCK_VOLUME_PCT,
@@ -224,8 +220,6 @@ export interface MusicGuildSnapshot {
   paused: boolean;
   loopMode: MusicLoopMode;
   volumePct: number;
-  ducking: boolean;
-  preDuckVolumePct: number | null;
   autoDuck: {
     enabled: boolean;
     holdSec: number;
@@ -281,8 +275,6 @@ export function getMusicSnapshot(guildId: string): MusicGuildSnapshot {
       paused: false,
       loopMode: "off",
       volumePct: DEFAULT_MUSIC_VOLUME,
-      ducking: false,
-      preDuckVolumePct: null,
       autoDuck: {
         enabled: false,
         holdSec: DEFAULT_AUTO_DUCK_HOLD_SEC,
@@ -307,8 +299,6 @@ export function getMusicSnapshot(guildId: string): MusicGuildSnapshot {
     paused: st.paused,
     loopMode: st.loopMode,
     volumePct: st.volumePct,
-    ducking: st.ducking,
-    preDuckVolumePct: st.preDuckVolumePct,
     autoDuck: {
       enabled: st.autoDuckEnabled,
       holdSec: st.autoDuckHoldSec,
@@ -1434,12 +1424,10 @@ export function cycleMusicLoopMode(guildId: string): MusicLoopMode {
 
 export function getEffectiveMusicVolumePct(st: {
   volumePct: number;
-  ducking: boolean;
   autoDuckActive: boolean;
   autoDuckVolumePct: number;
 }): number {
   const base = Math.max(1, Math.min(100, Math.round(st.volumePct)));
-  if (st.ducking) return base;
   if (!st.autoDuckActive) return base;
   const rel = Math.max(1, Math.round(base * 0.3));
   return Math.max(1, Math.min(base, Math.min(st.autoDuckVolumePct, rel)));
@@ -1455,43 +1443,8 @@ function clearAutoDuckTimerInternal(st: MusicGuildState): void {
 export function setMusicVolume(guildId: string, volumePct: number): number {
   const st = ensureGuildMusicState(guildId);
   st.volumePct = Math.max(1, Math.min(100, Math.round(volumePct)));
-  st.ducking = false;
-  st.preDuckVolumePct = null;
   setActiveMusicPlayerVolume(guildId, getEffectiveMusicVolumePct(st));
   return st.volumePct;
-}
-
-export function toggleMusicDucking(
-  guildId: string,
-  enabled?: boolean,
-  duckVolumePct = 10,
-): { ducking: boolean; volumePct: number; preDuckVolumePct: number | null } {
-  const st = ensureGuildMusicState(guildId);
-  const next = typeof enabled === "boolean" ? enabled : !st.ducking;
-  if (next) {
-    if (!st.ducking) {
-      st.preDuckVolumePct = st.volumePct;
-      st.ducking = true;
-    }
-    const targetVol = Math.max(
-      1,
-      Math.min(100, Math.min(st.preDuckVolumePct ?? st.volumePct, Math.round(duckVolumePct))),
-    );
-    st.volumePct = targetVol;
-    setActiveMusicPlayerVolume(guildId, getEffectiveMusicVolumePct(st));
-  } else {
-    if (st.ducking && st.preDuckVolumePct !== null) {
-      st.volumePct = Math.max(1, Math.min(100, Math.round(st.preDuckVolumePct)));
-    }
-    st.ducking = false;
-    st.preDuckVolumePct = null;
-    setActiveMusicPlayerVolume(guildId, getEffectiveMusicVolumePct(st));
-  }
-  return {
-    ducking: st.ducking,
-    volumePct: st.volumePct,
-    preDuckVolumePct: st.preDuckVolumePct,
-  };
 }
 
 export function setMusicAutoDuck(

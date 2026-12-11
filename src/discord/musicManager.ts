@@ -66,6 +66,7 @@ export interface MusicTrack {
   thumbnail?: string;
   themeColor?: string;
   themeColorRgb?: string;
+  waveform?: number[];
 }
 
 export type MusicAudioEffect =
@@ -239,6 +240,7 @@ export interface MusicTrackSummary {
   thumbnail?: string;
   themeColor?: string;
   themeColorRgb?: string;
+  waveform?: number[];
 }
 
 export interface MusicGuildSnapshot {
@@ -279,7 +281,51 @@ function summarizeTrack(t: MusicTrack): MusicTrackSummary {
     thumbnail: t.thumbnail,
     themeColor: t.themeColor,
     themeColorRgb: t.themeColorRgb,
+    waveform: t.waveform,
   };
+}
+
+/**
+ * 48kHz Stereo 16-bit LE PCM バッファからビジュアライザー用の正規化エネルギー配列 (0..100) を高速抽出する。
+ */
+export function computePcmWaveformBars(
+  pcm: Buffer,
+  barCount = 96,
+): number[] {
+  const safeCount = Math.max(8, Math.min(160, Math.floor(barCount)));
+  const totalFrames = Math.floor(pcm.length / 4);
+  if (totalFrames <= 0) return [];
+  const framesPerBar = Math.max(1, Math.floor(totalFrames / safeCount));
+  const raw: number[] = [];
+  let maxRms = 0;
+
+  for (let b = 0; b < safeCount; b++) {
+    const startFrame = b * framesPerBar;
+    const endFrame = Math.min(totalFrames, startFrame + framesPerBar);
+    const span = Math.max(1, endFrame - startFrame);
+    const step = Math.max(1, Math.floor(span / 128));
+    let sumSq = 0;
+    let samples = 0;
+    for (let f = startFrame; f < endFrame; f += step) {
+      const byteOff = f * 4;
+      if (byteOff + 3 >= pcm.length) break;
+      const l = pcm.readInt16LE(byteOff) / 32768;
+      const r = pcm.readInt16LE(byteOff + 2) / 32768;
+      const mono = (l + r) * 0.5;
+      sumSq += mono * mono;
+      samples += 1;
+    }
+    const rms = samples > 0 ? Math.sqrt(sumSq / samples) : 0;
+    raw.push(rms);
+    if (rms > maxRms) maxRms = rms;
+  }
+
+  if (maxRms <= 1e-6) {
+    return raw.map(() => 10);
+  }
+  return raw.map((v) =>
+    Math.max(8, Math.min(100, Math.round((v / maxRms) * 100))),
+  );
 }
 
 export interface ArtworkThemeColor {
@@ -1397,6 +1443,9 @@ function startPlayingCurrentTrack(
 ): boolean {
   const st = ensureGuildMusicState(guildId);
   if (!st.current) return false;
+  if (!st.current.waveform && st.current.pcm.length > 0) {
+    st.current.waveform = computePcmWaveformBars(st.current.pcm, 96);
+  }
   if (st.current.thumbnail && !st.current.themeColor) {
     const trackRef = st.current;
     void extractArtworkThemeColor(st.current.thumbnail).then((col) => {

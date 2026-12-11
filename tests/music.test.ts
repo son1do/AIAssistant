@@ -8,6 +8,7 @@ import {
   buildMusicQueueText,
   buildYtDlpAttemptProfiles,
   buildYtDlpCookieArgs,
+  computePcmWaveformBars,
   createTrackFromUploadedBuffer,
   cycleMusicLoopMode,
   enqueueMusicTrack,
@@ -211,6 +212,19 @@ describe("VC 音楽プレイヤー (/music)", () => {
 
     const blackPixels = Buffer.alloc(16 * 16 * 3, 5);
     assert.equal(pickVibrantAccentFromRgb24(blackPixels), null);
+
+    // PCM 波形エンベロープ抽出テスト（静かな前半 < 大きな後半）
+    const pcm = Buffer.alloc(48_000 * 4); // 1秒分
+    const halfBytes = pcm.length / 2;
+    for (let off = 0; off < pcm.length; off += 4) {
+      const amp = off < halfBytes ? 1200 : 20000;
+      pcm.writeInt16LE(amp, off);
+      pcm.writeInt16LE(amp, off + 2);
+    }
+    const wf = computePcmWaveformBars(pcm, 16);
+    assert.equal(wf.length, 16);
+    assert.ok(wf[0] < wf[15], `expected quieter first half (${wf[0]}) < louder second half (${wf[15]})`);
+    assert.equal(wf[15], 100);
   });
 
   it("キュー追加・ループ切替・音量調整・スキップ・停止・Components V2パネルが一貫動作する", () => {

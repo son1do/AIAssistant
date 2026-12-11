@@ -693,11 +693,27 @@ function renderDj() {
     mState.current && mState.current.themeColor && mState.current.themeColorRgb
       ? ' style="--dj-dyn:' + esc(mState.current.themeColor) + ';--dj-dyn-rgb:' + esc(mState.current.themeColorRgb) + '"'
       : "";
+  const buildGlassVizHtml = (elId, curTrack, elapSec, durSec, paused) => {
+    const wf = Array.isArray(curTrack && curTrack.waveform) && curTrack.waveform.length > 0 ? curTrack.waveform : null;
+    const ratio = durSec > 0 ? Math.max(0, Math.min(0.99, elapSec / durSec)) : 0;
+    const baseIdx = wf ? Math.floor(ratio * wf.length) : 0;
+    const bars = [];
+    for (let i = 0; i < 28; i++) {
+      const sample = wf ? wf[(baseIdx + i) % wf.length] : 32 + ((i * 29) % 52);
+      const arch = 0.55 + 0.45 * Math.sin(((i + 0.5) / 28) * Math.PI);
+      const h = Math.max(14, Math.min(96, Math.round(sample * arch)));
+      const dur = (0.75 + ((i * 19) % 10) * 0.09).toFixed(2);
+      const delay = (-((i * 13) % 14) * 0.11).toFixed(2);
+      bars.push('<span class="dj-viz-bar" style="--viz-h:' + h + '%;--viz-dur:' + dur + 's;--viz-delay:' + delay + 's"></span>');
+    }
+    return '<div id="' + elId + '" class="dj-glass-viz' + (paused ? ' is-paused' : '') + '" aria-hidden="true">' + bars.join("") + '</div>';
+  };
   const nowPlayingHtml = mState.current
     ? '<div class="dj-glass-player is-playing"' + dynColorStyle + '>' +
         (mState.current.thumbnail
           ? '<div class="dj-glass-bg" style="background-image:url(\\'' + esc(mState.current.thumbnail) + '\\')"></div>'
           : '<div class="dj-glass-bg is-ambient"></div>') +
+        buildGlassVizHtml("dj-glass-viz", mState.current, mElapsed, mDur, mState.paused) +
         '<div class="dj-glass-content">' +
         '<div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;margin-bottom:8px;gap:10px">' +
           '<div style="display:flex;align-items:center;gap:10px;min-width:0">' +
@@ -957,6 +973,18 @@ setInterval(() => {
     const cur = document.getElementById("dj-seek-cur");
     if (bar) bar.value = String(elap);
     if (cur) cur.textContent = fmtSec(elap);
+  }
+  const vizEl = document.getElementById("dj-glass-viz");
+  if (vizEl && Array.isArray(m.current.waveform) && m.current.waveform.length > 0) {
+    const wf = m.current.waveform;
+    const baseIdx = Math.floor(Math.max(0, Math.min(0.99, elap / dur)) * wf.length);
+    const bars = vizEl.children;
+    for (let i = 0; i < bars.length; i++) {
+      const sample = wf[(baseIdx + i) % wf.length] || 20;
+      const arch = 0.55 + 0.45 * Math.sin(((i + 0.5) / Math.max(1, bars.length)) * Math.PI);
+      const h = Math.max(14, Math.min(96, Math.round(sample * arch)));
+      bars[i].style.setProperty("--viz-h", h + "%");
+    }
   }
   if (elap >= dur && djEndedSyncTrackId !== m.current.id) {
     djEndedSyncTrackId = m.current.id;

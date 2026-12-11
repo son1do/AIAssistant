@@ -825,6 +825,18 @@ function tickMusicSeekBars() {
       if (seekBar) seekBar.value = String(elap);
       if (seekCur) seekCur.textContent = fmtS(elap);
     }
+    const vizEl = document.getElementById("vcm-glass-viz");
+    if (vizEl && Array.isArray(m.current.waveform) && m.current.waveform.length > 0) {
+      const wf = m.current.waveform;
+      const baseIdx = Math.floor(Math.max(0, Math.min(0.99, elap / dur)) * wf.length);
+      const bars = vizEl.children;
+      for (let i = 0; i < bars.length; i++) {
+        const sample = wf[(baseIdx + i) % wf.length] || 20;
+        const arch = 0.55 + 0.45 * Math.sin(((i + 0.5) / Math.max(1, bars.length)) * Math.PI);
+        const h = Math.max(14, Math.min(96, Math.round(sample * arch)));
+        bars[i].style.setProperty("--viz-h", h + "%");
+      }
+    }
     if (elap >= dur && vcMusicEndedSyncTrackId !== m.current.id) {
       vcMusicEndedSyncTrackId = m.current.id;
       scheduleAutoRefresh();

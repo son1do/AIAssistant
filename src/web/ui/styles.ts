@@ -592,4 +592,43 @@ export const DASHBOARD_STYLES = `<style>
     .dj-glass-player, .dj-glass-subcard { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--card); }
     .dj-glass-bg { display: none; }
   }
+  /* Web DJ オーディオビジュアライザー（背面ガラススペクトラムバー） */
+  .dj-glass-viz {
+    position: absolute;
+    inset: auto 14px 4px 14px;
+    height: 76px;
+    display: flex;
+    align-items: flex-end;
+    gap: 3px;
+    pointer-events: none;
+    z-index: 0;
+    opacity: .68;
+    mask-image: linear-gradient(90deg, transparent 0%, #000 8%, #000 92%, transparent 100%);
+    -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 8%, #000 92%, transparent 100%);
+  }
+  .dj-viz-bar {
+    flex: 1;
+    min-width: 2px;
+    height: var(--viz-h, 24%);
+    border-radius: 999px 999px 2px 2px;
+    background: linear-gradient(180deg, rgba(var(--dj-dyn-rgb), .62) 0%, rgba(255, 255, 255, .20) 62%, rgba(var(--dj-dyn-rgb), .05) 100%);
+    box-shadow: 0 0 8px rgba(var(--dj-dyn-rgb), .22);
+    transform-origin: bottom center;
+    transition: height .35s cubic-bezier(.22, 1, .36, 1);
+    animation: djVizBounce var(--viz-dur, 1.1s) ease-in-out var(--viz-delay, 0s) infinite alternate;
+  }
+  .dj-glass-viz.is-paused .dj-viz-bar {
+    animation-play-state: paused;
+    height: 12% !important;
+    opacity: .35;
+  }
+  html[data-theme="light"] .dj-glass-viz { opacity: .45; }
+  @keyframes djVizBounce {
+    0% { transform: scaleY(.58); opacity: .72; }
+    50% { transform: scaleY(1.04); opacity: 1; }
+    100% { transform: scaleY(.76); opacity: .85; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .dj-viz-bar { animation: none !important; transition: none !important; }
+  }
 </style>`;

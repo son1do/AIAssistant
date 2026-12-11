@@ -841,6 +841,23 @@ function tickMusicSeekBars() {
   }
 }
 
+let vcSpecCacheKey = "";
+let vcSpecCacheBytes = null;
+function decodeSpectrumBytes(trackId, b64) {
+  const key = trackId + ":" + b64.length;
+  if (vcSpecCacheKey === key && vcSpecCacheBytes) return vcSpecCacheBytes;
+  try {
+    const bin = atob(b64);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    vcSpecCacheKey = key;
+    vcSpecCacheBytes = arr;
+    return arr;
+  } catch {
+    return null;
+  }
+}
+
 function tickMusicSpectrumVisualizer() {
   const vizEl = document.getElementById("vcm-glass-viz");
   if (!vizEl) return;
@@ -851,11 +868,38 @@ function tickMusicSpectrumVisualizer() {
     guilds[0];
   const m = djGuild && djGuild.music;
   if (!m || !m.current || m.paused) return;
+  const spec = m.current.spectrum;
+  if (!spec || !spec.data) return;
+  const bytes = decodeSpectrumBytes(m.current.id, spec.data);
+  if (!bytes || bytes.length < 4) return;
   const dur = Math.max(1, Number(m.activeDurationSec || m.current.durationSec || 1));
   const fetchedAt = Number(state.guildadminFetchedAt || Date.now());
   const exactSec = Math.min(dur, Math.max(0, Number(m.elapsedSec || 0) + (Date.now() - fetchedAt) / 1000));
-  const pct = Math.max(0, Math.min(100, (exactSec / dur) * 100));
-  vizEl.style.setProperty("--wave-pct", pct.toFixed(2) + "%");
+  const stepMs = Math.max(50, Number(spec.stepMs || 200));
+  const frameFloat = (exactSec * 1000) / stepMs;
+  const maxFrame = Math.floor(bytes.length / 4) - 1;
+  const f0 = Math.max(0, Math.min(maxFrame, Math.floor(frameFloat)));
+  const f1 = Math.max(0, Math.min(maxFrame, f0 + 1));
+  const frac = Math.max(0, Math.min(1, frameFloat - f0));
+  const bands8 = [0, 0, 0, 0, 0, 0, 0, 0];
+  for (let b = 0; b < 8; b++) {
+    const byte0 = bytes[f0 * 4 + (b >> 1)];
+    const byte1 = bytes[f1 * 4 + (b >> 1)];
+    const v0 = (b & 1) === 0 ? (byte0 >> 4) & 0x0f : byte0 & 0x0f;
+    const v1 = (b & 1) === 0 ? (byte1 >> 4) & 0x0f : byte1 & 0x0f;
+    bands8[b] = (v0 + (v1 - v0) * frac) / 15;
+  }
+  const bars = vizEl.children;
+  const nBars = bars.length;
+  for (let i = 0; i < nBars; i++) {
+    const pos = (i / Math.max(1, nBars - 1)) * 7;
+    const bLo = Math.floor(pos);
+    const bHi = Math.min(7, bLo + 1);
+    const t = pos - bLo;
+    const energy = bands8[bLo] + (bands8[bHi] - bands8[bLo]) * t;
+    const h = Math.max(8, Math.min(98, Math.round(8 + energy * 90)));
+    bars[i].style.setProperty("--viz-h", h + "%");
+  }
 }
 
 setInterval(() => {

@@ -704,35 +704,11 @@ function renderDj() {
       ? ' style="--dj-dyn:' + esc(mState.current.themeColor) + ';--dj-dyn-rgb:' + esc(mState.current.themeColorRgb) + '"'
       : "";
   const buildGlassVizHtml = (elId, curTrack, elapSec, durSec, paused) => {
-    const wf = Array.isArray(curTrack && curTrack.waveform) && curTrack.waveform.length > 0 ? curTrack.waveform : [];
-    const n = wf.length || 120;
-    const W = 640;
-    const H = 88;
-    const mid = H / 2;
-    const dx = W / Math.max(1, n);
-    let d = "M0 " + mid;
-    for (let i = 0; i < n; i++) {
-      const ampRaw = wf.length > 0 ? Number(wf[i] || 4) : 14 + ((i * 37) % 45);
-      const amp = Math.max(1.5, Math.min(mid - 3, (ampRaw / 100) * (mid - 4)));
-      const x1 = (i * dx + dx * 0.25).toFixed(1);
-      const x2 = (i * dx + dx * 0.75).toFixed(1);
-      const yUp = (mid - amp).toFixed(1);
-      const yDn = (mid + amp * (0.86 + ((i * 7) % 5) * 0.035)).toFixed(1);
-      d += " L" + x1 + " " + yUp + " L" + x2 + " " + yDn;
+    const bars = [];
+    for (let i = 0; i < 28; i++) {
+      bars.push('<span class="dj-viz-bar" style="--viz-h:10%"></span>');
     }
-    d += " L" + W + " " + mid;
-    const pct = durSec > 0 ? Math.max(0, Math.min(100, (elapSec / durSec) * 100)).toFixed(2) : "0";
-    return '<div id="' + elId + '" class="dj-glass-viz' + (paused ? ' is-paused' : '') + '" style="--wave-pct:' + pct + '%" aria-hidden="true">' +
-      '<svg class="dj-wave-svg" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none">' +
-        '<line class="dj-wave-axis" x1="0" y1="' + mid + '" x2="' + W + '" y2="' + mid + '" />' +
-        '<path class="dj-wave-base" d="' + d + '" />' +
-      '</svg>' +
-      '<div class="dj-wave-progress-wrap">' +
-        '<svg class="dj-wave-svg" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none">' +
-          '<path class="dj-wave-progress" d="' + d + '" />' +
-        '</svg>' +
-      '</div>' +
-    '</div>';
+    return '<div id="' + elId + '" class="dj-glass-viz' + (paused ? ' is-paused' : '') + '" aria-hidden="true">' + bars.join("") + '</div>';
   };
   const nowPlayingHtml = mState.current
     ? '<div class="dj-glass-player is-playing"' + dynColorStyle + '>' +
@@ -1006,15 +982,59 @@ setInterval(() => {
   }
 }, 1000);
 
+let djSpecCacheKey = "";
+let djSpecCacheBytes = null;
+function decodeDjSpectrumBytes(trackId, b64) {
+  const key = trackId + ":" + b64.length;
+  if (djSpecCacheKey === key && djSpecCacheBytes) return djSpecCacheBytes;
+  try {
+    const bin = atob(b64);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    djSpecCacheKey = key;
+    djSpecCacheBytes = arr;
+    return arr;
+  } catch {
+    return null;
+  }
+}
+
 setInterval(() => {
   if (document.visibilityState === "hidden" || !djState?.music?.current || djState.music.paused) return;
   const vizEl = document.getElementById("dj-glass-viz");
   if (!vizEl) return;
   const m = djState.music;
+  const spec = m.current.spectrum;
+  if (!spec || !spec.data) return;
+  const bytes = decodeDjSpectrumBytes(m.current.id, spec.data);
+  if (!bytes || bytes.length < 4) return;
   const dur = Math.max(1, Number(m.activeDurationSec || m.current.durationSec || 1));
   const exactSec = Math.min(dur, Math.max(0, Number(m.elapsedSec || 0) + (Date.now() - djFetchedAt) / 1000));
-  const pct = Math.max(0, Math.min(100, (exactSec / dur) * 100));
-  vizEl.style.setProperty("--wave-pct", pct.toFixed(2) + "%");
+  const stepMs = Math.max(50, Number(spec.stepMs || 200));
+  const frameFloat = (exactSec * 1000) / stepMs;
+  const maxFrame = Math.floor(bytes.length / 4) - 1;
+  const f0 = Math.max(0, Math.min(maxFrame, Math.floor(frameFloat)));
+  const f1 = Math.max(0, Math.min(maxFrame, f0 + 1));
+  const frac = Math.max(0, Math.min(1, frameFloat - f0));
+  const bands8 = [0, 0, 0, 0, 0, 0, 0, 0];
+  for (let b = 0; b < 8; b++) {
+    const byte0 = bytes[f0 * 4 + (b >> 1)];
+    const byte1 = bytes[f1 * 4 + (b >> 1)];
+    const v0 = (b & 1) === 0 ? (byte0 >> 4) & 0x0f : byte0 & 0x0f;
+    const v1 = (b & 1) === 0 ? (byte1 >> 4) & 0x0f : byte1 & 0x0f;
+    bands8[b] = (v0 + (v1 - v0) * frac) / 15;
+  }
+  const bars = vizEl.children;
+  const nBars = bars.length;
+  for (let i = 0; i < nBars; i++) {
+    const pos = (i / Math.max(1, nBars - 1)) * 7;
+    const bLo = Math.floor(pos);
+    const bHi = Math.min(7, bLo + 1);
+    const t = pos - bLo;
+    const energy = bands8[bLo] + (bands8[bHi] - bands8[bLo]) * t;
+    const h = Math.max(8, Math.min(98, Math.round(8 + energy * 90)));
+    bars[i].style.setProperty("--viz-h", h + "%");
+  }
 }, 100);
 
 setInterval(() => {

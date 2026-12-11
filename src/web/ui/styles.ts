@@ -592,57 +592,38 @@ export const DASHBOARD_STYLES = `<style>
     .dj-glass-player, .dj-glass-subcard { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--card); }
     .dj-glass-bg { display: none; }
   }
-  /* Web DJ オーディオ波形（横軸=時刻・縦軸=振幅の上下対称ガラス波形） */
+  /* Web DJ オーディオビジュアライザー（背面ガラススペクトラムバー） */
   .dj-glass-viz {
-    --wave-pct: 0%;
     position: absolute;
-    inset: 8px 12px 6px 12px;
+    inset: auto 14px 4px 14px;
+    height: 76px;
+    display: flex;
+    align-items: flex-end;
+    gap: 3px;
     pointer-events: none;
     z-index: 0;
-    opacity: .62;
-    mask-image: linear-gradient(90deg, transparent 0%, #000 4%, #000 96%, transparent 100%);
-    -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 4%, #000 96%, transparent 100%);
+    opacity: .68;
+    mask-image: linear-gradient(90deg, transparent 0%, #000 8%, #000 92%, transparent 100%);
+    -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 8%, #000 92%, transparent 100%);
   }
-  .dj-glass-viz.is-paused {
-    opacity: .34;
+  .dj-viz-bar {
+    flex: 1;
+    min-width: 2px;
+    height: var(--viz-h, 10%);
+    border-radius: 999px 999px 2px 2px;
+    background: linear-gradient(180deg, rgba(var(--dj-dyn-rgb), .74) 0%, rgba(255, 255, 255, .24) 60%, rgba(var(--dj-dyn-rgb), .06) 100%);
+    box-shadow: 0 0 8px rgba(var(--dj-dyn-rgb), .26);
+    transform-origin: bottom center;
+    transition: height 95ms cubic-bezier(.22, 1, .36, 1), opacity .25s ease;
+    will-change: height;
   }
-  .dj-wave-svg {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    display: block;
+  .dj-glass-viz.is-paused .dj-viz-bar {
+    height: 8% !important;
+    opacity: .28;
   }
-  .dj-wave-axis {
-    stroke: rgba(255, 255, 255, .14);
-    stroke-width: 1;
-  }
-  .dj-wave-base {
-    fill: none;
-    stroke: rgba(255, 255, 255, .24);
-    stroke-width: 1.25;
-    stroke-linejoin: round;
-    stroke-linecap: round;
-  }
-  .dj-wave-progress-wrap {
-    position: absolute;
-    inset: 0;
-    clip-path: inset(0 calc(100% - var(--wave-pct, 0%)) 0 0);
-    transition: clip-path 100ms linear;
-  }
-  .dj-wave-progress {
-    fill: none;
-    stroke: rgba(var(--dj-dyn-rgb), .86);
-    stroke-width: 1.45;
-    stroke-linejoin: round;
-    stroke-linecap: round;
-    filter: drop-shadow(0 0 4px rgba(var(--dj-dyn-rgb), .55));
-  }
-  html[data-theme="light"] .dj-glass-viz { opacity: .42; }
-  html[data-theme="light"] .dj-wave-axis { stroke: rgba(15, 23, 42, .12); }
-  html[data-theme="light"] .dj-wave-base { stroke: rgba(15, 23, 42, .20); }
+  html[data-theme="light"] .dj-glass-viz { opacity: .48; }
   @media (prefers-reduced-motion: reduce) {
-    .dj-wave-progress-wrap { transition: none !important; }
+    .dj-viz-bar { transition: none !important; }
   }
   /* 10バンド・パラメトリックイコライザー縦型フェーダーラック */
   .dj-eq-rack {

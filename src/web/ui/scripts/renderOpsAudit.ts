@@ -567,6 +567,7 @@ function render() {
   const isSameTab = lastRenderedTab === activeTab;
   const prevScrollX = typeof window !== "undefined" ? window.scrollX : 0;
   const prevScrollY = typeof window !== "undefined" ? window.scrollY : 0;
+  const prevLyricsScrollTop = document.getElementById("vcm-lyrics-scroll")?.scrollTop ?? null;
   lastRenderedTab = activeTab;
   const prevFocusId = document.activeElement?.id || "";
   const prevCaret = typeof document.activeElement?.selectionStart === "number" ? document.activeElement.selectionStart : null;
@@ -610,6 +611,10 @@ function render() {
   if (activeTab === "logs" && liveTailAutoScroll && !liveTailPaused) {
     const ltb = document.getElementById("livetail-stream-box");
     if (ltb) ltb.scrollTop = ltb.scrollHeight;
+  }
+  if (prevLyricsScrollTop !== null) {
+    const lyrEl = document.getElementById("vcm-lyrics-scroll");
+    if (lyrEl) lyrEl.scrollTop = prevLyricsScrollTop;
   }
   if (isSameTab && typeof window !== "undefined" && typeof window.scrollTo === "function") {
     if (Math.abs(window.scrollY - prevScrollY) > 2 || Math.abs(window.scrollX - prevScrollX) > 2) {

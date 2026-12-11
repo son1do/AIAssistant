@@ -541,6 +541,7 @@ async function djDeletePlaylist(playlistId) {
 function renderDj() {
   const root = document.getElementById("dj-app");
   if (!root || !djState) return;
+  const prevLyricsScrollTop = document.getElementById("dj-lyrics-scroll")?.scrollTop ?? null;
   const isConnected = Boolean(djState.connected);
   const mState = djState.music || {
     current: null, queue: [], paused: false, loopMode: "off", volumePct: 40,
@@ -716,7 +717,7 @@ function renderDj() {
             '</div>';
           let bodyHtml = "";
           if (lyr.plain) {
-            bodyHtml = '<div style="max-height:260px;overflow-y:auto;white-space:pre-wrap;line-height:1.65;font-size:0.82rem;padding:4px 6px">' + esc(lyr.plain) + '</div>';
+            bodyHtml = '<div id="dj-lyrics-scroll" style="max-height:260px;overflow-y:auto;white-space:pre-wrap;line-height:1.65;font-size:0.82rem;padding:4px 6px">' + esc(lyr.plain) + '</div>';
           } else if (lyr.instrumental) {
             bodyHtml = '<div class="muted" style="font-size:0.8rem">🎼 インストゥルメンタル（歌詞なし）楽曲です。</div>' + searchLinksHtml;
           } else {
@@ -888,6 +889,10 @@ function renderDj() {
         '<table><thead><tr><th>プレイリスト</th><th>収録曲</th><th>操作</th></tr></thead><tbody>' + plRowsHtml + '</tbody></table>' +
       '</div>' +
     '</div>';
+  if (prevLyricsScrollTop !== null) {
+    const lyrEl = document.getElementById("dj-lyrics-scroll");
+    if (lyrEl) lyrEl.scrollTop = prevLyricsScrollTop;
+  }
 }
 
 setInterval(() => {

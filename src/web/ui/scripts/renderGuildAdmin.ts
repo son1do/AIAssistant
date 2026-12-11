@@ -1667,7 +1667,7 @@ function renderWebDj() {
             '</div>';
           let bodyHtml = "";
           if (lyr.plain) {
-            bodyHtml = '<div style="max-height:260px;overflow-y:auto;white-space:pre-wrap;line-height:1.65;font-size:0.82rem;padding:4px 6px">' + esc(lyr.plain) + '</div>';
+            bodyHtml = '<div id="vcm-lyrics-scroll" style="max-height:260px;overflow-y:auto;white-space:pre-wrap;line-height:1.65;font-size:0.82rem;padding:4px 6px">' + esc(lyr.plain) + '</div>';
           } else if (lyr.instrumental) {
             bodyHtml = '<div class="muted" style="font-size:0.8rem">🎼 インストゥルメンタル（歌詞なし）楽曲です。</div>' + searchLinksHtml;
           } else {

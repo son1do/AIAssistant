@@ -4,8 +4,10 @@ import { fetchTrackLyrics } from "../../discord/lyricsManager.js";
 import {
   createTrackFromUploadedBuffer,
   cycleMusicLoopMode,
+  emitDjReaction,
   enqueueMusicTrack,
   extractExternalPlaylistEntries,
+  getDjListenerCount,
   getMusicSnapshot,
   moveMusicQueueItem,
   previousMusicTrack,
@@ -23,7 +25,9 @@ import {
   shuffleMusicQueue,
   skipMusicTrack,
   stopMusicPlayer,
+  subscribeDjEvents,
   toggleMusicPause,
+  touchDjListener,
   type MusicAudioEffect,
   type MusicSleepTimerMode,
 } from "../../discord/musicManager.js";
@@ -248,6 +252,10 @@ export async function handleDjShareRequest(
 
   // GET /api/dj/:guildId/state
   if (method === "GET" && subPath === "/state") {
+    const clientId = url.searchParams.get("clientId")?.trim() || "";
+    if (clientId) {
+      touchDjListener(guildId, clientId);
+    }
     const { guildName, voiceChannelName } = resolveGuildMeta(guildId, options);
     const tts = getTtsSessionInfo(guildId);
     sendJson(res, 200, {
@@ -260,6 +268,65 @@ export async function handleDjShareRequest(
       playlists: getGuildMusicPlaylists(guildId),
       topTracks: getGuildMusicTopTracks(guildId, 10),
       favorites: getGuildMusicFavorites(guildId),
+    });
+    return true;
+  }
+
+  // GET /api/dj/:guildId/events (リアルタイムリアクション＆視聴人数 SSE)
+  if (method === "GET" && subPath === "/events") {
+    const clientId =
+      url.searchParams.get("clientId")?.trim() ||
+      `dj-${crypto.randomBytes(4).toString("hex")}`;
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
+    });
+    const sendSse = (ev: unknown) => {
+      if (res.writableEnded) return;
+      try {
+        res.write(`data: ${JSON.stringify(ev)}\n\n`);
+      } catch {}
+    };
+    const unsubscribe = subscribeDjEvents(guildId, clientId, sendSse);
+    sendSse({
+      type: "listeners",
+      count: getDjListenerCount(guildId),
+      ts: Date.now(),
+    });
+    const heartbeat = setInterval(() => {
+      if (res.writableEnded) return;
+      touchDjListener(guildId, clientId);
+      try {
+        res.write(": ping\n\n");
+      } catch {}
+    }, 12_000);
+    heartbeat.unref?.();
+    const cleanup = () => {
+      clearInterval(heartbeat);
+      unsubscribe();
+    };
+    req.on("close", cleanup);
+    res.on("close", cleanup);
+    return true;
+  }
+
+  // POST /api/dj/:guildId/reaction
+  if (method === "POST" && subPath === "/reaction") {
+    const body = (await readJsonBody(req)) as { emoji?: string; clientId?: string };
+    if (body.clientId) {
+      touchDjListener(guildId, body.clientId);
+    }
+    const result = emitDjReaction(guildId, body.emoji ?? "");
+    if (!result.ok) {
+      sendJson(res, 400, { error: result.error });
+      return true;
+    }
+    sendJson(res, 200, {
+      ok: true,
+      event: result.event,
+      listenerCount: getDjListenerCount(guildId),
     });
     return true;
   }

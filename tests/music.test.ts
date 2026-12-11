@@ -12,8 +12,10 @@ import {
   computePcmWaveformBars,
   createTrackFromUploadedBuffer,
   cycleMusicLoopMode,
+  emitDjReaction,
   enqueueMusicTrack,
   formatTrackDuration,
+  getDjListenerCount,
   getEffectiveMusicVolumePct,
   getFfmpegAudioFilterForEffect,
   getMusicGuildState,
@@ -40,6 +42,8 @@ import {
   shouldTriggerYtDlpSelfUpdate,
   skipMusicTrack,
   stopMusicPlayer,
+  subscribeDjEvents,
+  touchDjListener,
   type MusicTrack,
 } from "../src/discord/musicManager.js";
 import {
@@ -295,6 +299,20 @@ describe("VC 音楽プレイヤー (/music)", () => {
     stopMusicPlayer(gid, false);
     assert.equal(t2.pcmDiskPath, undefined);
     assert.equal(t2.pcm.length, 0);
+
+    // リアルタイム視聴人数＆リアクション Pub/Sub 検証
+    const received: Array<{ type: string; emoji?: string; count?: number }> = [];
+    const unsub = subscribeDjEvents(gid, "listener-a", (ev) => received.push(ev));
+    assert.equal(getDjListenerCount(gid), 1);
+    touchDjListener(gid, "listener-b");
+    assert.equal(getDjListenerCount(gid), 2);
+    const rxOk = emitDjReaction(gid, "🔥");
+    assert.equal(rxOk.ok, true);
+    assert.ok(received.some((e) => e.type === "reaction" && e.emoji === "🔥"));
+    const rxBad = emitDjReaction(gid, "<script>");
+    assert.equal(rxBad.ok, false);
+    unsub();
+    assert.equal(getDjListenerCount(gid), 1);
   });
 
   it("キュー追加・ループ切替・音量調整・スキップ・停止・Components V2パネルが一貫動作する", () => {

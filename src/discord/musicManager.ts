@@ -341,6 +341,7 @@ export interface MusicGuildSnapshot {
   paused: boolean;
   loopMode: MusicLoopMode;
   volumePct: number;
+  listenerCount: number;
   autoDuck: {
     enabled: boolean;
     holdSec: number;
@@ -782,6 +783,7 @@ export function getMusicSnapshot(guildId: string): MusicGuildSnapshot {
       paused: false,
       loopMode: "off",
       volumePct: DEFAULT_MUSIC_VOLUME,
+      listenerCount: getDjListenerCount(guildId),
       autoDuck: {
         enabled: false,
         holdSec: DEFAULT_AUTO_DUCK_HOLD_SEC,
@@ -807,6 +809,7 @@ export function getMusicSnapshot(guildId: string): MusicGuildSnapshot {
     paused: st.paused,
     loopMode: st.loopMode,
     volumePct: st.volumePct,
+    listenerCount: getDjListenerCount(guildId),
     autoDuck: {
       enabled: st.autoDuckEnabled,
       holdSec: st.autoDuckHoldSec,
@@ -979,6 +982,126 @@ export function moveMusicQueueItem(
   return true;
 }
 
+export const ALLOWED_DJ_REACTION_EMOJIS = ["🔥", "👏", "❤️", "🎵", "✨"] as const;
+export type DjReactionEmoji = (typeof ALLOWED_DJ_REACTION_EMOJIS)[number];
+
+export type DjLiveEvent =
+  | { type: "reaction"; id: string; emoji: DjReactionEmoji; ts: number }
+  | { type: "listeners"; count: number; ts: number };
+
+const DJ_LISTENER_TTL_MS = 25_000;
+const djListenersByGuild = new Map<string, Map<string, number>>();
+const djEventSubscribersByGuild = new Map<string, Set<(ev: DjLiveEvent) => void>>();
+
+function pruneExpiredDjListeners(guildId: string, nowMs = Date.now()): Map<string, number> {
+  let map = djListenersByGuild.get(guildId);
+  if (!map) {
+    map = new Map<string, number>();
+    djListenersByGuild.set(guildId, map);
+  }
+  for (const [id, ts] of map) {
+    if (nowMs - ts > DJ_LISTENER_TTL_MS) {
+      map.delete(id);
+    }
+  }
+  return map;
+}
+
+function broadcastDjEvent(guildId: string, ev: DjLiveEvent): void {
+  const subs = djEventSubscribersByGuild.get(guildId);
+  if (!subs || subs.size === 0) return;
+  for (const fn of subs) {
+    try {
+      fn(ev);
+    } catch {}
+  }
+}
+
+export function getDjListenerCount(guildId: string, nowMs = Date.now()): number {
+  const map = djListenersByGuild.get(guildId);
+  if (!map) return 0;
+  let count = 0;
+  for (const [id, ts] of map) {
+    if (nowMs - ts <= DJ_LISTENER_TTL_MS) {
+      count += 1;
+    } else {
+      map.delete(id);
+    }
+  }
+  return count;
+}
+
+export function touchDjListener(
+  guildId: string,
+  listenerId: string,
+  nowMs = Date.now(),
+): number {
+  const cleanId = listenerId.trim().slice(0, 64);
+  if (!cleanId) return getDjListenerCount(guildId, nowMs);
+  const map = pruneExpiredDjListeners(guildId, nowMs);
+  const prevCount = map.size;
+  map.set(cleanId, nowMs);
+  const nextCount = map.size;
+  if (nextCount !== prevCount) {
+    broadcastDjEvent(guildId, { type: "listeners", count: nextCount, ts: nowMs });
+  }
+  return nextCount;
+}
+
+export function removeDjListener(
+  guildId: string,
+  listenerId: string,
+  nowMs = Date.now(),
+): number {
+  const map = djListenersByGuild.get(guildId);
+  if (!map) return 0;
+  const deleted = map.delete(listenerId.trim().slice(0, 64));
+  const nextCount = getDjListenerCount(guildId, nowMs);
+  if (deleted) {
+    broadcastDjEvent(guildId, { type: "listeners", count: nextCount, ts: nowMs });
+  }
+  return nextCount;
+}
+
+export function subscribeDjEvents(
+  guildId: string,
+  listenerId: string,
+  onEvent: (ev: DjLiveEvent) => void,
+): () => void {
+  let subs = djEventSubscribersByGuild.get(guildId);
+  if (!subs) {
+    subs = new Set();
+    djEventSubscribersByGuild.set(guildId, subs);
+  }
+  subs.add(onEvent);
+  touchDjListener(guildId, listenerId);
+  return () => {
+    subs?.delete(onEvent);
+    if (subs && subs.size === 0) {
+      djEventSubscribersByGuild.delete(guildId);
+    }
+    removeDjListener(guildId, listenerId);
+  };
+}
+
+export function emitDjReaction(
+  guildId: string,
+  emoji: string,
+): { ok: true; event: Extract<DjLiveEvent, { type: "reaction" }> } | { ok: false; error: string } {
+  const trimmed = emoji.trim() as DjReactionEmoji;
+  if (!(ALLOWED_DJ_REACTION_EMOJIS as readonly string[]).includes(trimmed)) {
+    return { ok: false, error: "対応していないリアクション絵文字です" };
+  }
+  const event: Extract<DjLiveEvent, { type: "reaction" }> = {
+    type: "reaction",
+    id: `rx-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    emoji: trimmed,
+    ts: Date.now(),
+  };
+  broadcastDjEvent(guildId, event);
+  return { ok: true, event };
+}
+
 export function resetMusicStatesForTests(): void {
   for (const st of guildMusicStates.values()) {
     clearSleepTimerInternal(st);
@@ -986,6 +1109,8 @@ export function resetMusicStatesForTests(): void {
     releaseAllStateTrackDiskFiles(st);
   }
   guildMusicStates.clear();
+  djListenersByGuild.clear();
+  djEventSubscribersByGuild.clear();
 }
 
 export function isYouTubeUrl(raw: string): boolean {

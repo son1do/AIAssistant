@@ -678,4 +678,58 @@ export const DASHBOARD_STYLES = `<style>
     white-space: nowrap;
     text-align: center;
   }
+  /* Web DJ リアルタイムリアクション弾幕＆視聴人数ピル */
+  .dj-react-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+    z-index: 3;
+  }
+  .dj-float-emoji {
+    position: absolute;
+    bottom: 10px;
+    font-size: 1.55rem;
+    line-height: 1;
+    filter: drop-shadow(0 4px 10px rgba(0, 0, 0, .35));
+    will-change: transform, opacity;
+    animation: djFloatUp 1.8s cubic-bezier(.2, .8, .25, 1) forwards;
+  }
+  @keyframes djFloatUp {
+    0% { transform: translate3d(0, 0, 0) scale(.65); opacity: 0; }
+    14% { transform: translate3d(var(--dx1, 6px), -26px, 0) scale(1.18); opacity: 1; }
+    65% { transform: translate3d(var(--dx2, -8px), -110px, 0) scale(1.0); opacity: .92; }
+    100% { transform: translate3d(var(--dx3, 4px), -175px, 0) scale(.85); opacity: 0; }
+  }
+  .dj-react-bar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+  }
+  .dj-listener-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 0.74rem;
+    font-weight: 600;
+    background: rgba(255, 255, 255, .08);
+    border: 1px solid rgba(255, 255, 255, .16);
+  }
+  html[data-theme="light"] .dj-listener-pill {
+    background: rgba(255, 255, 255, .72);
+    border-color: rgba(15, 23, 42, .14);
+  }
+  .dj-react-btn {
+    padding: 3px 10px !important;
+    border-radius: 999px !important;
+    font-size: 0.84rem !important;
+    line-height: 1.2;
+    transition: transform .12s ease;
+  }
+  .dj-react-btn:active { transform: scale(1.22); }
 </style>`;

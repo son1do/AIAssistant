@@ -716,6 +716,7 @@ function renderDj() {
           ? '<div class="dj-glass-bg" style="background-image:url(\\'' + esc(mState.current.thumbnail) + '\\')"></div>'
           : '<div class="dj-glass-bg is-ambient"></div>') +
         buildGlassVizHtml("dj-glass-viz", mState.current, mElapsed, mDur, mState.paused) +
+        '<div id="dj-react-layer" class="dj-react-layer" aria-hidden="true"></div>' +
         '<div class="dj-glass-content">' +
         '<div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;margin-bottom:8px;gap:10px">' +
           '<div style="display:flex;align-items:center;gap:10px;min-width:0">' +
@@ -752,6 +753,10 @@ function renderDj() {
           '<button type="button" class="primary" title="' + (mState.paused ? '再生を再開' : '一時停止') + '" aria-label="' + (mState.paused ? '再生' : '一時停止') + '" style="display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;padding:0;border-radius:50%" onclick="djControl(\\'pause\\')">' + (mState.paused ? svgPlay : svgPause) + '</button>' +
           '<button type="button" title="次の曲へスキップ" aria-label="スキップ" style="display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;border-radius:50%" onclick="djControl(\\'skip\\')">' + svgSkip + '</button>' +
           '<button type="button" class="' + (mState.loopMode !== 'off' ? 'active' : '') + '" title="' + mLoopTitle + '" aria-label="' + mLoopTitle + '" style="display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;border-radius:50%" onclick="djControl(\\'loop\\')">' + svgLoop + '</button>' +
+        '</div>' +
+        '<div class="dj-react-bar">' +
+          '<span class="dj-listener-pill" title="この Web DJ ブースを開いている人数">👀 <span id="dj-listener-count">' + Math.max(1, Number(mState.listenerCount || 0)) + '</span>人視聴中</span>' +
+          ["🔥", "👏", "❤️", "🎵"].map((em) => '<button type="button" class="dj-react-btn" title="全員の画面に ' + em + ' を飛ばす" onclick="djSendReaction(\\'' + em + '\\')">' + em + '</button>').join("") +
         '</div>' +
         inlinePanelHtml +
         (() => {
@@ -1041,6 +1046,55 @@ setInterval(() => {
   if (document.visibilityState === "visible") refreshDjState(false);
 }, 5000);
 
+const djClientId = "sh-" + Math.random().toString(36).slice(2, 10);
+function spawnDjFloatingEmoji(emoji) {
+  const layer = document.getElementById("dj-react-layer");
+  if (!layer) return;
+  const el = document.createElement("span");
+  el.className = "dj-float-emoji";
+  el.textContent = emoji;
+  el.style.left = (12 + Math.random() * 76).toFixed(1) + "%";
+  el.style.setProperty("--dx1", ((Math.random() - 0.5) * 24).toFixed(0) + "px");
+  el.style.setProperty("--dx2", ((Math.random() - 0.5) * 32).toFixed(0) + "px");
+  el.style.setProperty("--dx3", ((Math.random() - 0.5) * 28).toFixed(0) + "px");
+  layer.appendChild(el);
+  setTimeout(() => {
+    try { el.remove(); } catch {}
+  }, 1900);
+}
+
+async function djSendReaction(emoji) {
+  try {
+    await djApi("/reaction", { method: "POST", body: { emoji, clientId: djClientId } });
+  } catch {}
+}
+
+function connectDjLiveEvents() {
+  if (typeof EventSource === "undefined" || !djToken) return;
+  try {
+    const es = new EventSource(
+      "/api/dj/" +
+        encodeURIComponent(GUILD_ID) +
+        "/events?token=" +
+        encodeURIComponent(djToken) +
+        "&clientId=" +
+        encodeURIComponent(djClientId),
+    );
+    es.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === "reaction" && msg.emoji) {
+          spawnDjFloatingEmoji(msg.emoji);
+        } else if (msg.type === "listeners") {
+          const el = document.getElementById("dj-listener-count");
+          if (el) el.textContent = String(Math.max(1, Number(msg.count || 1)));
+        }
+      } catch {}
+    };
+  } catch {}
+}
+
+connectDjLiveEvents();
 refreshDjState(true);
 </script>
 </body>

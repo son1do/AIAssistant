@@ -912,6 +912,78 @@ setInterval(() => {
   tickMusicSpectrumVisualizer();
 }, 100);
 
+const vcDjClientId = "adm-" + Math.random().toString(36).slice(2, 10);
+let vcDjEventSource = null;
+let vcDjEventGuildId = "";
+
+function spawnVcDjFloatingEmoji(emoji) {
+  const layer = document.getElementById("vcm-react-layer");
+  if (!layer) return;
+  const el = document.createElement("span");
+  el.className = "dj-float-emoji";
+  el.textContent = emoji;
+  el.style.left = (12 + Math.random() * 76).toFixed(1) + "%";
+  el.style.setProperty("--dx1", ((Math.random() - 0.5) * 24).toFixed(0) + "px");
+  el.style.setProperty("--dx2", ((Math.random() - 0.5) * 32).toFixed(0) + "px");
+  el.style.setProperty("--dx3", ((Math.random() - 0.5) * 28).toFixed(0) + "px");
+  layer.appendChild(el);
+  setTimeout(() => {
+    try { el.remove(); } catch {}
+  }, 1900);
+}
+
+async function vcMixerSendReaction(guildId, emoji) {
+  try {
+    await fetch("/api/guild-admin/vc-mixer/music/reaction", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId, emoji, clientId: vcDjClientId }),
+    });
+  } catch {}
+}
+
+function syncVcDjLiveStream() {
+  if (typeof EventSource === "undefined") return;
+  const guilds = state.guildadmin?.vcMixer?.guilds || [];
+  const djGuild =
+    (vcMixerGuildId ? guilds.find((g) => g.guildId === vcMixerGuildId) : null) ||
+    guilds.find((g) => g.music?.current) ||
+    guilds[0];
+  const targetGuildId = activeTab === "webdj" && djGuild ? djGuild.guildId : "";
+  if (targetGuildId === vcDjEventGuildId) return;
+  if (vcDjEventSource) {
+    try { vcDjEventSource.close(); } catch {}
+    vcDjEventSource = null;
+  }
+  vcDjEventGuildId = targetGuildId;
+  if (!targetGuildId) return;
+  try {
+    const es = new EventSource(
+      "/api/guild-admin/vc-mixer/music/events?guildId=" +
+        encodeURIComponent(targetGuildId) +
+        "&clientId=" +
+        encodeURIComponent(vcDjClientId),
+    );
+    es.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === "reaction" && msg.emoji) {
+          spawnVcDjFloatingEmoji(msg.emoji);
+        } else if (msg.type === "listeners") {
+          const el = document.getElementById("vcm-listener-count");
+          if (el) el.textContent = String(Math.max(1, Number(msg.count || 1)));
+        }
+      } catch {}
+    };
+    vcDjEventSource = es;
+  } catch {}
+}
+
+setInterval(() => {
+  if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+  syncVcDjLiveStream();
+}, 1500);
+
 // --- コマンドパレット (Ctrl+K クイックジャンプ) ---
 let cpOpen = false;
 let cpQuery = "";

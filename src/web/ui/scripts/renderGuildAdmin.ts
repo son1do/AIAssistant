@@ -1648,6 +1648,7 @@ function renderWebDj() {
           ? '<div class="dj-glass-bg" style="background-image:url(\\'' + esc(mState.current.thumbnail) + '\\')"></div>'
           : '<div class="dj-glass-bg is-ambient"></div>') +
         buildGlassVizHtml("vcm-glass-viz", mState.current, mElapsed, mDur, mState.paused) +
+        '<div id="vcm-react-layer" class="dj-react-layer" aria-hidden="true"></div>' +
         '<div class="dj-glass-content">' +
         '<div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;margin-bottom:8px;gap:10px">' +
           '<div style="display:flex;align-items:center;gap:10px;min-width:0">' +
@@ -1685,6 +1686,10 @@ function renderWebDj() {
           '<button type="button" class="primary" title="' + (mState.paused ? '再生を再開' : '一時停止') + '" aria-label="' + (mState.paused ? '再生' : '一時停止') + '" style="display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;padding:0;border-radius:50%" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'pause\\')">' + (mState.paused ? svgPlay : svgPause) + '</button>' +
           '<button type="button" title="次の曲へスキップ" aria-label="スキップ" style="display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;border-radius:50%" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'skip\\')">' + svgSkip + '</button>' +
           '<button type="button" class="' + (mState.loopMode !== 'off' ? 'active' : '') + '" title="' + mLoopTitle + '" aria-label="' + mLoopTitle + '" style="display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;border-radius:50%" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'loop\\')">' + svgLoop + '</button>' +
+        '</div>' +
+        '<div class="dj-react-bar">' +
+          '<span class="dj-listener-pill" title="この Web DJ ブースを開いている人数">👀 <span id="vcm-listener-count">' + Math.max(1, Number(mState.listenerCount || 0)) + '</span>人視聴中</span>' +
+          ["🔥", "👏", "❤️", "🎵"].map((em) => '<button type="button" class="dj-react-btn" title="全員の画面に ' + em + ' を飛ばす" onclick="vcMixerSendReaction(\\'' + gidEsc + '\\',\\'' + em + '\\')">' + em + '</button>').join("") +
         '</div>' +
         inlineSettingsPanelHtml +
         (() => {

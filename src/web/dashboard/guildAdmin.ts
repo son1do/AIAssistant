@@ -16,9 +16,11 @@ import { fetchTrackLyrics } from "../../discord/lyricsManager.js";
 import {
   createTrackFromUploadedBuffer,
   cycleMusicLoopMode,
+  emitDjReaction,
   enqueueMusicTrack,
   extractExternalPlaylistEntries,
   fadeOutAndStopMusic,
+  getDjListenerCount,
   getMusicSnapshot,
   moveMusicQueueItem,
   previousMusicTrack,
@@ -36,7 +38,9 @@ import {
   shuffleMusicQueue,
   skipMusicTrack,
   stopMusicPlayer,
+  subscribeDjEvents,
   toggleMusicPause,
+  touchDjListener,
   type MusicAudioEffect,
   type MusicSleepTimerMode,
 } from "../../discord/musicManager.js";
@@ -3499,6 +3503,83 @@ export async function handleGuildAdminRoutes(
       return true;
     }
     sendJson(res, 400, { error: "invalid music control action" });
+    return true;
+  }
+
+  if (
+    method === "GET" &&
+    url.pathname === "/api/guild-admin/vc-mixer/music/events"
+  ) {
+    const guildId = url.searchParams.get("guildId")?.trim() ?? "";
+    if (!guildId) {
+      sendJson(res, 400, { error: "guildId is required" });
+      return true;
+    }
+    const clientId =
+      url.searchParams.get("clientId")?.trim() ||
+      `adm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
+    });
+    const sendSse = (ev: unknown) => {
+      if (res.writableEnded) return;
+      try {
+        res.write(`data: ${JSON.stringify(ev)}\n\n`);
+      } catch {}
+    };
+    const unsubscribe = subscribeDjEvents(guildId, clientId, sendSse);
+    sendSse({
+      type: "listeners",
+      count: getDjListenerCount(guildId),
+      ts: Date.now(),
+    });
+    const heartbeat = setInterval(() => {
+      if (res.writableEnded) return;
+      touchDjListener(guildId, clientId);
+      try {
+        res.write(": ping\n\n");
+      } catch {}
+    }, 12_000);
+    heartbeat.unref?.();
+    const cleanup = () => {
+      clearInterval(heartbeat);
+      unsubscribe();
+    };
+    req.on("close", cleanup);
+    res.on("close", cleanup);
+    return true;
+  }
+
+  if (
+    method === "POST" &&
+    url.pathname === "/api/guild-admin/vc-mixer/music/reaction"
+  ) {
+    const body = (await readJsonBody(req)) as {
+      guildId?: string;
+      emoji?: string;
+      clientId?: string;
+    };
+    const guildId = body.guildId?.trim() ?? "";
+    if (!guildId) {
+      sendJson(res, 400, { error: "guildId is required" });
+      return true;
+    }
+    if (body.clientId) {
+      touchDjListener(guildId, body.clientId);
+    }
+    const result = emitDjReaction(guildId, body.emoji ?? "");
+    if (!result.ok) {
+      sendJson(res, 400, { error: result.error });
+      return true;
+    }
+    sendJson(res, 200, {
+      ok: true,
+      event: result.event,
+      listenerCount: getDjListenerCount(guildId),
+    });
     return true;
   }
 

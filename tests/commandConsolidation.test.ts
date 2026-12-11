@@ -16,14 +16,14 @@ describe("slash command consolidation (/monitor & /mod)", () => {
     assert.ok(names.includes("mod"));
   });
 
-  it("/monitor は 8 種の監視コマンドをサブコマンドグループとして内包する", () => {
+  it("/monitor は 10 種の監視コマンドをサブコマンドグループとして内包する", () => {
     const json = monitorCommand.data.toJSON() as {
       name: string;
       options?: Array<{ name: string; type: number; options?: Array<{ type: number }> }>;
     };
     assert.equal(json.name, "monitor");
     assert.ok(Array.isArray(json.options));
-    assert.equal(json.options.length, 8);
+    assert.equal(json.options.length, 10);
 
     const groupNames = json.options.map((o) => o.name);
     assert.deepEqual(groupNames, [
@@ -35,6 +35,8 @@ describe("slash command consolidation (/monitor & /mod)", () => {
       "rss",
       "steam",
       "price",
+      "bluesky",
+      "webdiff",
     ]);
     for (const group of json.options) {
       assert.equal(group.type, ApplicationCommandOptionType.SubcommandGroup);

@@ -47,8 +47,8 @@ describe("VC 作業用 BGM / 環境音プレイヤー (/ambient)", () => {
     for (const preset of AMBIENT_PRESETS) {
       assert.ok(json.includes(`${AMBIENT_BUTTON_PREFIX}play:${preset.id}`));
     }
-    assert.ok(json.includes(`${AMBIENT_BUTTON_PREFIX}vol:-10`));
-    assert.ok(json.includes(`${AMBIENT_BUTTON_PREFIX}vol:+10`));
+    assert.ok(json.includes(`${AMBIENT_BUTTON_PREFIX}vol:-5`));
+    assert.ok(json.includes(`${AMBIENT_BUTTON_PREFIX}vol:+5`));
     assert.ok(json.includes(`${AMBIENT_BUTTON_PREFIX}stop`));
     assert.ok(json.includes(`${AMBIENT_BUTTON_PREFIX}leave`));
     assert.ok(buttonRouter.resolve(`${AMBIENT_BUTTON_PREFIX}play:lofi`));

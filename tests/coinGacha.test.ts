@@ -170,7 +170,7 @@ describe("coinManager & gacha", () => {
       );
       assert.ok(replied?.embeds && replied.embeds.length === 1);
       const json = replied.embeds[0].toJSON();
-      assert.match(json.title ?? "", /称号ショップ/);
+      assert.match(json.title ?? "", /コインショップ/);
       assert.match(json.description ?? "", /サーバーの常連/);
     } finally {
       clearGuildCoins(guildId);

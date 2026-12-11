@@ -68,7 +68,10 @@ export type MusicAudioEffect =
   | "lofi"
   | "bass"
   | "normalize"
-  | "vaporwave";
+  | "vaporwave"
+  | "hall"
+  | "8d"
+  | "underwater";
 
 export interface MusicEqSettings {
   bassDb: number;
@@ -802,6 +805,15 @@ function getFfmpegAudioFilterForEffect(
     case "vaporwave":
       parts.push("asetrate=48000*0.92,aresample=48000,aecho=0.8:0.88:60:0.4");
       break;
+    case "hall":
+      parts.push("aecho=0.8:0.85:40|80:0.35|0.25,bass=g=3");
+      break;
+    case "8d":
+      parts.push("apulsator=hz=0.125");
+      break;
+    case "underwater":
+      parts.push("lowpass=f=500");
+      break;
     default:
       break;
   }
@@ -1304,6 +1316,9 @@ export async function setMusicAudioEffect(
     "bass",
     "normalize",
     "vaporwave",
+    "hall",
+    "8d",
+    "underwater",
   ];
   const next: MusicAudioEffect = valid.includes(effect) ? effect : "normal";
   const prevEffect = st.effect;

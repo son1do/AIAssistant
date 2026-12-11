@@ -3359,6 +3359,9 @@ export async function handleGuildAdminRoutes(
         "bass",
         "normalize",
         "vaporwave",
+        "hall",
+        "8d",
+        "underwater",
       ];
       const effect: MusicAudioEffect = validEffects.includes(
         body.effect as MusicAudioEffect,

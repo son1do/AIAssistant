@@ -27,7 +27,11 @@ import {
   type MusicSleepTimerMode,
 } from "../../discord/musicManager.js";
 import { getTtsSessionInfo, isTtsActiveInGuild } from "../../discord/ttsManager.js";
-import { generateAiDjPlaylist, generateTrackTrivia } from "../../gemini/features.js";
+import {
+  generateAiDjPlaylist,
+  generateTrackTrivia,
+  type TrackTriviaCard,
+} from "../../gemini/features.js";
 import {
   getGuildMusicFavorites,
   getGuildMusicPlaylistById,
@@ -44,6 +48,11 @@ import {
 } from "./accessControl.js";
 import { readJsonBody, sendJson } from "./http.js";
 import type { DashboardOptions } from "./types.js";
+
+const SHARE_TRIVIA_CACHE = new Map<
+  string,
+  { card: TrackTriviaCard; usedModel: string; cachedAt: number }
+>();
 
 const VALID_EFFECTS: MusicAudioEffect[] = [
   "normal",
@@ -408,18 +417,58 @@ export async function handleDjShareRequest(
 
   // POST /api/dj/:guildId/trivia
   if (method === "POST" && subPath === "/trivia") {
+    const body = (await readJsonBody(req).catch(() => ({}))) as {
+      force?: boolean;
+    };
     const snap = getMusicSnapshot(guildId);
     if (!snap.current) {
       sendJson(res, 400, { error: "現在再生中のトラックがありません" });
       return true;
     }
-    const card = await generateTrackTrivia({
-      title: snap.current.title,
-      artist: snap.current.artist,
-      guildId,
-    });
-    const trackKey = `${snap.current.title.toLowerCase()}::${snap.current.artist.toLowerCase()}`;
-    sendJson(res, 200, { ok: true, trackKey, cached: false, card });
+    const title = snap.current.title.slice(0, 140);
+    const artist = snap.current.artist.slice(0, 100);
+    const trackKey = `${title.toLowerCase()}::${artist.toLowerCase()}`;
+    const existing = !body.force ? SHARE_TRIVIA_CACHE.get(trackKey) : undefined;
+    if (existing) {
+      sendJson(res, 200, {
+        ok: true,
+        trackKey,
+        title,
+        artist,
+        card: existing.card,
+        usedModel: existing.usedModel,
+        cached: true,
+      });
+      return true;
+    }
+    try {
+      const { card, usedModel } = await generateTrackTrivia({
+        title,
+        artist,
+        guildId,
+      });
+      if (SHARE_TRIVIA_CACHE.size >= 50) {
+        const oldestKey = SHARE_TRIVIA_CACHE.keys().next().value;
+        if (oldestKey) SHARE_TRIVIA_CACHE.delete(oldestKey);
+      }
+      SHARE_TRIVIA_CACHE.set(trackKey, {
+        card,
+        usedModel,
+        cachedAt: Date.now(),
+      });
+      sendJson(res, 200, {
+        ok: true,
+        trackKey,
+        title,
+        artist,
+        card,
+        usedModel,
+        cached: false,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      sendJson(res, 503, { error: `解説カードの生成に失敗しました: ${msg}` });
+    }
     return true;
   }
 

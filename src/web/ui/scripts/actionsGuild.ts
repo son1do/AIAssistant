@@ -655,6 +655,19 @@ async function vcMixerUploadAudioFile(guildId, file) {
   }
 }
 
+async function vcMixerToggleCurrentFavorite(guildId) {
+  const g = (state.guildadmin?.vcMixer?.guilds || []).find((x) => x.guildId === guildId);
+  const cur = g?.music?.current;
+  if (!cur) return;
+  await vcMixerToggleFavorite(guildId, {
+    title: cur.title,
+    artist: cur.artist,
+    query: cur.url || (cur.artist ? cur.artist + " " + cur.title : cur.title),
+    url: cur.url,
+    durationSec: cur.durationSec,
+  });
+}
+
 async function vcMixerToggleFavorite(guildId, payload) {
   try {
     const res = await api("/api/guild-admin/vc-mixer/music/favorite", {

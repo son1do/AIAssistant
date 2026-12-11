@@ -471,17 +471,31 @@ async function djImportYtPlaylist(mode) {
   }
 }
 
-async function djToggleFavorite(key) {
+async function djToggleFavorite(payload) {
   try {
-    await djApi("/favorite", {
+    const body = typeof payload === "string" ? { key: payload } : payload;
+    const res = await djApi("/favorite", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ key }),
+      body: JSON.stringify(body),
     });
+    showToast(res.entry?.favorite ? "⭐ お気に入りに登録しました" : "☆ お気に入りを解除しました", "ok");
     await refreshDjState(true);
   } catch (err) {
     showToast("お気に入り更新失敗: " + (err instanceof Error ? err.message : String(err)), "err");
   }
+}
+
+async function djToggleCurrentFavorite() {
+  const cur = djState?.music?.current;
+  if (!cur) return;
+  await djToggleFavorite({
+    title: cur.title,
+    artist: cur.artist,
+    query: cur.url || (cur.artist ? cur.artist + " " + cur.title : cur.title),
+    url: cur.url,
+    durationSec: cur.durationSec,
+  });
 }
 
 async function djSavePlaylist() {
@@ -671,6 +685,14 @@ function renderDj() {
           '</div>' +
           '<div class="row" style="align-items:center;gap:6px;flex-shrink:0">' +
             '<span class="muted" style="font-size:0.8rem">' + esc(mState.current.sourceLabel) + '</span>' +
+            (() => {
+              const curFav = (djState.favorites || []).some((f) =>
+                (f.url && mState.current.url && f.url === mState.current.url) ||
+                (String(f.title || "").toLowerCase() === String(mState.current.title || "").toLowerCase() &&
+                  String(f.artist || "").toLowerCase() === String(mState.current.artist || "").toLowerCase()),
+              );
+              return '<button type="button" class="' + (curFav ? 'active' : '') + '" style="padding:3px 9px;font-size:0.76rem" title="' + (curFav ? 'お気に入り解除' : 'お気に入りに登録') + '" onclick="djToggleCurrentFavorite()">' + (curFav ? '⭐ お気に入り済み' : '☆ お気に入り') + '</button>';
+            })() +
             '<button type="button" style="padding:3px 9px;font-size:0.76rem" ' + (djLyricsLoading ? 'disabled ' : '') + 'onclick="djFetchLyrics(false)">' + (djLyricsLoading ? '⏳ 取得中...' : '📝 歌詞') + '</button>' +
             '<button type="button" style="padding:3px 9px;font-size:0.76rem" ' + (djTriviaLoading ? 'disabled ' : '') + 'onclick="djFetchTrivia(false)">' + (djTriviaLoading ? '⏳ 生成中...' : '📖 曲の解説') + '</button>' +
           '</div>' +

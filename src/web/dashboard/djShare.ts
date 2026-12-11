@@ -701,16 +701,31 @@ export async function handleDjShareRequest(
 
   // POST /api/dj/:guildId/favorite
   if (method === "POST" && subPath === "/favorite") {
-    const body = (await readJsonBody(req)) as { key?: string };
-    const key = body.key?.trim() ?? "";
-    if (!key) {
-      sendJson(res, 400, { error: "key is required" });
+    const body = (await readJsonBody(req)) as {
+      key?: string;
+      title?: string;
+      artist?: string;
+      query?: string;
+      url?: string;
+      durationSec?: number;
+    };
+    const updated = toggleGuildMusicFavorite(guildId, {
+      key: body.key,
+      title: body.title,
+      artist: body.artist,
+      query: body.query,
+      url: body.url,
+      durationSec: body.durationSec,
+    });
+    if (!updated) {
+      sendJson(res, 400, { error: "お気に入り対象を特定できませんでした" });
       return true;
     }
-    const updated = toggleGuildMusicFavorite(guildId, { key });
     sendJson(res, 200, {
-      ok: Boolean(updated),
+      ok: true,
+      entry: updated,
       favorites: getGuildMusicFavorites(guildId),
+      topTracks: getGuildMusicTopTracks(guildId, 10),
     });
     return true;
   }

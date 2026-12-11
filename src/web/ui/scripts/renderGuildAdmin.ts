@@ -1618,6 +1618,14 @@ function renderWebDj() {
           '</div>' +
           '<div class="row" style="align-items:center;gap:6px;flex-shrink:0">' +
             '<span class="muted" style="font-size:0.8rem">' + esc(mState.current.sourceLabel) + '</span>' +
+            (() => {
+              const curFav = (mg.favorites || []).some((f) =>
+                (f.url && mState.current.url && f.url === mState.current.url) ||
+                (String(f.title || "").toLowerCase() === String(mState.current.title || "").toLowerCase() &&
+                  String(f.artist || "").toLowerCase() === String(mState.current.artist || "").toLowerCase()),
+              );
+              return '<button type="button" class="' + (curFav ? 'active' : '') + '" style="padding:3px 9px;font-size:0.76rem" title="' + (curFav ? 'お気に入り解除' : 'お気に入りに登録') + '" onclick="vcMixerToggleCurrentFavorite(\\'' + gidEsc + '\\')">' + (curFav ? '⭐ お気に入り済み' : '☆ お気に入り') + '</button>';
+            })() +
             '<button type="button" style="padding:3px 9px;font-size:0.76rem" ' + (vcMusicLyricsLoading ? 'disabled ' : '') + 'onclick="vcMixerFetchTrackLyrics(\\'' + gidEsc + '\\',false)">' + (vcMusicLyricsLoading ? '⏳ 取得中...' : '📝 歌詞') + '</button>' +
             '<button type="button" style="padding:3px 9px;font-size:0.76rem" ' + (vcMusicTriviaLoading ? 'disabled ' : '') + 'onclick="vcMixerFetchTrackTrivia(\\'' + gidEsc + '\\',false)">' + (vcMusicTriviaLoading ? '⏳ 生成中...' : '📖 曲の解説') + '</button>' +
           '</div>' +

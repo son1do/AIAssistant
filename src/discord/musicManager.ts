@@ -69,7 +69,6 @@ export type MusicAudioEffect =
   | "bass"
   | "vaporwave"
   | "hall"
-  | "8d"
   | "underwater"
   | "karaoke"
   | "radio";
@@ -816,11 +815,6 @@ function getFfmpegAudioFilterForEffect(
     case "hall":
       parts.push("aecho=0.8:0.85:40|80:0.35|0.25,bass=g=3");
       break;
-    case "8d":
-      parts.push(
-        "aecho=0.8:0.85:20|45:0.22|0.14,apulsator=mode=sine:hz=0.125:amount=0.8:offset_l=0:offset_r=0.5",
-      );
-      break;
     case "underwater":
       parts.push("lowpass=f=500");
       break;
@@ -1366,7 +1360,6 @@ export async function setMusicAudioEffect(
     "bass",
     "vaporwave",
     "hall",
-    "8d",
     "underwater",
     "karaoke",
     "radio",

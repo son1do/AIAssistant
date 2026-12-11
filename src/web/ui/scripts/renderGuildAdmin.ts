@@ -1504,7 +1504,7 @@ function renderWebDj() {
   const svgNorm = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/><path d="M5 14l4-4 4 4 6-6"/></svg>';
   const svgStop = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg>';
   const mLoopTitle = mState.loopMode === "track" ? "1曲ループ中（クリックで全曲ループ）" : mState.loopMode === "queue" ? "全曲ループ中（クリックでOFF）" : "ループOFF（クリックで1曲ループ）";
-  const mEffectNames = { normal: "標準", nightcore: "Nightcore", lofi: "Lo-Fi", bass: "重低音", vaporwave: "チル", hall: "ライブ会場", "8d": "8Dオーディオ", underwater: "水中", karaoke: "カラオケ", radio: "ラジオ" };
+  const mEffectNames = { normal: "標準", nightcore: "Nightcore", lofi: "Lo-Fi", bass: "重低音", vaporwave: "チル", hall: "ライブ会場", underwater: "水中", karaoke: "カラオケ", radio: "ラジオ" };
   const mEqObj = mState.eq || { bassDb: 0, midDb: 0, trebleDb: 0 };
   const mEqFlat = !mEqObj.bassDb && !mEqObj.midDb && !mEqObj.trebleDb;
   const fmtDb = (v) => (Number(v || 0) > 0 ? "+" + Number(v) : String(Number(v || 0))) + "dB";
@@ -1548,7 +1548,6 @@ function renderWebDj() {
             ["bass", "🔊 重低音 (Bass)"],
             ["vaporwave", "🌊 チル・リバーブ"],
             ["hall", "🏟️ ライブ会場"],
-            ["8d", "🌀 8Dオーディオ"],
             ["underwater", "🌌 水中"],
             ["karaoke", "🔇 ボーカルカット"],
             ["radio", "📻 ラジオ / 喫茶店"],

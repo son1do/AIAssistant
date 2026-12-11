@@ -3396,7 +3396,6 @@ export async function handleGuildAdminRoutes(
         "bass",
         "vaporwave",
         "hall",
-        "8d",
         "underwater",
         "karaoke",
         "radio",

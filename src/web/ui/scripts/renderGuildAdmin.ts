@@ -1245,9 +1245,9 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
           '</div>' +
         '</div>' +
         nowPlayingHtml +
-        '<div class="row" style="margin-bottom:10px;flex-wrap:wrap;gap:6px">' +
-          '<input id="vcm-music-query" placeholder="曲名・アーティスト名・音声URL・YouTube URL を入力..." style="flex:1;min-width:200px" ' + (!isConnected ? 'disabled ' : '') + 'onkeydown="if(event.key===\\'Enter\\'){vcMixerMusicPlay(\\'' + gidEsc + '\\')}" />' +
-          '<button type="button" ' + (!isConnected ? 'disabled ' : '') + 'onclick="vcMixerMusicPlay(\\'' + gidEsc + '\\')">🎵 再生 / キュー追加</button>' +
+        '<div class="row card-head-keep" style="margin-bottom:10px;flex-wrap:wrap;gap:6px">' +
+          '<input id="vcm-music-query" placeholder="曲名・アーティスト名・音声URL・YouTube URL を入力..." style="flex:1;min-width:200px" onkeydown="if(event.key===\\'Enter\\'){vcMixerMusicPlay(\\'' + gidEsc + '\\')}" />' +
+          '<button type="button" onclick="vcMixerMusicPlay(\\'' + gidEsc + '\\')">🎵 再生 / キュー追加</button>' +
         '</div>' +
         '<div class="row" style="margin-bottom:10px;flex-wrap:wrap;gap:6px">' +
           '<button type="button" ' + (!mState.current ? 'disabled ' : '') + 'onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'pause\\')">' + (mState.paused ? "▶️ 再開" : "⏸️ 一時停止") + '</button>' +
@@ -1295,9 +1295,9 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
       '</div>' +
       '<div style="padding-top:10px;border-top:1px dashed var(--border)">' +
         '<div style="font-size:0.84rem;font-weight:700;margin-bottom:6px">🗣️ TTS テキスト即時読み上げ送信</div>' +
-        '<div class="row">' +
-          '<input id="vcm-tts-text" placeholder="VC で今すぐ読み上げたいテキストを入力（最大200文字）" style="flex:1;min-width:200px" ' + (!isConnected ? 'disabled ' : '') + 'onkeydown="if(event.key===\\'Enter\\'){vcMixerSpeakTts(\\'' + gidEsc + '\\')}" />' +
-          '<button type="button" ' + (!isConnected ? 'disabled ' : '') + 'onclick="vcMixerSpeakTts(\\'' + gidEsc + '\\')">🔊 読み上げ送信</button>' +
+        '<div class="row card-head-keep">' +
+          '<input id="vcm-tts-text" placeholder="VC で今すぐ読み上げたいテキストを入力（最大200文字）" style="flex:1;min-width:200px" onkeydown="if(event.key===\\'Enter\\'){vcMixerSpeakTts(\\'' + gidEsc + '\\')}" />' +
+          '<button type="button" onclick="vcMixerSpeakTts(\\'' + gidEsc + '\\')">🔊 読み上げ送信</button>' +
         '</div>' +
       '</div>' +
     '</div>' +

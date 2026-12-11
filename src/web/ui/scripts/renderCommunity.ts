@@ -155,15 +155,26 @@ export const DASHBOARD_SCRIPT_RENDER_COMMUNITY = `function renderPets() {
 async function refreshMemberSearch() {
   const inp = document.getElementById("member-search-input");
   if (inp) memberQuery = inp.value;
+  const params = new URLSearchParams();
+  if (memberQuery.trim()) params.set("q", memberQuery.trim());
+  const activeGuildId = selectedGuildId || state.community?.selectedGuildId || "";
+  if (activeGuildId) params.set("guildId", activeGuildId);
   state.members = await api(
-    "/api/community/members" + (memberQuery.trim() ? "?q=" + encodeURIComponent(memberQuery.trim()) : ""),
+    "/api/community/members" + (params.toString() ? "?" + params.toString() : ""),
   );
   if (activeTab === "community") render();
 }
 
 function renderMemberSearchSection() {
   const m = state.members || { totalMembers: 0, matchedCount: 0, members: [] };
-  const list = m.members || [];
+  const activeGuildId = selectedGuildId || state.community?.selectedGuildId || "";
+  const rawList = m.members || [];
+  const needClientFilter = Boolean(activeGuildId && m.guildId !== activeGuildId);
+  const list = needClientFilter
+    ? rawList.filter((u) => Array.isArray(u.guildIds) && u.guildIds.includes(activeGuildId))
+    : rawList;
+  const displayMatchedCount = needClientFilter ? list.length : m.matchedCount;
+  const displayTotalCount = needClientFilter ? list.length : m.totalMembers;
   const selected = selectedMemberId ? list.find((x) => x.userId === selectedMemberId) : null;
   const detailHtml = selected
     ? '<div style="background:var(--card2);border:1px solid var(--accent);border-radius:10px;padding:12px;margin-bottom:10px">' +
@@ -210,7 +221,7 @@ function renderMemberSearchSection() {
   return (
     '<div class="card">' +
       '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
-        '<h2>🔎 メンバー横断プロフィール検索 (' + m.matchedCount + ' / ' + m.totalMembers + '人)</h2>' +
+        '<h2>🔎 メンバー横断プロフィール検索 (' + displayMatchedCount + ' / ' + displayTotalCount + '人)</h2>' +
         '<div class="row">' +
           '<input id="member-search-input" value="' + esc(memberQuery) + '" placeholder="ユーザー名 / ユーザーID / サーバー名で検索..." style="min-width:260px" onkeydown="if(event.key===\\'Enter\\')refreshMemberSearch()" />' +
           '<button type="button" onclick="refreshMemberSearch()">🔍 検索</button>' +

@@ -354,12 +354,13 @@ function buildCommandAnalyticsResponse() {
     validDateKeys.add(formatLocalDateKey(d));
   }
 
-  // 日別コマンド実行記録と Gemini 使用量 byFeature をマージ（同日同コマンドは max で二重計上防止）
+  // 日別コマンド実行記録と Gemini 使用量 byFeature をマージ（スラッシュコマンド "/" のみ対象・同日同コマンドは max で二重計上防止）
   const perDayMerged = new Map<string, Map<string, number>>();
   for (const [dateKey, counts] of getAllCommandUsageDaily()) {
     if (!validDateKeys.has(dateKey)) continue;
     const dayMap = perDayMerged.get(dateKey) ?? new Map<string, number>();
     for (const [feat, cnt] of Object.entries(counts)) {
+      if (!feat.startsWith("/")) continue;
       dayMap.set(feat, Math.max(dayMap.get(feat) ?? 0, cnt));
     }
     perDayMerged.set(dateKey, dayMap);
@@ -368,6 +369,7 @@ function buildCommandAnalyticsResponse() {
     if (!validDateKeys.has(dateKey)) continue;
     const dayMap = perDayMerged.get(dateKey) ?? new Map<string, number>();
     for (const [feat, counter] of Object.entries(bucket.byFeature ?? {})) {
+      if (!feat.startsWith("/")) continue;
       dayMap.set(feat, Math.max(dayMap.get(feat) ?? 0, counter.requests));
     }
     perDayMerged.set(dateKey, dayMap);
@@ -419,18 +421,18 @@ function buildCommandAnalyticsResponse() {
       subcommandCount: c.subcommands.length,
     }));
 
-  // 累計（全期間）集計: 永続化累計 + 全月別 byFeature + 30日集計の最大値で二重計上を防ぎつつ網羅
+  // 累計（全期間）集計: スラッシュコマンド "/" のみ対象（永続化累計 + 全月別 byFeature + 30日集計の最大値で二重計上を防ぎつつ網羅）
   const lastUsedAllTime = new Map<string, string>();
   for (const [dateKey, counts] of getAllCommandUsageDaily()) {
     for (const [feat, cnt] of Object.entries(counts)) {
-      if (cnt <= 0) continue;
+      if (cnt <= 0 || !feat.startsWith("/")) continue;
       const prev = lastUsedAllTime.get(feat);
       if (!prev || dateKey > prev) lastUsedAllTime.set(feat, dateKey);
     }
   }
   for (const [dateKey, bucket] of getAllDailyUsage()) {
     for (const [feat, counter] of Object.entries(bucket.byFeature ?? {})) {
-      if (counter.requests <= 0) continue;
+      if (counter.requests <= 0 || !feat.startsWith("/")) continue;
       const prev = lastUsedAllTime.get(feat);
       if (!prev || dateKey > prev) lastUsedAllTime.set(feat, dateKey);
     }
@@ -438,7 +440,7 @@ function buildCommandAnalyticsResponse() {
   const monthlyFeatureSum = new Map<string, number>();
   for (const [monthKey, bucket] of getAllMonthlyUsage()) {
     for (const [feat, counter] of Object.entries(bucket.byFeature ?? {})) {
-      if (counter.requests <= 0) continue;
+      if (counter.requests <= 0 || !feat.startsWith("/")) continue;
       monthlyFeatureSum.set(
         feat,
         (monthlyFeatureSum.get(feat) ?? 0) + counter.requests,
@@ -452,7 +454,7 @@ function buildCommandAnalyticsResponse() {
   const totalCmdMap = getAllCommandUsageTotal();
   const allTimeCounts = new Map<string, number>();
   const allKeys = new Set<string>([
-    ...Object.keys(totalCmdMap),
+    ...Object.keys(totalCmdMap).filter((k) => k.startsWith("/")),
     ...monthlyFeatureSum.keys(),
     ...agg.keys(),
   ]);

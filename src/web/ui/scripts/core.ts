@@ -370,50 +370,6 @@ function enhanceCardsAndToc() {
     const shortLabel = rawTitle.replace(/[（(][^）)]*[）)]/g, "").trim() || rawTitle;
     sections.push({ cardKey, cardId, label: shortLabel, isCollapsed });
   }
-  if (sections.length < 3) return;
-  const tocBar = document.createElement("div");
-  tocBar.id = "section-toc-bar";
-  const subtabsEl = appEl.querySelector(":scope > .subtabs") || document.getElementById("guildadmin-subtabs");
-  tocBar.className = "toc-bar" + (subtabsEl ? " toc-below-subtabs" : "");
-  tocBar.setAttribute("aria-label", "セクション目次");
-  const linksWrap = document.createElement("div");
-  linksWrap.className = "toc-links";
-  const lbl = document.createElement("span");
-  lbl.className = "muted";
-  lbl.style.fontSize = "0.75rem";
-  lbl.textContent = "📑 目次:";
-  linksWrap.appendChild(lbl);
-  for (const sec of sections) {
-    const chip = document.createElement("button");
-    chip.type = "button";
-    chip.className = "toc-chip" + (sec.isCollapsed ? " is-collapsed" : "");
-    chip.setAttribute("data-toc-target", sec.cardId);
-    chip.textContent = sec.label;
-    chip.title = sec.label + " へ移動";
-    chip.onclick = () => jumpToSectionCard(sec.cardKey, sec.cardId);
-    linksWrap.appendChild(chip);
-  }
-  const actionsWrap = document.createElement("div");
-  actionsWrap.className = "toc-actions";
-  const expBtn = document.createElement("button");
-  expBtn.type = "button";
-  expBtn.textContent = "▼ 全展開";
-  expBtn.onclick = () => setAllVisibleCardsCollapsed(false);
-  const colBtn = document.createElement("button");
-  colBtn.type = "button";
-  colBtn.textContent = "▶ 全折畳";
-  colBtn.onclick = () => setAllVisibleCardsCollapsed(true);
-  actionsWrap.appendChild(expBtn);
-  actionsWrap.appendChild(colBtn);
-  tocBar.appendChild(linksWrap);
-  tocBar.appendChild(actionsWrap);
-  if (subtabsEl && subtabsEl.parentNode === appEl) {
-    subtabsEl.insertAdjacentElement("afterend", tocBar);
-  } else {
-    const firstBanner = appEl.querySelector(":scope > .global-guild-banner");
-    if (firstBanner) firstBanner.insertAdjacentElement("afterend", tocBar);
-    else appEl.insertBefore(tocBar, appEl.firstChild);
-  }
 }
 const openFormDrawers = new Set();
 function toggleFormDrawer(drawerKey, drawerId) {
@@ -1822,12 +1778,17 @@ async function refreshAll() {
     const logParams = new URLSearchParams({ level: logLevel, lines: String(logLines) });
     if (logDate) logParams.set("date", logDate);
 
+    const memberParams = new URLSearchParams();
+    if (memberQuery) memberParams.set("q", memberQuery);
+    if (selectedGuildId) memberParams.set("guildId", selectedGuildId);
+    const qMember = memberParams.toString() ? "?" + memberParams.toString() : "";
+
     const [overview, usage, pets, community, members, games, monitors, tasks, ai, guildadmin, commands, commandAnalytics, ops, logs, audit, access, pushConfig, reliability] = await Promise.all([
       api("/api/overview"),
       api("/api/usage" + qMonth),
       api("/api/pets"),
       api("/api/community" + qGuild),
-      api("/api/community/members" + (memberQuery ? "?q=" + encodeURIComponent(memberQuery) : "")),
+      api("/api/community/members" + qMember),
       api("/api/games"),
       api("/api/monitors"),
       api("/api/tasks"),

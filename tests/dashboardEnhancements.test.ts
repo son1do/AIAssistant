@@ -10,6 +10,7 @@ import {
   resetWebPushForTests,
   startDashboardServer,
 } from "../src/web/dashboard.js";
+import { addGuildCoins, recordGeminiUsage } from "../src/state.js";
 import {
   parseTailscaleDnsName,
   parseTailscaleServeStatus,
@@ -399,6 +400,72 @@ describe("dashboard enhancements (modals, undo, readonly tokens, compare, v2 bui
       assert.equal(djLeaveRes.status, 200);
       assert.equal(joinedCalls.length, 2);
       assert.ok(DASHBOARD_HTML.includes("vcMixerJoinVc("));
+    } finally {
+      await running.close();
+    }
+  });
+
+  it("コマンドランキングはスラッシュコマンドのみ集計し、目次バーを非表示にし、メンバー検索をサーバーで絞り込める", async () => {
+    resetAccessControlForTests();
+    assert.ok(!DASHBOARD_HTML.includes("📑 目次:"));
+
+    // 非スラッシュ（Web DJ AI）とスラッシュコマンドを両方記録
+    recordGeminiUsage({
+      model: "gemini-2.5-flash",
+      feature: "Gemini AI Auto DJ",
+      promptTokens: 10,
+      candidatesTokens: 10,
+      totalTokens: 20,
+    });
+    recordGeminiUsage({
+      model: "gemini-2.5-flash",
+      feature: "/music",
+      promptTokens: 10,
+      candidatesTokens: 10,
+      totalTokens: 20,
+    });
+
+    // 別々のサーバーにメンバーを登録
+    addGuildCoins("g-filter-a", "u-filter-a", "AliceA", 100);
+    addGuildCoins("g-filter-b", "u-filter-b", "BobB", 100);
+
+    const running = await startDashboardServer({
+      port: 0,
+      host: "127.0.0.1",
+      token: "admin-secret",
+      getClientStats: () => ({
+        guilds: 2,
+        pingMs: 10,
+        guildNames: { "g-filter-a": "鯖A", "g-filter-b": "鯖B" },
+      }),
+    });
+    try {
+      const headers = { Authorization: "Bearer admin-secret" };
+      const anRes = await fetch(`${running.url}/api/commands/analytics`, {
+        headers,
+      });
+      assert.equal(anRes.status, 200);
+      const an = (await anRes.json()) as {
+        ranking: Array<{ feature: string }>;
+        rankingAllTime: Array<{ feature: string }>;
+      };
+      assert.ok(an.ranking.every((r) => r.feature.startsWith("/")));
+      assert.ok(an.rankingAllTime.every((r) => r.feature.startsWith("/")));
+      assert.ok(!an.ranking.some((r) => r.feature === "Gemini AI Auto DJ"));
+      assert.ok(!an.rankingAllTime.some((r) => r.feature === "Gemini AI Auto DJ"));
+
+      const memRes = await fetch(
+        `${running.url}/api/community/members?guildId=g-filter-a`,
+        { headers },
+      );
+      assert.equal(memRes.status, 200);
+      const mem = (await memRes.json()) as {
+        guildId: string | null;
+        members: Array<{ userId: string }>;
+      };
+      assert.equal(mem.guildId, "g-filter-a");
+      assert.ok(mem.members.some((m) => m.userId === "u-filter-a"));
+      assert.ok(!mem.members.some((m) => m.userId === "u-filter-b"));
     } finally {
       await running.close();
     }

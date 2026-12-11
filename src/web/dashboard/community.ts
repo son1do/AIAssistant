@@ -670,8 +670,10 @@ function buildCommunityResponse(
 export function buildMemberProfilesResponse(
   rawQuery: string | null,
   guildNames: Record<string, string>,
+  rawGuildId?: string | null,
 ) {
   const query = (rawQuery ?? "").trim().toLowerCase();
+  const filterGuildId = (rawGuildId ?? "").trim();
   const totalGachaItems = GACHA_ITEMS.length;
   const urIds = new Set(
     GACHA_ITEMS.filter((i) => i.rarity === "UR").map((i) => i.id),
@@ -681,6 +683,7 @@ export function buildMemberProfilesResponse(
     userId: string;
     name: string;
     guildSet: Set<string>;
+    guildIdSet: Set<string>;
     totalCoins: number;
     totalEarnedCoins: number;
     gachaItemSet: Set<string>;
@@ -721,6 +724,7 @@ export function buildMemberProfilesResponse(
         userId,
         name: name?.trim() || userId,
         guildSet: new Set(),
+        guildIdSet: new Set(),
         totalCoins: 0,
         totalEarnedCoins: 0,
         gachaItemSet: new Set(),
@@ -748,6 +752,7 @@ export function buildMemberProfilesResponse(
     }
     if (guildId) {
       m.guildSet.add(guildNames[guildId] ?? guildId);
+      m.guildIdSet.add(guildId);
     }
     return m;
   };
@@ -841,6 +846,7 @@ export function buildMemberProfilesResponse(
       userId: m.userId,
       name: m.name,
       guilds: [...m.guildSet],
+      guildIds: [...m.guildIdSet],
       totalCoins: m.totalCoins,
       totalEarnedCoins: m.totalEarnedCoins,
       gachaUnique,
@@ -870,14 +876,18 @@ export function buildMemberProfilesResponse(
     };
   });
 
+  const guildScoped = filterGuildId
+    ? allProfiles.filter((p) => p.guildIds.includes(filterGuildId))
+    : allProfiles;
+
   const filtered = query
-    ? allProfiles.filter(
+    ? guildScoped.filter(
         (p) =>
           p.name.toLowerCase().includes(query) ||
           p.userId.toLowerCase().includes(query) ||
           p.guilds.some((g) => g.toLowerCase().includes(query)),
       )
-    : allProfiles;
+    : guildScoped;
 
   filtered.sort(
     (a, b) => b.activityScore - a.activityScore || a.name.localeCompare(b.name),
@@ -885,7 +895,8 @@ export function buildMemberProfilesResponse(
 
   return {
     query: rawQuery?.trim() ?? "",
-    totalMembers: allProfiles.length,
+    guildId: filterGuildId || null,
+    totalMembers: guildScoped.length,
     matchedCount: filtered.length,
     members: filtered
       .slice(0, 50)
@@ -2017,7 +2028,11 @@ export async function handleCommunityRoutes(
     sendJson(
       res,
       200,
-      buildMemberProfilesResponse(url.searchParams.get("q"), guildNames),
+      buildMemberProfilesResponse(
+        url.searchParams.get("q"),
+        guildNames,
+        url.searchParams.get("guildId"),
+      ),
     );
     return true;
   }

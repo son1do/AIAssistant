@@ -62,7 +62,7 @@ export const pomodoroCommand: SlashCommand = {
         .addIntegerOption((opt) =>
           opt
             .setName("volume")
-            .setDescription("環境音の音量（1〜100%・既定: 30）")
+            .setDescription("環境音の音量（1〜100%・既定: 15）")
             .setMinValue(1)
             .setMaxValue(100),
         ),
@@ -123,7 +123,7 @@ export const pomodoroCommand: SlashCommand = {
     const ambientPreset =
       (interaction.options.getString("ambient") as AmbientPresetId | "none" | null) ??
       "lofi";
-    const volumePct = interaction.options.getInteger("volume") ?? 30;
+    const volumePct = interaction.options.getInteger("volume") ?? 15;
 
     await interaction.deferReply();
     const res = await startPomodoroSession({

@@ -1113,7 +1113,7 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
     const gidEsc = esc(mg.guildId);
     const isConnected = Boolean(mg.ttsSession);
     const amb = mg.ambient;
-    const ambVol = amb ? amb.volumePct : 30;
+    const ambVol = amb ? amb.volumePct : 18;
     const pomo = mg.pomodoro;
     const sfxMap = {};
     (vcMixerData.sfxPresets || []).forEach((p) => { sfxMap[p.id] = p; });
@@ -1187,8 +1187,8 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
           '</tr>';
         }).join("");
 
-    const mState = mg.music || { current: null, queue: [], paused: false, loopMode: "off", volumePct: 40 };
-    const mVol = mState.volumePct ?? 40;
+    const mState = mg.music || { current: null, queue: [], paused: false, loopMode: "off", volumePct: 20 };
+    const mVol = mState.volumePct ?? 20;
     const mLoopLabel = mState.loopMode === "track" ? "🔂 1曲ループ" : mState.loopMode === "queue" ? "🔁 全曲ループ" : "➡️ ループOFF";
     const fmtSec = (sec) => {
       const s = Math.max(0, Math.round(sec || 0));

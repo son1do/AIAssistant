@@ -42,6 +42,8 @@ export function getSfxPreset(id: SfxId): SfxPreset {
 
 const pcmCache = new Map<SfxId, Buffer>();
 
+export const DEFAULT_SFX_GAIN = 0.5;
+
 function clampSample(v: number): number {
   return Math.max(-32767, Math.min(32767, Math.round(v * 32767)));
 }
@@ -57,8 +59,8 @@ function makeStereoBuffer(
     const out = renderSample(t, i);
     const l = Array.isArray(out) ? out[0] : out;
     const r = Array.isArray(out) ? out[1] : out;
-    buf.writeInt16LE(clampSample(l), i * 4);
-    buf.writeInt16LE(clampSample(r), i * 4 + 2);
+    buf.writeInt16LE(clampSample(l * DEFAULT_SFX_GAIN), i * 4);
+    buf.writeInt16LE(clampSample(r * DEFAULT_SFX_GAIN), i * 4 + 2);
   }
   return buf;
 }

@@ -35,7 +35,7 @@ import {
 const execFileAsync = promisify(execFile);
 
 export const MUSIC_BUTTON_PREFIX = "music:";
-export const DEFAULT_MUSIC_VOLUME = 40;
+export const DEFAULT_MUSIC_VOLUME = 20;
 const MAX_QUEUE_LENGTH = 30;
 const MAX_DOWNLOAD_BYTES = 25 * 1024 * 1024; // 25MB
 const MAX_MUSIC_DECODE_SECONDS = 600; // 最大10分

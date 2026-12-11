@@ -17,7 +17,7 @@ export const AMBIENT_PRESETS: readonly AmbientPreset[] = [
   { id: "ocean", emoji: "🌊", label: "波の音", description: "寄せては返す穏やかな海岸の波" },
 ];
 
-export const DEFAULT_AMBIENT_VOLUME = 35;
+export const DEFAULT_AMBIENT_VOLUME = 18;
 
 export function isAmbientPresetId(val: string): val is AmbientPresetId {
   return AMBIENT_PRESETS.some((p) => p.id === val);

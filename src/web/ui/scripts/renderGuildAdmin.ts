@@ -1193,7 +1193,7 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
         '<div class="row" style="flex-wrap:wrap">' +
           guildSelectHtml +
           '<span class="badge ' + (isConnected ? "ok" : "warn") + '">' + (isConnected ? "🟢 VC接続中 (" + esc(getChannelLabel(mg.ttsSession.voiceChannelId)) + ")" : "⚪ VC未接続") + '</span>' +
-          (isConnected ? '<button type="button" onclick="vcMixerControl(\\'' + gidEsc + '\\',\\'skip\\')">⏭️ 再生スキップ</button><button type="button" class="danger" onclick="vcMixerControl(\\'' + gidEsc + '\\',\\'leave\\')">👋 VC切断</button>' : '') +
+          (isConnected ? '<button type="button" class="' + (mg.ttsSession.ttsEnabled ? 'active' : '') + '" onclick="vcMixerControl(\\'' + gidEsc + '\\',\\'toggle_tts\\')">' + (mg.ttsSession.ttsEnabled ? '🗣️ 自動読み上げ: ON' : '🔇 自動読み上げ: OFF') + '</button><button type="button" onclick="vcMixerControl(\\'' + gidEsc + '\\',\\'skip\\')">⏭️ 再生スキップ</button><button type="button" class="danger" onclick="vcMixerControl(\\'' + gidEsc + '\\',\\'leave\\')">👋 VC切断</button>' : '') +
           '<button type="button" onclick="showTab(\\'webdj\\')">🎵 Web DJ ブース</button>' +
         '</div>' +
       '</div>' +

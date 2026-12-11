@@ -76,6 +76,7 @@ import {
   isTtsActiveInGuild,
   leaveTtsChannel,
   setAmbientVolume,
+  setTtsReadingEnabled,
   skipTtsCurrent,
   startAmbientLoop,
   stopAmbientLoop,
@@ -3762,8 +3763,23 @@ export async function handleGuildAdminRoutes(
     };
     const guildId = body.guildId?.trim() ?? "";
     const action = body.action?.trim() ?? "";
-    if (!guildId || (action !== "skip" && action !== "leave")) {
-      sendJson(res, 400, { error: "guildId and action (skip|leave) are required" });
+    if (
+      !guildId ||
+      (action !== "skip" && action !== "leave" && action !== "toggle_tts")
+    ) {
+      sendJson(res, 400, {
+        error: "guildId and action (skip|leave|toggle_tts) are required",
+      });
+      return true;
+    }
+    if (action === "toggle_tts") {
+      const ttsEnabled = setTtsReadingEnabled(guildId);
+      sendJson(res, 200, {
+        ok: ttsEnabled !== null,
+        guildId,
+        action,
+        ttsEnabled: Boolean(ttsEnabled),
+      });
       return true;
     }
     const ok =

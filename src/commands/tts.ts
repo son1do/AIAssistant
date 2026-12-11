@@ -15,6 +15,7 @@ import {
   getTtsSessionInfo,
   joinTtsChannel,
   leaveTtsChannel,
+  setTtsReadingEnabled,
   skipTtsCurrent,
 } from "../discord/ttsManager.js";
 import {
@@ -99,6 +100,16 @@ export const ttsCommand: SlashCommand = {
             .setMaxValue(2.0)
             .setRequired(false),
         ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("on")
+        .setDescription("接続中の VC でテキスト自動読み上げ（TTS）を有効にします"),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("off")
+        .setDescription("接続中の VC でテキスト自動読み上げ（TTS）を無効にします"),
     )
     .addSubcommand((sub) =>
       sub
@@ -318,8 +329,8 @@ export const ttsCommand: SlashCommand = {
           .map((id) => `<#${id}>`)
           .join(" / ");
         const embed = new EmbedBuilder()
-          .setTitle("🔊 VC 音声読み上げを開始しました")
-          .setColor(0x34d399)
+          .setTitle("🎙️ VC に接続しました（自動読み上げ: OFF）")
+          .setColor(0x60a5fa)
           .addFields(
             { name: "接続先 VC", value: `<#${session.voiceChannelId}>`, inline: true },
             { name: "読み上げ対象チャット", value: targetMentions, inline: true },
@@ -331,7 +342,7 @@ export const ttsCommand: SlashCommand = {
             },
           )
           .setFooter({
-            text: "VC 内チャットに書いた文字を自動読み上げします • 無人になると自動退出",
+            text: "自動読み上げはデフォルト OFF です • 有効にするには /tts on を実行してください",
           });
         await interaction.editReply({ embeds: [embed] });
       } catch (err) {
@@ -339,6 +350,23 @@ export const ttsCommand: SlashCommand = {
           content: `❌ VC への接続に失敗しました: ${err instanceof Error ? err.message : String(err)}`,
         });
       }
+      return;
+    }
+
+    if (sub === "on" || sub === "off") {
+      const next = setTtsReadingEnabled(guildId, sub === "on");
+      if (next === null) {
+        await interaction.reply({
+          content: "⚠️ Bot は現在 VC に接続していません。先に `/tts join` または `/music join` で接続してください。",
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
+      await interaction.reply({
+        content: next
+          ? "🔊 自動読み上げ（TTS）を **ON** にしました。"
+          : "🔇 自動読み上げ（TTS）を **OFF** にしました。",
+      });
       return;
     }
 

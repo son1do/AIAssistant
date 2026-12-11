@@ -37,6 +37,7 @@ export interface TtsSessionInfo {
   textChannelIds: string[];
   queueLength: number;
   speaking: boolean;
+  ttsEnabled: boolean;
   connectedAt: number;
 }
 
@@ -62,6 +63,7 @@ interface TtsSession {
   processing: boolean;
   ambient?: AmbientLoopState;
   activeMusicResource?: AudioResource;
+  ttsEnabled: boolean;
   connectedAt: number;
   destroyed: boolean;
 }
@@ -78,8 +80,19 @@ export function getTtsSessionInfo(guildId: string): TtsSessionInfo | null {
     queueLength: s.queue.length,
     speaking:
       s.processing || s.player.state.status === AudioPlayerStatus.Playing,
+    ttsEnabled: s.ttsEnabled,
     connectedAt: s.connectedAt,
   };
+}
+
+export function setTtsReadingEnabled(
+  guildId: string,
+  enabled?: boolean,
+): boolean | null {
+  const s = sessions.get(guildId);
+  if (!s || s.destroyed) return null;
+  s.ttsEnabled = typeof enabled === "boolean" ? enabled : !s.ttsEnabled;
+  return s.ttsEnabled;
 }
 
 export function isTtsActiveInGuild(guildId: string): boolean {
@@ -361,8 +374,14 @@ export async function joinTtsChannel(input: {
   voiceChannel: VoiceBasedChannel;
   extraTextChannelId?: string;
   announceGreeting?: boolean;
+  enableTts?: boolean;
 }): Promise<TtsSessionInfo> {
-  const { voiceChannel, extraTextChannelId, announceGreeting = true } = input;
+  const {
+    voiceChannel,
+    extraTextChannelId,
+    announceGreeting = false,
+    enableTts = false,
+  } = input;
   const guildId = voiceChannel.guild.id;
 
   // 既存セッションがあれば一度クリーンアップ
@@ -411,6 +430,7 @@ export async function joinTtsChannel(input: {
     player,
     queue: [],
     processing: false,
+    ttsEnabled: enableTts,
     connectedAt: Date.now(),
     destroyed: false,
   };
@@ -597,7 +617,7 @@ export function handleTtsMessage(message: Message): void {
   if (message.author.bot || message.system) return;
 
   const session = sessions.get(message.guildId);
-  if (!session || session.destroyed) return;
+  if (!session || session.destroyed || !session.ttsEnabled) return;
   if (!session.textChannelIds.has(message.channelId)) return;
 
   const raw = (message.content ?? "").trim();
@@ -684,7 +704,7 @@ export async function handleTtsVoiceStateUpdate(
 
   // 接続中 VC に入室
   if (nextCh === targetVcId && prevCh !== targetVcId) {
-    if (cfg.readJoinLeave) {
+    if (session.ttsEnabled && cfg.readJoinLeave) {
       enqueueTtsText(guild.id, `${displayName}さんが参加しました`);
     }
     return;
@@ -703,13 +723,13 @@ export async function handleTtsVoiceStateUpdate(
       const notifyCh = guild.channels.cache.get(notifyChId);
       if (notifyCh?.isTextBased() && "send" in notifyCh) {
         await notifyCh
-          .send("👋 VC に誰もいなくなったため、読み上げを終了して退出しました。")
+          .send("👋 VC に誰もいなくなったため、退出しました。")
           .catch(() => {});
       }
       return;
     }
 
-    if (cfg.readJoinLeave) {
+    if (session.ttsEnabled && cfg.readJoinLeave) {
       enqueueTtsText(guild.id, `${displayName}さんが退出しました`);
     }
   }

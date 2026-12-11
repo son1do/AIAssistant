@@ -256,11 +256,49 @@ async function downloadAudioUrlBuffer(
   }
 }
 
+function resolveYtDlpBinary(): string {
+  const custom = process.env.YT_DLP_PATH?.trim();
+  if (custom) return custom;
+  if (process.platform === "win32") {
+    const localAppData = process.env.LOCALAPPDATA || "";
+    const userProfile = process.env.USERPROFILE || "";
+    const candidates = [
+      localAppData
+        ? path.join(localAppData, "Microsoft", "WinGet", "Links", "yt-dlp.exe")
+        : "",
+      userProfile
+        ? path.join(userProfile, "scoop", "shims", "yt-dlp.exe")
+        : "",
+      "C:\\ProgramData\\chocolatey\\bin\\yt-dlp.exe",
+    ].filter(Boolean);
+    for (const c of candidates) {
+      if (fs.existsSync(c)) return c;
+    }
+    if (localAppData) {
+      const pkgDir = path.join(localAppData, "Microsoft", "WinGet", "Packages");
+      try {
+        for (const d of fs.readdirSync(pkgDir)) {
+          if (!d.toLowerCase().includes("yt-dlp")) continue;
+          const exe = path.join(pkgDir, d, "yt-dlp.exe");
+          if (fs.existsSync(exe)) return exe;
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }
+  return "yt-dlp";
+}
+
+type YtDlpResolveResult =
+  | { ok: true; track: MusicTrack }
+  | { ok: false; notInstalled?: boolean; error: string };
+
 async function resolveWithYtDlp(
   target: string,
   requestedBy: string,
-): Promise<MusicTrack | null> {
-  const ytDlpBin = process.env.YT_DLP_PATH?.trim() || "yt-dlp";
+): Promise<YtDlpResolveResult> {
+  const ytDlpBin = resolveYtDlpBinary();
   const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), "music-ytdlp-"));
   const outTpl = path.join(tmpDir, "track.%(ext)s");
   try {
@@ -268,8 +306,10 @@ async function resolveWithYtDlp(
       ytDlpBin,
       [
         "--no-playlist",
+        "--no-simulate",
+        "--no-warnings",
         "-f",
-        "bestaudio[ext=m4a]/bestaudio",
+        "bestaudio[ext=m4a]/bestaudio[ext=mp4]/18/bestaudio",
         "--max-filesize",
         "25M",
         "-o",
@@ -277,9 +317,14 @@ async function resolveWithYtDlp(
         "--print-json",
         target,
       ],
-      { timeout: 30_000, maxBuffer: 4 * 1024 * 1024, windowsHide: true },
+      { timeout: 60_000, maxBuffer: 8 * 1024 * 1024, windowsHide: true },
     );
-    const meta = JSON.parse(stdout.trim().split(/\r?\n/).pop() || "{}") as {
+    const jsonLine = stdout
+      .trim()
+      .split(/\r?\n/)
+      .reverse()
+      .find((l) => l.trim().startsWith("{"));
+    const meta = JSON.parse(jsonLine || "{}") as {
       title?: string;
       uploader?: string;
       channel?: string;
@@ -287,8 +332,15 @@ async function resolveWithYtDlp(
       ext?: string;
     };
     const files = await fsp.readdir(tmpDir);
-    const audioFile = files.find((f) => f.startsWith("track."));
-    if (!audioFile) return null;
+    const audioFile = files.find(
+      (f) => f.startsWith("track.") && !f.endsWith(".part") && !f.endsWith(".ytdl"),
+    );
+    if (!audioFile) {
+      return {
+        ok: false,
+        error: "yt-dlp で音声ファイルをダウンロードできませんでした（25MB上限超過や非公開動画の可能性があります）。",
+      };
+    }
     const filePath = path.join(tmpDir, audioFile);
     const rawBuf = await fsp.readFile(filePath);
     const ext = path.extname(audioFile).replace(".", "") || meta.ext || "m4a";
@@ -297,19 +349,46 @@ async function resolveWithYtDlp(
       ext,
       MAX_MUSIC_DECODE_SECONDS,
     );
-    if (!pcm) return null;
+    if (!pcm) {
+      console.warn(`[Music] yt-dlp デコード失敗 (ext=${ext}, size=${rawBuf.length})`);
+      return {
+        ok: false,
+        error: `音声ファイル (.${ext}) のデコードに失敗しました。\`ffmpeg\` をインストールすると全形式（webm/opus 等）が再生できるようになります（PowerShell: \`winget install Gyan.FFmpeg\`）。`,
+      };
+    }
     return {
-      id: `yt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      title: meta.title?.trim() || "YouTube トラック",
-      artist: meta.uploader?.trim() || meta.channel?.trim() || "YouTube",
-      sourceLabel: "YouTube",
-      requestedBy,
-      durationSec: estimatePcmDurationSec(pcm),
-      pcm,
-      url: meta.webpage_url || (isYouTubeUrl(target) ? target : undefined),
+      ok: true,
+      track: {
+        id: `yt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title: meta.title?.trim() || "YouTube トラック",
+        artist: meta.uploader?.trim() || meta.channel?.trim() || "YouTube",
+        sourceLabel: "YouTube",
+        requestedBy,
+        durationSec: estimatePcmDurationSec(pcm),
+        pcm,
+        url: meta.webpage_url || (isYouTubeUrl(target) ? target : undefined),
+      },
     };
-  } catch {
-    return null;
+  } catch (err) {
+    const e = err as { code?: string; stderr?: string; message?: string };
+    if (e?.code === "ENOENT") {
+      return {
+        ok: false,
+        notInstalled: true,
+        error:
+          "YouTube URL の直接再生には `yt-dlp` のインストールが必要です（PowerShell で `winget install yt-dlp.yt-dlp` 実行後、Bot を再起動してください）。",
+      };
+    }
+    const stderrLine = String(e?.stderr || e?.message || "")
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .pop();
+    console.warn(`[Music] yt-dlp 実行エラー (${ytDlpBin}):`, stderrLine || err);
+    return {
+      ok: false,
+      error: `yt-dlp での取得に失敗しました${stderrLine ? `: ${stderrLine.slice(0, 180)}` : ""}`,
+    };
   } finally {
     await fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
   }
@@ -423,12 +502,11 @@ export async function resolveMusicTrack(input: {
 
   // 2. YouTube URL
   if (isYouTubeUrl(query)) {
-    const ytTrack = await resolveWithYtDlp(query, requestedBy);
-    if (ytTrack) return { ok: true, track: ytTrack };
+    const ytRes = await resolveWithYtDlp(query, requestedBy);
+    if (ytRes.ok) return { ok: true, track: ytRes.track };
     return {
       ok: false,
-      error:
-        "YouTube URL の直接再生には `yt-dlp` のインストールが必要です（PowerShell で `winget install yt-dlp.yt-dlp`）。曲名検索（例: `/music play query:夜に駆ける`）や音声ファイル添付はそのまま再生できます！",
+      error: ytRes.error,
     };
   }
 
@@ -483,7 +561,7 @@ export async function resolveMusicTrack(input: {
 
   // 4. 曲名・アーティスト検索（yt-dlp があればフル尺優先、なければ iTunes 試聴）
   const ytSearch = await resolveWithYtDlp(`ytsearch1:${query}`, requestedBy);
-  if (ytSearch) return { ok: true, track: ytSearch };
+  if (ytSearch.ok) return { ok: true, track: ytSearch.track };
 
   const itunesTrack = await searchItunesTrack(query, requestedBy);
   if (itunesTrack) return { ok: true, track: itunesTrack };
@@ -836,6 +914,6 @@ export async function handleMusicButton(
 }
 
 export function isYtDlpAvailable(): boolean {
-  const custom = process.env.YT_DLP_PATH?.trim();
-  return Boolean(custom && fs.existsSync(custom));
+  const bin = resolveYtDlpBinary();
+  return bin !== "yt-dlp" && fs.existsSync(bin);
 }

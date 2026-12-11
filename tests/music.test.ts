@@ -8,6 +8,7 @@ import {
   buildMusicQueueText,
   buildYtDlpAttemptProfiles,
   buildYtDlpCookieArgs,
+  computePcmSpectrumData,
   computePcmWaveformBars,
   createTrackFromUploadedBuffer,
   cycleMusicLoopMode,
@@ -244,6 +245,30 @@ describe("VC 音楽プレイヤー (/music)", () => {
     assert.ok(peqFilter && peqFilter.includes("equalizer=f=31:width_type=q:width=2.8:g=6"));
     assert.ok(peqFilter && peqFilter.includes("equalizer=f=1000:width_type=q:width=2.8:g=4"));
     assert.ok(peqFilter && peqFilter.includes("equalizer=f=16000:width_type=q:width=2.8:g=-3"));
+
+    // 512-pt FFT 8周波数帯スペクトラムの周波数分離検証（100Hz低音 vs 8000Hz高音）
+    const makeSinePcm = (freqHz: number) => {
+      const buf = Buffer.alloc(48_000 * 4); // 1秒
+      for (let i = 0; i < 48_000; i++) {
+        const s = Math.round(Math.sin((2 * Math.PI * freqHz * i) / 48_000) * 24_000);
+        buf.writeInt16LE(s, i * 4);
+        buf.writeInt16LE(s, i * 4 + 2);
+      }
+      return buf;
+    };
+    const lowSpec = computePcmSpectrumData(makeSinePcm(95), 200);
+    assert.ok(lowSpec && lowSpec.bands === 8 && lowSpec.data.length > 0);
+    const lowBytes = Buffer.from(lowSpec.data, "base64");
+    const lowBand0 = (lowBytes[0] >> 4) & 0x0f;
+    const lowBand7 = lowBytes[3] & 0x0f;
+    assert.ok(lowBand0 > lowBand7 + 5, `expected low freq band0 (${lowBand0}) >> band7 (${lowBand7})`);
+
+    const highSpec = computePcmSpectrumData(makeSinePcm(8000), 200);
+    assert.ok(highSpec && highSpec.bands === 8 && highSpec.data.length > 0);
+    const highBytes = Buffer.from(highSpec.data, "base64");
+    const highBand0 = (highBytes[0] >> 4) & 0x0f;
+    const highBand7 = highBytes[3] & 0x0f;
+    assert.ok(highBand7 > highBand0 + 5, `expected high freq band7 (${highBand7}) >> band0 (${highBand0})`);
   });
 
   it("待機キュー・履歴の PCM を一時ディスク退避して RAM を解放し、再生時に復元＆停止時に掃除できる", async () => {

@@ -609,27 +609,21 @@ export const DASHBOARD_STYLES = `<style>
   .dj-viz-bar {
     flex: 1;
     min-width: 2px;
-    height: var(--viz-h, 24%);
+    height: var(--viz-h, 10%);
     border-radius: 999px 999px 2px 2px;
-    background: linear-gradient(180deg, rgba(var(--dj-dyn-rgb), .62) 0%, rgba(255, 255, 255, .20) 62%, rgba(var(--dj-dyn-rgb), .05) 100%);
-    box-shadow: 0 0 8px rgba(var(--dj-dyn-rgb), .22);
+    background: linear-gradient(180deg, rgba(var(--dj-dyn-rgb), .74) 0%, rgba(255, 255, 255, .24) 60%, rgba(var(--dj-dyn-rgb), .06) 100%);
+    box-shadow: 0 0 8px rgba(var(--dj-dyn-rgb), .26);
     transform-origin: bottom center;
-    transition: height .35s cubic-bezier(.22, 1, .36, 1);
-    animation: djVizBounce var(--viz-dur, 1.1s) ease-in-out var(--viz-delay, 0s) infinite alternate;
+    transition: height 95ms cubic-bezier(.22, 1, .36, 1), opacity .25s ease;
+    will-change: height;
   }
   .dj-glass-viz.is-paused .dj-viz-bar {
-    animation-play-state: paused;
-    height: 12% !important;
-    opacity: .35;
+    height: 8% !important;
+    opacity: .28;
   }
-  html[data-theme="light"] .dj-glass-viz { opacity: .45; }
-  @keyframes djVizBounce {
-    0% { transform: scaleY(.58); opacity: .72; }
-    50% { transform: scaleY(1.04); opacity: 1; }
-    100% { transform: scaleY(.76); opacity: .85; }
-  }
+  html[data-theme="light"] .dj-glass-viz { opacity: .48; }
   @media (prefers-reduced-motion: reduce) {
-    .dj-viz-bar { animation: none !important; transition: none !important; }
+    .dj-viz-bar { transition: none !important; }
   }
   /* 10バンド・パラメトリックイコライザー縦型フェーダーラック */
   .dj-eq-rack {

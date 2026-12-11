@@ -67,6 +67,8 @@ export interface MusicTrack {
   themeColor?: string;
   themeColorRgb?: string;
   waveform?: number[];
+  /** 0.2秒刻み・8周波数帯(0..15)の軽量 FFT スペクトラム（base64、1フレーム=4バイト） */
+  spectrum?: { stepMs: number; bands: number; data: string };
   /** 一時ディスクへ退避した生 PCM ファイルパス（RAM 削減用） */
   pcmDiskPath?: string;
 }
@@ -327,6 +329,8 @@ export interface MusicTrackSummary {
   themeColor?: string;
   themeColorRgb?: string;
   waveform?: number[];
+  /** 0.2秒刻み・8周波数帯(0..15)の軽量 FFT スペクトラム（base64、1フレーム=4バイト） */
+  spectrum?: { stepMs: number; bands: number; data: string };
   /** 一時ディスクへ退避した生 PCM ファイルパス（RAM 削減用） */
   pcmDiskPath?: string;
 }
@@ -370,6 +374,143 @@ function summarizeTrack(t: MusicTrack): MusicTrackSummary {
     themeColor: t.themeColor,
     themeColorRgb: t.themeColorRgb,
     waveform: t.waveform,
+    spectrum: t.spectrum,
+  };
+}
+
+/**
+ * 512-pt Radix-2 Cooley-Tukey FFT（in-place）。
+ */
+function fftRadix2(re: Float64Array, im: Float64Array): void {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) {
+      const tr = re[i];
+      re[i] = re[j];
+      re[j] = tr;
+      const ti = im[i];
+      im[i] = im[j];
+      im[j] = ti;
+    }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = (-2 * Math.PI) / len;
+    const wlenRe = Math.cos(ang);
+    const wlenIm = Math.sin(ang);
+    for (let i = 0; i < n; i += len) {
+      let wRe = 1;
+      let wIm = 0;
+      const half = len >> 1;
+      for (let j = 0; j < half; j++) {
+        const uRe = re[i + j];
+        const uIm = im[i + j];
+        const vRe = re[i + j + half] * wRe - im[i + j + half] * wIm;
+        const vIm = re[i + j + half] * wIm + im[i + j + half] * wRe;
+        re[i + j] = uRe + vRe;
+        im[i + j] = uIm + vIm;
+        re[i + j + half] = uRe - vRe;
+        im[i + j + half] = uIm - vIm;
+        const nextWRe = wRe * wlenRe - wIm * wlenIm;
+        wIm = wRe * wlenIm + wIm * wlenRe;
+        wRe = nextWRe;
+      }
+    }
+  }
+}
+
+const SPECTRUM_FFT_SIZE = 512;
+const SPECTRUM_STEP_MS = 200; // 0.2秒刻み（4分曲で約1200フレーム＝約4.8KB）
+const SPECTRUM_BAND_RANGES: ReadonlyArray<readonly [number, number]> = [
+  [1, 1], // ~94Hz: サブベース・キック
+  [2, 2], // ~188Hz: ベース・キック芯
+  [3, 4], // ~280-375Hz: 低中域
+  [5, 8], // ~470-750Hz: 中域ボディ
+  [9, 16], // ~840-1.5kHz: ボーカル芯
+  [17, 32], // ~1.6-3.0kHz: プレゼンス
+  [33, 64], // ~3.1-6.0kHz: アタック・スネア
+  [65, 140], // ~6.1-13.1kHz: ハイハット・シンバル
+];
+const HANN_WINDOW_512 = Float64Array.from({ length: SPECTRUM_FFT_SIZE }, (_, i) =>
+  0.5 * (1 - Math.cos((2 * Math.PI * i) / (SPECTRUM_FFT_SIZE - 1))),
+);
+
+/**
+ * 48kHz Stereo 16-bit LE PCM バッファから 0.2秒刻み×8周波数帯のスペクトラムを抽出する。
+ * 各フレームは 8 バンド × 4-bit (0..15) = 4バイトへ圧縮し base64 で返す。
+ */
+export function computePcmSpectrumData(
+  pcm: Buffer,
+  stepMs = SPECTRUM_STEP_MS,
+): { stepMs: number; bands: number; data: string } | undefined {
+  const totalSamples = Math.floor(pcm.length / 4);
+  if (totalSamples < SPECTRUM_FFT_SIZE) return undefined;
+  const safeStepMs = Math.max(100, Math.min(500, Math.round(stepMs)));
+  const stepSamples = Math.max(SPECTRUM_FFT_SIZE, Math.round((48_000 * safeStepMs) / 1000));
+  const frameCount = Math.min(
+    3200,
+    Math.max(1, Math.floor((totalSamples - SPECTRUM_FFT_SIZE) / stepSamples) + 1),
+  );
+  const bandsCount = SPECTRUM_BAND_RANGES.length;
+  const rawFrames = new Float32Array(frameCount * bandsCount);
+  const bandPeaks = new Float32Array(bandsCount);
+  const re = new Float64Array(SPECTRUM_FFT_SIZE);
+  const im = new Float64Array(SPECTRUM_FFT_SIZE);
+
+  for (let f = 0; f < frameCount; f++) {
+    const startSample = f * stepSamples;
+    for (let i = 0; i < SPECTRUM_FFT_SIZE; i++) {
+      const byteOff = (startSample + i) * 4;
+      const l = pcm.readInt16LE(byteOff) / 32768;
+      const r = pcm.readInt16LE(byteOff + 2) / 32768;
+      re[i] = (l + r) * 0.5 * HANN_WINDOW_512[i];
+      im[i] = 0;
+    }
+    fftRadix2(re, im);
+
+    const frameOffset = f * bandsCount;
+    for (let b = 0; b < bandsCount; b++) {
+      const [lo, hi] = SPECTRUM_BAND_RANGES[b];
+      let sum = 0;
+      for (let k = lo; k <= hi; k++) {
+        sum += Math.hypot(re[k], im[k]);
+      }
+      const avgMag = sum / (hi - lo + 1);
+      const logVal = Math.log1p(avgMag * 0.85);
+      rawFrames[frameOffset + b] = logVal;
+      if (logVal > bandPeaks[b]) bandPeaks[b] = logVal;
+    }
+  }
+
+  let globalPeak = 1e-6;
+  for (let b = 0; b < bandsCount; b++) {
+    if (bandPeaks[b] > globalPeak) globalPeak = bandPeaks[b];
+  }
+
+  const packed = Buffer.alloc(frameCount * 4);
+  for (let f = 0; f < frameCount; f++) {
+    const frameOffset = f * bandsCount;
+    for (let b = 0; b < bandsCount; b += 2) {
+      const ref0 = Math.max(1e-6, bandPeaks[b] * 0.65 + globalPeak * 0.35);
+      const ref1 = Math.max(1e-6, bandPeaks[b + 1] * 0.65 + globalPeak * 0.35);
+      const q0 = Math.max(
+        0,
+        Math.min(15, Math.round((rawFrames[frameOffset + b] / ref0) * 15)),
+      );
+      const q1 = Math.max(
+        0,
+        Math.min(15, Math.round((rawFrames[frameOffset + b + 1] / ref1) * 15)),
+      );
+      packed[f * 4 + (b >> 1)] = (q0 << 4) | q1;
+    }
+  }
+
+  return {
+    stepMs: safeStepMs,
+    bands: bandsCount,
+    data: packed.toString("base64"),
   };
 }
 
@@ -1658,6 +1799,9 @@ function startPlayingCurrentTrack(
   }
   if (!st.current.waveform && st.current.pcm.length > 0) {
     st.current.waveform = computePcmWaveformBars(st.current.pcm, 96);
+  }
+  if (!st.current.spectrum && st.current.pcm.length > 0) {
+    st.current.spectrum = computePcmSpectrumData(st.current.pcm);
   }
   if (st.current.thumbnail && !st.current.themeColor) {
     const trackRef = st.current;

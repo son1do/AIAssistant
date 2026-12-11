@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import v8 from "node:v8";
 import { ApplicationCommandOptionType } from "discord.js";
 import { getRegisteredSlashCommands } from "../../commands/index.js";
 import { config } from "../../config.js";
@@ -1005,6 +1006,9 @@ export async function handleOpsRoutes(
         rss: Number((mem.rss / 1024 / 1024).toFixed(1)),
         heapUsed: Number((mem.heapUsed / 1024 / 1024).toFixed(1)),
         heapTotal: Number((mem.heapTotal / 1024 / 1024).toFixed(1)),
+        heapLimit: Number(
+          (v8.getHeapStatistics().heap_size_limit / 1024 / 1024).toFixed(1),
+        ),
       },
       client: {
         guilds: clientStats.guilds,

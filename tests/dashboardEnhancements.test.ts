@@ -466,6 +466,13 @@ describe("dashboard enhancements (modals, undo, readonly tokens, compare, v2 bui
       assert.equal(mem.guildId, "g-filter-a");
       assert.ok(mem.members.some((m) => m.userId === "u-filter-a"));
       assert.ok(!mem.members.some((m) => m.userId === "u-filter-b"));
+
+      const ovRes = await fetch(`${running.url}/api/overview`, { headers });
+      assert.equal(ovRes.status, 200);
+      const ov = (await ovRes.json()) as {
+        memoryMb: { heapUsed: number; heapLimit: number };
+      };
+      assert.ok(ov.memoryMb.heapLimit > ov.memoryMb.heapUsed);
     } finally {
       await running.close();
     }

@@ -616,8 +616,8 @@ function renderHealthScoreCard(o) {
   const pingDelta = pingSeries.length >= 2 ? buildDeltaBadge(pingSeries[pingSeries.length - 1], pingSeries[0], true) : "";
   const schOkCnt = (o.schedulers || []).filter((s) => s.status !== "error").length;
 
-  const heapTotalMb = Math.max(Number(o.memoryMb.heapTotal || 0), Number(o.memoryMb.heapUsed || 1));
-  const heapPct = Math.round((Number(o.memoryMb.heapUsed || 0) / heapTotalMb) * 100);
+  const heapLimitMb = Math.max(Number(o.memoryMb.heapLimit || o.memoryMb.heapTotal || 0), Number(o.memoryMb.heapUsed || 1));
+  const heapPct = Math.round((Number(o.memoryMb.heapUsed || 0) / heapLimitMb) * 100);
   const rssRefMb = 512;
   const rssPct = Math.min(100, Math.round((Number(o.memoryMb.rss || 0) / rssRefMb) * 100));
   const memRingsHtml =
@@ -625,9 +625,9 @@ function renderHealthScoreCard(o) {
       buildRingGaugeSvg(
         heapPct,
         "V8 Heap 使用率",
-        o.memoryMb.heapUsed + " / " + heapTotalMb.toFixed(1) + " MB",
+        o.memoryMb.heapUsed + " / " + Math.round(heapLimitMb).toLocaleString() + " MB",
         heapPct >= 85 ? "🔴 高負荷（掃除推奨）" : heapPct >= 70 ? "🟡 やや高め" : "🟢 余裕あり",
-        "Heap Used: " + o.memoryMb.heapUsed + " MB / Heap Total: " + heapTotalMb.toFixed(1) + " MB (" + heapPct + "%)",
+        "Heap Used: " + o.memoryMb.heapUsed + " MB / Heap Limit: " + Math.round(heapLimitMb).toLocaleString() + " MB (" + heapPct + "%)｜確保済み Heap Total: " + Number(o.memoryMb.heapTotal || 0).toFixed(1) + " MB",
       ) +
       buildRingGaugeSvg(
         rssPct,

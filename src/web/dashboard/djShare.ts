@@ -147,7 +147,6 @@ function buildDjOgpInfo(
   const cleanUrl = baseUrl
     ? `${baseUrl}/dj/${encodeURIComponent(guildId)}`
     : undefined;
-  const fallbackImage = baseUrl ? `${baseUrl}/icon-192.png` : undefined;
 
   let description: string;
   if (snap.current) {
@@ -163,7 +162,7 @@ function buildDjOgpInfo(
     title: `🎵 ${guildName} — Web DJ ブース`,
     description,
     siteName: "Discord Gemini Bot · Web DJ",
-    imageUrl: snap.current?.thumbnail || fallbackImage,
+    imageUrl: snap.current?.thumbnail || undefined,
     url: cleanUrl,
     themeColor: snap.current ? "#1db954" : "#60a5fa",
   };

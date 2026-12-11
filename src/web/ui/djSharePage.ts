@@ -1137,36 +1137,48 @@ setInterval(() => {
   const vizEl = document.getElementById("dj-glass-viz");
   if (!vizEl) return;
   const m = djState.music;
-  const spec = m.current.spectrum;
-  if (!spec || !spec.data) return;
-  const bytes = decodeDjSpectrumBytes(m.current.id, spec.data);
-  if (!bytes || bytes.length < 4) return;
   const dur = Math.max(1, Number(m.activeDurationSec || m.current.durationSec || 1));
   const exactSec = Math.min(dur, Math.max(0, Number(m.elapsedSec || 0) + (Date.now() - djFetchedAt) / 1000));
-  const stepMs = Math.max(50, Number(spec.stepMs || 200));
-  const frameFloat = (exactSec * 1000) / stepMs;
-  const maxFrame = Math.floor(bytes.length / 4) - 1;
-  const f0 = Math.max(0, Math.min(maxFrame, Math.floor(frameFloat)));
-  const f1 = Math.max(0, Math.min(maxFrame, f0 + 1));
-  const frac = Math.max(0, Math.min(1, frameFloat - f0));
-  const bands8 = [0, 0, 0, 0, 0, 0, 0, 0];
-  for (let b = 0; b < 8; b++) {
-    const byte0 = bytes[f0 * 4 + (b >> 1)];
-    const byte1 = bytes[f1 * 4 + (b >> 1)];
-    const v0 = (b & 1) === 0 ? (byte0 >> 4) & 0x0f : byte0 & 0x0f;
-    const v1 = (b & 1) === 0 ? (byte1 >> 4) & 0x0f : byte1 & 0x0f;
-    bands8[b] = (v0 + (v1 - v0) * frac) / 15;
-  }
   const bars = vizEl.children;
   const nBars = bars.length;
-  for (let i = 0; i < nBars; i++) {
-    const pos = (i / Math.max(1, nBars - 1)) * 7;
-    const bLo = Math.floor(pos);
-    const bHi = Math.min(7, bLo + 1);
-    const t = pos - bLo;
-    const energy = bands8[bLo] + (bands8[bHi] - bands8[bLo]) * t;
-    const h = Math.max(8, Math.min(98, Math.round(8 + energy * 90)));
-    bars[i].style.height = h + "%";
+  const spec = m.current.spectrum;
+  const bytes = spec && spec.data ? decodeDjSpectrumBytes(m.current.id, spec.data) : null;
+  if (bytes && bytes.length >= 4) {
+    const stepMs = Math.max(50, Number(spec.stepMs || 200));
+    const frameFloat = (exactSec * 1000) / stepMs;
+    const maxFrame = Math.floor(bytes.length / 4) - 1;
+    const f0 = Math.max(0, Math.min(maxFrame, Math.floor(frameFloat)));
+    const f1 = Math.max(0, Math.min(maxFrame, f0 + 1));
+    const frac = Math.max(0, Math.min(1, frameFloat - f0));
+    const bands8 = [0, 0, 0, 0, 0, 0, 0, 0];
+    for (let b = 0; b < 8; b++) {
+      const byte0 = bytes[f0 * 4 + (b >> 1)];
+      const byte1 = bytes[f1 * 4 + (b >> 1)];
+      const v0 = (b & 1) === 0 ? (byte0 >> 4) & 0x0f : byte0 & 0x0f;
+      const v1 = (b & 1) === 0 ? (byte1 >> 4) & 0x0f : byte1 & 0x0f;
+      bands8[b] = (v0 + (v1 - v0) * frac) / 15;
+    }
+    for (let i = 0; i < nBars; i++) {
+      const pos = (i / Math.max(1, nBars - 1)) * 7;
+      const bLo = Math.floor(pos);
+      const bHi = Math.min(7, bLo + 1);
+      const t = pos - bLo;
+      const energy = bands8[bLo] + (bands8[bHi] - bands8[bLo]) * t;
+      const h = Math.max(8, Math.min(98, Math.round(8 + energy * 90)));
+      bars[i].style.height = h + "%";
+    }
+    return;
+  }
+  const wf = Array.isArray(m.current.waveform) && m.current.waveform.length > 0 ? m.current.waveform : null;
+  if (wf) {
+    const baseIdx = Math.floor(Math.max(0, Math.min(0.99, exactSec / dur)) * wf.length);
+    const phase = Date.now() / 220;
+    for (let i = 0; i < nBars; i++) {
+      const sample = wf[(baseIdx + i) % wf.length] || 20;
+      const pulse = 0.72 + 0.28 * Math.sin(phase + i * 0.6);
+      const h = Math.max(10, Math.min(94, Math.round(sample * pulse)));
+      bars[i].style.height = h + "%";
+    }
   }
 }, 100);
 

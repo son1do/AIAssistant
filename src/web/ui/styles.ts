@@ -595,26 +595,28 @@ export const DASHBOARD_STYLES = `<style>
   /* Web DJ オーディオビジュアライザー（背面ガラススペクトラムバー） */
   .dj-glass-viz {
     position: absolute;
-    inset: auto 14px 4px 14px;
-    height: 92px;
+    top: 10px;
+    left: 14px;
+    right: 14px;
+    height: 128px;
     display: flex;
     align-items: flex-end;
     gap: 3px;
     pointer-events: none;
     z-index: 0;
-    opacity: .78;
-    mask-image: linear-gradient(90deg, transparent 0%, #000 8%, #000 92%, transparent 100%);
-    -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 8%, #000 92%, transparent 100%);
+    opacity: .84;
+    mask-image: linear-gradient(90deg, transparent 0%, #000 6%, #000 94%, transparent 100%);
+    -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 6%, #000 94%, transparent 100%);
   }
   .dj-viz-bar {
     flex: 1;
     min-width: 2px;
-    height: var(--viz-h, 10%);
+    height: var(--viz-h, 12%);
     border-radius: 999px 999px 2px 2px;
-    background: linear-gradient(180deg, rgba(var(--dj-dyn-rgb), .74) 0%, rgba(255, 255, 255, .24) 60%, rgba(var(--dj-dyn-rgb), .06) 100%);
-    box-shadow: 0 0 8px rgba(var(--dj-dyn-rgb), .26);
+    background: linear-gradient(180deg, rgba(var(--dj-dyn-rgb), .82) 0%, rgba(255, 255, 255, .28) 58%, rgba(var(--dj-dyn-rgb), .06) 100%);
+    box-shadow: 0 0 10px rgba(var(--dj-dyn-rgb), .32);
     transform-origin: bottom center;
-    transition: height 95ms cubic-bezier(.22, 1, .36, 1), opacity .25s ease;
+    transition: height 90ms cubic-bezier(.22, 1, .36, 1), opacity .2s ease;
     will-change: height;
   }
   .dj-glass-viz.is-paused .dj-viz-bar {

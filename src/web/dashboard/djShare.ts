@@ -35,6 +35,8 @@ import { getTtsSessionInfo, isTtsActiveInGuild } from "../../discord/ttsManager.
 import {
   generateAiDjPlaylist,
   generateTrackTrivia,
+  generateUpNextSuggestions,
+  type AiUpNextSuggestion,
   type TrackTriviaCard,
 } from "../../gemini/features.js";
 import {
@@ -619,6 +621,20 @@ export async function handleDjShareRequest(
     return true;
   }
 
+  // POST /api/dj/:guildId/up-next
+  if (method === "POST" && subPath === "/up-next") {
+    const body = (await readJsonBody(req).catch(() => ({}))) as {
+      force?: boolean;
+    };
+    const resUp = await getOrGenerateUpNextForGuild(guildId, Boolean(body.force));
+    if (!resUp.ok) {
+      sendJson(res, resUp.status, { error: resUp.error });
+      return true;
+    }
+    sendJson(res, 200, resUp.payload);
+    return true;
+  }
+
   // POST /api/dj/:guildId/lyrics
   if (method === "POST" && subPath === "/lyrics") {
     const body = (await readJsonBody(req).catch(() => ({}))) as {
@@ -900,4 +916,91 @@ export function resolveDjRequestedBy(
     .trim()
     .slice(0, 24);
   return cleaned || fallback;
+}
+
+const UP_NEXT_CACHE = new Map<
+  string,
+  { suggestions: AiUpNextSuggestion[]; usedModel: string; cachedAt: number }
+>();
+
+export async function getOrGenerateUpNextForGuild(
+  guildId: string,
+  force = false,
+): Promise<
+  | {
+      ok: true;
+      payload: {
+        ok: true;
+        trackKey: string;
+        title: string;
+        artist: string;
+        suggestions: AiUpNextSuggestion[];
+        usedModel: string;
+        cached: boolean;
+      };
+    }
+  | { ok: false; status: number; error: string }
+> {
+  const snap = getMusicSnapshot(guildId);
+  if (!snap.current) {
+    return { ok: false, status: 400, error: "現在再生中のトラックがありません" };
+  }
+  const title = snap.current.title.slice(0, 140);
+  const artist = snap.current.artist.slice(0, 100);
+  const trackKey = `${title.toLowerCase()}::${artist.toLowerCase()}`;
+  const existing = !force ? UP_NEXT_CACHE.get(trackKey) : undefined;
+  if (existing) {
+    return {
+      ok: true,
+      payload: {
+        ok: true,
+        trackKey,
+        title,
+        artist,
+        suggestions: existing.suggestions,
+        usedModel: existing.usedModel,
+        cached: true,
+      },
+    };
+  }
+  const excludeTitles = [
+    title,
+    ...snap.queue.slice(0, 6).map((t) => t.title),
+    ...snap.history.slice(0, 4).map((h) => h.title),
+  ];
+  try {
+    const { suggestions, usedModel } = await generateUpNextSuggestions({
+      title,
+      artist,
+      excludeTitles,
+      guildId,
+    });
+    if (UP_NEXT_CACHE.size >= 100) {
+      const oldest = UP_NEXT_CACHE.keys().next().value;
+      if (oldest) UP_NEXT_CACHE.delete(oldest);
+    }
+    UP_NEXT_CACHE.set(trackKey, {
+      suggestions,
+      usedModel,
+      cachedAt: Date.now(),
+    });
+    return {
+      ok: true,
+      payload: {
+        ok: true,
+        trackKey,
+        title,
+        artist,
+        suggestions,
+        usedModel,
+        cached: false,
+      },
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 500,
+      error: `おすすめ選曲の生成に失敗しました: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
 }

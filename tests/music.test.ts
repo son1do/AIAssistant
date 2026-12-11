@@ -50,7 +50,11 @@ import {
   getGuildMusicPlaylists,
   resetCommunityExtrasForTests,
 } from "../src/state.js";
-import { parseAiDjResponseJson, parseTrackTriviaJson } from "../src/gemini/features.js";
+import {
+  parseAiDjResponseJson,
+  parseAiUpNextJson,
+  parseTrackTriviaJson,
+} from "../src/gemini/features.js";
 import {
   buildLyricsSearchLinks,
   cleanTrackQueryForLyrics,
@@ -319,6 +323,16 @@ describe("VC 音楽プレイヤー (/music)", () => {
     assert.equal(resolveDjRequestedBy("  たろう\nDJ  ", "共有DJ (member)"), "たろうDJ");
     assert.equal(resolveDjRequestedBy("   ", "共有DJ (member)"), "共有DJ (member)");
     assert.equal(resolveDjRequestedBy("あ".repeat(40), "fallback").length, 24);
+
+    // AI 次の1曲おすすめ (Up Next) JSON パース検証
+    const upNextParsed = parseAiUpNextJson(
+      '```json\n{"suggestions":[{"title":"群青","artist":"YOASOBI","query":"YOASOBI 群青","reason":"爽やかな疾走感が繋がる"},{"title":"怪獣の花唄","artist":"Vaundy","reason":"サビの盛り上がりが好相性"},{"title":"群青","artist":"YOASOBI","reason":"重複除外"},{"title":"白日","artist":"King Gnu","reason":"余韻を引き継ぐ"},{"title":"4曲目","artist":"Extra","reason":"上限超過"}]}\n```',
+    );
+    assert.equal(upNextParsed.length, 3);
+    assert.equal(upNextParsed[0].title, "群青");
+    assert.equal(upNextParsed[1].query, "Vaundy 怪獣の花唄");
+    assert.equal(upNextParsed[2].title, "白日");
+    assert.deepEqual(parseAiUpNextJson("not json"), []);
   });
 
   it("キュー追加・ループ切替・音量調整・スキップ・停止・Components V2パネルが一貫動作する", () => {

@@ -1095,4 +1095,106 @@ export async function generateTrackTrivia(input: {
   return { card, usedModel };
 }
 
+export interface AiUpNextSuggestion {
+  title: string;
+  artist: string;
+  query: string;
+  reason: string;
+}
+
+export function parseAiUpNextJson(rawText: string): AiUpNextSuggestion[] {
+  const cleaned = rawText
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch {
+    const arrMatch = cleaned.match(/\[[\s\S]*\]/);
+    if (!arrMatch) return [];
+    try {
+      parsed = JSON.parse(arrMatch[0]);
+    } catch {
+      return [];
+    }
+  }
+  const items = Array.isArray(parsed)
+    ? parsed
+    : Array.isArray((parsed as { suggestions?: unknown; tracks?: unknown })?.suggestions)
+      ? (parsed as { suggestions: unknown[] }).suggestions
+      : Array.isArray((parsed as { tracks?: unknown })?.tracks)
+        ? (parsed as { tracks: unknown[] }).tracks
+        : [];
+
+  const result: AiUpNextSuggestion[] = [];
+  const seen = new Set<string>();
+  for (const item of items) {
+    if (!item || typeof item !== "object") continue;
+    const obj = item as Record<string, unknown>;
+    const title = String(obj.title ?? "").trim().slice(0, 100);
+    const artist = String(obj.artist ?? "").trim().slice(0, 80);
+    if (!title) continue;
+    const key = `${title.toLowerCase()}::${artist.toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const query =
+      String(obj.query ?? "").trim().slice(0, 140) ||
+      (artist ? `${artist} ${title}` : title);
+    const reason = String(obj.reason ?? "").trim().slice(0, 60) || "雰囲気の相性が良い1曲";
+    result.push({ title, artist: artist || "Unknown", query, reason });
+    if (result.length >= 3) break;
+  }
+  return result;
+}
+
+/**
+ * 再生中トラックと雰囲気・テンポ・ジャンルが合う「次の1曲おすすめ (Up Next)」3曲を Gemini で提案する。
+ */
+export async function generateUpNextSuggestions(input: {
+  title: string;
+  artist: string;
+  excludeTitles?: string[];
+  guildId?: string;
+}): Promise<{ suggestions: AiUpNextSuggestion[]; usedModel: string }> {
+  assertGeminiBillingEnabled(input.guildId);
+  const title = input.title.trim().slice(0, 140);
+  const artist = input.artist.trim().slice(0, 100) || "Unknown";
+  const excludes = (input.excludeTitles ?? [])
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .slice(0, 10);
+
+  const prompt = [
+    "現在 Discord VC で再生中の楽曲の次に流すと気持ちよく繋がる、実在するおすすめ楽曲をちょうど 3 曲提案してください。",
+    `現在再生中: ${title} / ${artist}`,
+    ...(excludes.length > 0
+      ? [`以下はキュー・履歴にあるため除外すること: ${excludes.join(" / ")}`]
+      : []),
+    "ルール:",
+    "- 必ず実在し YouTube で検索可能な曲名・アーティスト名にすること。",
+    "- 同じ曲は選ばないこと。同じアーティストは最大1曲まで。",
+    "- reason は 25 文字以内の短い日本語で魅力や繋がりを伝えること。",
+    "- 出力は JSON のみ（マークダウン装飾不要）。",
+    "JSON スキーマ:",
+    '{ "suggestions": [ { "title": "曲名", "artist": "アーティスト名", "query": "YouTube検索用クエリ", "reason": "短いおすすめ理由" } ] }',
+  ].join("\n");
+
+  const { text, usedModel } = await generateWithRetry(
+    [{ role: "user", parts: [{ text: prompt }] }],
+    {
+      label: "Gemini Up Next",
+      systemInstruction:
+        "あなたは選曲センス抜群のラジオDJです。再生中の曲の流れを引き継ぐ実在の3曲をJSONで提案します。",
+      thinkingLevel: ThinkingLevel.LOW,
+      responseMimeType: "application/json",
+    },
+  );
+
+  return {
+    suggestions: parseAiUpNextJson(text),
+    usedModel,
+  };
+}
+
 

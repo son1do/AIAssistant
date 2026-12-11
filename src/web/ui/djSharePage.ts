@@ -147,6 +147,9 @@ let djLyricsLoading = false;
 let djLyricsData = null;
 let djAdding = false;
 let djAddingLabel = "";
+let djUpNextLoading = false;
+let djUpNextData = null;
+let djUpNextRequestedKey = "";
 
 function esc(s) {
   return String(s ?? "")
@@ -816,6 +819,37 @@ function renderDj() {
         })() +
         (() => {
           const curKey = (String(mState.current.title || "").toLowerCase() + "::" + String(mState.current.artist || "").toLowerCase());
+          if (djUpNextRequestedKey !== curKey && !djUpNextLoading) {
+            djUpNextRequestedKey = curKey;
+            setTimeout(() => { void djFetchUpNext(false); }, 50);
+          }
+          const matched = djUpNextData && djUpNextData.trackKey === curKey && Array.isArray(djUpNextData.suggestions) && djUpNextData.suggestions.length > 0;
+          if (!matched && !djUpNextLoading) return "";
+          const itemsHtml = matched
+            ? '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:6px;margin-top:6px">' +
+                djUpNextData.suggestions.slice(0, 3).map((s) => {
+                  const qEsc = esc(s.query || (s.artist + " " + s.title)).replace(/\\\\/g, "\\\\\\\\").replace(/\\'/g, "\\\\\\'");
+                  const lblEsc = esc(s.title).replace(/\\\\/g, "\\\\\\\\").replace(/\\'/g, "\\\\\\'");
+                  return '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;border-radius:8px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12)">' +
+                    '<div style="min-width:0">' +
+                      '<div style="font-weight:600;font-size:0.76rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(s.title) + '</div>' +
+                      '<div class="muted" style="font-size:0.7rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(s.artist) + (s.reason ? ' · ' + esc(s.reason) : '') + '</div>' +
+                    '</div>' +
+                    '<button type="button" style="padding:3px 8px;font-size:0.72rem;flex-shrink:0" ' + (!djState.connected || djAdding ? 'disabled ' : '') + 'onclick="djPlayQuery(\\'' + qEsc + '\\',\\'' + lblEsc + '\\')">➕ 追加</button>' +
+                  '</div>';
+                }).join("") +
+              '</div>'
+            : '<div class="muted" style="font-size:0.74rem;margin-top:4px">⏳ 相性の良い次の3曲を選曲中...</div>';
+          return '<div class="dj-glass-subcard" style="border-color:rgba(168,85,247,0.32)">' +
+            '<div class="row" style="justify-content:space-between;align-items:center;gap:6px">' +
+              '<div style="font-size:0.76rem"><strong>✨ AI 次の1曲おすすめ (Up Next)</strong></div>' +
+              '<button type="button" style="padding:2px 7px;font-size:0.7rem" ' + (djUpNextLoading ? 'disabled ' : '') + 'onclick="djFetchUpNext(true)">🔄 別の3曲</button>' +
+            '</div>' +
+            itemsHtml +
+          '</div>';
+        })() +
+        (() => {
+          const curKey = (String(mState.current.title || "").toLowerCase() + "::" + String(mState.current.artist || "").toLowerCase());
           if (!djLyricsData || djLyricsData.trackKey !== curKey) return "";
           const lyr = djLyricsData;
           const links = lyr.searchLinks || {};
@@ -1100,6 +1134,27 @@ function spawnDjFloatingEmoji(emoji) {
   setTimeout(() => {
     try { el.remove(); } catch {}
   }, 1900);
+}
+
+async function djFetchUpNext(force) {
+  if (djUpNextLoading) return;
+  djUpNextLoading = true;
+  if (force) renderDj();
+  try {
+    const data = await djApi("/up-next", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ force: Boolean(force) }),
+    });
+    djUpNextData = data;
+    djUpNextRequestedKey = data.trackKey || djUpNextRequestedKey;
+    if (force) showToast("✨ 次の1曲おすすめを更新しました", "ok");
+  } catch {
+    // 課金停止時等は静かにスキップ
+  } finally {
+    djUpNextLoading = false;
+    renderDj();
+  }
 }
 
 async function djSendReaction(emoji) {

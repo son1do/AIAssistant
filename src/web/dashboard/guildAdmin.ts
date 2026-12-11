@@ -12,6 +12,7 @@ import {
 } from "../../discord/ambientSynth.js";
 import { getEventRsvpGroups } from "../../discord/eventManager.js";
 import { addGuildKeywordTrigger } from "../../discord/keywordTrigger.js";
+import { getOrGenerateUpNextForGuild } from "./djShare.js";
 import { fetchTrackLyrics } from "../../discord/lyricsManager.js";
 import {
   createTrackFromUploadedBuffer,
@@ -2931,6 +2932,28 @@ export async function handleGuildAdminRoutes(
       position: enq.position,
       music: getMusicSnapshot(guildId),
     });
+    return true;
+  }
+
+  if (
+    method === "POST" &&
+    url.pathname === "/api/guild-admin/vc-mixer/music/up-next"
+  ) {
+    const body = (await readJsonBody(req).catch(() => ({}))) as {
+      guildId?: string;
+      force?: boolean;
+    };
+    const guildId = body.guildId?.trim() ?? "";
+    if (!guildId) {
+      sendJson(res, 400, { error: "guildId is required" });
+      return true;
+    }
+    const resUp = await getOrGenerateUpNextForGuild(guildId, Boolean(body.force));
+    if (!resUp.ok) {
+      sendJson(res, resUp.status, { error: resUp.error });
+      return true;
+    }
+    sendJson(res, 200, resUp.payload);
     return true;
   }
 

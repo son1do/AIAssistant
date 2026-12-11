@@ -784,6 +784,29 @@ async function vcMixerFetchTrackTrivia(guildId, force) {
   }
 }
 
+async function vcMixerFetchUpNext(guildId, force) {
+  if (vcMusicUpNextLoading) return;
+  vcMusicUpNextLoading = true;
+  if (force) render();
+  try {
+    const res = await api("/api/guild-admin/vc-mixer/music/up-next", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId, force: Boolean(force) }),
+    });
+    vcMusicUpNextData = res;
+    vcMusicUpNextRequestedKey = res.trackKey || vcMusicUpNextRequestedKey;
+    if (force) {
+      showToast("✨ 次の1曲おすすめを更新しました", "ok");
+    }
+  } catch {
+    // 課金停止中や未設定時は静かにスキップ
+  } finally {
+    vcMusicUpNextLoading = false;
+    render();
+  }
+}
+
 async function vcMixerMusicPlayQuery(guildId, rawQuery, displayLabel) {
   const query = String(rawQuery || "").trim();
   if (!query || vcMusicAdding) return;

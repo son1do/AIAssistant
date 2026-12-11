@@ -887,6 +887,9 @@ let vcMusicLyricsLoading = false;
 let vcMusicLyricsData = null;
 let vcMusicAdding = false;
 let vcMusicAddingLabel = "";
+let vcMusicUpNextLoading = false;
+let vcMusicUpNextData = null;
+let vcMusicUpNextRequestedKey = "";
 
 function computeLiveMusicElapsedSec(mState) {
   if (!mState || !mState.current) return 0;

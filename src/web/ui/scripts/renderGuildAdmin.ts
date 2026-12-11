@@ -1502,6 +1502,7 @@ function renderWebDj() {
   const svgEq = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><circle cx="4" cy="12" r="2"/><circle cx="12" cy="10" r="2"/><circle cx="20" cy="14" r="2"/></svg>';
   const svgSleep = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
   const svgMic = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5 10.5a7 7 0 0 0 14 0"/><line x1="12" y1="17.5" x2="12" y2="21.5"/><line x1="8.5" y1="21.5" x2="15.5" y2="21.5"/></svg>';
+  const svgAutoDuck = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18"/><path d="M8 7v10"/><path d="M16 7v10"/><path d="M4 10v4"/><path d="M20 10v4"/></svg>';
   const svgFade = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18h18"/><path d="M4 14l5-6 4 4 3-2 4 4"/></svg>';
   const svgStop = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg>';
   const mLoopTitle = mState.loopMode === "track" ? "1曲ループ中（クリックで全曲ループ）" : mState.loopMode === "queue" ? "全曲ループ中（クリックでOFF）" : "ループOFF（クリックで1曲ループ）";
@@ -1520,10 +1521,17 @@ function renderWebDj() {
       : mSleep.mode === "after_queue"
         ? "キュー終了後"
         : "あと" + sleepRemainMinTop + "分";
+  const mAutoDuck = mState.autoDuck || { enabled: false, holdSec: 2, active: false, speakerCount: 0 };
+  const mAutoDuckLabel = !mAutoDuck.enabled
+    ? "OFF"
+    : mAutoDuck.active
+      ? "減音中 (" + mAutoDuck.holdSec + "秒復帰)"
+      : "ON (" + mAutoDuck.holdSec + "秒復帰)";
   const inlineSettingsPanelHtml = (() => {
     const fxOpen = vcMusicPanelSection === "effect";
     const eqOpen = vcMusicPanelSection === "eq";
     const slOpen = vcMusicPanelSection === "sleep";
+    const adOpen = vcMusicPanelSection === "autoduck";
     const eqSlider = (key, label, val) =>
       '<label style="display:inline-flex;align-items:center;gap:6px;font-size:0.76rem">' +
         '<span class="muted" style="min-width:30px">' + label + '</span>' +
@@ -1559,13 +1567,21 @@ function renderWebDj() {
               [15, 30, 60].map((min) => '<button type="button" style="padding:3px 8px;font-size:0.76rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'sleep_timer\\',{mode:\\'duration\\',minutes:' + min + ',leaveVc:Boolean(' + leaveChk + ')})">' + min + '分後</button>').join("") +
               '<label style="font-size:0.76rem;display:inline-flex;align-items:center;gap:4px;margin-left:4px"><input id="vcm-sleep-leave" type="checkbox"' + (mSleep.leaveVc ? ' checked' : '') + ' /> 終了時VC退出</label>' +
             '</div>'
-          : '';
+          : adOpen
+            ? '<div class="row" style="margin-top:8px;padding-top:8px;border-top:1px dashed rgba(128,128,128,0.22);flex-wrap:wrap;gap:6px;align-items:center">' +
+                '<button type="button" class="' + (mAutoDuck.enabled ? 'active' : '') + '" style="padding:3px 10px;font-size:0.76rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'auto_duck\\',{enabled:' + (!mAutoDuck.enabled) + '})">' + (mAutoDuck.enabled ? '🟢 VC発話連動 ON' : '⚪ VC発話連動 OFF') + '</button>' +
+                '<span class="muted" style="font-size:0.75rem;margin-left:4px">無音後の自動復帰:</span>' +
+                [1, 2, 3, 5].map((sec) => '<button type="button" class="' + (mAutoDuck.holdSec === sec ? 'active' : '') + '" style="padding:3px 8px;font-size:0.76rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'auto_duck\\',{enabled:true,holdSec:' + sec + '})">' + sec + '秒</button>').join("") +
+                '<span class="muted" style="font-size:0.73rem;margin-left:4px">※ VC で誰かが話している間だけ自動で音量を下げます</span>' +
+              '</div>'
+            : '';
     return '<div style="margin-top:8px;padding-top:8px;border-top:1px dashed rgba(128,128,128,0.2)">' +
       '<div class="row" style="justify-content:center;align-items:center;gap:6px;flex-wrap:wrap">' +
         '<button type="button" class="' + (fxOpen || mEffect !== 'normal' ? 'active' : '') + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="vcMusicPanelSection=(vcMusicPanelSection===\\'effect\\'?\\'\\':\\'effect\\');render()">' + svgFx + '<span>エフェクト: ' + (mEffectNames[mEffect] || mEffect) + '</span></button>' +
         '<button type="button" class="' + (eqOpen || !mEqFlat ? 'active' : '') + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="vcMusicPanelSection=(vcMusicPanelSection===\\'eq\\'?\\'\\':\\'eq\\');render()">' + svgEq + '<span>EQ: ' + mEqBadge + '</span></button>' +
         '<button type="button" class="' + (slOpen || mSleep.mode !== 'off' ? 'active' : '') + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="vcMusicPanelSection=(vcMusicPanelSection===\\'sleep\\'?\\'\\':\\'sleep\\');render()">' + svgSleep + '<span>スリープ: ' + mSleepLabel + '</span></button>' +
-        '<button type="button" class="' + (mState.ducking ? 'active' : '') + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'duck\\')" title="通話中に音量を一時的に10%へ落とし、もう一度押すと元の音量へ戻します">' + svgMic + '<span>' + (mState.ducking ? 'トークオーバー ON（復帰: ' + (mState.preDuckVolumePct ?? mVol) + '%）' : 'トークオーバー OFF') + '</span></button>' +
+        '<button type="button" class="' + (adOpen || mAutoDuck.enabled ? 'active' : '') + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="vcMusicPanelSection=(vcMusicPanelSection===\\'autoduck\\'?\\'\\':\\'autoduck\\');render()" title="VC で誰かが話すと自動で音量を下げ、無音後に自動復帰します">' + svgAutoDuck + '<span>自動減音: ' + mAutoDuckLabel + '</span></button>' +
+        '<button type="button" class="' + (mState.ducking ? 'active' : '') + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'duck\\')" title="手動で音量を一時的に10%へ落とし、もう一度押すと元の音量へ戻します">' + svgMic + '<span>' + (mState.ducking ? 'トークオーバー ON（復帰: ' + (mState.preDuckVolumePct ?? mVol) + '%）' : 'トークオーバー OFF') + '</span></button>' +
         '<button type="button" ' + (!mState.current ? 'disabled ' : '') + 'style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'fade_stop\\',{leaveVc:false})">' + svgFade + '<span>フェード停止</span></button>' +
         '<button type="button" class="danger" ' + (!mState.current && (mState.queue || []).length === 0 ? 'disabled ' : '') + 'style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'stop\\')">' + svgStop + '<span>停止＆キュー消去</span></button>' +
       '</div>' +

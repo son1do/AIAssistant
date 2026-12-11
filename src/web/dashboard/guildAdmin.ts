@@ -25,6 +25,7 @@ import {
   searchMusicCandidates,
   seekMusicTrack,
   setMusicAudioEffect,
+  setMusicAutoDuck,
   setMusicEq,
   setMusicSleepTimer,
   setMusicVolume,
@@ -3243,6 +3244,7 @@ export async function handleGuildAdminRoutes(
       minutes?: number;
       effect?: string;
       enabled?: boolean;
+      holdSec?: number;
       duckVolumePct?: number;
       bassDb?: number;
       midDb?: number;
@@ -3395,6 +3397,25 @@ export async function handleGuildAdminRoutes(
       sendJson(res, 200, {
         ok: true,
         ...duckResult,
+        music: getMusicSnapshot(guildId),
+      });
+      return true;
+    }
+    if (action === "auto_duck") {
+      const autoDuckResult = setMusicAutoDuck(guildId, {
+        enabled: typeof body.enabled === "boolean" ? body.enabled : undefined,
+        holdSec:
+          typeof body.holdSec === "number" && Number.isFinite(body.holdSec)
+            ? body.holdSec
+            : undefined,
+        duckVolumePct:
+          typeof body.duckVolumePct === "number" && Number.isFinite(body.duckVolumePct)
+            ? body.duckVolumePct
+            : undefined,
+      });
+      sendJson(res, 200, {
+        ok: true,
+        autoDuck: autoDuckResult,
         music: getMusicSnapshot(guildId),
       });
       return true;

@@ -30,6 +30,7 @@ import {
   isTtsActiveInGuild,
   joinTtsChannel,
   leaveTtsChannel,
+  onVoiceSpeakingChange,
   pauseTtsPlayer,
   playMusicPcmOnTtsPlayer,
   setActiveMusicPlayerVolume,
@@ -41,6 +42,8 @@ const execFileAsync = promisify(execFile);
 
 export const MUSIC_BUTTON_PREFIX = "music:";
 export const DEFAULT_MUSIC_VOLUME = 40;
+export const DEFAULT_AUTO_DUCK_HOLD_SEC = 2;
+const DEFAULT_AUTO_DUCK_VOLUME_PCT = 15;
 const MAX_QUEUE_LENGTH = 30;
 const MAX_DOWNLOAD_BYTES = 25 * 1024 * 1024; // 25MB
 const MAX_MUSIC_DECODE_SECONDS = 600; // 最大10分
@@ -131,6 +134,12 @@ export interface MusicGuildState {
   volumePct: number;
   ducking: boolean;
   preDuckVolumePct: number | null;
+  autoDuckEnabled: boolean;
+  autoDuckHoldSec: number;
+  autoDuckVolumePct: number;
+  autoDuckActive: boolean;
+  activeSpeakers: Set<string>;
+  autoDuckReleaseTimer?: ReturnType<typeof setTimeout>;
   playGeneration: number;
   startedAtMs: number;
   seekBaseSec: number;
@@ -164,6 +173,11 @@ function ensureGuildMusicState(guildId: string): MusicGuildState {
       volumePct: DEFAULT_MUSIC_VOLUME,
       ducking: false,
       preDuckVolumePct: null,
+      autoDuckEnabled: false,
+      autoDuckHoldSec: DEFAULT_AUTO_DUCK_HOLD_SEC,
+      autoDuckVolumePct: DEFAULT_AUTO_DUCK_VOLUME_PCT,
+      autoDuckActive: false,
+      activeSpeakers: new Set<string>(),
       playGeneration: 0,
       startedAtMs: 0,
       seekBaseSec: 0,
@@ -203,6 +217,12 @@ export interface MusicGuildSnapshot {
   volumePct: number;
   ducking: boolean;
   preDuckVolumePct: number | null;
+  autoDuck: {
+    enabled: boolean;
+    holdSec: number;
+    active: boolean;
+    speakerCount: number;
+  };
   elapsedSec: number;
   activeDurationSec: number;
   effect: MusicAudioEffect;
@@ -253,6 +273,12 @@ export function getMusicSnapshot(guildId: string): MusicGuildSnapshot {
       volumePct: DEFAULT_MUSIC_VOLUME,
       ducking: false,
       preDuckVolumePct: null,
+      autoDuck: {
+        enabled: false,
+        holdSec: DEFAULT_AUTO_DUCK_HOLD_SEC,
+        active: false,
+        speakerCount: 0,
+      },
       elapsedSec: 0,
       activeDurationSec: 0,
       effect: "normal",
@@ -272,6 +298,12 @@ export function getMusicSnapshot(guildId: string): MusicGuildSnapshot {
     volumePct: st.volumePct,
     ducking: st.ducking,
     preDuckVolumePct: st.preDuckVolumePct,
+    autoDuck: {
+      enabled: st.autoDuckEnabled,
+      holdSec: st.autoDuckHoldSec,
+      active: st.autoDuckActive,
+      speakerCount: st.activeSpeakers.size,
+    },
     elapsedSec: getMusicElapsedSeconds(st),
     activeDurationSec,
     effect: st.effect,
@@ -977,7 +1009,7 @@ function startPlayingCurrentTrack(
       if (!latest || latest.playGeneration !== gen) return;
       handleTrackFinished(guildId);
     },
-    st.volumePct,
+    getEffectiveMusicVolumePct(st),
     startByteOffset,
   );
 }
@@ -1322,12 +1354,32 @@ export function cycleMusicLoopMode(guildId: string): MusicLoopMode {
   return next;
 }
 
+export function getEffectiveMusicVolumePct(st: {
+  volumePct: number;
+  ducking: boolean;
+  autoDuckActive: boolean;
+  autoDuckVolumePct: number;
+}): number {
+  const base = Math.max(1, Math.min(100, Math.round(st.volumePct)));
+  if (st.ducking) return base;
+  if (!st.autoDuckActive) return base;
+  const rel = Math.max(1, Math.round(base * 0.3));
+  return Math.max(1, Math.min(base, Math.min(st.autoDuckVolumePct, rel)));
+}
+
+function clearAutoDuckTimerInternal(st: MusicGuildState): void {
+  if (st.autoDuckReleaseTimer) {
+    clearTimeout(st.autoDuckReleaseTimer);
+    st.autoDuckReleaseTimer = undefined;
+  }
+}
+
 export function setMusicVolume(guildId: string, volumePct: number): number {
   const st = ensureGuildMusicState(guildId);
   st.volumePct = Math.max(1, Math.min(100, Math.round(volumePct)));
   st.ducking = false;
   st.preDuckVolumePct = null;
-  setActiveMusicPlayerVolume(guildId, st.volumePct);
+  setActiveMusicPlayerVolume(guildId, getEffectiveMusicVolumePct(st));
   return st.volumePct;
 }
 
@@ -1348,14 +1400,14 @@ export function toggleMusicDucking(
       Math.min(100, Math.min(st.preDuckVolumePct ?? st.volumePct, Math.round(duckVolumePct))),
     );
     st.volumePct = targetVol;
-    setActiveMusicPlayerVolume(guildId, st.volumePct);
+    setActiveMusicPlayerVolume(guildId, getEffectiveMusicVolumePct(st));
   } else {
     if (st.ducking && st.preDuckVolumePct !== null) {
       st.volumePct = Math.max(1, Math.min(100, Math.round(st.preDuckVolumePct)));
-      setActiveMusicPlayerVolume(guildId, st.volumePct);
     }
     st.ducking = false;
     st.preDuckVolumePct = null;
+    setActiveMusicPlayerVolume(guildId, getEffectiveMusicVolumePct(st));
   }
   return {
     ducking: st.ducking,
@@ -1363,6 +1415,91 @@ export function toggleMusicDucking(
     preDuckVolumePct: st.preDuckVolumePct,
   };
 }
+
+export function setMusicAutoDuck(
+  guildId: string,
+  opts: { enabled?: boolean; holdSec?: number; duckVolumePct?: number },
+): { enabled: boolean; holdSec: number; active: boolean; speakerCount: number } {
+  const st = ensureGuildMusicState(guildId);
+  if (typeof opts.holdSec === "number" && Number.isFinite(opts.holdSec)) {
+    st.autoDuckHoldSec = Math.max(1, Math.min(10, Math.round(opts.holdSec)));
+  }
+  if (typeof opts.duckVolumePct === "number" && Number.isFinite(opts.duckVolumePct)) {
+    st.autoDuckVolumePct = Math.max(1, Math.min(50, Math.round(opts.duckVolumePct)));
+  }
+  if (typeof opts.enabled === "boolean") {
+    st.autoDuckEnabled = opts.enabled;
+  }
+  if (!st.autoDuckEnabled) {
+    clearAutoDuckTimerInternal(st);
+    if (st.autoDuckActive) {
+      st.autoDuckActive = false;
+      setActiveMusicPlayerVolume(guildId, getEffectiveMusicVolumePct(st));
+    }
+  } else if (st.activeSpeakers.size > 0 && !st.autoDuckActive) {
+    clearAutoDuckTimerInternal(st);
+    st.autoDuckActive = true;
+    setActiveMusicPlayerVolume(guildId, getEffectiveMusicVolumePct(st));
+  } else if (st.autoDuckActive) {
+    setActiveMusicPlayerVolume(guildId, getEffectiveMusicVolumePct(st));
+  }
+  return {
+    enabled: st.autoDuckEnabled,
+    holdSec: st.autoDuckHoldSec,
+    active: st.autoDuckActive,
+    speakerCount: st.activeSpeakers.size,
+  };
+}
+
+/**
+ * VC の発話開始・終了イベントを受けてオートダッキングの減音・自動復帰を制御する
+ */
+export function handleVoiceSpeakingChange(
+  guildId: string,
+  userId: string | null,
+  speaking: boolean,
+): void {
+  const st = guildMusicStates.get(guildId);
+  if (!st) return;
+  if (userId === null) {
+    st.activeSpeakers.clear();
+    clearAutoDuckTimerInternal(st);
+    if (st.autoDuckActive) {
+      st.autoDuckActive = false;
+      setActiveMusicPlayerVolume(guildId, getEffectiveMusicVolumePct(st));
+    }
+    return;
+  }
+  if (speaking) {
+    st.activeSpeakers.add(userId);
+    clearAutoDuckTimerInternal(st);
+    if (st.autoDuckEnabled && !st.autoDuckActive) {
+      st.autoDuckActive = true;
+      setActiveMusicPlayerVolume(guildId, getEffectiveMusicVolumePct(st));
+    }
+  } else {
+    st.activeSpeakers.delete(userId);
+    if (st.activeSpeakers.size === 0 && st.autoDuckActive) {
+      clearAutoDuckTimerInternal(st);
+      const holdMs = Math.max(1, st.autoDuckHoldSec) * 1000;
+      st.autoDuckReleaseTimer = setTimeout(() => {
+        const latest = guildMusicStates.get(guildId);
+        if (!latest) return;
+        latest.autoDuckReleaseTimer = undefined;
+        if (latest.activeSpeakers.size > 0) return;
+        if (latest.autoDuckActive) {
+          latest.autoDuckActive = false;
+          setActiveMusicPlayerVolume(guildId, getEffectiveMusicVolumePct(latest));
+        }
+      }, holdMs);
+      if (typeof st.autoDuckReleaseTimer.unref === "function") {
+        st.autoDuckReleaseTimer.unref();
+      }
+    }
+  }
+}
+
+onVoiceSpeakingChange(handleVoiceSpeakingChange);
 
 export function stopMusicPlayer(guildId: string, disconnectVc = false): boolean {
   const st = guildMusicStates.get(guildId);
@@ -1379,6 +1516,8 @@ export function stopMusicPlayer(guildId: string, disconnectVc = false): boolean 
     st.activeDurationSec = 0;
     st.effectPcmCache = undefined;
     clearSleepTimerInternal(st);
+    clearAutoDuckTimerInternal(st);
+    st.autoDuckActive = false;
   }
   if (disconnectVc) {
     leaveTtsChannel(guildId);

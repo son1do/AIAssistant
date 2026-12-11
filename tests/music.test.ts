@@ -9,14 +9,17 @@ import {
   cycleMusicLoopMode,
   enqueueMusicTrack,
   formatTrackDuration,
+  getEffectiveMusicVolumePct,
   getMusicGuildState,
   getMusicSnapshot,
+  handleVoiceSpeakingChange,
   isSafePublicAudioUrl,
   isYouTubePlaylistUrl,
   isYouTubeUrl,
   moveMusicQueueItem,
   removeMusicQueueItem,
   resetMusicStatesForTests,
+  setMusicAutoDuck,
   setMusicLoopMode,
   setMusicVolume,
   skipMusicTrack,
@@ -613,6 +616,64 @@ describe("VC 音楽プレイヤー (/music)", () => {
       assert.equal(musicVolumePctToGain(100), 0.5);
       assert.equal(musicVolumePctToGain(50), 0.25);
       assert.equal(musicVolumePctToGain(40), 0.2);
+
+      // 14. VC 発話連動オートダッキング（auto_duck API・発話検知・無音後自動復帰）
+      setMusicVolume(gid, 40);
+      const adOnRes = await fetch(
+        `${running.url}/api/guild-admin/vc-mixer/music/control`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            guildId: gid,
+            action: "auto_duck",
+            enabled: true,
+            holdSec: 1,
+          }),
+        },
+      );
+      assert.equal(adOnRes.status, 200);
+      const adOnData = (await adOnRes.json()) as {
+        ok: boolean;
+        autoDuck: { enabled: boolean; holdSec: number; active: boolean };
+      };
+      assert.equal(adOnData.ok, true);
+      assert.equal(adOnData.autoDuck.enabled, true);
+      assert.equal(adOnData.autoDuck.holdSec, 1);
+      assert.equal(adOnData.autoDuck.active, false);
+
+      // 誰かが喋り始めると即座に減音中になる
+      handleVoiceSpeakingChange(gid, "user-a", true);
+      assert.equal(getMusicSnapshot(gid).autoDuck.active, true);
+      assert.equal(getMusicSnapshot(gid).autoDuck.speakerCount, 1);
+      assert.equal(
+        getEffectiveMusicVolumePct({
+          volumePct: 40,
+          ducking: false,
+          autoDuckActive: true,
+          autoDuckVolumePct: 15,
+        }),
+        12,
+      );
+
+      // 2人目が喋り、1人目が止まってもまだ減音維持
+      handleVoiceSpeakingChange(gid, "user-b", true);
+      handleVoiceSpeakingChange(gid, "user-a", false);
+      assert.equal(getMusicSnapshot(gid).autoDuck.active, true);
+      assert.equal(getMusicSnapshot(gid).autoDuck.speakerCount, 1);
+
+      // 全員無音になって 1 秒後に自動復帰
+      handleVoiceSpeakingChange(gid, "user-b", false);
+      assert.equal(getMusicSnapshot(gid).autoDuck.active, true);
+      await new Promise((r) => setTimeout(r, 1150));
+      assert.equal(getMusicSnapshot(gid).autoDuck.active, false);
+
+      // オートダッキング無効化で即復帰
+      handleVoiceSpeakingChange(gid, "user-a", true);
+      assert.equal(getMusicSnapshot(gid).autoDuck.active, true);
+      const adOff = setMusicAutoDuck(gid, { enabled: false });
+      assert.equal(adOff.enabled, false);
+      assert.equal(adOff.active, false);
     } finally {
       await running.close();
     }

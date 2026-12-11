@@ -132,10 +132,43 @@ function playAmbientLoopIfIdle(session: TtsSession): void {
   session.player.play(resource);
 }
 
+type VoiceSpeakingListener = (
+  guildId: string,
+  userId: string | null,
+  speaking: boolean,
+) => void;
+
+const speakingListeners = new Set<VoiceSpeakingListener>();
+
+/**
+ * VC 内の発話開始・終了（またはセッション切断時の userId=null リセット）を購読する
+ */
+export function onVoiceSpeakingChange(
+  listener: VoiceSpeakingListener,
+): () => void {
+  speakingListeners.add(listener);
+  return () => {
+    speakingListeners.delete(listener);
+  };
+}
+
+function emitVoiceSpeakingChange(
+  guildId: string,
+  userId: string | null,
+  speaking: boolean,
+): void {
+  for (const fn of speakingListeners) {
+    try {
+      fn(guildId, userId, speaking);
+    } catch {}
+  }
+}
+
 function cleanupSession(guildId: string, destroyConn = true): void {
   const s = sessions.get(guildId);
   if (!s) return;
   s.destroyed = true;
+  emitVoiceSpeakingChange(guildId, null, false);
   if (s.ambient) {
     s.ambient.active = false;
     stopAmbientStreamOnly(s);
@@ -341,7 +374,8 @@ export async function joinTtsChannel(input: {
     channelId: voiceChannel.id,
     guildId,
     adapterCreator: voiceChannel.guild.voiceAdapterCreator,
-    selfDeaf: true,
+    // オートダッキング用に connection.receiver.speaking を受信するため selfDeaf は false にする（音声パケット自体は購読・保存しない）
+    selfDeaf: false,
     selfMute: false,
   });
 
@@ -381,6 +415,17 @@ export async function joinTtsChannel(input: {
     destroyed: false,
   };
   sessions.set(guildId, session);
+
+  try {
+    connection.receiver.speaking.on("start", (userId: string) => {
+      if (session.destroyed) return;
+      emitVoiceSpeakingChange(guildId, userId, true);
+    });
+    connection.receiver.speaking.on("end", (userId: string) => {
+      if (session.destroyed) return;
+      emitVoiceSpeakingChange(guildId, userId, false);
+    });
+  } catch {}
 
   connection.on(VoiceConnectionStatus.Disconnected, async () => {
     try {

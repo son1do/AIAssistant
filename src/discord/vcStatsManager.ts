@@ -37,6 +37,8 @@ const MAX_VC_CHUNK_MS = 12 * HOUR_MS;
 export interface VcHourlySlice {
   month: string;
   hourKey: string;
+  /** JST 曜日 (0=日..6=土) */
+  dow: number;
   seconds: number;
 }
 
@@ -64,7 +66,12 @@ export function splitVcIntervalByJstHour(
   if (totalSec <= 0) return [];
 
   const alignedEndMs = startMs + totalSec * 1000;
-  const rawSlices: Array<{ month: string; hourKey: string; ms: number }> = [];
+  const rawSlices: Array<{
+    month: string;
+    hourKey: string;
+    dow: number;
+    ms: number;
+  }> = [];
 
   let cursor = startMs;
   while (cursor < alignedEndMs) {
@@ -78,6 +85,7 @@ export function splitVcIntervalByJstHour(
       rawSlices.push({
         month: formatVcMonthKey(d),
         hourKey: formatVcHourKey(d),
+        dow: new Date(jstCursor).getUTCDay(),
         ms: segMs,
       });
     }
@@ -87,6 +95,7 @@ export function splitVcIntervalByJstHour(
   const result: VcHourlySlice[] = rawSlices.map((s) => ({
     month: s.month,
     hourKey: s.hourKey,
+    dow: s.dow,
     seconds: Math.floor(s.ms / 1000),
   }));
   let remainder =
@@ -144,6 +153,7 @@ function leaveActiveRoom(
           month: slice.month,
           seconds: slice.seconds,
           hourKey: slice.hourKey,
+          dow: slice.dow,
           incrementSession: !room.roomSessionCounted,
         });
         room.roomSessionCounted = true;
@@ -278,6 +288,7 @@ export function flushAllActiveVcSessions(nowMs = Date.now()): void {
           month: slice.month,
           seconds: slice.seconds,
           hourKey: slice.hourKey,
+          dow: slice.dow,
           incrementSession: !room.roomSessionCounted,
         });
         room.roomSessionCounted = true;

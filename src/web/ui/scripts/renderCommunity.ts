@@ -311,6 +311,21 @@ function buildRankCurveSvg(curve) {
   '</svg>';
 }
 
+function applyGoldenTimeToSchedule(isoStr, label) {
+  if (typeof copyText === "function") {
+    try { copyText(isoStr.replace("T", " "), "おすすめ告知時刻 (" + label + ")"); } catch {}
+  }
+  showTab("tasks");
+  setTimeout(() => {
+    const dt = document.getElementById("sched-time") || document.getElementById("sa-time");
+    if (dt) {
+      dt.value = isoStr;
+      dt.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+    showToast("📅 おすすめ時刻 " + label + " を予約投稿へセットしました", "ok");
+  }, 120);
+}
+
 function renderCommunity() {
   const c = state.community;
   const memberSearchHtml = renderMemberSearchSection();
@@ -504,6 +519,82 @@ function renderCommunity() {
       '<button type="button" role="tab" aria-selected="' + (cmSub === "all") + '" class="subtab-btn' + (cmSub === "all" ? " active" : "") + '" onclick="setCommunitySubTab(\\'all\\')">📋 すべて表示</button>' +
     '</div>';
 
+  const gt = c.goldenTime;
+  const gtHtml = (() => {
+    if (!gt || !Array.isArray(gt.matrix) || gt.matrix.length !== 7) return "";
+    const dowOrder = [1, 2, 3, 4, 5, 6, 0]; // 月〜日
+    const mode = goldenTimeMode || "combined";
+    const getIntensity = (cell) => {
+      if (mode === "messages") {
+        return gt.maxMessages > 0 ? Math.round((cell.messages / gt.maxMessages) * 100) : 0;
+      }
+      if (mode === "vc") {
+        return gt.maxVcMinutes > 0 ? Math.round((cell.vcMinutes / gt.maxVcMinutes) * 100) : 0;
+      }
+      return cell.score || 0;
+    };
+    const heatColor = (pct) => {
+      if (pct <= 0) return "rgba(148,163,184,0.10)";
+      if (pct < 25) return "rgba(34,197,94,0.28)";
+      if (pct < 50) return "rgba(234,179,8,0.45)";
+      if (pct < 75) return "rgba(249,115,22,0.68)";
+      return "rgba(239,68,68,0.88)";
+    };
+    const hourHeaders = Array.from({ length: 24 }, (_, h) =>
+      '<th style="text-align:center;font-size:0.68rem;padding:2px 1px;min-width:22px">' + h + '</th>'
+    ).join("");
+    const matrixRows = dowOrder.map((dow) => {
+      const row = gt.matrix[dow];
+      if (!row) return "";
+      const isWeekend = dow === 0 || dow === 6;
+      const cells = (row.hours || []).map((cell) => {
+        const pct = getIntensity(cell);
+        const valText = mode === "messages"
+          ? (cell.messages > 0 ? String(cell.messages) : "")
+          : mode === "vc"
+            ? (cell.vcMinutes > 0 ? cell.vcMinutes + "m" : "")
+            : (pct >= 40 ? String(pct) : "");
+        const tip = row.dowLabel + "曜 " + cell.hour + "時台 (JST)｜統合スコア: " + cell.score + " / 発言: " + cell.messages + "件 / VC: " + cell.vcMinutes + "分";
+        return '<td title="' + esc(tip) + '" style="text-align:center;font-size:0.66rem;padding:4px 1px;background:' + heatColor(pct) + ';border-radius:3px;color:' + (pct >= 50 ? '#fff' : 'inherit') + ';font-weight:' + (pct >= 75 ? '700' : '400') + '">' + esc(valText) + '</td>';
+      }).join("");
+      return '<tr><td style="font-weight:700;white-space:nowrap;padding:3px 6px;color:' + (isWeekend ? '#f59e0b' : 'inherit') + '">' + esc(row.dowLabel) + '</td>' + cells + '</tr>';
+    }).join("");
+    const gtMedals = ["🥇", "🥈", "🥉", "4️⃣", "5️⃣"];
+    const recCards = (gt.recommendations || []).length === 0
+      ? '<div class="muted" style="font-size:0.82rem">まだ発言・VC データが十分にありません。活動が蓄積されると自動でおすすめ告知時刻を提案します。</div>'
+      : '<div class="grid" style="margin-bottom:10px">' + gt.recommendations.slice(0, 3).map((r, i) =>
+          '<div style="background:var(--card2);border:1px solid var(--border);border-left:3px solid ' + (i === 0 ? '#ef4444' : i === 1 ? '#f97316' : '#eab308') + ';border-radius:8px;padding:10px">' +
+            '<div style="font-weight:700;font-size:0.9rem">' + (gtMedals[i] || "•") + ' ' + esc(r.dowLabel) + '曜 ' + r.hour + '時台 <span class="badge ok">スコア ' + r.score + '</span></div>' +
+            '<div class="muted" style="font-size:0.78rem;margin:4px 0">💬 発言 ' + r.messages + '件 ／ 🎙️ VC ' + r.vcMinutes + '分</div>' +
+            '<div class="row" style="justify-content:space-between;align-items:center;margin-top:6px">' +
+              '<span style="font-size:0.76rem">次回候補: <strong>' + esc(r.nextLabel) + '</strong></span>' +
+              '<button type="button" style="padding:3px 8px;font-size:0.74rem" onclick="applyGoldenTimeToSchedule(\\'' + esc(r.nextIso) + '\\',\\'' + esc(r.nextLabel) + '\\')">📅 予約に使う</button>' +
+            '</div>' +
+          '</div>'
+        ).join("") + '</div>';
+    return '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap">' +
+        '<div><h2 style="margin:0">🔥 最適告知「ゴールデンタイム」ヒートマップ（曜日 × 0〜23時 JST）</h2><div class="muted" style="font-size:0.8rem">発言ログ（' + gt.daysAnalyzed + '日・計 ' + gt.totalMessages.toLocaleString() + '件）と VC 統計（計 ' + gt.totalVcMinutes.toLocaleString() + '分）を統合し、最も見られやすい告知・イベント時刻を提案します。</div></div>' +
+        '<div class="row" style="gap:6px">' +
+          '<button type="button" class="' + (mode === 'combined' ? 'active' : '') + '" onclick="goldenTimeMode=\\'combined\\';render()">🔥 統合</button>' +
+          '<button type="button" class="' + (mode === 'messages' ? 'active' : '') + '" onclick="goldenTimeMode=\\'messages\\';render()">💬 発言</button>' +
+          '<button type="button" class="' + (mode === 'vc' ? 'active' : '') + '" onclick="goldenTimeMode=\\'vc\\';render()">🎙️ VC</button>' +
+        '</div>' +
+      '</div>' +
+      recCards +
+      '<div style="overflow-x:auto"><table style="border-collapse:separate;border-spacing:2px;width:100%"><thead><tr><th style="width:28px">曜</th>' + hourHeaders + '</tr></thead><tbody>' + matrixRows + '</tbody></table></div>' +
+      '<div class="row" style="justify-content:flex-end;gap:8px;margin-top:6px;font-size:0.72rem" class="muted">' +
+        '<span class="muted">低</span>' +
+        '<span style="display:inline-block;width:14px;height:10px;border-radius:2px;background:rgba(148,163,184,0.18)"></span>' +
+        '<span style="display:inline-block;width:14px;height:10px;border-radius:2px;background:rgba(34,197,94,0.35)"></span>' +
+        '<span style="display:inline-block;width:14px;height:10px;border-radius:2px;background:rgba(234,179,8,0.5)"></span>' +
+        '<span style="display:inline-block;width:14px;height:10px;border-radius:2px;background:rgba(249,115,22,0.72)"></span>' +
+        '<span style="display:inline-block;width:14px;height:10px;border-radius:2px;background:rgba(239,68,68,0.9)"></span>' +
+        '<span class="muted">高（ゴールデンタイム）</span>' +
+      '</div>' +
+    '</div>';
+  })();
+
   return (
     cmSubtabsHtml +
     '<div class="card row"><strong>対象サーバー:</strong><select onchange="selectedGuildId=this.value;refreshAll()">' + opts + '</select><span class="muted">直近14日間 合計発言: ' + c.totalMessages14d.toLocaleString() + '件</span></div>' +
@@ -513,6 +604,7 @@ function renderCommunity() {
         '<div class="card"><h2>⭐ XP レベル Top 10</h2><table><thead><tr><th>ユーザー</th><th>レベル</th><th>総XP</th></tr></thead><tbody>' + xpRows + '</tbody></table></div>' +
       '</div>' +
       '<div class="card"><h2>📈 直近 14 日間の日別発言アクティビティ</h2><div class="mini-bars">' + bars + '</div></div>' +
+      gtHtml +
       '<div class="card"><h2>🎖️ ランク報酬（/rank）レベル曲線＆XPシミュレーター</h2>' +
         '<div class="row" style="margin-bottom:8px">' +
           '<input id="rr-level" type="number" min="1" max="500" placeholder="達成Lv (例: 5)" style="width:130px" />' +

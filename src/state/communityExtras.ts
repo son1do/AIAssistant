@@ -98,6 +98,7 @@ export function getOrCreateGuildVcStatsMonthly(
       users: {},
       pairs: {},
       byHour: {},
+      byDowHour: {},
     };
     vcStatsMonthlyStore.set(key, bucket);
   }
@@ -109,6 +110,7 @@ export function recordVcRoomDuration(input: {
   month: string;
   seconds: number;
   hourKey: string;
+  dow?: number;
   incrementSession?: boolean;
 }): void {
   const sec = Math.max(0, Math.round(input.seconds));
@@ -117,6 +119,16 @@ export function recordVcRoomDuration(input: {
   if (sec > 0) {
     bucket.totalRoomSeconds = (bucket.totalRoomSeconds ?? 0) + sec;
     bucket.byHour[input.hourKey] = (bucket.byHour[input.hourKey] ?? 0) + sec;
+    if (
+      typeof input.dow === "number" &&
+      Number.isInteger(input.dow) &&
+      input.dow >= 0 &&
+      input.dow <= 6
+    ) {
+      if (!bucket.byDowHour) bucket.byDowHour = {};
+      const dk = `${input.dow}-${input.hourKey}`;
+      bucket.byDowHour[dk] = (bucket.byDowHour[dk] ?? 0) + sec;
+    }
   }
   if (input.incrementSession) {
     bucket.totalRoomSessions = (bucket.totalRoomSessions ?? 0) + 1;
@@ -820,6 +832,7 @@ registerStateSlice({
             users: { ...(v.users ?? {}) },
             pairs: { ...(v.pairs ?? {}) },
             byHour: { ...(v.byHour ?? {}) },
+            byDowHour: { ...(v.byDowHour ?? {}) },
           });
         }
       }

@@ -63,6 +63,7 @@ import {
   getGuildPetHallOfFame,
   getGuildRankConfig,
   getGuildUserXp,
+  getGuildVcStatsMonthly,
   getGuildVcStatsMonths,
   getMonthlyUsage,
   removeOgiriHallOfFameEntry,
@@ -276,6 +277,232 @@ export function buildRankCurveSummary(
   };
 }
 
+const GOLDEN_TIME_DOW_LABELS = ["日", "月", "火", "水", "木", "金", "土"] as const;
+
+export interface GoldenTimeCell {
+  hour: number;
+  messages: number;
+  vcMinutes: number;
+  score: number;
+}
+
+export interface GoldenTimeRecommendation {
+  dow: number;
+  dowLabel: string;
+  hour: number;
+  score: number;
+  messages: number;
+  vcMinutes: number;
+  nextIso: string;
+  nextLabel: string;
+}
+
+export interface GoldenTimeHeatmapResult {
+  guildId: string;
+  daysAnalyzed: number;
+  totalMessages: number;
+  totalVcMinutes: number;
+  dowLabels: readonly string[];
+  matrix: Array<{ dow: number; dowLabel: string; hours: GoldenTimeCell[] }>;
+  maxMessages: number;
+  maxVcMinutes: number;
+  recommendations: GoldenTimeRecommendation[];
+}
+
+function computeNextJstSlot(
+  dow: number,
+  hour: number,
+  nowMs: number,
+): { nextIso: string; nextLabel: string } {
+  const jstOffset = 9 * 60 * 60 * 1000;
+  const nowJst = new Date(nowMs + jstOffset);
+  const curDow = nowJst.getUTCDay();
+  const curHour = nowJst.getUTCHours();
+  let addDays = (dow - curDow + 7) % 7;
+  if (addDays === 0 && curHour >= hour) {
+    addDays = 7;
+  }
+  const targetJst = new Date(
+    Date.UTC(
+      nowJst.getUTCFullYear(),
+      nowJst.getUTCMonth(),
+      nowJst.getUTCDate() + addDays,
+      hour,
+      0,
+      0,
+    ),
+  );
+  const y = targetJst.getUTCFullYear();
+  const m = String(targetJst.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(targetJst.getUTCDate()).padStart(2, "0");
+  const h = String(targetJst.getUTCHours()).padStart(2, "0");
+  return {
+    nextIso: `${y}-${m}-${d}T${h}:00`,
+    nextLabel: `${Number(m)}/${Number(d)} (${GOLDEN_TIME_DOW_LABELS[dow]}) ${h}:00`,
+  };
+}
+
+export function buildGoldenTimeHeatmap(
+  guildId: string,
+  nowMs = Date.now(),
+): GoldenTimeHeatmapResult {
+  const msgMatrix: number[][] = Array.from({ length: 7 }, () =>
+    Array<number>(24).fill(0),
+  );
+  const vcSecMatrix: number[][] = Array.from({ length: 7 }, () =>
+    Array<number>(24).fill(0),
+  );
+
+  // 1. 発言ログ（日別バケット）から曜日×時間帯を集計
+  const dailyMap = getGuildActivityDaily(guildId);
+  const dateKeys = Object.keys(dailyMap);
+  let totalMessages = 0;
+  const dowMsgTotals = Array<number>(7).fill(0);
+
+  for (const dateKey of dateKeys) {
+    const parsedMs = Date.parse(`${dateKey}T00:00:00+09:00`);
+    if (!Number.isFinite(parsedMs)) continue;
+    const dow = new Date(parsedMs + 9 * 60 * 60 * 1000).getUTCDay();
+    const bucket = dailyMap[dateKey];
+    if (!bucket?.byHour) continue;
+    for (const [hKey, rawCnt] of Object.entries(bucket.byHour)) {
+      const h = Number(hKey);
+      const cnt = Number(rawCnt) || 0;
+      if (Number.isInteger(h) && h >= 0 && h < 24 && cnt > 0) {
+        msgMatrix[dow][h] += cnt;
+        dowMsgTotals[dow] += cnt;
+        totalMessages += cnt;
+      }
+    }
+  }
+
+  // 2. VC 統計（全月）から曜日×時間帯を集計（旧データ月は発言曜日比率で按分）
+  const curMonth = formatVcMonthKey(new Date(nowMs));
+  const months = [...new Set([curMonth, ...getGuildVcStatsMonths(guildId)])];
+  let totalVcSec = 0;
+
+  for (const month of months) {
+    const bucket = getGuildVcStatsMonthly(guildId, month);
+    if (!bucket) continue;
+    const dowHourEntries = Object.entries(bucket.byDowHour ?? {}).filter(
+      ([, v]) => Number(v) > 0,
+    );
+    if (dowHourEntries.length > 0) {
+      for (const [key, rawSec] of dowHourEntries) {
+        const [rawDow, rawH] = key.split("-");
+        const dow = Number(rawDow);
+        const h = Number(rawH);
+        const sec = Number(rawSec) || 0;
+        if (
+          Number.isInteger(dow) &&
+          dow >= 0 &&
+          dow <= 6 &&
+          Number.isInteger(h) &&
+          h >= 0 &&
+          h < 24 &&
+          sec > 0
+        ) {
+          vcSecMatrix[dow][h] += sec;
+          totalVcSec += sec;
+        }
+      }
+    } else {
+      for (const [hKey, rawSec] of Object.entries(bucket.byHour ?? {})) {
+        const h = Number(hKey);
+        const sec = Number(rawSec) || 0;
+        if (!Number.isInteger(h) || h < 0 || h >= 24 || sec <= 0) continue;
+        totalVcSec += sec;
+        for (let dow = 0; dow < 7; dow++) {
+          const weight =
+            totalMessages > 0 ? dowMsgTotals[dow] / totalMessages : 1 / 7;
+          vcSecMatrix[dow][h] += sec * weight;
+        }
+      }
+    }
+  }
+
+  let maxMessages = 0;
+  let maxVcMinutes = 0;
+  const vcMinMatrix: number[][] = Array.from({ length: 7 }, (_, dow) =>
+    Array.from({ length: 24 }, (__, h) => {
+      const m = msgMatrix[dow][h];
+      const vMin = Math.round(vcSecMatrix[dow][h] / 60);
+      if (m > maxMessages) maxMessages = m;
+      if (vMin > maxVcMinutes) maxVcMinutes = vMin;
+      return vMin;
+    }),
+  );
+
+  const hasMsg = maxMessages > 0;
+  const hasVc = maxVcMinutes > 0;
+  const flatCandidates: Array<{
+    dow: number;
+    hour: number;
+    messages: number;
+    vcMinutes: number;
+    score: number;
+  }> = [];
+
+  const matrix = Array.from({ length: 7 }, (_, dow) => {
+    const hours: GoldenTimeCell[] = Array.from({ length: 24 }, (__, h) => {
+      const messages = msgMatrix[dow][h];
+      const vcMinutes = vcMinMatrix[dow][h];
+      let score = 0;
+      if (hasMsg && hasVc) {
+        score = Math.round(
+          ((messages / maxMessages) * 0.55 + (vcMinutes / maxVcMinutes) * 0.45) *
+            100,
+        );
+      } else if (hasMsg) {
+        score = Math.round((messages / maxMessages) * 100);
+      } else if (hasVc) {
+        score = Math.round((vcMinutes / maxVcMinutes) * 100);
+      }
+      if (score > 0) {
+        flatCandidates.push({ dow, hour: h, messages, vcMinutes, score });
+      }
+      return { hour: h, messages, vcMinutes, score };
+    });
+    return {
+      dow,
+      dowLabel: GOLDEN_TIME_DOW_LABELS[dow],
+      hours,
+    };
+  });
+
+  const recommendations: GoldenTimeRecommendation[] = flatCandidates
+    .sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      return b.messages + b.vcMinutes - (a.messages + a.vcMinutes);
+    })
+    .slice(0, 5)
+    .map((c) => {
+      const next = computeNextJstSlot(c.dow, c.hour, nowMs);
+      return {
+        dow: c.dow,
+        dowLabel: GOLDEN_TIME_DOW_LABELS[c.dow],
+        hour: c.hour,
+        score: c.score,
+        messages: c.messages,
+        vcMinutes: c.vcMinutes,
+        nextIso: next.nextIso,
+        nextLabel: next.nextLabel,
+      };
+    });
+
+  return {
+    guildId,
+    daysAnalyzed: dateKeys.length,
+    totalMessages,
+    totalVcMinutes: Math.round(totalVcSec / 60),
+    dowLabels: GOLDEN_TIME_DOW_LABELS,
+    matrix,
+    maxMessages,
+    maxVcMinutes,
+    recommendations,
+  };
+}
+
 function buildCommunityResponse(
   guildIdParam: string | null,
   guildNames: Record<string, string>,
@@ -310,6 +537,7 @@ function buildCommunityResponse(
       activity14d: [],
       totalMessages14d: 0,
       vcStats: null,
+      goldenTime: null,
     };
   }
 
@@ -420,6 +648,8 @@ function buildCommunityResponse(
     hourlySeconds,
   };
 
+  const goldenTime = buildGoldenTimeHeatmap(selectedGuildId);
+
   return {
     guilds,
     selectedGuildId,
@@ -431,6 +661,7 @@ function buildCommunityResponse(
     activity14d,
     totalMessages14d,
     vcStats,
+    goldenTime,
   };
 }
 

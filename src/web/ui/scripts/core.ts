@@ -858,6 +858,7 @@ let memSugDraftTexts = {};
 let permMatrixOnlyMissing = false;
 let permMatrixKind = "all";
 let permMatrixQuery = "";
+let goldenTimeMode = "combined";
 let matrixOnlyIncomplete = false;
 let schedulePollOnlyOpen = false;
 let expandedEventId = "";
@@ -1137,7 +1138,7 @@ function isSafeReadOnlyButton(btn) {
   }
   const oc = String(btn.getAttribute("onclick") || "");
   if (!oc) return false;
-  return /^(showTab|setGuildAdminSubTab|openGuildAdminSubTab|setOverviewSubTab|setUsageSubTab|setCommunitySubTab|setOpsSubTab|onGlobalGuildFilterChange|openUserDetailModal|copyText|jumpTo|setAllVisibleCardsCollapsed|logoutDashboardSession|checkDashboardUpdatesDirect|changeUnifiedCalMonth|selectUnifiedCalDate|setUnifiedCalFilter|setArenaScope|loadArenaMonth|render\\(|sugStatusFilter=|schedulePollOnlyOpen=|expandedEventId=|matrixOnlyIncomplete=|actViewMode=|cmdRankScope=|cmdUnusedMode=|logLevel=|playgroundMode=|permMatrixOnlyMissing=|permMatrixKind=|memSugShowResolved=|refreshAll\\()/i.test(
+  return /^(showTab|setGuildAdminSubTab|openGuildAdminSubTab|setOverviewSubTab|setUsageSubTab|setCommunitySubTab|setOpsSubTab|onGlobalGuildFilterChange|openUserDetailModal|copyText|jumpTo|setAllVisibleCardsCollapsed|logoutDashboardSession|checkDashboardUpdatesDirect|changeUnifiedCalMonth|selectUnifiedCalDate|setUnifiedCalFilter|setArenaScope|loadArenaMonth|render\\(|sugStatusFilter=|schedulePollOnlyOpen=|expandedEventId=|matrixOnlyIncomplete=|actViewMode=|cmdRankScope=|cmdUnusedMode=|logLevel=|playgroundMode=|permMatrixOnlyMissing=|permMatrixKind=|memSugShowResolved=|goldenTimeMode=|refreshAll\\()/i.test(
     oc.trim(),
   );
 }

@@ -995,6 +995,8 @@ export interface GuildVcStatsMonthly {
   users: Record<string, VcStatsUserEntry>;
   pairs: Record<string, VcStatsPairEntry>;
   byHour: Record<string, number>; // "0".."23" -> seconds
+  /** JST 曜日×時間帯別の実通話秒数 ("0-0".."6-23", 0=日..6=土) */
+  byDowHour?: Record<string, number>;
 }
 
 export interface GuildThreadKeeperConfig {

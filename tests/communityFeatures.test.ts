@@ -37,6 +37,8 @@ import {
   upsertGuildRecruitTemplate,
 } from "../src/state.js";
 import { startDashboardServer } from "../src/web/dashboard.js";
+import { buildGoldenTimeHeatmap } from "../src/web/dashboard/community.js";
+import { recordGuildMessageActivity } from "../src/state.js";
 
 describe("community & utility features (recruit VC/templates, VC stats, event calendar, onboarding, thread keeper, webhook translate)", () => {
   it("/recruit テンプレート保存・検索・V2パネルの専用VCボタンが正しく構築される", () => {
@@ -291,9 +293,9 @@ describe("community & utility features (recruit VC/templates, VC stats, event ca
 
     const slices = splitVcIntervalByJstHour(startMs, endMs);
     assert.deepEqual(slices, [
-      { month: "2026-12", hourKey: "22", seconds: 1800 },
-      { month: "2026-12", hourKey: "23", seconds: 3600 },
-      { month: "2026-12", hourKey: "0", seconds: 900 },
+      { month: "2026-12", hourKey: "22", dow: 4, seconds: 1800 },
+      { month: "2026-12", hourKey: "23", dow: 4, seconds: 3600 },
+      { month: "2026-12", hourKey: "0", dow: 5, seconds: 900 },
     ]);
 
     const makeState = (channelId: string | null): VoiceState =>
@@ -335,6 +337,39 @@ describe("community & utility features (recruit VC/templates, VC stats, event ca
     const decHourly = getGuildVcHourlySeconds("g-vc-split", "2026-12", mEnd);
     assert.equal(novHourly[23], 600);
     assert.equal(decHourly[0], 1200);
+
+    // 3. 発言ログと VC 統計を統合した 7×24 ゴールデンタイムヒートマップ＆おすすめ時刻提案
+    const fri21 = Date.parse("2026-12-11T21:10:00+09:00"); // 金曜(5) 21時台
+    const fri22 = Date.parse("2026-12-11T22:00:00+09:00");
+    for (let i = 0; i < 12; i++) {
+      recordGuildMessageActivity(
+        "g-gt-1",
+        "ch-1",
+        "u-a",
+        "Alice",
+        new Date(fri21),
+      );
+    }
+    const makeGtState = (channelId: string | null): VoiceState =>
+      ({
+        guild: { id: "g-gt-1" },
+        channelId,
+        member: {
+          displayName: "Alice",
+          user: { id: "u-a", bot: false, username: "Alice", displayName: "Alice" },
+        },
+      }) as unknown as VoiceState;
+    handleVcStatsVoiceStateUpdate(makeGtState(null), makeGtState("vc-1"), fri21);
+    handleVcStatsVoiceStateUpdate(makeGtState("vc-1"), makeGtState(null), fri22);
+
+    const gt = buildGoldenTimeHeatmap("g-gt-1", Date.parse("2026-12-11T10:00:00+09:00"));
+    assert.equal(gt.matrix.length, 7);
+    assert.equal(gt.matrix[5].hours[21].messages, 12);
+    assert.equal(gt.matrix[5].hours[21].vcMinutes, 50);
+    assert.equal(gt.matrix[5].hours[21].score, 100);
+    assert.equal(gt.recommendations[0]?.dow, 5);
+    assert.equal(gt.recommendations[0]?.hour, 21);
+    assert.equal(gt.recommendations[0]?.nextIso, "2026-12-11T21:00");
   });
 
   it("オンボーディング V2 カード・スレッド保護設定・翻訳ブリッジ Webhook 設定が正しく動作する", () => {

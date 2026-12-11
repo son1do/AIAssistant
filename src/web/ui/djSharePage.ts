@@ -513,11 +513,27 @@ function renderDj() {
         ].map(([k, lbl]) => '<button type="button" class="' + (mEffect === k ? 'active' : '') + '" style="padding:3px 9px;font-size:0.76rem" onclick="djControl(\\'effect\\',{effect:\\'' + k + '\\'})">' + lbl + '</button>').join("") +
       '</div>'
     : eqOpen
-      ? '<div class="row" style="margin-top:8px;padding-top:8px;border-top:1px dashed rgba(128,128,128,0.22);flex-wrap:wrap;gap:10px;align-items:center">' +
-          eqSlider("bassDb", "低音", mEqObj.bassDb) +
-          eqSlider("midDb", "中音", mEqObj.midDb) +
-          eqSlider("trebleDb", "高音", mEqObj.trebleDb) +
-          '<button type="button" ' + (mEqFlat ? 'disabled ' : '') + 'style="padding:2px 8px;font-size:0.74rem" onclick="djControl(\\'eq\\',{bassDb:0,midDb:0,trebleDb:0})">🔄 フラット</button>' +
+      ? '<div style="margin-top:8px;padding-top:8px;border-top:1px dashed rgba(128,128,128,0.22)">' +
+          '<div class="row" style="flex-wrap:wrap;gap:5px;align-items:center;margin-bottom:8px">' +
+            [
+              ["🔄 フラット", 0, 0, 0],
+              ["🔊 重低音", 8, -1, 2],
+              ["🎤 ボーカル重視", -2, 5, 3],
+              ["🎸 ロック", 5, -2, 5],
+              ["🎧 ポップス", 3, 2, 4],
+              ["🎹 クラシック", 2, 0, 5],
+              ["🌙 深夜・耳優しめ", -3, 1, -4],
+              ["📻 会議BGM", -4, -2, -2],
+            ].map(([lbl, b, m, t]) => {
+              const isAct = Number(mEqObj.bassDb || 0) === b && Number(mEqObj.midDb || 0) === m && Number(mEqObj.trebleDb || 0) === t;
+              return '<button type="button" class="' + (isAct ? 'active' : '') + '" style="padding:3px 9px;font-size:0.74rem" onclick="djControl(\\'eq\\',{bassDb:' + b + ',midDb:' + m + ',trebleDb:' + t + '})">' + lbl + '</button>';
+            }).join("") +
+          '</div>' +
+          '<div class="row" style="flex-wrap:wrap;gap:10px;align-items:center">' +
+            eqSlider("bassDb", "低音", mEqObj.bassDb) +
+            eqSlider("midDb", "中音", mEqObj.midDb) +
+            eqSlider("trebleDb", "高音", mEqObj.trebleDb) +
+          '</div>' +
         '</div>'
       : slOpen
         ? '<div class="row" style="margin-top:8px;padding-top:8px;border-top:1px dashed rgba(128,128,128,0.22);flex-wrap:wrap;gap:5px;align-items:center">' +

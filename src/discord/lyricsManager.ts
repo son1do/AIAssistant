@@ -1,8 +1,3 @@
-export interface SyncedLyricLine {
-  timeSec: number;
-  text: string;
-}
-
 export interface TrackLyricsSearchLinks {
   utanet: string;
   genius: string;
@@ -15,7 +10,6 @@ export interface TrackLyricsResult {
   matchedTitle?: string;
   matchedArtist?: string;
   instrumental?: boolean;
-  synced: SyncedLyricLine[];
   plain: string | null;
   cached: boolean;
   searchLinks: TrackLyricsSearchLinks;
@@ -87,33 +81,14 @@ export function cleanTrackQueryForLyrics(
 }
 
 /**
- * LRC 形式（[mm:ss.xx] 歌詞）を時間順の行配列へパースする
+ * LRC 形式（[mm:ss.xx] 歌詞）からタイムスタンプを取り除いてプレーンテキスト歌詞へ変換する
  */
-export function parseSyncedLyrics(lrc: string): SyncedLyricLine[] {
-  const out: SyncedLyricLine[] = [];
-  for (const rawLine of lrc.split(/\r?\n/)) {
-    const timestamps: number[] = [];
-    const text = rawLine
-      .replace(/\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]/g, (_, mm, ss, ms) => {
-        const min = Number(mm);
-        const sec = Number(ss);
-        const frac = ms ? Number(String(ms).padEnd(3, "0")) / 1000 : 0;
-        if (Number.isFinite(min) && Number.isFinite(sec)) {
-          timestamps.push(min * 60 + sec + frac);
-        }
-        return "";
-      })
-      .trim();
-    if (timestamps.length === 0) continue;
-    for (const timeSec of timestamps) {
-      out.push({
-        timeSec: Math.round(timeSec * 100) / 100,
-        text: text || "♪",
-      });
-    }
-  }
-  out.sort((a, b) => a.timeSec - b.timeSec);
-  return out;
+export function stripLrcTimestamps(lrc: string): string {
+  return lrc
+    .split(/\r?\n/)
+    .map((line) => line.replace(/\[\d{1,2}:\d{2}(?:\.\d{1,3})?\]/g, "").trim())
+    .join("\n")
+    .trim();
 }
 
 export function buildLyricsSearchLinks(
@@ -167,8 +142,8 @@ function pickBestLrclibItem(
     const hasPlain = Boolean(item.plainLyrics && item.plainLyrics.trim());
     if (!hasSynced && !hasPlain && !item.instrumental) continue;
     let score = 0;
-    if (hasSynced) score += 100;
-    else if (hasPlain) score += 50;
+    if (hasPlain) score += 100;
+    else if (hasSynced) score += 80;
     else if (item.instrumental) score += 10;
 
     if (
@@ -232,15 +207,15 @@ export async function fetchTrackLyrics(input: {
     const best = pickBestLrclibItem(list, input.durationSec);
     if (best) {
       matched = best;
-      if (best.syncedLyrics && best.syncedLyrics.trim()) break;
+      if (best.plainLyrics && best.plainLyrics.trim()) break;
     }
   }
 
-  const synced = matched?.syncedLyrics
-    ? parseSyncedLyrics(matched.syncedLyrics)
-    : [];
-  const plain = matched?.plainLyrics?.trim() || null;
-  const found = Boolean(synced.length > 0 || plain || matched?.instrumental);
+  const plain =
+    matched?.plainLyrics?.trim() ||
+    (matched?.syncedLyrics ? stripLrcTimestamps(matched.syncedLyrics) : "") ||
+    null;
+  const found = Boolean(plain || matched?.instrumental);
 
   const result: Omit<TrackLyricsResult, "cached"> = {
     found,
@@ -248,7 +223,6 @@ export async function fetchTrackLyrics(input: {
     matchedTitle: matched?.trackName,
     matchedArtist: matched?.artistName,
     instrumental: Boolean(matched?.instrumental),
-    synced,
     plain,
     searchLinks,
   };

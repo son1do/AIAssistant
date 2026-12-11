@@ -36,8 +36,8 @@ import {
   buildLyricsSearchLinks,
   cleanTrackQueryForLyrics,
   fetchTrackLyrics,
-  parseSyncedLyrics,
   resetLyricsCacheForTests,
+  stripLrcTimestamps,
 } from "../src/discord/lyricsManager.js";
 import { musicVolumePctToGain } from "../src/discord/ttsManager.js";
 import { startDashboardServer } from "../src/web/dashboard.js";
@@ -823,7 +823,7 @@ describe("VC 音楽プレイヤー (/music)", () => {
     }
   });
 
-  it("LRCLIB 同期歌詞パーサー・曲名クリーニング・検索リンクフォールバックが正しく動作する", async () => {
+  it("LRCLIB 歌詞取得・LRCタイムスタンプ除去・曲名クリーニング・検索リンクフォールバックが正しく動作する", async () => {
     resetLyricsCacheForTests();
     const cleaned = cleanTrackQueryForLyrics(
       "ずっと真夜中でいいのに。『秒針を噛む』MV (Official Music Video)",
@@ -832,23 +832,17 @@ describe("VC 音楽プレイヤー (/music)", () => {
     assert.equal(cleaned.artist, "ずっと真夜中でいいのに。");
     assert.equal(cleaned.altTitle, "秒針を噛む");
 
-    const parsed = parseSyncedLyrics(
-      "[00:12.50] 最初のフレーズ\n[00:18.00][01:02.25] 繰り返しのサビ\n[00:25.00] ",
+    const stripped = stripLrcTimestamps(
+      "[00:12.50] 最初のフレーズ\n[00:18.00][01:02.25] 繰り返しのサビ",
     );
-    assert.equal(parsed.length, 4);
-    assert.equal(parsed[0].timeSec, 12.5);
-    assert.equal(parsed[0].text, "最初のフレーズ");
-    assert.equal(parsed[1].timeSec, 18);
-    assert.equal(parsed[2].timeSec, 25);
-    assert.equal(parsed[2].text, "♪");
-    assert.equal(parsed[3].timeSec, 62.25);
+    assert.equal(stripped, "最初のフレーズ\n繰り返しのサビ");
 
     const links = buildLyricsSearchLinks("YOASOBI「アイドル」 Official Music Video", "YOASOBI");
     assert.ok(links.utanet.includes("uta-net.com"));
     assert.ok(links.genius.includes("genius.com"));
     assert.ok(links.google.includes("google.com"));
 
-    // モック fetch で同期歌詞ヒットケースを検証
+    // モック fetch でヒットケースを検証
     const mockFetch = (async () =>
       new Response(
         JSON.stringify([
@@ -856,8 +850,7 @@ describe("VC 音楽プレイヤー (/music)", () => {
             trackName: "アイドル",
             artistName: "YOASOBI",
             duration: 213,
-            syncedLyrics: "[00:05.00] 無敵の笑顔で荒らすメディア\n[00:10.50] 知りたいその秘密ミステリアス",
-            plainLyrics: "無敵の笑顔で荒らすメディア",
+            plainLyrics: "無敵の笑顔で荒らすメディア\n知りたいその秘密ミステリアス",
           },
         ]),
         { status: 200, headers: { "Content-Type": "application/json" } },
@@ -871,8 +864,7 @@ describe("VC 音楽プレイヤー (/music)", () => {
     });
     assert.equal(hit.found, true);
     assert.equal(hit.matchedTitle, "アイドル");
-    assert.equal(hit.synced.length, 2);
-    assert.equal(hit.synced[0].timeSec, 5);
+    assert.ok(hit.plain?.includes("無敵の笑顔"));
 
     // 未ヒット時は外部検索リンク付きで found=false を返す
     const emptyFetch = (async () =>
@@ -886,7 +878,7 @@ describe("VC 音楽プレイヤー (/music)", () => {
       fetchFn: emptyFetch,
     });
     assert.equal(miss.found, false);
-    assert.equal(miss.synced.length, 0);
+    assert.equal(miss.plain, null);
     assert.ok(miss.searchLinks.google.includes("Unknown"));
   });
 });

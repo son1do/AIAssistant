@@ -738,9 +738,8 @@ async function vcMixerFetchTrackLyrics(guildId, force) {
       body: JSON.stringify({ guildId, force: Boolean(force) }),
     });
     vcMusicLyricsData = res;
-    vcMusicLyricsLastIdx = -1;
     if (res.found) {
-      showToast(res.synced && res.synced.length > 0 ? "📝 同期歌詞を取得しました（行クリックでシーク可能）" : "📝 歌詞を取得しました", "ok");
+      showToast("📝 歌詞を取得しました", "ok");
     } else {
       showToast("LRCLIB で歌詞が見つかりませんでした（外部検索リンクを表示します）", "warn");
     }

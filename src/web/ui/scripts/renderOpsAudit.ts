@@ -821,12 +821,6 @@ function tickMusicSeekBars() {
       if (seekBar) seekBar.value = String(elap);
       if (seekCur) seekCur.textContent = fmtS(elap);
     }
-    if (vcMusicLyricsData && vcMusicLyricsData.synced && vcMusicLyricsData.synced.length > 0) {
-      const curKey = (String(m.current.title || "").toLowerCase() + "::" + String(m.current.artist || "").toLowerCase());
-      if (vcMusicLyricsData.trackKey === curKey) {
-        vcMusicLyricsLastIdx = syncLyricsHighlightDom("vcm-lyrics-box", vcMusicLyricsData.synced, elap, vcMusicLyricsLastIdx);
-      }
-    }
     if (elap >= dur && vcMusicEndedSyncTrackId !== m.current.id) {
       vcMusicEndedSyncTrackId = m.current.id;
       scheduleAutoRefresh();

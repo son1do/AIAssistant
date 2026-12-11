@@ -885,43 +885,6 @@ let vcMusicShareUrlByGuild = {};
 let vcMusicShareLoading = false;
 let vcMusicLyricsLoading = false;
 let vcMusicLyricsData = null;
-let vcMusicLyricsLastIdx = -1;
-
-function findActiveLyricIndex(lines, elapsedSec) {
-  if (!Array.isArray(lines) || lines.length === 0) return -1;
-  let active = -1;
-  for (let i = 0; i < lines.length; i++) {
-    if (Number(lines[i].timeSec || 0) <= elapsedSec + 0.35) active = i;
-    else break;
-  }
-  return active;
-}
-
-function syncLyricsHighlightDom(boxId, lines, elapsedSec, lastIdxRef) {
-  const box = document.getElementById(boxId);
-  if (!box || !Array.isArray(lines) || lines.length === 0) return lastIdxRef;
-  const nextIdx = findActiveLyricIndex(lines, elapsedSec);
-  if (nextIdx === lastIdxRef) return lastIdxRef;
-  const rows = box.querySelectorAll("[data-lyric-idx]");
-  rows.forEach((row) => {
-    const idx = Number(row.getAttribute("data-lyric-idx"));
-    const isAct = idx === nextIdx;
-    row.style.color = isAct ? "var(--accent)" : "";
-    row.style.fontWeight = isAct ? "800" : "400";
-    row.style.fontSize = isAct ? "0.94rem" : "0.82rem";
-    row.style.opacity = isAct ? "1" : (idx < nextIdx ? "0.52" : "0.78");
-    row.style.background = isAct ? "rgba(96,165,250,0.14)" : "transparent";
-  });
-  if (nextIdx >= 0) {
-    const activeRow = box.querySelector('[data-lyric-idx="' + nextIdx + '"]');
-    if (activeRow && typeof activeRow.scrollIntoView === "function") {
-      try {
-        activeRow.scrollIntoView({ block: "center", behavior: "smooth" });
-      } catch {}
-    }
-  }
-  return nextIdx;
-}
 
 function computeLiveMusicElapsedSec(mState) {
   if (!mState || !mState.current) return 0;

@@ -474,7 +474,7 @@ function render() {
   highlightChangedKpis();
   animateKpiCountups();
   applyReadOnlyUiGuard();
-  if (prevFocusId && (prevFocusId === "log-search" || prevFocusId === "cmd-search" || prevFocusId === "mem-search" || prevFocusId === "audit-search")) {
+  if (prevFocusId && (prevFocusId === "log-search" || prevFocusId === "livetail-search" || prevFocusId === "cmd-search" || prevFocusId === "mem-search" || prevFocusId === "audit-search")) {
     const restored = document.getElementById(prevFocusId);
     if (restored) {
       restored.focus();
@@ -486,6 +486,10 @@ function render() {
   if (activeTab === "logs" && logFollow) {
     const lb = document.getElementById("log-stream-box");
     if (lb) lb.scrollTop = lb.scrollHeight;
+  }
+  if (activeTab === "logs" && liveTailAutoScroll && !liveTailPaused) {
+    const ltb = document.getElementById("livetail-stream-box");
+    if (ltb) ltb.scrollTop = ltb.scrollHeight;
   }
   if (isSameTab && typeof window !== "undefined" && typeof window.scrollTo === "function") {
     if (Math.abs(window.scrollY - prevScrollY) > 2 || Math.abs(window.scrollX - prevScrollX) > 2) {
@@ -501,7 +505,7 @@ refreshAll();
 let sseConnected = false;
 let pendingRefreshAfterEdit = false;
 
-const EDIT_INPUT_IDS = new Set(["budget-input", "cmd-palette-input", "member-search-input", "ogiri-hof-search", "ov-gemini-reason", "us-gemini-reason", "mem-ch", "mem-text", "mem-search", "mem-edit-text", "mem-copy-ch", "presence-text", "ann-ch", "ann-msg", "ann-emb-mode", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-emb-thumb", "ann-emb-btns", "ann-send-at", "ro-token-label", "ro-token-days", "log-search", "cmd-search", "audit-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "ev-rem-msg", "bd-uid", "bd-name", "bd-m", "bd-d", "bd-note", "bdc-hour", "qc-threshold", "rc-hour", "tr-line", "cd-title", "cd-date", "cd-hour", "rem-msg", "rem-at", "dig-time", "dig-topic", "sched-edit-at", "sched-edit-content", "sched-edit-title", "sched-edit-desc", "rp-title", "rp-desc", "rp-label", "vp-title", "vp-desc", "tvc-lobby", "tvc-tpl", "tvc-limit", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-model-a", "pg-model-b", "pg-tpl-name", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave", "trig-kw", "trig-react", "trig-reply", "trig-cd", "ifttt-name", "ifttt-trig-kw", "ifttt-trig-cnt", "ifttt-trig-emoji", "ifttt-trig-time", "ifttt-act-coins", "ifttt-act-msg", "ifttt-act-thread", "ifttt-act-emoji", "ifttt-cd", "vcm-tts-text", "vcm-dict-word", "vcm-dict-read", "vcm-dict-csv", "vcm-music-query", "vcm-pl-name", "vcm-pl-queries", "cmd-ctrl-search", "ucal-ev-title", "ucal-ev-time", "ucal-cd-title", "ucal-bd-name"]);
+const EDIT_INPUT_IDS = new Set(["budget-input", "cmd-palette-input", "member-search-input", "ogiri-hof-search", "ov-gemini-reason", "us-gemini-reason", "mem-ch", "mem-text", "mem-search", "mem-edit-text", "mem-copy-ch", "presence-text", "ann-ch", "ann-msg", "ann-emb-mode", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-emb-thumb", "ann-emb-btns", "ann-send-at", "ro-token-label", "ro-token-days", "log-search", "livetail-search", "cmd-search", "audit-search", "mon-ch", "mon-val", "mon-title", "mon-price", "mon-currency", "mon-role", "wd-ch", "wd-name", "wd-role", "matrix-ch-input", "adj-user-id", "adj-user-name", "adj-coin", "adj-xp", "adj-level", "adj-memo", "rr-level", "rr-role", "ev-title", "ev-at", "ev-cap", "ev-desc", "ev-rem-msg", "bd-uid", "bd-name", "bd-m", "bd-d", "bd-note", "bdc-hour", "qc-threshold", "rc-hour", "tr-line", "cd-title", "cd-date", "cd-hour", "rem-msg", "rem-at", "dig-time", "dig-topic", "sched-edit-at", "sched-edit-content", "sched-edit-title", "sched-edit-desc", "rp-title", "rp-desc", "rp-label", "vp-title", "vp-desc", "tvc-lobby", "tvc-tpl", "tvc-limit", "ai-ch", "ai-model", "persona-ch", "persona-custom", "pg-ch", "pg-model", "pg-model-a", "pg-model-b", "pg-tpl-name", "pg-sys", "pg-prompt", "sticky-title", "sticky-content", "sticky-cd", "am-max", "am-win", "wel-join", "wel-leave", "trig-kw", "trig-react", "trig-reply", "trig-cd", "ifttt-name", "ifttt-trig-kw", "ifttt-trig-cnt", "ifttt-trig-emoji", "ifttt-trig-time", "ifttt-act-coins", "ifttt-act-msg", "ifttt-act-thread", "ifttt-act-emoji", "ifttt-cd", "vcm-tts-text", "vcm-dict-word", "vcm-dict-read", "vcm-dict-csv", "vcm-music-query", "vcm-pl-name", "vcm-pl-queries", "cmd-ctrl-search", "ucal-ev-title", "ucal-ev-time", "ucal-cd-title", "ucal-bd-name"]);
 
 function isEditingInput(el) {
   if (!el) return false;
@@ -544,9 +548,44 @@ function connectEvents() {
     }
     scheduleAutoRefresh();
   });
+  es.addEventListener("activity", (ev) => {
+    try {
+      const data = JSON.parse(ev.data);
+      if (data && typeof data.summary === "string") {
+        liveTailEvents.push({
+          id: data.id || Date.now(),
+          ts: Number(data.ts || Date.now()),
+          kind: data.kind || "system",
+          guildName: data.guildName || "",
+          channelName: data.channelName || "",
+          userName: data.userName || "",
+          summary: data.summary,
+        });
+        if (liveTailEvents.length > 250) {
+          liveTailEvents = liveTailEvents.slice(-250);
+        }
+        if (activeTab === "logs" && !liveTailPaused) render();
+      }
+    } catch {}
+  });
   es.addEventListener("log", (ev) => {
     try {
       const data = JSON.parse(ev.data);
+      if ((data.level === "ERROR" || data.level === "WARN") && data.line) {
+        liveTailEvents.push({
+          id: Date.now() + Math.random(),
+          ts: Date.now(),
+          kind: "error",
+          guildName: data.level,
+          channelName: "",
+          userName: "",
+          summary: String(data.line).slice(0, 260),
+        });
+        if (liveTailEvents.length > 250) {
+          liveTailEvents = liveTailEvents.slice(-250);
+        }
+        if (activeTab === "logs" && !liveTailPaused) render();
+      }
       if (data.level === "ERROR") {
         if (logSound) playErrorBeep();
         if (logNotify && "Notification" in window && Notification.permission === "granted") {

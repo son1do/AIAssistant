@@ -1,5 +1,8 @@
 import http, { type ServerResponse } from "node:http";
-import { subscribeActivityFeed } from "../discord/activityFeed.js";
+import {
+  getRecentActivityEvents,
+  subscribeActivityFeed,
+} from "../discord/activityFeed.js";
 import { externalApiBreaker } from "../discord/circuitBreaker.js";
 import { subscribeLogLine } from "../logger.js";
 import { subscribeStateChange } from "../state/persistence.js";
@@ -162,6 +165,14 @@ export function createDashboardServer(
   });
   const unsubActivity = subscribeActivityFeed((ev) => {
     broadcastUpdate("activity");
+    const activityPayload = `event: activity\ndata: ${JSON.stringify(ev)}\n\n`;
+    for (const clientRes of [...sseClients]) {
+      try {
+        clientRes.write(activityPayload);
+      } catch {
+        sseClients.delete(clientRes);
+      }
+    }
     if (ev?.kind === "monitor" && ev.summary) {
       void sendWebPushNotification("monitor", {
         title: "📡 /monitor 新着検知",
@@ -451,6 +462,19 @@ export function createDashboardServer(
       if (method === "DELETE" && url.pathname === "/api/audit-log") {
         dashboardAuditLogs.length = 0;
         sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      if (method === "GET" && url.pathname === "/api/live-tail") {
+        const limit = Math.min(
+          200,
+          Math.max(10, Number(url.searchParams.get("limit")) || 150),
+        );
+        const kind = url.searchParams.get("kind")?.trim() || "";
+        const events = getRecentActivityEvents(limit).filter(
+          (e) => !kind || kind === "all" || e.kind === kind,
+        );
+        sendJson(res, 200, { ok: true, events });
         return;
       }
 

@@ -5,6 +5,9 @@ export type ActivityEventKind =
   | "modal"
   | "select"
   | "monitor"
+  | "vc"
+  | "ifttt"
+  | "error"
   | "system";
 
 export interface ActivityFeedEntry {
@@ -17,7 +20,7 @@ export interface ActivityFeedEntry {
   summary: string;
 }
 
-const MAX_FEED_ENTRIES = 50;
+const MAX_FEED_ENTRIES = 200;
 let nextId = 1;
 const feedEntries: ActivityFeedEntry[] = [];
 const listeners = new Set<(entry: ActivityFeedEntry) => void>();

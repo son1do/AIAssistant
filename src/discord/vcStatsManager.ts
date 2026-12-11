@@ -1,4 +1,5 @@
 import type { Client, VoiceState } from "discord.js";
+import { recordActivityEvent } from "./activityFeed.js";
 import {
   getGuildVcStatsMonthly,
   recordVcPairDuration,
@@ -396,6 +397,24 @@ export function handleVcStatsVoiceStateUpdate(
   if (newCh) {
     joinActiveRoom(guildId, newCh, userId, displayName, nowMs);
   }
+
+  const guildName = guild?.name || guildId;
+  const oldChName = oldState.channel?.name || oldCh || "";
+  const newChName = newState.channel?.name || newCh || "";
+  const vcSummary =
+    oldCh && newCh
+      ? `VC 移動: #${oldChName} → #${newChName}`
+      : newCh
+        ? `VC 入室: #${newChName}`
+        : `VC 退出: #${oldChName}`;
+  recordActivityEvent({
+    ts: nowMs,
+    kind: "vc",
+    guildName,
+    channelName: newChName || oldChName || undefined,
+    userName: displayName,
+    summary: vcSummary,
+  });
 }
 
 export interface VcStatsSummary {

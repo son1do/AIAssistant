@@ -9,6 +9,7 @@ import type {
   User,
   VoiceState,
 } from "discord.js";
+import { recordActivityEvent } from "./activityFeed.js";
 import {
   addGuildCoins,
   getAllAutomationRules,
@@ -129,6 +130,25 @@ interface ActionExecutionContext {
 }
 
 async function executeAutomationAction(
+  rule: GuildAutomationRule,
+  ctx: ActionExecutionContext,
+): Promise<boolean> {
+  const ok = await executeAutomationActionCore(rule, ctx);
+  if (ok) {
+    recordActivityEvent({
+      ts: ctx.now,
+      kind: "ifttt",
+      guildName: ctx.guild.name || ctx.guild.id,
+      channelName:
+        typeof ctx.vars.channel === "string" ? ctx.vars.channel : undefined,
+      userName: ctx.targetUserName,
+      summary: `IFTTT 発火: 「${rule.name}」 (${rule.triggerType} → ${rule.actionType})`,
+    });
+  }
+  return ok;
+}
+
+async function executeAutomationActionCore(
   rule: GuildAutomationRule,
   ctx: ActionExecutionContext,
 ): Promise<boolean> {

@@ -4109,4 +4109,81 @@ describe("local web dashboard", () => {
       await running.close();
     }
   });
+
+  it("GET /api/live-tail と SSE activity ストリームで VC/IFTTT/コマンドイベントをリアルタイム取得できる", async () => {
+    clearActivityFeedForTest();
+    recordActivityEvent({
+      kind: "command",
+      guildName: "テスト鯖",
+      userName: "Alice",
+      summary: "/ogiri start を実行",
+    });
+    recordActivityEvent({
+      kind: "vc",
+      guildName: "テスト鯖",
+      channelName: "通話1",
+      userName: "Bob",
+      summary: "VC 入室: #通話1",
+    });
+    recordActivityEvent({
+      kind: "ifttt",
+      guildName: "テスト鯖",
+      summary: "IFTTT 発火: 「画像スレッド化」 (image_posted → create_thread)",
+    });
+
+    const running = await startDashboardServer({ port: 0 });
+    try {
+      const allRes = await fetch(`${running.url}/api/live-tail?limit=20`);
+      assert.equal(allRes.status, 200);
+      const allJson = (await allRes.json()) as {
+        ok: boolean;
+        events: Array<{ kind: string; summary: string }>;
+      };
+      assert.equal(allJson.ok, true);
+      assert.equal(allJson.events.length, 3);
+
+      const vcRes = await fetch(`${running.url}/api/live-tail?kind=vc`);
+      assert.equal(vcRes.status, 200);
+      const vcJson = (await vcRes.json()) as {
+        events: Array<{ kind: string; summary: string }>;
+      };
+      assert.equal(vcJson.events.length, 1);
+      assert.equal(vcJson.events[0].kind, "vc");
+
+      // SSE でリアルタイム activity イベントが配信されること
+      const ac = new AbortController();
+      const sseRes = await fetch(`${running.url}/api/events`, {
+        signal: ac.signal,
+      });
+      assert.equal(sseRes.status, 200);
+      const reader = sseRes.body!.getReader();
+      const decoder = new TextDecoder();
+      let received = "";
+      const readLoop = (async () => {
+        while (!received.includes("event: activity")) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          received += decoder.decode(value, { stream: true });
+        }
+      })();
+      await new Promise((r) => setTimeout(r, 30));
+      recordActivityEvent({
+        kind: "ifttt",
+        guildName: "テスト鯖",
+        summary: "リアルタイム発火テスト",
+      });
+      await Promise.race([
+        readLoop,
+        new Promise((_, rej) =>
+          setTimeout(() => rej(new Error("SSE activity timeout")), 2000),
+        ),
+      ]);
+      ac.abort();
+      assert.ok(received.includes("event: activity"));
+      assert.ok(received.includes("リアルタイム発火テスト"));
+    } finally {
+      clearActivityFeedForTest();
+      await running.close();
+    }
+  });
 });

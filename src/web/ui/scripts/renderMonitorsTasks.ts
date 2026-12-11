@@ -468,8 +468,89 @@ function renderCommands() {
   );
 }
 
+function clearLiveTailDirect() {
+  liveTailEvents = [];
+  liveTailSeeded = true;
+  render();
+}
+
 function renderLogs() {
   const l = state.logs;
+  if (!liveTailSeeded && Array.isArray(state.overview?.recentActivities) && state.overview.recentActivities.length > 0) {
+    liveTailEvents = [...state.overview.recentActivities].reverse();
+    liveTailSeeded = true;
+  }
+  const ltKindMeta = {
+    command: { label: "CMD", color: "#60a5fa", bg: "rgba(59,130,246,0.18)" },
+    vc: { label: "VC", color: "#34d399", bg: "rgba(16,185,129,0.18)" },
+    ifttt: { label: "IFTTT", color: "#c084fc", bg: "rgba(168,85,247,0.18)" },
+    error: { label: "ERR", color: "#f87171", bg: "rgba(239,68,68,0.22)" },
+    monitor: { label: "MON", color: "#fbbf24", bg: "rgba(245,158,11,0.18)" },
+    context: { label: "CTX", color: "#38bdf8", bg: "rgba(14,165,233,0.18)" },
+    button: { label: "BTN", color: "#94a3b8", bg: "rgba(148,163,184,0.18)" },
+    modal: { label: "MDL", color: "#94a3b8", bg: "rgba(148,163,184,0.18)" },
+    select: { label: "SEL", color: "#94a3b8", bg: "rgba(148,163,184,0.18)" },
+    system: { label: "SYS", color: "#a3e635", bg: "rgba(132,204,22,0.18)" },
+  };
+  const ltq = (liveTailQuery || "").trim().toLowerCase();
+  const filteredLt = liveTailEvents.filter((ev) => {
+    if (liveTailKind === "ui") {
+      if (!["button", "modal", "select", "context"].includes(ev.kind)) return false;
+    } else if (liveTailKind !== "all" && ev.kind !== liveTailKind) {
+      return false;
+    }
+    if (ltq) {
+      const hay = (ev.kind + " " + (ev.guildName || "") + " " + (ev.channelName || "") + " " + (ev.userName || "") + " " + (ev.summary || "")).toLowerCase();
+      if (!hay.includes(ltq)) return false;
+    }
+    return true;
+  });
+  const ltLinesHtml = filteredLt.length === 0
+    ? '<div style="color:#64748b;padding:12px 4px">$ waiting for events... （コマンド実行・VC 入退出・IFTTT 発火・エラーが発生するとここにリアルタイム表示されます）</div>'
+    : filteredLt.slice(-150).map((ev) => {
+        const meta = ltKindMeta[ev.kind] || ltKindMeta.system;
+        const d = new Date(Number(ev.ts || Date.now()));
+        const hhmmss = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") + ":" + String(d.getSeconds()).padStart(2, "0");
+        const loc = ev.guildName ? "[" + ev.guildName + (ev.channelName ? "/#" + ev.channelName : "") + "]" : "";
+        const usr = ev.userName ? " @" + ev.userName : "";
+        const rowBg = ev.kind === "error" ? "background:rgba(239,68,68,0.12);border-left:2px solid #ef4444;padding-left:6px;" : "";
+        return '<div style="padding:2px 4px;border-bottom:1px solid rgba(148,163,184,0.08);white-space:pre-wrap;word-break:break-word;' + rowBg + '">' +
+          '<span style="color:#64748b;margin-right:6px">' + hhmmss + '</span>' +
+          '<span style="display:inline-block;min-width:44px;text-align:center;border-radius:4px;padding:0 5px;margin-right:6px;font-weight:700;font-size:0.7rem;color:' + meta.color + ';background:' + meta.bg + '">' + meta.label + '</span>' +
+          (loc ? '<span style="color:#94a3b8;margin-right:4px">' + esc(loc) + '</span>' : '') +
+          (usr ? '<span style="color:#7dd3fc;margin-right:6px">' + esc(usr) + '</span>' : '') +
+          '<span style="color:#e2e8f0">' + esc(ev.summary || "") + '</span>' +
+        '</div>';
+      }).join("");
+  const liveTailCardHtml =
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap">' +
+        '<div class="row" style="gap:8px;align-items:center">' +
+          '<h2 style="margin:0">🖥️ リアルタイム「Live Tail」イベントストリーム</h2>' +
+          '<span class="badge ' + (liveTailPaused ? 'warn' : 'ok') + '">' + (liveTailPaused ? '⏸️ 一時停止中' : '🟢 LIVE 受信中') + ' (' + filteredLt.length + '件)</span>' +
+        '</div>' +
+        '<div class="row" style="gap:6px;flex-wrap:wrap">' +
+          '<button type="button" class="' + (liveTailPaused ? 'active' : '') + '" onclick="liveTailPaused=!liveTailPaused;render()">' + (liveTailPaused ? '▶️ 再開' : '⏸️ 一時停止') + '</button>' +
+          '<button type="button" class="' + (liveTailAutoScroll ? 'active' : '') + '" onclick="liveTailAutoScroll=!liveTailAutoScroll;render()">⬇️ 自動追従: ' + (liveTailAutoScroll ? 'ON' : 'OFF') + '</button>' +
+          '<button type="button" onclick="clearLiveTailDirect()">🧹 クリア</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:8px;gap:5px;flex-wrap:wrap">' +
+        [
+          ["all", "すべて"],
+          ["command", "⚡ コマンド"],
+          ["vc", "🎙️ VC入退出"],
+          ["ifttt", "🧩 IFTTT"],
+          ["error", "🚨 エラー"],
+          ["monitor", "📡 監視"],
+          ["ui", "🖱️ UI操作"],
+        ].map(([k, lbl]) => '<button type="button" class="' + (liveTailKind === k ? 'active' : '') + '" style="padding:3px 9px;font-size:0.78rem" onclick="liveTailKind=\\'' + k + '\\';render()">' + lbl + '</button>').join("") +
+        '<input id="livetail-search" value="' + esc(liveTailQuery) + '" placeholder="サーバー・ユーザー・内容で絞り込み..." style="flex:1;min-width:180px" oninput="liveTailQuery=this.value;render()" />' +
+      '</div>' +
+      '<div id="livetail-stream-box" style="background:#0b1020;color:#e2e8f0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:0.78rem;line-height:1.5;border:1px solid #1e293b;border-radius:8px;padding:8px 10px;height:260px;overflow-y:auto">' +
+        ltLinesHtml +
+      '</div>' +
+    '</div>';
   const dateOpts = ['<option value="">最新ログ</option>']
     .concat(l.files.map((f) => {
       const key = f.replace(/\\.log$/, "");
@@ -531,6 +612,7 @@ function renderLogs() {
     ? '<tr><td colspan="3" class="muted">' + (es.resetAt ? 'リセット以降、エラーは発生していません 🎉' : '直近 ' + es.scannedFiles + ' 日間のログにエラーはありません 🎉') + '</td></tr>'
     : es.topErrors.map((e) => '<tr><td><span class="badge open">' + e.count + '回</span></td><td class="muted" style="white-space:nowrap">' + esc(e.lastSeen) + '</td><td><code>' + esc(e.sample || e.signature) + '</code></td></tr>').join("");
   return (
+    liveTailCardHtml +
     '<div class="card">' +
       '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap">' +
         '<div><h2 style="margin:0">🔥 全エラー履歴サマリー（直近 ' + es.scannedFiles + ' 日間 / 合計 ' + es.totalErrors + ' 件・頻出 Top 5）</h2>' + resetHint + '</div>' +

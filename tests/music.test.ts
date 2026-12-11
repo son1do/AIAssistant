@@ -51,7 +51,7 @@ describe("VC 音楽プレイヤー (/music)", () => {
   it("コマンド定義・URL安全性チェック・時間フォーマットが正しく動作する", () => {
     const json = musicCommand.data.toJSON();
     assert.equal(json.name, "music");
-    for (const sub of ["play", "panel", "queue", "skip", "pause", "loop", "volume", "stop"]) {
+    for (const sub of ["join", "play", "panel", "queue", "skip", "pause", "loop", "volume", "stop"]) {
       assert.ok(json.options?.some((o) => o.name === sub), `missing subcommand ${sub}`);
     }
 

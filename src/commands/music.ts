@@ -29,6 +29,11 @@ export const musicCommand: SlashCommand = {
     )
     .addSubcommand((sub) =>
       sub
+        .setName("join")
+        .setDescription("自分のいるボイスチャンネルに Web DJ ブース（音楽Bot）を接続します"),
+    )
+    .addSubcommand((sub) =>
+      sub
         .setName("play")
         .setDescription("音楽を再生またはキューへ追加します（未接続時はVCへ自動接続）")
         .addStringOption((opt) =>
@@ -114,6 +119,40 @@ export const musicCommand: SlashCommand = {
 
     const gid = interaction.guildId;
     const sub = interaction.options.getSubcommand();
+
+    if (sub === "join") {
+      const member =
+        interaction.member instanceof GuildMember
+          ? interaction.member
+          : await interaction.guild.members
+              .fetch(interaction.user.id)
+              .catch(() => null);
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      const vcJoin = await ensureVcJoinedForMusic({
+        guild: interaction.guild,
+        member,
+        textChannelId: interaction.channelId,
+        moveIfDifferent: true,
+      });
+      if (!vcJoin.ok) {
+        await interaction.editReply(`⚠️ ${vcJoin.error}`);
+        return;
+      }
+      if (vcJoin.alreadyJoined) {
+        await interaction.editReply(
+          `🎵 すでに <#${vcJoin.vcId}> に接続済みです。Web DJ ブースからそのまま操作できます。`,
+        );
+      } else if (vcJoin.moved) {
+        await interaction.editReply(
+          `🎵 <#${vcJoin.vcId}> へ移動して Web DJ ブースを接続しました！`,
+        );
+      } else {
+        await interaction.editReply(
+          `🎵 <#${vcJoin.vcId}> に Web DJ ブースを接続しました！Web DJ ブースから曲の再生・キュー操作ができます。`,
+        );
+      }
+      return;
+    }
 
     if (sub === "panel") {
       await interaction.reply(buildMusicPanelV2Payload(gid));

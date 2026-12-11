@@ -1103,16 +1103,36 @@ export async function ensureVcJoinedForMusic(input: {
   guild: Guild;
   member: GuildMember | null;
   textChannelId?: string;
-}): Promise<{ ok: boolean; vcId?: string; error?: string }> {
-  const { guild, member, textChannelId } = input;
+  moveIfDifferent?: boolean;
+}): Promise<{
+  ok: boolean;
+  vcId?: string;
+  alreadyJoined?: boolean;
+  moved?: boolean;
+  error?: string;
+}> {
+  const { guild, member, textChannelId, moveIfDifferent = false } = input;
   const existing = getTtsSessionInfo(guild.id);
-  if (existing) return { ok: true, vcId: existing.voiceChannelId };
-
   const vc = member?.voice.channel;
+  if (existing) {
+    if (!moveIfDifferent) {
+      return { ok: true, vcId: existing.voiceChannelId, alreadyJoined: true };
+    }
+    if (!vc) {
+      return {
+        ok: false,
+        error: "先にボイスチャンネルに参加してから実行してください。",
+      };
+    }
+    if (existing.voiceChannelId === vc.id) {
+      return { ok: true, vcId: existing.voiceChannelId, alreadyJoined: true };
+    }
+  }
+
   if (!vc) {
     return {
       ok: false,
-      error: "先にボイスチャンネルに参加してから `/music play` を実行してください。",
+      error: "先にボイスチャンネルに参加してから実行してください。",
     };
   }
   const me = guild.members.me;
@@ -1133,7 +1153,11 @@ export async function ensureVcJoinedForMusic(input: {
       extraTextChannelId: textChannelId,
       announceGreeting: false,
     });
-    return { ok: true, vcId: vc.id };
+    return {
+      ok: true,
+      vcId: vc.id,
+      moved: Boolean(existing && existing.voiceChannelId !== vc.id),
+    };
   } catch (err) {
     return {
       ok: false,

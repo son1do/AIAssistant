@@ -3289,6 +3289,10 @@ export async function handleGuildAdminRoutes(
       bassDb?: number;
       midDb?: number;
       trebleDb?: number;
+      bands?: number[];
+      q?: number;
+      bandIndex?: number;
+      gainDb?: number;
       semitones?: number;
       pitchSemitones?: number;
     };
@@ -3420,6 +3424,10 @@ export async function handleGuildAdminRoutes(
     }
     if (action === "eq") {
       const applied = await setMusicEq(guildId, {
+        bands: Array.isArray(body.bands) ? body.bands : undefined,
+        q: typeof body.q === "number" ? body.q : undefined,
+        bandIndex: typeof body.bandIndex === "number" ? body.bandIndex : undefined,
+        gainDb: typeof body.gainDb === "number" ? body.gainDb : undefined,
         bassDb: typeof body.bassDb === "number" ? body.bassDb : undefined,
         midDb: typeof body.midDb === "number" ? body.midDb : undefined,
         trebleDb: typeof body.trebleDb === "number" ? body.trebleDb : undefined,

@@ -1504,10 +1504,12 @@ function renderWebDj() {
   const svgStop = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg>';
   const mLoopTitle = mState.loopMode === "track" ? "1曲ループ中（クリックで全曲ループ）" : mState.loopMode === "queue" ? "全曲ループ中（クリックでOFF）" : "ループOFF（クリックで1曲ループ）";
   const mEffectNames = { normal: "標準", nightcore: "Nightcore", lofi: "Lo-Fi", bass: "重低音", vaporwave: "チル", hall: "ライブ会場", underwater: "水中", karaoke: "カラオケ", radio: "ラジオ" };
-  const mEqObj = mState.eq || { bassDb: 0, midDb: 0, trebleDb: 0 };
-  const mEqFlat = !mEqObj.bassDb && !mEqObj.midDb && !mEqObj.trebleDb;
+  const mEqObj = mState.eq || { bands: [0,0,0,0,0,0,0,0,0,0], q: 1.4, bassDb: 0, midDb: 0, trebleDb: 0 };
+  const mEqBands = Array.isArray(mEqObj.bands) && mEqObj.bands.length === 10 ? mEqObj.bands : [0,0,0,0,0,0,0,0,0,0];
+  const mEqQ = Number(mEqObj.q || 1.4);
+  const mEqFlat = mEqBands.every((g) => !Number(g || 0));
   const fmtDb = (v) => (Number(v || 0) > 0 ? "+" + Number(v) : String(Number(v || 0))) + "dB";
-  const mEqBadge = mEqFlat ? "フラット" : (fmtDb(mEqObj.bassDb) + "/" + fmtDb(mEqObj.midDb) + "/" + fmtDb(mEqObj.trebleDb));
+  const mEqBadge = mEqFlat ? "フラット" : ("10Band Q" + mEqQ.toFixed(1));
   const sleepRemainMinTop = mSleep.mode === "duration" && mSleep.endsAtMs
     ? Math.max(1, Math.ceil((mSleep.endsAtMs - Date.now()) / 60000))
     : null;
@@ -1533,14 +1535,27 @@ function renderWebDj() {
     const mPitch = Number(mState.pitchSemitones || 0);
     const mPitchLabel = mPitch === 0 ? "原曲" : (mPitch > 0 ? "+" + mPitch : String(mPitch));
     const svgPitch = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>';
-    const eqSlider = (key, label, val) =>
-      '<label style="display:inline-flex;align-items:center;gap:6px;font-size:0.76rem">' +
-        '<span class="muted" style="min-width:30px">' + label + '</span>' +
-        '<input type="range" min="-12" max="12" step="1" value="' + Number(val || 0) + '" style="width:110px" ' +
-          'oninput="const el=document.getElementById(\\'vcm-eq-' + key + '\\');if(el){const n=Number(this.value);el.textContent=(n>0?\\'+\\'+n:String(n))+\\'dB\\';}" ' +
-          'onchange="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'eq\\',{' + key + ':Number(this.value)})" />' +
-        '<strong id="vcm-eq-' + key + '" style="min-width:36px;font-variant-numeric:tabular-nums">' + fmtDb(val) + '</strong>' +
-      '</label>';
+    const eqFreqLabels = ["31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"];
+    const eqPresets = [
+      ["🔄 フラット", [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]],
+      ["🔊 重低音", [7, 8, 6, 2, 0, -1, 0, 1, 2, 2]],
+      ["🎤 ボーカル重視", [-3, -2, -1, 1, 3, 5, 5, 3, 1, 0]],
+      ["🎸 ロック", [5, 4, 2, -1, -2, 0, 2, 4, 5, 4]],
+      ["🎧 ポップス", [2, 3, 2, 0, 1, 2, 3, 4, 3, 2]],
+      ["🎹 クラシック", [3, 2, 1, 0, 0, 0, 1, 3, 4, 5]],
+      ["🌙 深夜・耳優しめ", [-4, -3, -1, 1, 2, 1, 0, -2, -4, -5]],
+      ["📻 会議BGM", [-6, -5, -3, -2, -1, -2, -3, -3, -4, -5]],
+    ];
+    const eqBandHtml = (idx, label, val) => {
+      const n = Number(val || 0);
+      return '<div class="dj-eq-band">' +
+        '<span id="vcm-eq-b' + idx + '" class="dj-eq-val">' + (n > 0 ? "+" + n : String(n)) + '</span>' +
+        '<input class="dj-eq-vrange" type="range" min="-12" max="12" step="1" value="' + n + '" aria-label="' + label + 'Hz" ' +
+          'oninput="const el=document.getElementById(\\'vcm-eq-b' + idx + '\\');if(el){const v=Number(this.value);el.textContent=v>0?\\'+\\'+v:String(v);}" ' +
+          'onchange="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'eq\\',{bandIndex:' + idx + ',gainDb:Number(this.value)})" />' +
+        '<span class="dj-eq-freq">' + label + '</span>' +
+      '</div>';
+    };
     const leaveChk = 'document.getElementById(\\'vcm-sleep-leave\\')?.checked';
     const detailHtml = fxOpen
       ? '<div class="row" style="margin-top:8px;padding-top:8px;border-top:1px dashed rgba(128,128,128,0.22);flex-wrap:wrap;gap:5px;align-items:center">' +
@@ -1558,25 +1573,20 @@ function renderWebDj() {
         '</div>'
       : eqOpen
         ? '<div style="margin-top:8px;padding-top:8px;border-top:1px dashed rgba(128,128,128,0.22)">' +
-            '<div class="row" style="flex-wrap:wrap;gap:5px;align-items:center;margin-bottom:8px">' +
-              [
-                ["🔄 フラット", 0, 0, 0],
-                ["🔊 重低音", 8, -1, 2],
-                ["🎤 ボーカル重視", -2, 5, 3],
-                ["🎸 ロック", 5, -2, 5],
-                ["🎧 ポップス", 3, 2, 4],
-                ["🎹 クラシック", 2, 0, 5],
-                ["🌙 深夜・耳優しめ", -3, 1, -4],
-                ["📻 会議BGM", -4, -2, -2],
-              ].map(([lbl, b, m, t]) => {
-                const isAct = Number(mEqObj.bassDb || 0) === b && Number(mEqObj.midDb || 0) === m && Number(mEqObj.trebleDb || 0) === t;
-                return '<button type="button" class="' + (isAct ? 'active' : '') + '" style="padding:3px 9px;font-size:0.74rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'eq\\',{bassDb:' + b + ',midDb:' + m + ',trebleDb:' + t + '})">' + lbl + '</button>';
+            '<div class="row" style="flex-wrap:wrap;gap:5px;align-items:center;margin-bottom:6px">' +
+              eqPresets.map(([lbl, arr]) => {
+                const isAct = arr.every((v, i) => Number(mEqBands[i] || 0) === v);
+                return '<button type="button" class="' + (isAct ? 'active' : '') + '" style="padding:3px 9px;font-size:0.74rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'eq\\',{bands:[' + arr.join(",") + ']})">' + lbl + '</button>';
               }).join("") +
             '</div>' +
-            '<div class="row" style="flex-wrap:wrap;gap:10px;align-items:center">' +
-              eqSlider("bassDb", "低音", mEqObj.bassDb) +
-              eqSlider("midDb", "中音", mEqObj.midDb) +
-              eqSlider("trebleDb", "高音", mEqObj.trebleDb) +
+            '<div class="row" style="flex-wrap:wrap;gap:5px;align-items:center;margin-bottom:8px">' +
+              '<span class="muted" style="font-size:0.73rem">パライコ Q値（帯域幅）:</span>' +
+              [[0.7, "ワイド (0.7)"], [1.4, "標準 (1.4)"], [2.8, "シャープ (2.8)"], [4.0, "鋭角 (4.0)"]].map(([qv, ql]) =>
+                '<button type="button" class="' + (Math.abs(mEqQ - qv) < 0.05 ? 'active' : '') + '" style="padding:2px 8px;font-size:0.72rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'eq\\',{q:' + qv + '})">' + ql + '</button>'
+              ).join("") +
+            '</div>' +
+            '<div class="dj-eq-rack">' +
+              eqFreqLabels.map((lbl, i) => eqBandHtml(i, lbl, mEqBands[i])).join("") +
             '</div>' +
           '</div>'
         : pitchOpen

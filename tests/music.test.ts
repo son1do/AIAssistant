@@ -225,6 +225,23 @@ describe("VC 音楽プレイヤー (/music)", () => {
     assert.equal(wf.length, 16);
     assert.ok(wf[0] < wf[15], `expected quieter first half (${wf[0]}) < louder second half (${wf[15]})`);
     assert.equal(wf[15], 100);
+
+    // 10バンド・パラメトリックイコライザーの ffmpeg フィルタ生成検証
+    const peqFilter = getFfmpegAudioFilterForEffect(
+      "normal",
+      {
+        bands: [6, 0, 0, 0, 0, 4, 0, 0, 0, -3],
+        q: 2.8,
+        bassDb: 2,
+        midDb: 1,
+        trebleDb: -1,
+      },
+      false,
+      0,
+    );
+    assert.ok(peqFilter && peqFilter.includes("equalizer=f=31:width_type=q:width=2.8:g=6"));
+    assert.ok(peqFilter && peqFilter.includes("equalizer=f=1000:width_type=q:width=2.8:g=4"));
+    assert.ok(peqFilter && peqFilter.includes("equalizer=f=16000:width_type=q:width=2.8:g=-3"));
   });
 
   it("キュー追加・ループ切替・音量調整・スキップ・停止・Components V2パネルが一貫動作する", () => {
@@ -747,10 +764,30 @@ describe("VC 音楽プレイヤー (/music)", () => {
       );
       assert.equal(eqRes.status, 200);
       assert.deepEqual(getMusicSnapshot(gid).eq, {
+        bands: [12, 12, 12, -3, -3, -3, -3, 5, 5, 5],
+        q: 1.4,
         bassDb: 12,
         midDb: -3,
         trebleDb: 5,
       });
+
+      const peqBandRes = await fetch(
+        `${running.url}/api/guild-admin/vc-mixer/music/control`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            guildId: gid,
+            action: "eq",
+            bandIndex: 5,
+            gainDb: 6,
+            q: 2.8,
+          }),
+        },
+      );
+      assert.equal(peqBandRes.status, 200);
+      assert.equal(getMusicSnapshot(gid).eq.bands[5], 6);
+      assert.equal(getMusicSnapshot(gid).eq.q, 2.8);
 
       const eqResetRes = await fetch(
         `${running.url}/api/guild-admin/vc-mixer/music/control`,
@@ -760,14 +797,15 @@ describe("VC 音楽プレイヤー (/music)", () => {
           body: JSON.stringify({
             guildId: gid,
             action: "eq",
-            bassDb: 0,
-            midDb: 0,
-            trebleDb: 0,
+            bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            q: 1.4,
           }),
         },
       );
       assert.equal(eqResetRes.status, 200);
       assert.deepEqual(getMusicSnapshot(gid).eq, {
+        bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        q: 1.4,
         bassDb: 0,
         midDb: 0,
         trebleDb: 0,

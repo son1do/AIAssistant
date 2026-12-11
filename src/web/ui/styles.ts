@@ -631,4 +631,48 @@ export const DASHBOARD_STYLES = `<style>
   @media (prefers-reduced-motion: reduce) {
     .dj-viz-bar { animation: none !important; transition: none !important; }
   }
+  /* 10バンド・パラメトリックイコライザー縦型フェーダーラック */
+  .dj-eq-rack {
+    display: flex;
+    align-items: stretch;
+    justify-content: space-between;
+    gap: 6px;
+    overflow-x: auto;
+    padding: 8px 6px 4px;
+    border-radius: 10px;
+    background: rgba(0, 0, 0, .18);
+    border: 1px solid rgba(255, 255, 255, .10);
+  }
+  html[data-theme="light"] .dj-eq-rack {
+    background: rgba(15, 23, 42, .04);
+    border-color: rgba(15, 23, 42, .10);
+  }
+  .dj-eq-band {
+    flex: 1 0 42px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+  }
+  .dj-eq-val {
+    font-size: 0.68rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    min-height: 15px;
+  }
+  .dj-eq-vrange {
+    writing-mode: vertical-lr;
+    direction: rtl;
+    width: 24px;
+    height: 104px;
+    margin: 0;
+    padding: 0 !important;
+    cursor: pointer;
+    accent-color: var(--dj-dyn, var(--accent));
+  }
+  .dj-eq-freq {
+    font-size: 0.68rem;
+    color: var(--muted);
+    white-space: nowrap;
+  }
 </style>`;

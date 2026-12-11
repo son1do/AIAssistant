@@ -342,6 +342,10 @@ export async function handleDjShareRequest(
       bassDb?: number;
       midDb?: number;
       trebleDb?: number;
+      bands?: number[];
+      q?: number;
+      bandIndex?: number;
+      gainDb?: number;
       semitones?: number;
       pitchSemitones?: number;
     };
@@ -445,6 +449,10 @@ export async function handleDjShareRequest(
     }
     if (action === "eq") {
       const applied = await setMusicEq(guildId, {
+        bands: Array.isArray(body.bands) ? body.bands : undefined,
+        q: typeof body.q === "number" && Number.isFinite(body.q) ? body.q : undefined,
+        bandIndex: typeof body.bandIndex === "number" && Number.isFinite(body.bandIndex) ? body.bandIndex : undefined,
+        gainDb: typeof body.gainDb === "number" && Number.isFinite(body.gainDb) ? body.gainDb : undefined,
         bassDb: typeof body.bassDb === "number" && Number.isFinite(body.bassDb) ? body.bassDb : undefined,
         midDb: typeof body.midDb === "number" && Number.isFinite(body.midDb) ? body.midDb : undefined,
         trebleDb: typeof body.trebleDb === "number" && Number.isFinite(body.trebleDb) ? body.trebleDb : undefined,

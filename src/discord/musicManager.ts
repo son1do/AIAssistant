@@ -80,37 +80,121 @@ export type MusicAudioEffect =
   | "karaoke"
   | "radio";
 
+export const MUSIC_EQ_FREQUENCIES = [
+  31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000,
+] as const;
+export const DEFAULT_MUSIC_EQ_Q = 1.4;
+
 export interface MusicEqSettings {
+  bands: number[];
+  q: number;
   bassDb: number;
   midDb: number;
   trebleDb: number;
 }
 
 const DEFAULT_MUSIC_EQ: MusicEqSettings = {
+  bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  q: DEFAULT_MUSIC_EQ_Q,
   bassDb: 0,
   midDb: 0,
   trebleDb: 0,
 };
 
-function normalizeEqSettings(input?: Partial<MusicEqSettings>): MusicEqSettings {
-  const clamp = (v: unknown) => {
-    const n = Number(v);
-    if (!Number.isFinite(n)) return 0;
-    return Math.max(-12, Math.min(12, Math.round(n)));
-  };
+function cloneEqSettings(eq: MusicEqSettings): MusicEqSettings {
   return {
-    bassDb: clamp(input?.bassDb),
-    midDb: clamp(input?.midDb),
-    trebleDb: clamp(input?.trebleDb),
+    bands: [...eq.bands],
+    q: eq.q,
+    bassDb: eq.bassDb,
+    midDb: eq.midDb,
+    trebleDb: eq.trebleDb,
   };
+}
+
+function clampEqDb(v: unknown): number {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(-12, Math.min(12, Math.round(n)));
+}
+
+function clampEqQ(v: unknown): number {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return DEFAULT_MUSIC_EQ_Q;
+  return Math.max(0.5, Math.min(5.0, Math.round(n * 10) / 10));
+}
+
+function summarizeEqBands(bands: number[]): {
+  bassDb: number;
+  midDb: number;
+  trebleDb: number;
+} {
+  const avg = (slice: number[]) =>
+    Math.round(slice.reduce((a, b) => a + b, 0) / Math.max(1, slice.length));
+  return {
+    bassDb: avg(bands.slice(0, 3)),
+    midDb: avg(bands.slice(3, 7)),
+    trebleDb: avg(bands.slice(7, 10)),
+  };
+}
+
+function normalizeEqSettings(
+  input?: Partial<MusicEqSettings> & { bandIndex?: number; gainDb?: number },
+  prev?: MusicEqSettings,
+): MusicEqSettings {
+  const baseBands = prev?.bands?.length === 10
+    ? [...prev.bands]
+    : [...DEFAULT_MUSIC_EQ.bands];
+  let bands: number[];
+  if (Array.isArray(input?.bands) && input.bands.length > 0) {
+    bands = MUSIC_EQ_FREQUENCIES.map((_, i) => clampEqDb(input.bands?.[i] ?? 0));
+  } else if (
+    typeof input?.bandIndex === "number" &&
+    Number.isInteger(input.bandIndex) &&
+    input.bandIndex >= 0 &&
+    input.bandIndex < MUSIC_EQ_FREQUENCIES.length &&
+    typeof input?.gainDb === "number"
+  ) {
+    bands = [...baseBands];
+    bands[input.bandIndex] = clampEqDb(input.gainDb);
+  } else if (
+    input?.bassDb !== undefined ||
+    input?.midDb !== undefined ||
+    input?.trebleDb !== undefined
+  ) {
+    bands = [...baseBands];
+    if (input.bassDb !== undefined) {
+      const b = clampEqDb(input.bassDb);
+      bands[0] = b;
+      bands[1] = b;
+      bands[2] = b;
+    }
+    if (input.midDb !== undefined) {
+      const m = clampEqDb(input.midDb);
+      bands[3] = m;
+      bands[4] = m;
+      bands[5] = m;
+      bands[6] = m;
+    }
+    if (input.trebleDb !== undefined) {
+      const t = clampEqDb(input.trebleDb);
+      bands[7] = t;
+      bands[8] = t;
+      bands[9] = t;
+    }
+  } else {
+    bands = baseBands;
+  }
+  const q = input?.q !== undefined ? clampEqQ(input.q) : (prev?.q ?? DEFAULT_MUSIC_EQ_Q);
+  const summary = summarizeEqBands(bands);
+  return { bands, q, ...summary };
 }
 
 function formatEqKey(eq: MusicEqSettings): string {
-  return `${eq.bassDb},${eq.midDb},${eq.trebleDb}`;
+  return `${eq.bands.join(",")}@${eq.q}`;
 }
 
 function isFlatEq(eq: MusicEqSettings): boolean {
-  return eq.bassDb === 0 && eq.midDb === 0 && eq.trebleDb === 0;
+  return eq.bands.every((g) => g === 0);
 }
 
 function formatProcessingKey(
@@ -213,7 +297,7 @@ function ensureGuildMusicState(guildId: string): MusicGuildState {
       activeDurationSec: 0,
       wasPlayingInVc: false,
       effect: "normal",
-      eq: { ...DEFAULT_MUSIC_EQ },
+      eq: cloneEqSettings(DEFAULT_MUSIC_EQ),
       normalizeVolume: true,
       pitchSemitones: 0,
       history: [],
@@ -562,7 +646,7 @@ export function getMusicSnapshot(guildId: string): MusicGuildSnapshot {
       elapsedSec: 0,
       activeDurationSec: 0,
       effect: "normal",
-      eq: { ...DEFAULT_MUSIC_EQ },
+      eq: cloneEqSettings(DEFAULT_MUSIC_EQ),
       normalizeVolume: true,
       pitchSemitones: 0,
       history: [],
@@ -587,7 +671,7 @@ export function getMusicSnapshot(guildId: string): MusicGuildSnapshot {
     elapsedSec: getMusicElapsedSeconds(st),
     activeDurationSec,
     effect: st.effect,
-    eq: { ...st.eq },
+    eq: cloneEqSettings(st.eq),
     normalizeVolume: st.normalizeVolume,
     pitchSemitones: st.pitchSemitones,
     history: st.history.map((h) => ({ ...h })),
@@ -1294,14 +1378,14 @@ export function getFfmpegAudioFilterForEffect(
     const tempo = (1 / ratio).toFixed(6);
     parts.push(`asetrate=${rate},aresample=48000,atempo=${tempo}`);
   }
-  if (eq.bassDb !== 0) {
-    parts.push(`bass=g=${eq.bassDb}:f=110:w=0.6`);
-  }
-  if (eq.midDb !== 0) {
-    parts.push(`equalizer=f=1000:width_type=q:width=1.0:g=${eq.midDb}`);
-  }
-  if (eq.trebleDb !== 0) {
-    parts.push(`treble=g=${eq.trebleDb}:f=6000:w=0.6`);
+  const normalizedEq = normalizeEqSettings(eq);
+  for (let i = 0; i < MUSIC_EQ_FREQUENCIES.length; i++) {
+    const gain = normalizedEq.bands[i] ?? 0;
+    if (gain !== 0) {
+      parts.push(
+        `equalizer=f=${MUSIC_EQ_FREQUENCIES[i]}:width_type=q:width=${normalizedEq.q}:g=${gain}`,
+      );
+    }
   }
   if (normalizeVolume) {
     parts.push("dynaudnorm=f=150:g=15");
@@ -1496,7 +1580,7 @@ function startPlayingCurrentTrack(
   ) {
     const targetTrack = st.current;
     const targetEffect = st.effect;
-    const targetEq = { ...st.eq };
+    const targetEq = cloneEqSettings(st.eq);
     const targetNorm = st.normalizeVolume;
     const targetPitch = st.pitchSemitones;
     const targetGen = ++st.playGeneration;
@@ -1980,20 +2064,16 @@ export async function setMusicAudioEffect(
 
 export async function setMusicEq(
   guildId: string,
-  eq: Partial<MusicEqSettings>,
+  eq: Partial<MusicEqSettings> & { bandIndex?: number; gainDb?: number },
 ): Promise<MusicEqSettings> {
   const st = ensureGuildMusicState(guildId);
   const prevKey = formatEqKey(st.eq);
-  st.eq = normalizeEqSettings({
-    bassDb: eq.bassDb ?? st.eq.bassDb,
-    midDb: eq.midDb ?? st.eq.midDb,
-    trebleDb: eq.trebleDb ?? st.eq.trebleDb,
-  });
+  st.eq = normalizeEqSettings(eq, st.eq);
   if (prevKey === formatEqKey(st.eq) || !st.current) {
-    return { ...st.eq };
+    return cloneEqSettings(st.eq);
   }
   await reapplyAudioProcessingForCurrentTrack(guildId, st);
-  return { ...st.eq };
+  return cloneEqSettings(st.eq);
 }
 
 export async function setMusicNormalizeVolume(

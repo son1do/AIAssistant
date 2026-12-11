@@ -59,7 +59,12 @@ export interface MusicTrack {
   thumbnail?: string;
 }
 
-export type MusicAudioEffect = "normal" | "nightcore" | "lofi" | "bass";
+export type MusicAudioEffect =
+  | "normal"
+  | "nightcore"
+  | "lofi"
+  | "bass"
+  | "normalize";
 export type MusicSleepTimerMode = "off" | "after_track" | "after_queue" | "duration";
 
 const MAX_HISTORY_LENGTH = 20;
@@ -693,6 +698,8 @@ function getFfmpegAudioFilterForEffect(effect: MusicAudioEffect): string | null 
       return "asetrate=48000*0.85,aresample=48000,lowpass=f=3800";
     case "bass":
       return "bass=g=8:f=110:w=0.6,acompressor=threshold=0.5:ratio=3";
+    case "normalize":
+      return "dynaudnorm=f=150:g=15";
     default:
       return null;
   }
@@ -1105,7 +1112,13 @@ export async function setMusicAudioEffect(
   effect: MusicAudioEffect,
 ): Promise<MusicAudioEffect> {
   const st = ensureGuildMusicState(guildId);
-  const valid: MusicAudioEffect[] = ["normal", "nightcore", "lofi", "bass"];
+  const valid: MusicAudioEffect[] = [
+    "normal",
+    "nightcore",
+    "lofi",
+    "bass",
+    "normalize",
+  ];
   const next: MusicAudioEffect = valid.includes(effect) ? effect : "normal";
   const prevEffect = st.effect;
   st.effect = next;

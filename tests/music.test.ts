@@ -281,6 +281,21 @@ describe("VC 音楽プレイヤー (/music)", () => {
       assert.equal(fxRes.status, 200);
       assert.equal(getMusicSnapshot(gid).effect, "bass");
 
+      const normRes = await fetch(
+        `${running.url}/api/guild-admin/vc-mixer/music/control`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            guildId: gid,
+            action: "effect",
+            effect: "normalize",
+          }),
+        },
+      );
+      assert.equal(normRes.status, 200);
+      assert.equal(getMusicSnapshot(gid).effect, "normalize");
+
       const fadeRes = await fetch(
         `${running.url}/api/guild-admin/vc-mixer/music/control`,
         {

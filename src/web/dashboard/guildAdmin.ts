@@ -3104,6 +3104,7 @@ export async function handleGuildAdminRoutes(
         "nightcore",
         "lofi",
         "bass",
+        "normalize",
       ];
       const effect: MusicAudioEffect = validEffects.includes(
         body.effect as MusicAudioEffect,

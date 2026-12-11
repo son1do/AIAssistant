@@ -1274,7 +1274,7 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
           '<h2>🎵 Web DJ ブース（/music 音楽プレイヤー＆キュー管理）</h2>' +
           '<div class="row" style="align-items:center;gap:6px;flex-wrap:wrap">' +
             '<span class="muted" style="font-size:0.8rem">音楽音量: <strong id="vcm-music-vol-lbl">' + mVol + '%</strong></span>' +
-            '<input id="vcm-music-vol" type="range" min="1" max="100" step="1" value="' + mVol + '" oninput="document.getElementById(\\'vcm-music-vol-lbl\\').textContent=this.value+\\'%\\'" onchange="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'volume\\',{volumePct:Number(this.value)})" style="width:120px" />' +
+            '<input id="vcm-music-vol" type="range" min="1" max="100" step="1" value="' + mVol + '" oninput="document.getElementById(\\'vcm-music-vol-lbl\\').textContent=this.value+\\'%\\'" onchange="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'volume\\',{volumePct:Number(this.value)})" style="width:220px;max-width:45vw" />' +
           '</div>' +
         '</div>' +
         nowPlayingHtml +
@@ -1326,6 +1326,7 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
             ["nightcore", "⚡ Nightcore (1.2x)"],
             ["lofi", "🌙 Lo-Fi (0.85x)"],
             ["bass", "🔊 重低音 (Bass)"],
+            ["normalize", "🎚️ 音量均一化"],
           ].map(([k, lbl]) => '<button type="button" class="' + (mEffect === k ? 'active' : '') + '" style="padding:3px 8px;font-size:0.76rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'effect\\',{effect:\\'' + k + '\\'})">' + lbl + '</button>').join("") +
         '</div>' +
         (() => {

@@ -662,7 +662,7 @@ function updateMusicMiniPlayerBar() {
         '<button type="button" style="padding:4px 10px" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'pause\\')">' + (m.paused ? '▶️' : '⏸️') + '</button>' +
         '<button type="button" style="padding:4px 10px" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'skip\\')">⏭️</button>' +
         '<span class="muted" style="font-size:0.76rem">🔊 <strong id="mini-vol-lbl">' + vol + '%</strong></span>' +
-        '<input type="range" min="1" max="100" step="1" value="' + vol + '" style="width:92px" oninput="const el=document.getElementById(\\'mini-vol-lbl\\');if(el)el.textContent=this.value+\\'%\\'" onchange="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'volume\\',{volumePct:Number(this.value)})" />' +
+        '<input type="range" min="1" max="100" step="1" value="' + vol + '" style="width:160px;max-width:35vw" oninput="const el=document.getElementById(\\'mini-vol-lbl\\');if(el)el.textContent=this.value+\\'%\\'" onchange="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'volume\\',{volumePct:Number(this.value)})" />' +
         '<button type="button" style="padding:4px 10px;font-size:0.78rem" onclick="openGuildAdminSubTab(\\'vcmixer\\')">🎛️ DJブース</button>' +
       '</div>' +
     '</div>';

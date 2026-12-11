@@ -27,6 +27,7 @@ import {
   getGuildMusicPlaylists,
   resetCommunityExtrasForTests,
 } from "../src/state.js";
+import { parseAiDjResponseJson } from "../src/gemini/features.js";
 import { startDashboardServer } from "../src/web/dashboard.js";
 
 function makeTrack(id: string, title: string, sec = 30): MusicTrack {
@@ -432,6 +433,55 @@ describe("VC 音楽プレイヤー (/music)", () => {
         getMusicSnapshot(gid).queue.map((t) => t.id),
         ["t-dnd-3", "t-dnd-1", "t-dnd-2"],
       );
+
+      // 8. AI オート DJ: JSON パーサー＆API バリデーション・プレイリスト保存
+      const parsedAi = parseAiDjResponseJson(
+        '```json\n{"tracks":[{"title":"夜に駆ける","artist":"YOASOBI","query":"YOASOBI 夜に駆ける","reason":"疾走感がある"},{"title":"夜に駆ける","artist":"YOASOBI","query":"YOASOBI 夜に駆ける","reason":"重複"},{"title":"群青","artist":"YOASOBI","reason":"集中できる"}]}\n```',
+        5,
+      );
+      assert.equal(parsedAi.length, 2);
+      assert.equal(parsedAi[1].query, "YOASOBI 群青");
+
+      const aiDjEmptyRes = await fetch(
+        `${running.url}/api/guild-admin/vc-mixer/music/ai-dj`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ guildId: gid, mode: "preview", mood: "" }),
+        },
+      );
+      assert.equal(aiDjEmptyRes.status, 400);
+
+      const aiDjVcRes = await fetch(
+        `${running.url}/api/guild-admin/vc-mixer/music/ai-dj`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ guildId: gid, mode: "enqueue", mood: "深夜作業" }),
+        },
+      );
+      assert.equal(aiDjVcRes.status, 409);
+
+      const aiDjSaveRes = await fetch(
+        `${running.url}/api/guild-admin/vc-mixer/music/ai-dj`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            guildId: gid,
+            mode: "save_playlist",
+            mood: "深夜作業向け",
+            tracks: parsedAi,
+          }),
+        },
+      );
+      assert.equal(aiDjSaveRes.status, 200);
+      const aiDjSaveJson = (await aiDjSaveRes.json()) as {
+        ok: boolean;
+        playlist: { name: string; queries: string[] };
+      };
+      assert.equal(aiDjSaveJson.ok, true);
+      assert.equal(aiDjSaveJson.playlist.queries.length, 2);
     } finally {
       await running.close();
     }

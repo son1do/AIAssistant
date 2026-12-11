@@ -669,6 +669,64 @@ async function vcMixerToggleFavorite(guildId, payload) {
   }
 }
 
+function vcMixerAiDjPreset(mood) {
+  vcMusicAiDjMood = String(mood || "");
+  const input = document.getElementById("vcm-aidj-mood");
+  if (input) {
+    input.value = vcMusicAiDjMood;
+    input.focus();
+  }
+}
+
+async function vcMixerAiDjRun(guildId, mode, usePreviewTracks) {
+  if (vcMusicAiDjLoading) return;
+  const input = document.getElementById("vcm-aidj-mood");
+  const countEl = document.getElementById("vcm-aidj-count");
+  const mood = String(input?.value ?? vcMusicAiDjMood ?? "").trim();
+  const count = Number(countEl?.value || 5);
+  const tracksPayload = usePreviewTracks && Array.isArray(vcMusicAiDjTracks) && vcMusicAiDjTracks.length > 0
+    ? vcMusicAiDjTracks
+    : undefined;
+  if (!tracksPayload && !mood) {
+    showToast("ムード・テーマを入力してください（例: 深夜の作業向け）", "err");
+    return;
+  }
+  vcMusicAiDjMood = mood;
+  vcMusicAiDjLoading = true;
+  render();
+  try {
+    const res = await api("/api/guild-admin/vc-mixer/music/ai-dj", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        guildId,
+        mood,
+        count,
+        mode: mode || "enqueue",
+        tracks: tracksPayload,
+      }),
+    });
+    if (Array.isArray(res.tracks)) {
+      vcMusicAiDjTracks = res.tracks;
+    }
+    if (mode === "preview") {
+      showToast("🤖 Gemini が " + vcMusicAiDjTracks.length + " 曲を選曲しました", "ok");
+    } else if (mode === "save_playlist") {
+      showToast("💾 AI選曲プレイリスト「" + (res.playlist?.name || mood) + "」を保存しました", "ok");
+      await refreshAll();
+    } else {
+      const failText = res.failed > 0 ? "（取得失敗 " + res.failed + "曲）" : "";
+      showToast("🤖 AI選曲 " + (res.added || 0) + " 曲をキューへ一括投入しました" + failText, "ok");
+      await refreshAll();
+    }
+  } catch (err) {
+    showToast("AI オート DJ エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  } finally {
+    vcMusicAiDjLoading = false;
+    render();
+  }
+}
+
 async function vcMixerMusicPlayQuery(guildId, rawQuery) {
   const query = String(rawQuery || "").trim();
   if (!query) return;

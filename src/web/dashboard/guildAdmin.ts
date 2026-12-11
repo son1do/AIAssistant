@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { getCommandCatalogForDashboard } from "../../commands/index.js";
+import { generateAiDjPlaylist } from "../../gemini.js";
 import {
   AMBIENT_PRESETS,
   isAmbientPresetId,
@@ -2898,6 +2899,159 @@ export async function handleGuildAdminRoutes(
       ok: true,
       startedImmediately: enq.startedImmediately,
       position: enq.position,
+      music: getMusicSnapshot(guildId),
+    });
+    return true;
+  }
+
+  if (
+    method === "POST" &&
+    url.pathname === "/api/guild-admin/vc-mixer/music/ai-dj"
+  ) {
+    const body = (await readJsonBody(req)) as {
+      guildId?: string;
+      mood?: string;
+      count?: number;
+      mode?: string;
+      playlistName?: string;
+      tracks?: Array<{
+        title?: string;
+        artist?: string;
+        query?: string;
+        reason?: string;
+      }>;
+    };
+    const guildId = body.guildId?.trim() ?? "";
+    const mood = body.mood?.trim().slice(0, 200) ?? "";
+    const count = Math.max(1, Math.min(10, Math.round(Number(body.count) || 5)));
+    const mode =
+      body.mode === "preview" || body.mode === "save_playlist"
+        ? body.mode
+        : "enqueue";
+    if (!guildId) {
+      sendJson(res, 400, { error: "guildId is required" });
+      return true;
+    }
+    if (mode === "enqueue" && !isTtsActiveInGuild(guildId)) {
+      sendJson(res, 409, {
+        error: "このサーバーで Bot が VC に接続していません",
+      });
+      return true;
+    }
+
+    const providedTracks = Array.isArray(body.tracks)
+      ? body.tracks
+          .map((t) => ({
+            title: String(t?.title ?? "").trim().slice(0, 100),
+            artist: String(t?.artist ?? "").trim().slice(0, 80) || "Unknown",
+            query: String(t?.query ?? "").trim().slice(0, 140),
+            reason: String(t?.reason ?? "").trim().slice(0, 120),
+          }))
+          .filter((t) => t.query.length > 0)
+          .slice(0, 10)
+      : [];
+
+    let tracks = providedTracks;
+    let usedModel = "";
+    if (tracks.length === 0) {
+      if (!mood) {
+        sendJson(res, 400, { error: "ムード・テーマを入力してください" });
+        return true;
+      }
+      try {
+        const snap = getMusicSnapshot(guildId);
+        const excludeTitles = [
+          ...(snap.current ? [snap.current.title] : []),
+          ...snap.queue.map((q) => q.title),
+          ...snap.history.slice(0, 10).map((h) => h.title),
+        ];
+        const generated = await generateAiDjPlaylist({
+          mood,
+          count,
+          guildId,
+          excludeTitles,
+        });
+        tracks = generated.tracks;
+        usedModel = generated.usedModel;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        sendJson(res, 503, { error: `AI選曲に失敗しました: ${msg}` });
+        return true;
+      }
+      if (tracks.length === 0) {
+        sendJson(res, 502, {
+          error: "AI から有効な選曲候補を取得できませんでした。別の表現でお試しください。",
+        });
+        return true;
+      }
+    }
+
+    if (mode === "preview") {
+      sendJson(res, 200, {
+        ok: true,
+        mode,
+        mood,
+        usedModel,
+        tracks,
+      });
+      return true;
+    }
+
+    if (mode === "save_playlist") {
+      const plName =
+        body.playlistName?.trim() ||
+        `🤖 ${mood ? mood.slice(0, 26) : "AIオートDJ"}`;
+      const now = Date.now();
+      const saved = {
+        id: `pl-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        guildId,
+        name: plName,
+        queries: tracks.map((t) => t.query),
+        createdAt: now,
+        updatedAt: now,
+      };
+      upsertGuildMusicPlaylist(saved);
+      sendJson(res, 200, {
+        ok: true,
+        mode,
+        mood,
+        usedModel,
+        tracks,
+        playlist: saved,
+      });
+      return true;
+    }
+
+    let added = 0;
+    let failed = 0;
+    for (const t of tracks) {
+      const resolved = await resolveMusicTrack({
+        query: t.query,
+        requestedBy: `AI DJ (${mood || "Auto"})`,
+      });
+      if (!resolved.ok || !resolved.track) {
+        failed++;
+        continue;
+      }
+      enqueueMusicTrack(guildId, resolved.track);
+      added++;
+    }
+    if (added === 0) {
+      sendJson(res, 400, {
+        error: "選曲されたトラックの音源取得に失敗しました",
+        tracks,
+        failed,
+      });
+      return true;
+    }
+    sendJson(res, 200, {
+      ok: true,
+      mode,
+      mood,
+      usedModel,
+      tracks,
+      added,
+      failed,
       music: getMusicSnapshot(guildId),
     });
     return true;

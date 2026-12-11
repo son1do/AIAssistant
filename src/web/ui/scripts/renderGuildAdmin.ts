@@ -1303,6 +1303,47 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
             }).join("") +
           '</div>';
         })() +
+        '<div style="margin-bottom:10px;padding:10px 12px;border-radius:8px;background:rgba(99,102,241,0.08);border:1px solid rgba(99,102,241,0.28)">' +
+          '<div style="font-weight:700;font-size:0.84rem;margin-bottom:6px">🤖 AI オート DJ（Gemini ムード選曲＆一括キュー投入）</div>' +
+          '<div class="row card-head-keep" style="margin-bottom:6px;flex-wrap:wrap;gap:6px">' +
+            '<input id="vcm-aidj-mood" value="' + esc(vcMusicAiDjMood) + '" placeholder="気分・テーマを入力（例: 深夜の作業向け Lo-Fi / 盛り上がるアニソン / 雨の日のジャズ）" style="flex:1;min-width:210px" oninput="vcMusicAiDjMood=this.value" onkeydown="if(event.key===\\'Enter\\'){vcMixerAiDjRun(\\'' + gidEsc + '\\',\\'enqueue\\',false)}" />' +
+            '<select id="vcm-aidj-count" style="width:76px">' +
+              '<option value="3">3曲</option>' +
+              '<option value="5" selected>5曲</option>' +
+              '<option value="8">8曲</option>' +
+              '<option value="10">10曲</option>' +
+            '</select>' +
+            '<button type="button" ' + (vcMusicAiDjLoading ? 'disabled ' : '') + 'onclick="vcMixerAiDjRun(\\'' + gidEsc + '\\',\\'preview\\',false)">' + (vcMusicAiDjLoading ? '⏳ 選曲中...' : '👀 選曲プレビュー') + '</button>' +
+            '<button type="button" class="primary" ' + (vcMusicAiDjLoading ? 'disabled ' : '') + 'onclick="vcMixerAiDjRun(\\'' + gidEsc + '\\',\\'enqueue\\',false)">' + (vcMusicAiDjLoading ? '⏳ 処理中...' : '✨ AI選曲して一括投入') + '</button>' +
+          '</div>' +
+          '<div class="row" style="gap:5px;flex-wrap:wrap;margin-bottom:' + (vcMusicAiDjTracks.length > 0 ? '8px' : '0') + '">' +
+            ["深夜の作業向け Lo-Fi", "盛り上がるアニソン", "雨の日のカフェジャズ", "作業用ボカロ名曲", "ドライブ邦ロック"].map((p) =>
+              '<button type="button" style="padding:2px 8px;font-size:0.74rem" onclick="vcMixerAiDjPreset(\\'' + p + '\\')">' + p + '</button>'
+            ).join("") +
+          '</div>' +
+          (vcMusicAiDjTracks.length > 0
+            ? '<div style="padding:8px 10px;border-radius:6px;background:var(--card2);border:1px solid var(--border)">' +
+                '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:6px">' +
+                  '<strong style="font-size:0.8rem">✨ AI 選曲リスト（' + vcMusicAiDjTracks.length + '曲）</strong>' +
+                  '<div class="row" style="gap:5px;flex-wrap:wrap">' +
+                    '<button type="button" class="primary" style="padding:3px 9px;font-size:0.75rem" ' + (vcMusicAiDjLoading ? 'disabled ' : '') + 'onclick="vcMixerAiDjRun(\\'' + gidEsc + '\\',\\'enqueue\\',true)">📥 全曲キュー一括投入</button>' +
+                    '<button type="button" style="padding:3px 9px;font-size:0.75rem" ' + (vcMusicAiDjLoading ? 'disabled ' : '') + 'onclick="vcMixerAiDjRun(\\'' + gidEsc + '\\',\\'save_playlist\\',true)">💾 プレイリスト保存</button>' +
+                    '<button type="button" style="padding:3px 8px;font-size:0.74rem" onclick="vcMusicAiDjTracks=[];render()">✕ 閉じる</button>' +
+                  '</div>' +
+                '</div>' +
+                vcMusicAiDjTracks.map((t, idx) => {
+                  const safeQ = esc(t.query || "").replace(/\\\\/g, "\\\\\\\\").replace(/\\'/g, "\\\\\\'");
+                  return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 0;border-top:1px dashed rgba(128,128,128,0.2)">' +
+                    '<div style="min-width:0;flex:1">' +
+                      '<div style="font-size:0.82rem;font-weight:700">' + (idx + 1) + '. ' + esc(t.title) + ' <span class="muted" style="font-weight:400">— ' + esc(t.artist) + '</span></div>' +
+                      '<div class="muted" style="font-size:0.74rem">' + esc(t.reason || "") + '</div>' +
+                    '</div>' +
+                    '<button type="button" style="padding:2px 8px;font-size:0.74rem;flex-shrink:0" onclick="vcMixerMusicPlayQuery(\\'' + gidEsc + '\\',\\'' + safeQ + '\\')">▶️ 追加</button>' +
+                  '</div>';
+                }).join("") +
+              '</div>'
+            : '') +
+        '</div>' +
         '<div style="margin-bottom:10px;padding:10px 12px;border:1px dashed var(--border);border-radius:8px;text-align:center;background:rgba(148,163,184,0.05);cursor:pointer" ' +
           'ondragover="event.preventDefault();this.style.borderColor=\\'var(--accent)\\'" ' +
           'ondragleave="this.style.borderColor=\\'var(--border)\\'" ' +

@@ -18,6 +18,7 @@ import {
 import { selectOptimalGeminiModel } from "./modelRouter.js";
 import {
   appendFallbackNotice,
+  assertGeminiBillingEnabled,
   buildChannelSystemInstruction,
   buildUserParts,
   generateWithRetry,
@@ -884,4 +885,122 @@ export async function generateMonthlyRecapEditorial(
 
   return text.trim().slice(0, 900);
 }
+
+export interface AiDjTrackSuggestion {
+  title: string;
+  artist: string;
+  query: string;
+  reason: string;
+}
+
+export function parseAiDjResponseJson(
+  rawText: string,
+  maxCount = 5,
+): AiDjTrackSuggestion[] {
+  const limit = Math.max(1, Math.min(10, Math.round(maxCount || 5)));
+  const cleaned = String(rawText || "")
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "");
+  if (!cleaned) return [];
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch {
+    return [];
+  }
+
+  const rawList = Array.isArray(parsed)
+    ? parsed
+    : parsed &&
+        typeof parsed === "object" &&
+        Array.isArray((parsed as { tracks?: unknown }).tracks)
+      ? (parsed as { tracks: unknown[] }).tracks
+      : [];
+
+  const seen = new Set<string>();
+  const results: AiDjTrackSuggestion[] = [];
+  for (const item of rawList) {
+    if (!item || typeof item !== "object") continue;
+    const obj = item as Record<string, unknown>;
+    const title = String(obj.title ?? "").trim().slice(0, 100);
+    const artist = String(obj.artist ?? "").trim().slice(0, 80);
+    const rawQuery = String(obj.query ?? "").trim().slice(0, 140);
+    const query = rawQuery || [artist, title].filter(Boolean).join(" ").trim();
+    const reason = String(obj.reason ?? "").trim().slice(0, 120);
+    if (!title || !query) continue;
+    const dedupKey = `${title.toLowerCase()}::${artist.toLowerCase()}`;
+    if (seen.has(dedupKey)) continue;
+    seen.add(dedupKey);
+    results.push({
+      title,
+      artist: artist || "Unknown",
+      query,
+      reason: reason || "ムードに合うおすすめ曲",
+    });
+    if (results.length >= limit) break;
+  }
+  return results;
+}
+
+export async function generateAiDjPlaylist(input: {
+  mood: string;
+  count?: number;
+  guildId?: string;
+  excludeTitles?: string[];
+}): Promise<{ tracks: AiDjTrackSuggestion[]; usedModel: string }> {
+  assertGeminiBillingEnabled(input.guildId);
+  const mood = input.mood.trim().slice(0, 200);
+  const count = Math.max(1, Math.min(10, Math.round(input.count ?? 5)));
+  const excludeList = (input.excludeTitles ?? [])
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, 20);
+  const excludeLine =
+    excludeList.length > 0
+      ? `以下の曲は直近再生済みのため重複を避けてください: ${excludeList.join(" / ")}`
+      : "";
+
+  const prompt = [
+    `Discord の作業通話・雑談通話で流す BGM を ${count} 曲選曲してください。`,
+    `リクエストされたムード・テーマ: 「${mood}」`,
+    excludeLine,
+    "条件:",
+    "- 実在する有名な楽曲・YouTube や音楽検索でヒットしやすい楽曲を選ぶこと",
+    "- query は検索で確実にヒットする「アーティスト名 曲名」形式にすること",
+    "- バラエティを持たせ、同じアーティストばかりにならないようにすること",
+    "- 出力は JSON のみ（マークダウン装飾不要）",
+    "JSON スキーマ:",
+    "{",
+    '  "tracks": [',
+    "    {",
+    '      "title": "曲名",',
+    '      "artist": "アーティスト名",',
+    '      "query": "アーティスト名 曲名",',
+    '      "reason": "このムードに合う一言理由（35文字以内・日本語）"',
+    "    }",
+    "  ]",
+    "}",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const { text, usedModel } = await generateWithRetry(
+    [{ role: "user", parts: [{ text: prompt }] }],
+    {
+      label: "Gemini AI Auto DJ",
+      systemInstruction:
+        "あなたはDiscordコミュニティの敏腕DJです。ムードにぴったり合う実在の楽曲を厳選し、JSON形式で返します。",
+      thinkingLevel: ThinkingLevel.LOW,
+      responseMimeType: "application/json",
+    },
+  );
+
+  return {
+    tracks: parseAiDjResponseJson(text, count),
+    usedModel,
+  };
+}
+
 

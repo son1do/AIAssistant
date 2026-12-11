@@ -887,8 +887,13 @@ async function vcMixerMusicPlay(guildId) {
 
 const vcMixerPrevVolumeByGuild = {};
 
-async function vcMixerToggleMute(guildId, currentVol) {
-  const vol = Number(currentVol);
+async function vcMixerToggleMute(guildId) {
+  const sliderEl = document.getElementById("vcm-music-vol");
+  const guilds = state.guildadmin?.vcMixer?.guilds || [];
+  const g = guilds.find((x) => x.guildId === guildId);
+  const vol = sliderEl
+    ? Number(sliderEl.value)
+    : Number(g?.music?.volumePct ?? 40);
   let nextVol = 0;
   if (vol > 0) {
     vcMixerPrevVolumeByGuild[guildId] = vol;

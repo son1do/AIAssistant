@@ -994,7 +994,7 @@ function renderDj() {
     '<div class="card">' +
       (!isConnected ? '<div class="muted" style="margin-bottom:10px">※ 音楽を再生するには、Discord 側で Bot を VC に接続（<code>/music play</code> や <code>/tts join</code>）してください。</div>' : '') +
       '<div class="row" style="justify-content:flex-end;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px">' +
-        '<button type="button" class="btn-sm' + (mVol === 0 ? ' active' : '') + '" title="' + (mVol === 0 ? 'ミュート解除' : 'ミュート') + '" onclick="djToggleMute(' + mVol + ')">' + (mVol === 0 ? '🔇 ミュート中' : '🔊') + '</button>' +
+        '<button id="dj-mute-btn" type="button" class="btn-sm' + (mVol === 0 ? ' active' : '') + '" title="' + (mVol === 0 ? 'ミュート解除' : 'ミュート') + '" aria-label="' + (mVol === 0 ? 'ミュート解除' : 'ミュート') + '" onclick="djToggleMute()">' + (mVol === 0 ? '🔇' : '🔊') + '</button>' +
         '<span class="muted" style="font-size:0.8rem">音楽音量: <strong id="dj-vol-lbl">' + mVol + '%</strong></span>' +
         '<input id="dj-vol" type="range" min="0" max="100" step="1" value="' + mVol + '" oninput="document.getElementById(\\'dj-vol-lbl\\').textContent=this.value+\\'%\\'" onchange="djControl(\\'volume\\',{volumePct:Number(this.value)})" style="width:220px;max-width:50vw" />' +
       '</div>' +
@@ -1280,8 +1280,11 @@ async function djFetchUpNext(force) {
 
 let djPrevVolumePct = 40;
 
-async function djToggleMute(currentVol) {
-  const vol = Number(currentVol);
+async function djToggleMute() {
+  const sliderEl = document.getElementById("dj-vol");
+  const vol = sliderEl
+    ? Number(sliderEl.value)
+    : Number(djState?.music?.volumePct ?? 40);
   let nextVol = 0;
   if (vol > 0) {
     djPrevVolumePct = vol;
@@ -1331,6 +1334,25 @@ function connectDjLiveEvents() {
         } else if (msg.type === "listeners") {
           const el = document.getElementById("dj-listener-count");
           if (el) el.textContent = String(Math.max(1, Number(msg.count || 1)));
+        } else if (msg.type === "volume" && typeof msg.volumePct === "number") {
+          const vol = Math.max(0, Math.min(100, Math.round(msg.volumePct)));
+          if (djState?.music) {
+            if (djState.music.volumePct > 0 && vol === 0) {
+              djPrevVolumePct = djState.music.volumePct;
+            }
+            djState.music.volumePct = vol;
+          }
+          const slider = document.getElementById("dj-vol");
+          if (slider) slider.value = String(vol);
+          const lbl = document.getElementById("dj-vol-lbl");
+          if (lbl) lbl.textContent = vol + "%";
+          const muteBtn = document.getElementById("dj-mute-btn");
+          if (muteBtn) {
+            muteBtn.textContent = vol === 0 ? "🔇" : "🔊";
+            muteBtn.classList.toggle("active", vol === 0);
+            muteBtn.title = vol === 0 ? "ミュート解除" : "ミュート";
+            muteBtn.setAttribute("aria-label", vol === 0 ? "ミュート解除" : "ミュート");
+          }
         }
       } catch {}
     };

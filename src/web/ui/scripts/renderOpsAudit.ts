@@ -1034,6 +1034,27 @@ function syncVcDjLiveStream() {
         } else if (msg.type === "listeners") {
           const el = document.getElementById("vcm-listener-count");
           if (el) el.textContent = String(Math.max(1, Number(msg.count || 1)));
+        } else if (msg.type === "volume" && typeof msg.volumePct === "number") {
+          const vol = Math.max(0, Math.min(100, Math.round(msg.volumePct)));
+          const gList = state.guildadmin?.vcMixer?.guilds || [];
+          const gTarget = gList.find((x) => x.guildId === targetGuildId);
+          if (gTarget?.music) {
+            if (gTarget.music.volumePct > 0 && vol === 0 && typeof vcMixerPrevVolumeByGuild !== "undefined") {
+              vcMixerPrevVolumeByGuild[targetGuildId] = gTarget.music.volumePct;
+            }
+            gTarget.music.volumePct = vol;
+          }
+          const slider = document.getElementById("vcm-music-vol");
+          if (slider) slider.value = String(vol);
+          const lbl = document.getElementById("vcm-music-vol-lbl");
+          if (lbl) lbl.textContent = vol + "%";
+          const muteBtn = document.getElementById("vcm-music-mute-btn");
+          if (muteBtn) {
+            muteBtn.textContent = vol === 0 ? "🔇" : "🔊";
+            muteBtn.classList.toggle("active", vol === 0);
+            muteBtn.title = vol === 0 ? "ミュート解除" : "ミュート";
+            muteBtn.setAttribute("aria-label", vol === 0 ? "ミュート解除" : "ミュート");
+          }
         }
       } catch {}
     };

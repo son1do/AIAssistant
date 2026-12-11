@@ -1030,7 +1030,8 @@ export type DjReactionEmoji = (typeof ALLOWED_DJ_REACTION_EMOJIS)[number];
 
 export type DjLiveEvent =
   | { type: "reaction"; id: string; emoji: DjReactionEmoji; ts: number }
-  | { type: "listeners"; count: number; ts: number };
+  | { type: "listeners"; count: number; ts: number }
+  | { type: "volume"; volumePct: number; ts: number };
 
 const DJ_LISTENER_TTL_MS = 25_000;
 const djListenersByGuild = new Map<string, Map<string, number>>();
@@ -2697,6 +2698,11 @@ export function setMusicVolume(guildId: string, volumePct: number): number {
   const st = ensureGuildMusicState(guildId);
   st.volumePct = Math.max(0, Math.min(100, Math.round(volumePct)));
   setActiveMusicPlayerVolume(guildId, getEffectiveMusicVolumePct(st));
+  broadcastDjEvent(guildId, {
+    type: "volume",
+    volumePct: st.volumePct,
+    ts: Date.now(),
+  });
   return st.volumePct;
 }
 

@@ -269,6 +269,7 @@ describe("community & utility features (recruit VC/templates, VC stats, event ca
           topUsers: Array<{ name: string; seconds: number }>;
           topPairs: Array<{ seconds: number }>;
           hourlySeconds: number[];
+          accessLogs: Array<{ action: string; userName: string; durationSec?: number }>;
         };
       };
       assert.equal(json.vcStats.month, month);
@@ -277,6 +278,11 @@ describe("community & utility features (recruit VC/templates, VC stats, event ca
       assert.equal(json.vcStats.topPairs[0]?.seconds, 1200);
       assert.equal(json.vcStats.hourlySeconds.length, 24);
       assert.equal(json.vcStats.hourlySeconds[21], 2400);
+      assert.ok(Array.isArray(json.vcStats.accessLogs));
+      assert.ok(json.vcStats.accessLogs.length >= 4);
+      assert.equal(json.vcStats.accessLogs[0]?.action, "leave");
+      assert.equal(json.vcStats.accessLogs[0]?.userName, "Alice");
+      assert.equal(json.vcStats.accessLogs[0]?.durationSec, 2400);
     } finally {
       await running.close();
     }

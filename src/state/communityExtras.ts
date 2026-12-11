@@ -15,6 +15,7 @@ import type {
   GuildTtsConfig,
   GuildUserVcJingleEntry,
   GuildVcStatsMonthly,
+  VcAccessLogEntry,
   WebDiffWatchEntry,
 } from "./types.js";
 
@@ -295,6 +296,29 @@ export function resetCommunityExtrasForTests(): void {
   guildMusicPlaylistStore.clear();
   guildDisabledCommandsStore.clear();
   externalWebhookStore.clear();
+  guildVcAccessLogsStore.clear();
+}
+
+// --- サーバー別 VC 入退室ログ ---
+const MAX_VC_ACCESS_LOGS_PER_GUILD = 100;
+const guildVcAccessLogsStore = new Map<string, VcAccessLogEntry[]>();
+
+export function recordGuildVcAccessLog(entry: VcAccessLogEntry): void {
+  const list = guildVcAccessLogsStore.get(entry.guildId) ?? [];
+  list.unshift({ ...entry });
+  if (list.length > MAX_VC_ACCESS_LOGS_PER_GUILD) {
+    list.length = MAX_VC_ACCESS_LOGS_PER_GUILD;
+  }
+  guildVcAccessLogsStore.set(entry.guildId, list);
+  persistState();
+}
+
+export function getGuildVcAccessLogs(
+  guildId: string,
+  limit = 50,
+): VcAccessLogEntry[] {
+  const list = guildVcAccessLogsStore.get(guildId) ?? [];
+  return list.slice(0, Math.max(1, limit)).map((e) => ({ ...e }));
 }
 
 // --- 外部 Webhook 転送ハブ ---
@@ -863,6 +887,7 @@ registerStateSlice({
     guildMusicPlaylists: [...guildMusicPlaylistStore.values()],
     guildDisabledCommands: getAllGuildDisabledCommands(),
     externalWebhooks: getAllExternalWebhooks(),
+    guildVcAccessLogs: Object.fromEntries(guildVcAccessLogsStore),
   }),
   hydrate: (parsed) => {
     if (Array.isArray(parsed.recruitTemplates)) {
@@ -1138,6 +1163,61 @@ registerStateSlice({
             sentCount: Number(w.sentCount) || 0,
             errorCount: Number(w.errorCount) || 0,
           });
+        }
+      }
+    }
+    if (
+      parsed.guildVcAccessLogs &&
+      typeof parsed.guildVcAccessLogs === "object"
+    ) {
+      for (const [gid, arr] of Object.entries(parsed.guildVcAccessLogs)) {
+        if (!Array.isArray(arr)) continue;
+        const clean: VcAccessLogEntry[] = [];
+        for (const item of arr) {
+          if (
+            item &&
+            typeof item.userId === "string" &&
+            typeof item.channelId === "string" &&
+            (item.action === "join" ||
+              item.action === "leave" ||
+              item.action === "move")
+          ) {
+            clean.push({
+              ts: Number(item.ts) || Date.now(),
+              guildId: gid,
+              userId: item.userId,
+              userName:
+                typeof item.userName === "string"
+                  ? item.userName
+                  : item.userId,
+              action: item.action,
+              channelId: item.channelId,
+              channelName:
+                typeof item.channelName === "string"
+                  ? item.channelName
+                  : item.channelId,
+              fromChannelId:
+                typeof item.fromChannelId === "string"
+                  ? item.fromChannelId
+                  : undefined,
+              fromChannelName:
+                typeof item.fromChannelName === "string"
+                  ? item.fromChannelName
+                  : undefined,
+              durationSec:
+                typeof item.durationSec === "number" &&
+                Number.isFinite(item.durationSec) &&
+                item.durationSec >= 0
+                  ? item.durationSec
+                  : undefined,
+            });
+          }
+        }
+        if (clean.length > 0) {
+          guildVcAccessLogsStore.set(
+            gid,
+            clean.slice(0, MAX_VC_ACCESS_LOGS_PER_GUILD),
+          );
         }
       }
     }

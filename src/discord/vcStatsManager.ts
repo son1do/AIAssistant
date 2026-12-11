@@ -2,6 +2,7 @@ import type { Client, VoiceState } from "discord.js";
 import { recordActivityEvent } from "./activityFeed.js";
 import {
   getGuildVcStatsMonthly,
+  recordGuildVcAccessLog,
   recordVcPairDuration,
   recordVcRoomDuration,
   recordVcUserDuration,
@@ -130,10 +131,10 @@ function leaveActiveRoom(
   userId: string,
   fallbackName: string,
   nowMs: number,
-): void {
+): number | undefined {
   const roomKey = `${guildId}:${channelId}`;
   const room = activeVcRooms.get(roomKey);
-  if (!room) return;
+  if (!room) return undefined;
   const member = room.members.get(userId);
   room.members.delete(userId);
 
@@ -163,14 +164,14 @@ function leaveActiveRoom(
     activeVcRooms.delete(roomKey);
   }
 
-  if (!member) return;
+  if (!member) return undefined;
 
   const durationSec = Math.min(
     12 * 3600,
     Math.max(0, Math.floor((nowMs - member.lastFlushedAt) / 1000)),
   );
   const totalStaySec = Math.max(0, Math.floor((nowMs - member.joinedAt) / 1000));
-  if (!member.sessionCounted && totalStaySec < 5) return;
+  if (!member.sessionCounted && totalStaySec < 5) return totalStaySec;
 
   const displayName = fallbackName || member.name;
 
@@ -205,6 +206,7 @@ function leaveActiveRoom(
       });
     }
   }
+  return totalStaySec;
 }
 
 function joinActiveRoom(
@@ -391,8 +393,9 @@ export function handleVcStatsVoiceStateUpdate(
     memberObj?.user?.username ??
     userId;
 
+  let staySec: number | undefined;
   if (oldCh) {
-    leaveActiveRoom(guildId, oldCh, userId, displayName, nowMs);
+    staySec = leaveActiveRoom(guildId, oldCh, userId, displayName, nowMs);
   }
   if (newCh) {
     joinActiveRoom(guildId, newCh, userId, displayName, nowMs);
@@ -414,6 +417,19 @@ export function handleVcStatsVoiceStateUpdate(
     channelName: newChName || oldChName || undefined,
     userName: displayName,
     summary: vcSummary,
+  });
+  recordGuildVcAccessLog({
+    ts: nowMs,
+    guildId,
+    userId,
+    userName: displayName,
+    action: oldCh && newCh ? "move" : newCh ? "join" : "leave",
+    channelId: newCh || oldCh || "",
+    channelName: newCh ? newChName : oldChName,
+    ...(oldCh && newCh
+      ? { fromChannelId: oldCh, fromChannelName: oldChName }
+      : {}),
+    ...(oldCh && typeof staySec === "number" ? { durationSec: staySec } : {}),
   });
 }
 

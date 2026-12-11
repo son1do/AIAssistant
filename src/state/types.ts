@@ -985,6 +985,19 @@ export interface VcStatsPairEntry {
   seconds: number;
 }
 
+export interface VcAccessLogEntry {
+  ts: number;
+  guildId: string;
+  userId: string;
+  userName: string;
+  action: "join" | "leave" | "move";
+  channelId: string;
+  channelName: string;
+  fromChannelId?: string;
+  fromChannelName?: string;
+  durationSec?: number;
+}
+
 export interface GuildVcStatsMonthly {
   guildId: string;
   month: string; // YYYY-MM
@@ -1198,6 +1211,7 @@ export interface PersistedState {
   guildMusicPlaylists?: GuildMusicPlaylistEntry[];
   guildDisabledCommands?: Record<string, string[]>;
   externalWebhooks?: ExternalWebhookTarget[];
+  guildVcAccessLogs?: Record<string, VcAccessLogEntry[]>;
   guildFaqs?: GuildFaqEntry[];
   autoModelRoutingChannels?: string[];
   personaSchedules?: Record<string, PersonaScheduleRule[]>;

@@ -63,6 +63,7 @@ import {
   getGuildPetHallOfFame,
   getGuildRankConfig,
   getGuildUserXp,
+  getGuildVcAccessLogs,
   getGuildVcStatsMonthly,
   getGuildVcStatsMonths,
   getMonthlyUsage,
@@ -646,6 +647,7 @@ function buildCommunityResponse(
     ...vcSummary,
     availableMonths: availableVcMonths,
     hourlySeconds,
+    accessLogs: getGuildVcAccessLogs(selectedGuildId, 50),
   };
 
   const goldenTime = buildGoldenTimeHeatmap(selectedGuildId);

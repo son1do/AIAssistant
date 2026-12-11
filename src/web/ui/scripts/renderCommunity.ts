@@ -482,6 +482,29 @@ function renderCommunity() {
   const vcPeakLabel = (vc.peakHours || []).length > 0
     ? vc.peakHours[0].hour + "時台 (" + fmtVcDur(vc.peakHours[0].seconds) + ")"
     : "-";
+  const vcAccessLogs = Array.isArray(vc.accessLogs) ? vc.accessLogs : [];
+  const vcAccessRowsHtml = vcAccessLogs.length === 0
+    ? '<tr><td colspan="5" class="muted">このサーバーの VC 入退室ログはまだありません（VC に参加・退出すると自動記録されます）</td></tr>'
+    : vcAccessLogs.map((log) => {
+        const actionBadge = log.action === "join"
+          ? '<span class="badge ok">🟢 入室</span>'
+          : log.action === "move"
+            ? '<span class="badge warn">🔀 移動</span>'
+            : '<span class="badge open">🔴 退出</span>';
+        const chText = log.action === "move" && log.fromChannelName
+          ? '#' + esc(log.fromChannelName) + ' → #' + esc(log.channelName || log.channelId)
+          : '#' + esc(log.channelName || log.channelId);
+        const durText = typeof log.durationSec === "number" && log.durationSec > 0
+          ? fmtVcDur(log.durationSec)
+          : "-";
+        return '<tr>' +
+          '<td class="muted" style="white-space:nowrap">' + new Date(Number(log.ts || 0)).toLocaleString("ja-JP") + '</td>' +
+          '<td>' + actionBadge + '</td>' +
+          '<td><strong>' + renderUserLink(log.userId, log.userName) + '</strong></td>' +
+          '<td>' + chText + '</td>' +
+          '<td class="muted" style="white-space:nowrap">' + esc(durText) + '</td>' +
+        '</tr>';
+      }).join("");
   const vcStatsCardHtml =
     '<div class="card">' +
       '<div class="row" style="justify-content:space-between;margin-bottom:10px">' +
@@ -504,6 +527,10 @@ function renderCommunity() {
       '<div>' +
         '<div style="font-weight:700;font-size:0.84rem;margin-bottom:6px">🕒 時間帯別（0〜23時 JST）通話アクティビティ</div>' +
         '<div class="mini-bars">' + vcHourBarsHtml + '</div>' +
+      '</div>' +
+      '<div style="margin-top:14px">' +
+        '<div style="font-weight:700;font-size:0.86rem;margin-bottom:6px">🚪 VC 入退室ログ（直近 ' + vcAccessLogs.length + '件）</div>' +
+        '<div style="max-height:320px;overflow-y:auto"><table><thead><tr><th>日時</th><th>操作</th><th>メンバー</th><th>チャンネル</th><th>滞在時間</th></tr></thead><tbody>' + vcAccessRowsHtml + '</tbody></table></div>' +
       '</div>' +
     '</div>';
 

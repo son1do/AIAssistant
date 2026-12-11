@@ -53,15 +53,6 @@ export const DASHBOARD_LAYOUT = `</head>
   <button id="tab-guildadmin" onclick="showTab('guildadmin')"><span>🛡️ サーバー管理・投稿</span></button>
   <button id="tab-commands" onclick="showTab('commands')"><span>📚 コマンド一覧</span><span id="badge-commands" class="nav-badge" style="display:none"></span></button>
   <button id="tab-ops" onclick="showTab('ops')"><span>🧰 バックアップ・操作</span></button>
-  <div class="sidebar-foot">
-    <div class="sidebar-foot-row" title="アクセントカラー着せ替え">
-      <button type="button" class="accent-swatch" data-accent-pick="ocean" style="background:linear-gradient(135deg,#60a5fa,#a78bfa)" onclick="setAccentTheme('ocean')" title="オーシャン (青紫)"></button>
-      <button type="button" class="accent-swatch" data-accent-pick="emerald" style="background:linear-gradient(135deg,#34d399,#06b6d4)" onclick="setAccentTheme('emerald')" title="エメラルド (緑)"></button>
-      <button type="button" class="accent-swatch" data-accent-pick="sunset" style="background:linear-gradient(135deg,#fb923c,#f472b6)" onclick="setAccentTheme('sunset')" title="サンセット (橙桃)"></button>
-      <button type="button" class="accent-swatch" data-accent-pick="mono" style="background:linear-gradient(135deg,#94a3b8,#e2e8f0)" onclick="setAccentTheme('mono')" title="モノクロ"></button>
-    </div>
-    <button id="density-btn" type="button" class="density-btn" onclick="toggleDensity()" title="表示密度の切替 (標準 / コンパクト)">📐 表示: 標準</button>
-  </div>
 </nav>
 <main id="app"></main>
 </div>

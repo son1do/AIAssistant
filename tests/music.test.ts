@@ -958,10 +958,10 @@ describe("VC 音楽プレイヤー (/music)", () => {
       assert.equal(getMusicSnapshot(gid).current?.id, "t-prev-1");
       assert.equal(getMusicSnapshot(gid).queue[0]?.id, "t-prev-2");
 
-      // 13. 音楽音量スケーリング（旧 50% = 新 100%、0% = ミュート）
-      assert.equal(musicVolumePctToGain(100), 0.5);
-      assert.equal(musicVolumePctToGain(50), 0.25);
-      assert.equal(musicVolumePctToGain(40), 0.2);
+      // 13. 音楽音量スケーリング（100% = 最大ゲイン 0.3、0% = ミュート）
+      assert.equal(musicVolumePctToGain(100), 0.3);
+      assert.equal(musicVolumePctToGain(50), 0.15);
+      assert.equal(musicVolumePctToGain(40), 0.12);
       assert.equal(musicVolumePctToGain(0), 0);
 
       // 14. VC 発話連動オートダッキング（auto_duck API・発話検知・無音後自動復帰）

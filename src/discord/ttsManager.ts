@@ -582,12 +582,12 @@ export function unpauseTtsPlayer(guildId: string): boolean {
 /**
  * 音楽トラック用の PCM バッファを VC プレイヤーで再生し、再生終了時にコールバックを呼ぶ。
  */
-/** 音楽プレイヤー 100% 時の最大リニアゲイン（旧 50% を新 100% としてスケーリング） */
-const MUSIC_VOLUME_MAX_GAIN = 0.5;
+/** 音楽プレイヤー 100% 時の最大リニアゲイン（旧最大 0.5 の 60% = 0.3 を 100% としてスケーリング） */
+const MUSIC_VOLUME_MAX_GAIN = 0.3;
 
 export function musicVolumePctToGain(volumePct: number): number {
   const clamped = Math.max(0, Math.min(100, Math.round(volumePct)));
-  return (clamped / 100) * MUSIC_VOLUME_MAX_GAIN;
+  return Number(((clamped / 100) * MUSIC_VOLUME_MAX_GAIN).toFixed(6));
 }
 
 export function playMusicPcmOnTtsPlayer(

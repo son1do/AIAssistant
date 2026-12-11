@@ -18,6 +18,7 @@ import {
   setMusicAudioEffect,
   setMusicAutoDuck,
   setMusicEq,
+  setMusicHallSettings,
   setMusicNormalizeVolume,
   setMusicPitch,
   setMusicSleepTimer,
@@ -417,6 +418,9 @@ export async function handleDjShareRequest(
       gainDb?: number;
       semitones?: number;
       pitchSemitones?: number;
+      reverbPct?: number;
+      roomSizePct?: number;
+      widthPct?: number;
     };
     const action = body.action?.trim() ?? "";
     if (!action) {
@@ -541,6 +545,15 @@ export async function handleDjShareRequest(
       const rawPitch = Number(body.semitones ?? body.pitchSemitones ?? 0);
       const pitchSemitones = await setMusicPitch(guildId, rawPitch);
       sendJson(res, 200, { ok: true, pitchSemitones, music: getMusicSnapshot(guildId) });
+      return true;
+    }
+    if (action === "hall_settings") {
+      const applied = await setMusicHallSettings(guildId, {
+        reverbPct: typeof body.reverbPct === "number" ? body.reverbPct : undefined,
+        roomSizePct: typeof body.roomSizePct === "number" ? body.roomSizePct : undefined,
+        widthPct: typeof body.widthPct === "number" ? body.widthPct : undefined,
+      });
+      sendJson(res, 200, { ok: true, hall: applied, music: getMusicSnapshot(guildId) });
       return true;
     }
     if (action === "auto_duck") {

@@ -32,6 +32,7 @@ import {
   setMusicAudioEffect,
   setMusicAutoDuck,
   setMusicEq,
+  setMusicHallSettings,
   setMusicNormalizeVolume,
   setMusicPitch,
   setMusicSleepTimer,
@@ -3322,6 +3323,9 @@ export async function handleGuildAdminRoutes(
       gainDb?: number;
       semitones?: number;
       pitchSemitones?: number;
+      reverbPct?: number;
+      roomSizePct?: number;
+      widthPct?: number;
     };
     const guildId = body.guildId?.trim() ?? "";
     const action = body.action?.trim() ?? "";
@@ -3484,6 +3488,19 @@ export async function handleGuildAdminRoutes(
       sendJson(res, 200, {
         ok: true,
         pitchSemitones,
+        music: getMusicSnapshot(guildId),
+      });
+      return true;
+    }
+    if (action === "hall_settings") {
+      const applied = await setMusicHallSettings(guildId, {
+        reverbPct: typeof body.reverbPct === "number" ? body.reverbPct : undefined,
+        roomSizePct: typeof body.roomSizePct === "number" ? body.roomSizePct : undefined,
+        widthPct: typeof body.widthPct === "number" ? body.widthPct : undefined,
+      });
+      sendJson(res, 200, {
+        ok: true,
+        hall: applied,
         music: getMusicSnapshot(guildId),
       });
       return true;

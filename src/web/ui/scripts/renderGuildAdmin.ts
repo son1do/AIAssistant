@@ -1557,19 +1557,51 @@ function renderWebDj() {
       '</div>';
     };
     const leaveChk = 'document.getElementById(\\'vcm-sleep-leave\\')?.checked';
+    const mHall = mState.hall || { reverbPct: 60, roomSizePct: 60, widthPct: 60 };
+    const hallSlider = (key, label, val) =>
+      '<label style="display:inline-flex;align-items:center;gap:6px;font-size:0.74rem">' +
+        '<span class="muted" style="min-width:72px">' + label + '</span>' +
+        '<input type="range" min="0" max="100" step="5" value="' + Number(val ?? 60) + '" style="width:110px" ' +
+          'oninput="const el=document.getElementById(\\'vcm-hall-' + key + '\\');if(el)el.textContent=this.value+\\'%\\';" ' +
+          'onchange="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'hall_settings\\',{' + key + ':Number(this.value)})" />' +
+        '<strong id="vcm-hall-' + key + '" style="min-width:34px;font-variant-numeric:tabular-nums">' + Number(val ?? 60) + '%</strong>' +
+      '</label>';
+    const hallCustomHtml = mEffect === "hall"
+      ? '<div style="margin-top:8px;padding-top:8px;border-top:1px dashed rgba(128,128,128,0.2)">' +
+          '<div class="row" style="justify-content:center;flex-wrap:wrap;gap:5px;align-items:center;margin-bottom:6px">' +
+            '<span class="muted" style="font-size:0.73rem">🏟️ ライブ会場プリセット:</span>' +
+            [
+              ["🎸 ライブハウス", 35, 25, 50],
+              ["🏟️ アリーナ (標準)", 60, 60, 60],
+              ["🌌 ドーム", 90, 95, 85],
+            ].map(([lbl, rv, rm, wd]) => {
+              const isAct = mHall.reverbPct === rv && mHall.roomSizePct === rm && mHall.widthPct === wd;
+              return '<button type="button" class="' + (isAct ? 'active' : '') + '" style="padding:2px 8px;font-size:0.73rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'hall_settings\\',{reverbPct:' + rv + ',roomSizePct:' + rm + ',widthPct:' + wd + '})">' + lbl + '</button>';
+            }).join("") +
+          '</div>' +
+          '<div class="row" style="justify-content:center;flex-wrap:wrap;gap:10px;align-items:center">' +
+            hallSlider("reverbPct", "残響の深さ", mHall.reverbPct) +
+            hallSlider("roomSizePct", "会場の広さ", mHall.roomSizePct) +
+            hallSlider("widthPct", "広がり・PA", mHall.widthPct) +
+          '</div>' +
+        '</div>'
+      : '';
     const detailHtml = fxOpen
-      ? '<div class="row" style="margin-top:8px;padding-top:8px;border-top:1px dashed rgba(128,128,128,0.22);flex-wrap:wrap;gap:5px;align-items:center">' +
-          [
-            ["normal", "🎵 標準"],
-            ["nightcore", "⚡ Nightcore (1.2x)"],
-            ["lofi", "🌙 Lo-Fi (0.85x)"],
-            ["bass", "🔊 重低音 (Bass)"],
-            ["vaporwave", "🌊 チル・リバーブ"],
-            ["hall", "🏟️ ライブ会場"],
-            ["underwater", "🌌 水中"],
-            ["karaoke", "🔇 ボーカルカット"],
-            ["radio", "📻 ラジオ / 喫茶店"],
-          ].map(([k, lbl]) => '<button type="button" class="' + (mEffect === k ? 'active' : '') + '" style="padding:3px 9px;font-size:0.76rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'effect\\',{effect:\\'' + k + '\\'})">' + lbl + '</button>').join("") +
+      ? '<div style="margin-top:8px;padding-top:8px;border-top:1px dashed rgba(128,128,128,0.22)">' +
+          '<div class="row" style="justify-content:center;flex-wrap:wrap;gap:5px;align-items:center">' +
+            [
+              ["normal", "🎵 標準"],
+              ["nightcore", "⚡ Nightcore (1.2x)"],
+              ["lofi", "🌙 Lo-Fi (0.85x)"],
+              ["bass", "🔊 重低音 (Bass)"],
+              ["vaporwave", "🌊 チル・リバーブ"],
+              ["hall", "🏟️ ライブ会場"],
+              ["underwater", "🌌 水中"],
+              ["karaoke", "🔇 ボーカルカット"],
+              ["radio", "📻 ラジオ / 喫茶店"],
+            ].map(([k, lbl]) => '<button type="button" class="' + (mEffect === k ? 'active' : '') + '" style="padding:3px 9px;font-size:0.76rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'effect\\',{effect:\\'' + k + '\\'})">' + lbl + '</button>').join("") +
+          '</div>' +
+          hallCustomHtml +
         '</div>'
       : eqOpen
         ? '<div style="margin-top:8px;padding-top:8px;border-top:1px dashed rgba(128,128,128,0.22)">' +

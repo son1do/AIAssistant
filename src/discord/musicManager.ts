@@ -201,12 +201,47 @@ function isFlatEq(eq: MusicEqSettings): boolean {
   return eq.bands.every((g) => g === 0);
 }
 
+export interface MusicHallSettings {
+  reverbPct: number;
+  roomSizePct: number;
+  widthPct: number;
+}
+
+const DEFAULT_MUSIC_HALL: MusicHallSettings = {
+  reverbPct: 60,
+  roomSizePct: 60,
+  widthPct: 60,
+};
+
+function clampPct(v: unknown, fallback: number): number {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(0, Math.min(100, Math.round(n)));
+}
+
+function normalizeHallSettings(
+  input?: Partial<MusicHallSettings>,
+  prev?: MusicHallSettings,
+): MusicHallSettings {
+  const base = prev ?? DEFAULT_MUSIC_HALL;
+  return {
+    reverbPct: input?.reverbPct !== undefined ? clampPct(input.reverbPct, base.reverbPct) : base.reverbPct,
+    roomSizePct: input?.roomSizePct !== undefined ? clampPct(input.roomSizePct, base.roomSizePct) : base.roomSizePct,
+    widthPct: input?.widthPct !== undefined ? clampPct(input.widthPct, base.widthPct) : base.widthPct,
+  };
+}
+
+function formatHallKey(hall: MusicHallSettings): string {
+  return `${hall.reverbPct},${hall.roomSizePct},${hall.widthPct}`;
+}
+
 function formatProcessingKey(
   eq: MusicEqSettings,
   normalizeVolume: boolean,
   pitchSemitones = 0,
+  hall: MusicHallSettings = DEFAULT_MUSIC_HALL,
 ): string {
-  return `${formatEqKey(eq)}:${normalizeVolume ? 1 : 0}:${pitchSemitones}`;
+  return `${formatEqKey(eq)}:${normalizeVolume ? 1 : 0}:${pitchSemitones}:${formatHallKey(hall)}`;
 }
 
 export const MIN_PITCH_SEMITONES = -6;
@@ -263,6 +298,7 @@ export interface MusicGuildState {
   wasPlayingInVc: boolean;
   effect: MusicAudioEffect;
   eq: MusicEqSettings;
+  hall: MusicHallSettings;
   normalizeVolume: boolean;
   pitchSemitones: number;
   effectPcmCache?: {
@@ -302,6 +338,7 @@ function ensureGuildMusicState(guildId: string): MusicGuildState {
       wasPlayingInVc: false,
       effect: "normal",
       eq: cloneEqSettings(DEFAULT_MUSIC_EQ),
+      hall: { ...DEFAULT_MUSIC_HALL },
       normalizeVolume: true,
       pitchSemitones: 0,
       history: [],
@@ -352,6 +389,7 @@ export interface MusicGuildSnapshot {
   activeDurationSec: number;
   effect: MusicAudioEffect;
   eq: MusicEqSettings;
+  hall: MusicHallSettings;
   normalizeVolume: boolean;
   pitchSemitones: number;
   history: MusicHistoryItem[];
@@ -794,6 +832,7 @@ export function getMusicSnapshot(guildId: string): MusicGuildSnapshot {
       activeDurationSec: 0,
       effect: "normal",
       eq: cloneEqSettings(DEFAULT_MUSIC_EQ),
+      hall: { ...DEFAULT_MUSIC_HALL },
       normalizeVolume: true,
       pitchSemitones: 0,
       history: [],
@@ -820,6 +859,7 @@ export function getMusicSnapshot(guildId: string): MusicGuildSnapshot {
     activeDurationSec,
     effect: st.effect,
     eq: cloneEqSettings(st.eq),
+    hall: { ...st.hall },
     normalizeVolume: st.normalizeVolume,
     pitchSemitones: st.pitchSemitones,
     history: st.history.map((h) => ({ ...h })),
@@ -1730,6 +1770,7 @@ export function getFfmpegAudioFilterForEffect(
   eq: MusicEqSettings = DEFAULT_MUSIC_EQ,
   normalizeVolume = false,
   pitchSemitones = 0,
+  hall: MusicHallSettings = DEFAULT_MUSIC_HALL,
 ): string | null {
   const parts: string[] = [];
   switch (effect) {
@@ -1745,11 +1786,39 @@ export function getFfmpegAudioFilterForEffect(
     case "vaporwave":
       parts.push("asetrate=48000*0.92,aresample=48000,aecho=0.8:0.88:60:0.4");
       break;
-    case "hall":
-      parts.push(
-        "extrastereo=m=1.45,bass=g=5:f=95:w=0.7,treble=g=2.5:f=7000:w=0.6,aecho=0.8:0.88:35|75|135:0.38|0.28|0.18,aecho=0.85:0.82:55|110:0.25|0.15",
-      );
+    case "hall": {
+      const h = normalizeHallSettings(hall);
+      const wRatio = h.widthPct / 100;
+      const rRatio = h.roomSizePct / 100;
+      const revRatio = h.reverbPct / 100;
+      const stereoM = (1.0 + wRatio * 0.8).toFixed(2);
+      const bassG = (wRatio * 7.0).toFixed(1);
+      const trebleG = (wRatio * 3.5).toFixed(1);
+      const hallParts: string[] = [];
+      if (wRatio > 0) {
+        hallParts.push(`extrastereo=m=${stereoM}`);
+        hallParts.push(`bass=g=${bassG}:f=95:w=0.7`);
+        hallParts.push(`treble=g=${trebleG}:f=7000:w=0.6`);
+      }
+      if (revRatio > 0) {
+        const d1 = Math.round(18 + rRatio * 30);
+        const d2 = Math.round(42 + rRatio * 65);
+        const d3 = Math.round(75 + rRatio * 115);
+        const a1 = (0.08 + revRatio * 0.45).toFixed(2);
+        const a2 = (0.05 + revRatio * 0.34).toFixed(2);
+        const a3 = (0.03 + revRatio * 0.22).toFixed(2);
+        const d4 = Math.round(30 + rRatio * 48);
+        const d5 = Math.round(65 + rRatio * 90);
+        const a4 = (0.05 + revRatio * 0.30).toFixed(2);
+        const a5 = (0.03 + revRatio * 0.18).toFixed(2);
+        hallParts.push(`aecho=0.8:0.88:${d1}|${d2}|${d3}:${a1}|${a2}|${a3}`);
+        hallParts.push(`aecho=0.85:0.82:${d4}|${d5}:${a4}|${a5}`);
+      }
+      if (hallParts.length > 0) {
+        parts.push(hallParts.join(","));
+      }
       break;
+    }
     case "underwater":
       parts.push("lowpass=f=500");
       break;
@@ -1790,12 +1859,14 @@ export async function applyAudioEffectToPcm(
   eq: MusicEqSettings = DEFAULT_MUSIC_EQ,
   normalizeVolume = false,
   pitchSemitones = 0,
+  hall: MusicHallSettings = DEFAULT_MUSIC_HALL,
 ): Promise<Buffer> {
   const filter = getFfmpegAudioFilterForEffect(
     effect,
     eq,
     normalizeVolume,
     pitchSemitones,
+    hall,
   );
   if (!filter || pcm.length === 0) return pcm;
   const ffmpegBin = resolveFfmpegBinary();
@@ -1895,7 +1966,7 @@ function getPlayablePcmForState(st: MusicGuildState): {
     !isFlatEq(st.eq) ||
     st.normalizeVolume ||
     st.pitchSemitones !== 0;
-  const eqKey = formatProcessingKey(st.eq, st.normalizeVolume, st.pitchSemitones);
+  const eqKey = formatProcessingKey(st.eq, st.normalizeVolume, st.pitchSemitones, st.hall);
   if (
     needsFx &&
     st.effectPcmCache &&
@@ -1968,6 +2039,7 @@ function startPlayingCurrentTrack(
     st.eq,
     st.normalizeVolume,
     st.pitchSemitones,
+    st.hall,
   );
   if (
     needsFx &&
@@ -1981,6 +2053,7 @@ function startPlayingCurrentTrack(
     const targetEq = cloneEqSettings(st.eq);
     const targetNorm = st.normalizeVolume;
     const targetPitch = st.pitchSemitones;
+    const targetHall = { ...st.hall };
     const targetGen = ++st.playGeneration;
     void applyAudioEffectToPcm(
       targetTrack.pcm,
@@ -1988,6 +2061,7 @@ function startPlayingCurrentTrack(
       targetEq,
       targetNorm,
       targetPitch,
+      targetHall,
     ).then((fxPcm) => {
       const latest = guildMusicStates.get(guildId);
       if (
@@ -1999,6 +2073,7 @@ function startPlayingCurrentTrack(
           latest.eq,
           latest.normalizeVolume,
           latest.pitchSemitones,
+          latest.hall,
         ) !== targetEqKey
       ) {
         return;
@@ -2434,13 +2509,14 @@ async function reapplyAudioProcessingForCurrentTrack(
     startPlayingCurrentTrack(guildId, newSeek, false);
     return;
   }
-  const eqKey = formatProcessingKey(st.eq, st.normalizeVolume, st.pitchSemitones);
+  const eqKey = formatProcessingKey(st.eq, st.normalizeVolume, st.pitchSemitones, st.hall);
   const fxPcm = await applyAudioEffectToPcm(
     st.current.pcm,
     st.effect,
     st.eq,
     st.normalizeVolume,
     st.pitchSemitones,
+    st.hall,
   );
   const fxDur = estimatePcmDurationSec(fxPcm);
   st.effectPcmCache = {
@@ -2478,6 +2554,20 @@ export async function setMusicAudioEffect(
   }
   await reapplyAudioProcessingForCurrentTrack(guildId, st);
   return st.effect;
+}
+
+export async function setMusicHallSettings(
+  guildId: string,
+  hall: Partial<MusicHallSettings>,
+): Promise<MusicHallSettings> {
+  const st = ensureGuildMusicState(guildId);
+  const prevKey = formatHallKey(st.hall);
+  st.hall = normalizeHallSettings(hall, st.hall);
+  if (prevKey === formatHallKey(st.hall) || st.effect !== "hall" || !st.current) {
+    return { ...st.hall };
+  }
+  await reapplyAudioProcessingForCurrentTrack(guildId, st);
+  return { ...st.hall };
 }
 
 export async function setMusicEq(

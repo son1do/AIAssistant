@@ -333,6 +333,26 @@ describe("VC 音楽プレイヤー (/music)", () => {
     assert.equal(upNextParsed[1].query, "Vaundy 怪獣の花唄");
     assert.equal(upNextParsed[2].title, "白日");
     assert.deepEqual(parseAiUpNextJson("not json"), []);
+
+    // ライブ会場エフェクトの動的パラメータ調整検証
+    const hallSmall = getFfmpegAudioFilterForEffect("hall", undefined, false, 0, {
+      reverbPct: 35,
+      roomSizePct: 25,
+      widthPct: 50,
+    });
+    const hallDome = getFfmpegAudioFilterForEffect("hall", undefined, false, 0, {
+      reverbPct: 90,
+      roomSizePct: 95,
+      widthPct: 85,
+    });
+    assert.ok(hallSmall && hallDome && hallSmall !== hallDome);
+    assert.ok(hallDome.includes("aecho=") && hallDome.includes("extrastereo="));
+    const hallDry = getFfmpegAudioFilterForEffect("hall", undefined, false, 0, {
+      reverbPct: 0,
+      roomSizePct: 50,
+      widthPct: 50,
+    });
+    assert.ok(hallDry && !hallDry.includes("aecho=") && hallDry.includes("extrastereo="));
   });
 
   it("キュー追加・ループ切替・音量調整・スキップ・停止・Components V2パネルが一貫動作する", () => {

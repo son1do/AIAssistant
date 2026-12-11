@@ -798,24 +798,21 @@ function vcMixerToggleUpNext(guildId) {
   try {
     localStorage.setItem("vcm-upnext-enabled", vcMusicUpNextEnabled ? "1" : "0");
   } catch {}
+  vcMusicUpNextRequestedKey = "";
   if (!vcMusicUpNextEnabled) {
-    vcMusicUpNextRequestedKey = "";
+    vcMusicUpNextLoading = false;
     showToast("✨ AI 次の1曲おすすめを OFF にしました", "ok");
     render();
     return;
   }
-  vcMusicUpNextRequestedKey = "";
   showToast("✨ AI 次の1曲おすすめを ON にしました", "ok");
   render();
-  if (guildId) {
-    void vcMixerFetchUpNext(guildId, false);
-  }
 }
 
 async function vcMixerFetchUpNext(guildId, force) {
   if (!vcMusicUpNextEnabled || vcMusicUpNextLoading) return;
   vcMusicUpNextLoading = true;
-  if (force) render();
+  render();
   try {
     const res = await api("/api/guild-admin/vc-mixer/music/up-next", {
       method: "POST",
@@ -827,8 +824,8 @@ async function vcMixerFetchUpNext(guildId, force) {
     if (force) {
       showToast("✨ 次の1曲おすすめを更新しました", "ok");
     }
-  } catch {
-    // 課金停止中や未設定時は静かにスキップ
+  } catch (err) {
+    showToast("おすすめ選曲エラー: " + (err instanceof Error ? err.message : String(err)), "err");
   } finally {
     vcMusicUpNextLoading = false;
     render();

@@ -892,9 +892,9 @@ let vcMusicUpNextData = null;
 let vcMusicUpNextRequestedKey = "";
 let vcMusicUpNextEnabled = (() => {
   try {
-    return localStorage.getItem("vcm-upnext-enabled") !== "0";
+    return localStorage.getItem("vcm-upnext-enabled") === "1";
   } catch {
-    return true;
+    return false;
   }
 })();
 

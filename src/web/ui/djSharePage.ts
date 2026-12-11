@@ -152,9 +152,9 @@ let djUpNextData = null;
 let djUpNextRequestedKey = "";
 let djUpNextEnabled = (() => {
   try {
-    return localStorage.getItem("dj-upnext-enabled") !== "0";
+    return localStorage.getItem("dj-upnext-enabled") === "1";
   } catch {
-    return true;
+    return false;
   }
 })();
 
@@ -822,6 +822,7 @@ function renderDj() {
             })() +
             '<button type="button" style="padding:3px 9px;font-size:0.76rem" ' + (djLyricsLoading ? 'disabled ' : '') + 'onclick="djFetchLyrics(false)">' + (djLyricsLoading ? '⏳ 取得中...' : '📝 歌詞') + '</button>' +
             '<button type="button" style="padding:3px 9px;font-size:0.76rem" ' + (djTriviaLoading ? 'disabled ' : '') + 'onclick="djFetchTrivia(false)">' + (djTriviaLoading ? '⏳ 生成中...' : '📖 曲の解説') + '</button>' +
+            '<button type="button" class="' + (djUpNextEnabled ? 'active' : '') + '" style="padding:3px 9px;font-size:0.76rem" onclick="djToggleUpNext()" title="AI次の1曲おすすめをON/OFF">' + (djUpNextEnabled ? '✨ おすすめ ON' : '✨ おすすめ OFF') + '</button>' +
           '</div>' +
         '</div>' +
         '<div class="row" style="align-items:center;gap:8px;flex-wrap:nowrap;margin-bottom:8px">' +
@@ -1218,17 +1219,17 @@ function djToggleUpNext() {
     localStorage.setItem("dj-upnext-enabled", djUpNextEnabled ? "1" : "0");
   } catch {}
   djUpNextRequestedKey = "";
+  if (!djUpNextEnabled) {
+    djUpNextLoading = false;
+  }
   showToast(djUpNextEnabled ? "✨ AI 次の1曲おすすめを ON にしました" : "✨ AI 次の1曲おすすめを OFF にしました", "ok");
   renderDj();
-  if (djUpNextEnabled && djState?.music?.current) {
-    void djFetchUpNext(false);
-  }
 }
 
 async function djFetchUpNext(force) {
   if (!djUpNextEnabled || djUpNextLoading) return;
   djUpNextLoading = true;
-  if (force) renderDj();
+  renderDj();
   try {
     const data = await djApi("/up-next", {
       method: "POST",
@@ -1238,8 +1239,8 @@ async function djFetchUpNext(force) {
     djUpNextData = data;
     djUpNextRequestedKey = data.trackKey || djUpNextRequestedKey;
     if (force) showToast("✨ 次の1曲おすすめを更新しました", "ok");
-  } catch {
-    // 課金停止時等は静かにスキップ
+  } catch (err) {
+    showToast("おすすめ選曲エラー: " + (err instanceof Error ? err.message : String(err)), "err");
   } finally {
     djUpNextLoading = false;
     renderDj();

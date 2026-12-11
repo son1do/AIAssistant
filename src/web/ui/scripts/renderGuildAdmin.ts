@@ -1706,6 +1706,7 @@ function renderWebDj() {
             })() +
             '<button type="button" style="padding:3px 9px;font-size:0.76rem" ' + (vcMusicLyricsLoading ? 'disabled ' : '') + 'onclick="vcMixerFetchTrackLyrics(\\'' + gidEsc + '\\',false)">' + (vcMusicLyricsLoading ? '⏳ 取得中...' : '📝 歌詞') + '</button>' +
             '<button type="button" style="padding:3px 9px;font-size:0.76rem" ' + (vcMusicTriviaLoading ? 'disabled ' : '') + 'onclick="vcMixerFetchTrackTrivia(\\'' + gidEsc + '\\',false)">' + (vcMusicTriviaLoading ? '⏳ 生成中...' : '📖 曲の解説') + '</button>' +
+            '<button type="button" class="' + (vcMusicUpNextEnabled ? 'active' : '') + '" style="padding:3px 9px;font-size:0.76rem" onclick="vcMixerToggleUpNext(\\'' + gidEsc + '\\')" title="AI次の1曲おすすめをON/OFF">' + (vcMusicUpNextEnabled ? '✨ おすすめ ON' : '✨ おすすめ OFF') + '</button>' +
           '</div>' +
         '</div>' +
         '<div class="row" style="align-items:center;gap:8px;flex-wrap:nowrap;margin-bottom:8px">' +

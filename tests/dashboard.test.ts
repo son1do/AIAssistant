@@ -3778,7 +3778,11 @@ describe("local web dashboard", () => {
         getEl("app").innerHTML.includes("Web DJ ブース"),
         "webdj tab should render Web DJ booth",
       );
-      for (const sub of ["settings", "vcmixer", "community", "events", "all"]) {
+      assert.ok(
+        getEl("app").innerHTML.includes("VC・オーディオ Web ミキサー＆リモコン"),
+        "webdj tab should render VC mixer section below Web DJ booth",
+      );
+      for (const sub of ["settings", "calendar", "community", "events", "all"]) {
         vm.runInContext(
           `activeTab = "guildadmin"; setGuildAdminSubTab("${sub}");`,
           ctx,
@@ -3787,12 +3791,6 @@ describe("local web dashboard", () => {
           getEl("app").innerHTML.includes("guildadmin-subtabs"),
           `guildadmin sub-tab ${sub} should render`,
         );
-        if (sub === "vcmixer") {
-          assert.ok(
-            !getEl("app").innerHTML.includes("AI オート DJ"),
-            "vcmixer sub-tab should not include Web DJ booth body",
-          );
-        }
       }
     } finally {
       await running.close();

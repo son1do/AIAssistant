@@ -188,7 +188,7 @@ let activeTab = "overview";
 let guildAdminSubTab = (() => {
   try {
     const v = localStorage.getItem("dashboard-guildadmin-subtab");
-    if (v === "settings" || v === "vcmixer" || v === "calendar" || v === "community" || v === "events" || v === "all") return v;
+    if (v === "settings" || v === "calendar" || v === "community" || v === "events" || v === "all") return v;
   } catch {}
   return "settings";
 })();
@@ -205,13 +205,21 @@ let arenaScope = "all";
 let arenaMonth = new Date().toISOString().slice(0, 7);
 let arenaCustomData = null;
 function setGuildAdminSubTab(sub) {
-  if (sub !== "settings" && sub !== "vcmixer" && sub !== "calendar" && sub !== "community" && sub !== "events" && sub !== "all") return;
+  if (sub === "vcmixer") {
+    showTab("webdj");
+    return;
+  }
+  if (sub !== "settings" && sub !== "calendar" && sub !== "community" && sub !== "events" && sub !== "all") return;
   guildAdminSubTab = sub;
   try { localStorage.setItem("dashboard-guildadmin-subtab", sub); } catch {}
   render();
 }
 function openGuildAdminSubTab(sub) {
-  if (sub === "settings" || sub === "vcmixer" || sub === "calendar" || sub === "community" || sub === "events" || sub === "all") {
+  if (sub === "vcmixer") {
+    showTab("webdj");
+    return;
+  }
+  if (sub === "settings" || sub === "calendar" || sub === "community" || sub === "events" || sub === "all") {
     guildAdminSubTab = sub;
     try { localStorage.setItem("dashboard-guildadmin-subtab", sub); } catch {}
   }

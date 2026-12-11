@@ -1142,6 +1142,8 @@ function updateSidebarBadges() {
   setNavBadge("badge-tasks", taskTotal > 0 ? String(taskTotal) : "");
   setNavBadge("badge-commands", state.commands?.length ? String(state.commands.length) : "");
   setNavBadge("badge-audit", state.audit?.total ? String(state.audit.total) : "");
+  const playingDjCount = (state.guildadmin?.vcMixer?.guilds || []).filter((g) => g.music?.current).length;
+  setNavBadge("badge-webdj", playingDjCount > 0 ? "▶ " + playingDjCount : "");
 }
 
 function withToken(path) {

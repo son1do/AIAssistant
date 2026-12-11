@@ -575,6 +575,7 @@ function render() {
   else if (activeTab === "pets") el.innerHTML = renderGlobalGuildBanner() + renderPets();
   else if (activeTab === "community") el.innerHTML = renderGlobalGuildBanner() + renderCommunity();
   else if (activeTab === "games") el.innerHTML = renderGlobalGuildBanner() + renderGames();
+  else if (activeTab === "webdj") el.innerHTML = renderGlobalGuildBanner() + renderWebDj();
   else if (activeTab === "monitors") el.innerHTML = renderGlobalGuildBanner() + renderMonitors();
   else if (activeTab === "tasks") el.innerHTML = renderGlobalGuildBanner() + renderTasks();
   else if (activeTab === "ai") el.innerHTML = renderGlobalGuildBanner() + renderAiSettings();
@@ -625,7 +626,7 @@ function updateMusicMiniPlayerBar() {
     (globalGuildFilter
       ? guilds.find((g) => g.guildId === globalGuildFilter && g.music?.current)
       : null) || guilds.find((g) => g.music?.current);
-  if (!activeGuild || !activeGuild.music?.current) {
+  if (activeTab === "webdj" || !activeGuild || !activeGuild.music?.current) {
     bar.style.display = "none";
     bar.innerHTML = "";
     if (typeof document !== "undefined" && document.body) {
@@ -664,7 +665,7 @@ function updateMusicMiniPlayerBar() {
         '<button type="button" class="' + (m.ducking ? 'active' : '') + '" style="padding:4px 9px;font-size:0.78rem" title="トークオーバー（一時減音 10% ON/OFF）" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'duck\\')">' + (m.ducking ? '🎙️ ON' : '🎙️') + '</button>' +
         '<span class="muted" style="font-size:0.76rem">🔊 <strong id="mini-vol-lbl">' + vol + '%</strong></span>' +
         '<input type="range" min="1" max="100" step="1" value="' + vol + '" style="width:160px;max-width:35vw" oninput="const el=document.getElementById(\\'mini-vol-lbl\\');if(el)el.textContent=this.value+\\'%\\'" onchange="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'volume\\',{volumePct:Number(this.value)})" />' +
-        '<button type="button" style="padding:4px 10px;font-size:0.78rem" onclick="openGuildAdminSubTab(\\'vcmixer\\')">🎛️ DJブース</button>' +
+        '<button type="button" style="padding:4px 10px;font-size:0.78rem" onclick="showTab(\\'webdj\\')">🎛️ DJブース</button>' +
       '</div>' +
     '</div>';
   bar.style.display = "block";
@@ -855,6 +856,7 @@ const CP_TAB_MAP = {
   pets: { title: "🐾 ペット＆殿堂入り", keywords: "pets gif hall ペット" },
   community: { title: "🏆 ランキング＆統計", keywords: "community coin xp level rank ランキング コイン 経験値" },
   games: { title: "🎮 ゲーム・ガチャ・おみくじ", keywords: "games gacha fortune ogiri synchro ゲーム ガチャ" },
+  webdj: { title: "🎵 Web DJ ブース", keywords: "webdj dj music player queue playlist ai dj eq 音楽 再生 キュー プレイリスト イコライザー" },
   monitors: { title: "📡 /monitor 一覧", keywords: "monitors youtube twitch github rss steam weather price quake 監視" },
   tasks: { title: "⏰ タスク・ミュート", keywords: "tasks remind digest announce mute リマインダー ダイジェスト 予約 アナウンス" },
   ai: { title: "⚙️ AI設定・記憶メモ", keywords: "ai model persona thinking memory sticky bridge モデル キャラ 記憶 固定" },

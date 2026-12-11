@@ -45,6 +45,7 @@ export const DASHBOARD_LAYOUT = `</head>
   <button id="tab-pets" onclick="showTab('pets')"><span>🐾 ペット＆殿堂入り</span><span id="badge-pets" class="nav-badge" style="display:none"></span></button>
   <button id="tab-community" onclick="showTab('community')"><span>🏆 ランキング＆統計</span></button>
   <button id="tab-games" onclick="showTab('games')"><span>🎮 ゲーム・ガチャ・おみくじ</span></button>
+  <button id="tab-webdj" onclick="showTab('webdj')"><span>🎵 Web DJ ブース</span><span id="badge-webdj" class="nav-badge" style="display:none"></span></button>
   <div class="nav-group">設定・管理</div>
   <button id="tab-monitors" onclick="showTab('monitors')"><span>📡 /monitor 一覧</span><span id="badge-monitors" class="nav-badge" style="display:none"></span></button>
   <button id="tab-tasks" onclick="showTab('tasks')"><span>⏰ タスク・ミュート</span><span id="badge-tasks" class="nav-badge" style="display:none"></span></button>

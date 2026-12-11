@@ -17,7 +17,7 @@ import {
   createTrackFromUploadedBuffer,
   cycleMusicLoopMode,
   enqueueMusicTrack,
-  extractYouTubePlaylistEntries,
+  extractExternalPlaylistEntries,
   fadeOutAndStopMusic,
   getMusicSnapshot,
   moveMusicQueueItem,
@@ -2817,10 +2817,10 @@ export async function handleGuildAdminRoutes(
     const plUrl = body.url?.trim() ?? "";
     const mode = body.mode === "queue" ? "queue" : "save";
     if (!guildId || !plUrl) {
-      sendJson(res, 400, { error: "guildId と YouTube 再生リスト URL を入力してください" });
+      sendJson(res, 400, { error: "guildId と YouTube / Spotify / Apple Music のプレイリスト URL を入力してください" });
       return true;
     }
-    const extracted = await extractYouTubePlaylistEntries(plUrl, 20);
+    const extracted = await extractExternalPlaylistEntries(plUrl, 20);
     if (!extracted.ok) {
       sendJson(res, 400, { error: extracted.error || "再生リストの取得に失敗しました" });
       return true;
@@ -2829,7 +2829,7 @@ export async function handleGuildAdminRoutes(
       const playlistName =
         body.name?.trim().slice(0, 60) ||
         extracted.playlistTitle?.slice(0, 60) ||
-        "YouTube 再生リスト";
+        `${extracted.sourceLabel || "外部"} プレイリスト`;
       const saved = upsertGuildMusicPlaylist({
         id: `pl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
         guildId,
@@ -2841,6 +2841,7 @@ export async function handleGuildAdminRoutes(
       sendJson(res, 200, {
         ok: true,
         mode: "save",
+        sourceLabel: extracted.sourceLabel,
         count: extracted.entries.length,
         playlist: saved,
       });
@@ -2857,7 +2858,7 @@ export async function handleGuildAdminRoutes(
     for (const entry of extracted.entries.slice(0, 10)) {
       const resolved = await resolveMusicTrack({
         query: entry.url,
-        requestedBy: "Dashboard Playlist",
+        requestedBy: `${extracted.sourceLabel || "Playlist"} Import`,
         allowItunesFallback: false,
       });
       if (!resolved.ok || !resolved.track) {
@@ -2871,6 +2872,7 @@ export async function handleGuildAdminRoutes(
     sendJson(res, 200, {
       ok: true,
       mode: "queue",
+      sourceLabel: extracted.sourceLabel,
       added,
       failed,
       totalFound: extracted.entries.length,

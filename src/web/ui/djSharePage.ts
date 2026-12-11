@@ -919,9 +919,9 @@ function renderDj() {
         '<div><h3 style="font-size:0.86rem;margin:0 0 6px">⭐ お気に入り曲 (' + (djState.favorites || []).length + '曲)</h3><table><thead><tr><th>#</th><th>曲</th><th>回数</th><th>操作</th></tr></thead><tbody>' + renderStatRows(djState.favorites || [], "☆ でお気に入り登録") + '</tbody></table></div>' +
       '</div>' +
       '<div style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--border)">' +
-        '<h3 style="font-size:0.86rem;margin:0 0 6px">📥 YouTube 再生リスト一括取り込み（最大20曲）</h3>' +
+        '<h3 style="font-size:0.86rem;margin:0 0 6px">📥 外部プレイリスト一括取り込み（YouTube / Spotify / Apple Music・最大20曲）</h3>' +
         '<div class="row" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">' +
-          '<input id="dj-ytpl-url" placeholder="https://www.youtube.com/playlist?list=..." style="flex:2;min-width:220px" />' +
+          '<input id="dj-ytpl-url" placeholder="YouTube / Spotify / Apple Music の公開プレイリスト・アルバム URL" style="flex:2;min-width:240px" />' +
           '<input id="dj-ytpl-name" placeholder="保存名 (省略可)" style="flex:1;min-width:140px" />' +
           '<button type="button" ' + (djImportingPl ? 'disabled ' : '') + 'onclick="djImportYtPlaylist(\\'save\\')">💾 保存</button>' +
           '<button type="button" class="primary" ' + (djImportingPl ? 'disabled ' : '') + 'onclick="djImportYtPlaylist(\\'queue\\')">▶️ 一括投入</button>' +

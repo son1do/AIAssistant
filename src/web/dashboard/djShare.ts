@@ -5,7 +5,7 @@ import {
   createTrackFromUploadedBuffer,
   cycleMusicLoopMode,
   enqueueMusicTrack,
-  extractYouTubePlaylistEntries,
+  extractExternalPlaylistEntries,
   getMusicSnapshot,
   moveMusicQueueItem,
   previousMusicTrack,
@@ -667,7 +667,7 @@ export async function handleDjShareRequest(
       sendJson(res, 400, { error: "url is required" });
       return true;
     }
-    const fetched = await extractYouTubePlaylistEntries(plUrl, 20);
+    const fetched = await extractExternalPlaylistEntries(plUrl, 20);
     if (!fetched.ok) {
       sendJson(res, 400, { error: fetched.error || "再生リストを取得できませんでした" });
       return true;
@@ -677,13 +677,13 @@ export async function handleDjShareRequest(
       const saved = {
         id: `pl_${crypto.randomBytes(4).toString("hex")}`,
         guildId,
-        name: (body.name?.trim() || fetched.playlistTitle || "YouTube プレイリスト").slice(0, 48),
+        name: (body.name?.trim() || fetched.playlistTitle || `${fetched.sourceLabel || "外部"} プレイリスト`).slice(0, 48),
         queries: fetched.entries.map((e) => e.url),
         createdAt: now,
         updatedAt: now,
       };
       upsertGuildMusicPlaylist(saved);
-      sendJson(res, 200, { ok: true, playlist: saved });
+      sendJson(res, 200, { ok: true, sourceLabel: fetched.sourceLabel, playlist: saved });
       return true;
     }
     if (!isTtsActiveInGuild(guildId)) {
@@ -691,7 +691,7 @@ export async function handleDjShareRequest(
       return true;
     }
     let enqueuedCount = 0;
-    for (const e of fetched.entries) {
+    for (const e of fetched.entries.slice(0, 10)) {
       try {
         const resolved = await resolveMusicTrack({
           query: e.url,
@@ -704,7 +704,7 @@ export async function handleDjShareRequest(
         }
       } catch {}
     }
-    sendJson(res, 200, { ok: true, enqueuedCount, music: getMusicSnapshot(guildId) });
+    sendJson(res, 200, { ok: true, sourceLabel: fetched.sourceLabel, enqueuedCount, music: getMusicSnapshot(guildId) });
     return true;
   }
 

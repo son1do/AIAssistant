@@ -2185,6 +2185,422 @@ export function isYouTubePlaylistUrl(raw: string): boolean {
   }
 }
 
+export function parseSpotifyPlaylistOrAlbumUrl(
+  raw: string,
+): { kind: "playlist" | "album"; id: string } | null {
+  try {
+    const u = new URL(raw.trim());
+    const host = u.hostname.toLowerCase();
+    if (host !== "open.spotify.com" && host !== "play.spotify.com") {
+      return null;
+    }
+    const m = u.pathname.match(
+      /^\/(?:intl-[a-z-]+\/)?(?:embed\/)?(playlist|album)\/([A-Za-z0-9]+)/i,
+    );
+    if (!m) return null;
+    return { kind: m[1].toLowerCase() as "playlist" | "album", id: m[2] };
+  } catch {
+    return null;
+  }
+}
+
+export function isSpotifyPlaylistUrl(raw: string): boolean {
+  return parseSpotifyPlaylistOrAlbumUrl(raw) !== null;
+}
+
+export function isAppleMusicPlaylistUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw.trim());
+    const host = u.hostname.toLowerCase();
+    if (host !== "music.apple.com" && host !== "geo.music.apple.com") {
+      return false;
+    }
+    return /^\/(?:[a-z]{2}\/)?(?:playlist|album)\//i.test(u.pathname);
+  } catch {
+    return false;
+  }
+}
+
+export function isSupportedExternalPlaylistUrl(raw: string): boolean {
+  return (
+    isYouTubePlaylistUrl(raw) ||
+    isSpotifyPlaylistUrl(raw) ||
+    isAppleMusicPlaylistUrl(raw)
+  );
+}
+
+function parseIsoDurationSec(iso?: string): number {
+  if (!iso || typeof iso !== "string") return 0;
+  const m = iso.match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?$/i);
+  if (!m) return 0;
+  const h = Number(m[1] || 0);
+  const min = Number(m[2] || 0);
+  const s = Number(m[3] || 0);
+  return Math.max(0, Math.round(h * 3600 + min * 60 + s));
+}
+
+function decodeHtmlEntitiesBasic(str: string): string {
+  return str
+    .replace(/&amp;/g, "&")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) =>
+      String.fromCodePoint(Number.parseInt(hex, 16)),
+    )
+    .replace(/&#(\d+);/g, (_, dec) =>
+      String.fromCodePoint(Number.parseInt(dec, 10)),
+    );
+}
+
+export interface ExtractedPlaylistEntry {
+  title: string;
+  artist: string;
+  url: string;
+  durationSec: number;
+}
+
+export function parseSpotifyEmbedHtml(
+  html: string,
+  maxItems = 20,
+): { playlistTitle?: string; entries: ExtractedPlaylistEntry[] } {
+  const safeMax = Math.max(1, Math.min(20, Math.floor(maxItems)));
+  const entries: ExtractedPlaylistEntry[] = [];
+  let playlistTitle: string | undefined;
+
+  const nextDataMatch = html.match(
+    /<script[^>]*id=["']__NEXT_DATA__["'][^>]*>([\s\S]*?)<\/script>/i,
+  );
+  if (nextDataMatch?.[1]) {
+    try {
+      const data = JSON.parse(nextDataMatch[1]) as {
+        props?: {
+          pageProps?: {
+            state?: {
+              data?: {
+                entity?: {
+                  name?: string;
+                  title?: string;
+                  subtitle?: string;
+                  trackList?: Array<{
+                    title?: string;
+                    subtitle?: string;
+                    duration?: number;
+                  }>;
+                };
+              };
+            };
+          };
+        };
+      };
+      const entity = data?.props?.pageProps?.state?.data?.entity;
+      if (entity) {
+        playlistTitle = (entity.name || entity.title || "").trim() || undefined;
+        const defaultArtist = (entity.subtitle || "").trim();
+        for (const t of entity.trackList ?? []) {
+          if (entries.length >= safeMax) break;
+          const title = (t.title || "").trim();
+          if (!title) continue;
+          const artist = (t.subtitle || defaultArtist || "Spotify")
+            .replace(/\u00a0/g, " ")
+            .trim();
+          const query =
+            artist && artist !== "Spotify" ? `${title} ${artist}` : title;
+          const durationSec =
+            typeof t.duration === "number" && Number.isFinite(t.duration)
+              ? Math.max(0, Math.round(t.duration / 1000))
+              : 0;
+          entries.push({ title, artist, url: query, durationSec });
+        }
+      }
+    } catch {
+      // JSON parse failure falls through to empty
+    }
+  }
+
+  return { playlistTitle, entries };
+}
+
+export function parseAppleMusicHtml(
+  html: string,
+  maxItems = 20,
+): { playlistTitle?: string; entries: ExtractedPlaylistEntry[] } {
+  const safeMax = Math.max(1, Math.min(20, Math.floor(maxItems)));
+  const entries: ExtractedPlaylistEntry[] = [];
+  let playlistTitle: string | undefined;
+
+  // 1. JSON-LD (MusicPlaylist / MusicAlbum)
+  const ldRegex =
+    /<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  for (const m of html.matchAll(ldRegex)) {
+    if (entries.length >= safeMax) break;
+    try {
+      const raw = JSON.parse(m[1].trim());
+      const nodes = Array.isArray(raw) ? raw : [raw];
+      for (const node of nodes) {
+        if (!node || typeof node !== "object") continue;
+        const n = node as {
+          "@type"?: string;
+          name?: string;
+          byArtist?: { name?: string } | Array<{ name?: string }>;
+          track?: Array<{
+            name?: string;
+            duration?: string;
+            byArtist?: { name?: string } | Array<{ name?: string }>;
+            author?: { name?: string };
+          }>;
+        };
+        if (n.name && !playlistTitle) {
+          playlistTitle = decodeHtmlEntitiesBasic(String(n.name)).trim();
+        }
+        const albumArtist = Array.isArray(n.byArtist)
+          ? n.byArtist.map((a) => a?.name).filter(Boolean).join(", ")
+          : n.byArtist?.name || "";
+        if (!Array.isArray(n.track)) continue;
+        for (const t of n.track) {
+          if (entries.length >= safeMax) break;
+          const title = decodeHtmlEntitiesBasic(String(t?.name || "")).trim();
+          if (!title) continue;
+          const rawArtist = Array.isArray(t?.byArtist)
+            ? t.byArtist.map((a) => a?.name).filter(Boolean).join(", ")
+            : t?.byArtist?.name || t?.author?.name || albumArtist || "Apple Music";
+          const artist = decodeHtmlEntitiesBasic(String(rawArtist)).trim();
+          const query =
+            artist && artist !== "Apple Music" ? `${title} ${artist}` : title;
+          entries.push({
+            title,
+            artist,
+            url: query,
+            durationSec: parseIsoDurationSec(t?.duration),
+          });
+        }
+      }
+    } catch {
+      // skip invalid JSON-LD block
+    }
+  }
+
+  // 2. フォールバック: og:title と serialized-server-data 内のトラック抽出
+  if (!playlistTitle) {
+    const ogTitle = html.match(
+      /<meta[^>]*property=["']og:title["'][^>]*content=["']([^"']+)["']/i,
+    );
+    if (ogTitle?.[1]) {
+      playlistTitle = decodeHtmlEntitiesBasic(ogTitle[1])
+        .replace(/\s*[-–|]\s*Apple Music.*$/i, "")
+        .trim();
+    }
+  }
+  if (entries.length === 0) {
+    const serverDataMatch = html.match(
+      /<script[^>]*id=["']serialized-server-data["'][^>]*>([\s\S]*?)<\/script>/i,
+    );
+    if (serverDataMatch?.[1]) {
+      try {
+        const parsed = JSON.parse(serverDataMatch[1]);
+        const stack: unknown[] = [parsed];
+        const seen = new Set<string>();
+        while (stack.length > 0 && entries.length < safeMax) {
+          const cur = stack.pop();
+          if (!cur || typeof cur !== "object") continue;
+          if (Array.isArray(cur)) {
+            for (let i = cur.length - 1; i >= 0; i--) stack.push(cur[i]);
+            continue;
+          }
+          const obj = cur as Record<string, unknown>;
+          if (
+            typeof obj.title === "string" &&
+            Array.isArray(obj.subtitleLinks) &&
+            obj.subtitleLinks.length > 0 &&
+            typeof (obj.subtitleLinks[0] as { title?: unknown })?.title === "string"
+          ) {
+            const title = obj.title.trim();
+            const artist = String(
+              (obj.subtitleLinks[0] as { title: string }).title,
+            ).trim();
+            const key = `${title.toLowerCase()}::${artist.toLowerCase()}`;
+            if (title && !seen.has(key)) {
+              seen.add(key);
+              const durationSec =
+                typeof obj.duration === "number" && Number.isFinite(obj.duration)
+                  ? Math.max(0, Math.round(obj.duration / 1000))
+                  : 0;
+              entries.push({
+                title,
+                artist: artist || "Apple Music",
+                url: artist ? `${title} ${artist}` : title,
+                durationSec,
+              });
+            }
+          }
+          for (const val of Object.values(obj)) {
+            if (val && typeof val === "object") stack.push(val);
+          }
+        }
+      } catch {
+        // ignore parse failure
+      }
+    }
+  }
+
+  return { playlistTitle, entries };
+}
+
+export async function extractSpotifyPlaylistEntries(
+  playlistUrl: string,
+  maxItems = 20,
+): Promise<{
+  ok: boolean;
+  sourceLabel: "Spotify";
+  playlistTitle?: string;
+  entries: ExtractedPlaylistEntry[];
+  error?: string;
+}> {
+  const parsed = parseSpotifyPlaylistOrAlbumUrl(playlistUrl);
+  if (!parsed) {
+    return {
+      ok: false,
+      sourceLabel: "Spotify",
+      entries: [],
+      error: "有効な Spotify プレイリスト／アルバム URL（open.spotify.com/playlist/... または /album/...）を入力してください。",
+    };
+  }
+  const embedUrl = `https://open.spotify.com/embed/${parsed.kind}/${parsed.id}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15_000);
+  try {
+    const res = await fetch(embedUrl, {
+      signal: controller.signal,
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+        "Accept-Language": "ja,en-US;q=0.9,en;q=0.8",
+      },
+    });
+    if (!res.ok) {
+      return {
+        ok: false,
+        sourceLabel: "Spotify",
+        entries: [],
+        error: `Spotify ページの取得に失敗しました (HTTP ${res.status})。公開プレイリストか確認してください。`,
+      };
+    }
+    const html = await res.text();
+    const { playlistTitle, entries } = parseSpotifyEmbedHtml(html, maxItems);
+    if (entries.length === 0) {
+      return {
+        ok: false,
+        sourceLabel: "Spotify",
+        entries: [],
+        error: "Spotify から曲一覧を抽出できませんでした（非公開プレイリストまたは構造変更の可能性があります）。",
+      };
+    }
+    return { ok: true, sourceLabel: "Spotify", playlistTitle, entries };
+  } catch (err) {
+    return {
+      ok: false,
+      sourceLabel: "Spotify",
+      entries: [],
+      error: `Spotify プレイリストの取得に失敗しました: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function extractAppleMusicPlaylistEntries(
+  playlistUrl: string,
+  maxItems = 20,
+): Promise<{
+  ok: boolean;
+  sourceLabel: "Apple Music";
+  playlistTitle?: string;
+  entries: ExtractedPlaylistEntry[];
+  error?: string;
+}> {
+  if (!isAppleMusicPlaylistUrl(playlistUrl)) {
+    return {
+      ok: false,
+      sourceLabel: "Apple Music",
+      entries: [],
+      error: "有効な Apple Music プレイリスト／アルバム URL（music.apple.com/.../playlist/... または /album/...）を入力してください。",
+    };
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15_000);
+  try {
+    const res = await fetch(playlistUrl.trim(), {
+      signal: controller.signal,
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+        "Accept-Language": "ja,en-US;q=0.9,en;q=0.8",
+      },
+    });
+    if (!res.ok) {
+      return {
+        ok: false,
+        sourceLabel: "Apple Music",
+        entries: [],
+        error: `Apple Music ページの取得に失敗しました (HTTP ${res.status})。公開プレイリストか確認してください。`,
+      };
+    }
+    const html = await res.text();
+    const { playlistTitle, entries } = parseAppleMusicHtml(html, maxItems);
+    if (entries.length === 0) {
+      return {
+        ok: false,
+        sourceLabel: "Apple Music",
+        entries: [],
+        error: "Apple Music から曲一覧を抽出できませんでした（非公開プレイリストまたは構造変更の可能性があります）。",
+      };
+    }
+    return { ok: true, sourceLabel: "Apple Music", playlistTitle, entries };
+  } catch (err) {
+    return {
+      ok: false,
+      sourceLabel: "Apple Music",
+      entries: [],
+      error: `Apple Music プレイリストの取得に失敗しました: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * YouTube / Spotify / Apple Music のプレイリスト（またはアルバム）URL から曲一覧を抽出する統一エントリーポイント。
+ * Spotify / Apple Music は曲名＋アーティスト名を検索クエリとして返し、YouTube 経由でフル尺再生できる。
+ */
+export async function extractExternalPlaylistEntries(
+  playlistUrl: string,
+  maxItems = 20,
+): Promise<{
+  ok: boolean;
+  sourceLabel?: "YouTube" | "Spotify" | "Apple Music";
+  playlistTitle?: string;
+  entries: ExtractedPlaylistEntry[];
+  error?: string;
+}> {
+  if (isYouTubePlaylistUrl(playlistUrl)) {
+    const yt = await extractYouTubePlaylistEntries(playlistUrl, maxItems);
+    return { ...yt, sourceLabel: "YouTube" };
+  }
+  if (isSpotifyPlaylistUrl(playlistUrl)) {
+    return extractSpotifyPlaylistEntries(playlistUrl, maxItems);
+  }
+  if (isAppleMusicPlaylistUrl(playlistUrl)) {
+    return extractAppleMusicPlaylistEntries(playlistUrl, maxItems);
+  }
+  return {
+    ok: false,
+    entries: [],
+    error:
+      "YouTube（list=...）・Spotify（open.spotify.com/playlist|album/...）・Apple Music（music.apple.com/.../playlist|album/...）の公開 URL を入力してください。",
+  };
+}
+
 export async function extractYouTubePlaylistEntries(
   playlistUrl: string,
   maxItems = 20,

@@ -17,10 +17,15 @@ import {
   getMusicGuildState,
   getMusicSnapshot,
   handleVoiceSpeakingChange,
+  isAppleMusicPlaylistUrl,
   isSafePublicAudioUrl,
+  isSpotifyPlaylistUrl,
+  isSupportedExternalPlaylistUrl,
   isYouTubePlaylistUrl,
   isYouTubeUrl,
   moveMusicQueueItem,
+  parseAppleMusicHtml,
+  parseSpotifyEmbedHtml,
   removeMusicQueueItem,
   resetMusicStatesForTests,
   setMusicAutoDuck,
@@ -117,6 +122,68 @@ describe("VC 音楽プレイヤー (/music)", () => {
     const pitchClampHigh = getFfmpegAudioFilterForEffect("normal", undefined, false, 99);
     const pitchMax = getFfmpegAudioFilterForEffect("normal", undefined, false, 6);
     assert.equal(pitchClampHigh, pitchMax);
+
+    // Spotify / Apple Music プレイリスト URL 判定＆HTML パース検証
+    assert.equal(
+      isSpotifyPlaylistUrl("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"),
+      true,
+    );
+    assert.equal(
+      isSpotifyPlaylistUrl("https://open.spotify.com/intl-ja/album/1A2B3C4D5E"),
+      true,
+    );
+    assert.equal(isSpotifyPlaylistUrl("https://open.spotify.com/track/12345"), false);
+    assert.equal(
+      isAppleMusicPlaylistUrl("https://music.apple.com/jp/playlist/todays-hits/pl.f4d106fed2bd41149aaacabb233eb5eb"),
+      true,
+    );
+    assert.equal(
+      isAppleMusicPlaylistUrl("https://music.apple.com/jp/album/sample/123456789"),
+      true,
+    );
+    assert.equal(isAppleMusicPlaylistUrl("https://example.com/playlist/1"), false);
+    assert.equal(
+      isSupportedExternalPlaylistUrl("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"),
+      true,
+    );
+
+    const spHtml = `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({
+      props: {
+        pageProps: {
+          state: {
+            data: {
+              entity: {
+                name: "Night Drive",
+                trackList: [
+                  { title: "夜に駆ける", subtitle: "YOASOBI", duration: 261000 },
+                  { title: "Lemon", subtitle: "米津玄師", duration: 256000 },
+                ],
+              },
+            },
+          },
+        },
+      },
+    })}</script>`;
+    const spParsed = parseSpotifyEmbedHtml(spHtml, 20);
+    assert.equal(spParsed.playlistTitle, "Night Drive");
+    assert.equal(spParsed.entries.length, 2);
+    assert.equal(spParsed.entries[0].url, "夜に駆ける YOASOBI");
+    assert.equal(spParsed.entries[0].durationSec, 261);
+
+    const amHtml = `<script type="application/ld+json">${JSON.stringify({
+      "@type": "MusicPlaylist",
+      name: "J-Pop &amp; Chill",
+      track: [
+        { name: "アイドル", byArtist: { name: "YOASOBI" }, duration: "PT3M33S" },
+        { name: "怪獣の花唄", byArtist: [{ name: "Vaundy" }], duration: "PT3M44S" },
+      ],
+    })}</script>`;
+    const amParsed = parseAppleMusicHtml(amHtml, 20);
+    assert.equal(amParsed.playlistTitle, "J-Pop & Chill");
+    assert.equal(amParsed.entries.length, 2);
+    assert.equal(amParsed.entries[0].url, "アイドル YOASOBI");
+    assert.equal(amParsed.entries[0].durationSec, 213);
+    assert.equal(amParsed.entries[1].url, "怪獣の花唄 Vaundy");
   });
 
   it("キュー追加・ループ切替・音量調整・スキップ・停止・Components V2パネルが一貫動作する", () => {

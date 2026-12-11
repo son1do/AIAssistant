@@ -2680,8 +2680,8 @@ export function getEffectiveMusicVolumePct(st: {
   autoDuckActive: boolean;
   autoDuckVolumePct: number;
 }): number {
-  const base = Math.max(1, Math.min(100, Math.round(st.volumePct)));
-  if (!st.autoDuckActive) return base;
+  const base = Math.max(0, Math.min(100, Math.round(st.volumePct)));
+  if (base === 0 || !st.autoDuckActive) return base;
   const rel = Math.max(1, Math.round(base * 0.3));
   return Math.max(1, Math.min(base, Math.min(st.autoDuckVolumePct, rel)));
 }
@@ -2695,7 +2695,7 @@ function clearAutoDuckTimerInternal(st: MusicGuildState): void {
 
 export function setMusicVolume(guildId: string, volumePct: number): number {
   const st = ensureGuildMusicState(guildId);
-  st.volumePct = Math.max(1, Math.min(100, Math.round(volumePct)));
+  st.volumePct = Math.max(0, Math.min(100, Math.round(volumePct)));
   setActiveMusicPlayerVolume(guildId, getEffectiveMusicVolumePct(st));
   return st.volumePct;
 }

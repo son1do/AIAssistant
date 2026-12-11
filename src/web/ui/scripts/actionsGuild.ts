@@ -885,6 +885,21 @@ async function vcMixerMusicPlay(guildId) {
   }
 }
 
+const vcMixerPrevVolumeByGuild = {};
+
+async function vcMixerToggleMute(guildId, currentVol) {
+  const vol = Number(currentVol);
+  let nextVol = 0;
+  if (vol > 0) {
+    vcMixerPrevVolumeByGuild[guildId] = vol;
+    nextVol = 0;
+  } else {
+    const saved = Number(vcMixerPrevVolumeByGuild[guildId] || 40);
+    nextVol = saved > 0 ? saved : 40;
+  }
+  await vcMixerMusicControl(guildId, "volume", { volumePct: nextVol });
+}
+
 async function vcMixerMusicControl(guildId, action, extra) {
   try {
     await api("/api/guild-admin/vc-mixer/music/control", {

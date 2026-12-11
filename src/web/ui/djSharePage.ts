@@ -994,8 +994,9 @@ function renderDj() {
     '<div class="card">' +
       (!isConnected ? '<div class="muted" style="margin-bottom:10px">※ 音楽を再生するには、Discord 側で Bot を VC に接続（<code>/music play</code> や <code>/tts join</code>）してください。</div>' : '') +
       '<div class="row" style="justify-content:flex-end;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px">' +
+        '<button type="button" class="btn-sm' + (mVol === 0 ? ' active' : '') + '" title="' + (mVol === 0 ? 'ミュート解除' : 'ミュート') + '" onclick="djToggleMute(' + mVol + ')">' + (mVol === 0 ? '🔇 ミュート中' : '🔊') + '</button>' +
         '<span class="muted" style="font-size:0.8rem">音楽音量: <strong id="dj-vol-lbl">' + mVol + '%</strong></span>' +
-        '<input id="dj-vol" type="range" min="1" max="100" step="1" value="' + mVol + '" oninput="document.getElementById(\\'dj-vol-lbl\\').textContent=this.value+\\'%\\'" onchange="djControl(\\'volume\\',{volumePct:Number(this.value)})" style="width:220px;max-width:50vw" />' +
+        '<input id="dj-vol" type="range" min="0" max="100" step="1" value="' + mVol + '" oninput="document.getElementById(\\'dj-vol-lbl\\').textContent=this.value+\\'%\\'" onchange="djControl(\\'volume\\',{volumePct:Number(this.value)})" style="width:220px;max-width:50vw" />' +
       '</div>' +
       nowPlayingHtml +
       '<div class="row" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">' +
@@ -1275,6 +1276,20 @@ async function djFetchUpNext(force) {
     djUpNextLoading = false;
     renderDj();
   }
+}
+
+let djPrevVolumePct = 40;
+
+async function djToggleMute(currentVol) {
+  const vol = Number(currentVol);
+  let nextVol = 0;
+  if (vol > 0) {
+    djPrevVolumePct = vol;
+    nextVol = 0;
+  } else {
+    nextVol = djPrevVolumePct > 0 ? djPrevVolumePct : 40;
+  }
+  await djControl("volume", { volumePct: nextVol });
 }
 
 async function djSendReaction(emoji) {

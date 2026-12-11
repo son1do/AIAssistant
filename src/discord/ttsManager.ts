@@ -586,7 +586,7 @@ export function unpauseTtsPlayer(guildId: string): boolean {
 const MUSIC_VOLUME_MAX_GAIN = 0.5;
 
 export function musicVolumePctToGain(volumePct: number): number {
-  const clamped = Math.max(1, Math.min(100, Math.round(volumePct)));
+  const clamped = Math.max(0, Math.min(100, Math.round(volumePct)));
   return (clamped / 100) * MUSIC_VOLUME_MAX_GAIN;
 }
 

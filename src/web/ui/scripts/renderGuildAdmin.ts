@@ -1900,8 +1900,9 @@ function renderWebDj() {
     djShareBarHtml +
     (!isConnected ? '<div class="muted" style="margin-bottom:10px">※ 音楽の遠隔再生は、Discord 側で Bot を VC に接続（<code>/music play</code> や <code>/tts join</code>）すると有効になります。</div>' : '') +
     '<div class="row" style="justify-content:flex-end;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px">' +
+      '<button type="button" class="btn-sm' + (mVol === 0 ? ' active' : '') + '" title="' + (mVol === 0 ? 'ミュート解除' : 'ミュート') + '" onclick="vcMixerToggleMute(\\'' + gidEsc + '\\',' + mVol + ')">' + (mVol === 0 ? '🔇 ミュート中' : '🔊') + '</button>' +
       '<span class="muted" style="font-size:0.8rem">音楽音量: <strong id="vcm-music-vol-lbl">' + mVol + '%</strong></span>' +
-      '<input id="vcm-music-vol" type="range" min="1" max="100" step="1" value="' + mVol + '" oninput="document.getElementById(\\'vcm-music-vol-lbl\\').textContent=this.value+\\'%\\'" onchange="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'volume\\',{volumePct:Number(this.value)})" style="width:220px;max-width:45vw" />' +
+      '<input id="vcm-music-vol" type="range" min="0" max="100" step="1" value="' + mVol + '" oninput="document.getElementById(\\'vcm-music-vol-lbl\\').textContent=this.value+\\'%\\'" onchange="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'volume\\',{volumePct:Number(this.value)})" style="width:220px;max-width:45vw" />' +
     '</div>' +
     nowPlayingHtml +
     '<div class="row card-head-keep" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">' +

@@ -1204,7 +1204,7 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
     const mEffect = mState.effect || "normal";
     const mSleep = mState.sleepTimer || { mode: "off", endsAtMs: null, leaveVc: false };
     const mDur = Math.max(1, mState.activeDurationSec || mState.current?.durationSec || 1);
-    const mElapsed = Math.min(mDur, Math.max(0, Number(mState.elapsedSec || 0)));
+    const mElapsed = computeLiveMusicElapsedSec(mState);
     const fmtSec = (sec) => {
       const s = Math.max(0, Math.round(sec || 0));
       return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
@@ -1230,7 +1230,7 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
           '<div class="row" style="align-items:center;gap:8px;flex-wrap:nowrap">' +
             '<button type="button" style="padding:2px 7px;font-size:0.74rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'seek\\',{deltaSec:-15})">⏪ -15s</button>' +
             '<span id="vcm-seek-cur" class="muted" style="font-size:0.78rem;min-width:38px;text-align:right;font-variant-numeric:tabular-nums">' + fmtSec(mElapsed) + '</span>' +
-            '<input id="vcm-seek-bar" type="range" min="0" max="' + mDur + '" step="1" value="' + mElapsed + '" style="flex:1" oninput="const el=document.getElementById(\\'vcm-seek-cur\\');if(el){const s=Number(this.value);el.textContent=Math.floor(s/60)+\\':\\'+String(s%60).padStart(2,\\'0\\');}" onchange="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'seek\\',{seconds:Number(this.value)})" />' +
+            '<input id="vcm-seek-bar" type="range" min="0" max="' + mDur + '" step="1" value="' + mElapsed + '" style="flex:1" onpointerdown="vcMusicSeeking=true" onpointerup="vcMusicSeeking=false" onblur="vcMusicSeeking=false" oninput="vcMusicSeeking=true;const el=document.getElementById(\\'vcm-seek-cur\\');if(el){const s=Number(this.value);el.textContent=Math.floor(s/60)+\\':\\'+String(s%60).padStart(2,\\'0\\');}" onchange="vcMusicSeeking=false;vcMixerMusicControl(\\'' + gidEsc + '\\',\\'seek\\',{seconds:Number(this.value)})" />' +
             '<span class="muted" style="font-size:0.78rem;min-width:38px;font-variant-numeric:tabular-nums">' + fmtSec(mDur) + '</span>' +
             '<button type="button" style="padding:2px 7px;font-size:0.74rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'seek\\',{deltaSec:15})">⏩ +15s</button>' +
           '</div>' +
@@ -1379,6 +1379,7 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
           '<button type="button" ' + (!mState.current ? 'disabled ' : '') + 'onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'skip\\')">⏭️ スキップ</button>' +
           '<button type="button" ' + ((mState.queue || []).length < 2 ? 'disabled ' : '') + 'onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'shuffle\\')">🔀 シャッフル</button>' +
           '<button type="button" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'loop\\')">' + mLoopLabel + '</button>' +
+          '<button type="button" class="' + (mState.ducking ? 'active' : '') + '" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'duck\\')" title="通話中に音量を一時的に10%へ落とし、もう一度押すと元の音量へ戻します">' + (mState.ducking ? '🎙️ トークオーバー ON（復帰: ' + (mState.preDuckVolumePct ?? mVol) + '%）' : '🎙️ トークオーバー OFF') + '</button>' +
           '<button type="button" ' + (!mState.current ? 'disabled ' : '') + 'onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'fade_stop\\',{leaveVc:false})">🌅 フェード停止</button>' +
           '<button type="button" class="danger" ' + (!mState.current && (mState.queue || []).length === 0 ? 'disabled ' : '') + 'onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'stop\\')">⏹️ 停止＆キュー消去</button>' +
         '</div>' +
@@ -1393,6 +1394,26 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
             ["vaporwave", "🌊 チル・リバーブ"],
           ].map(([k, lbl]) => '<button type="button" class="' + (mEffect === k ? 'active' : '') + '" style="padding:3px 8px;font-size:0.76rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'effect\\',{effect:\\'' + k + '\\'})">' + lbl + '</button>').join("") +
         '</div>' +
+        (() => {
+          const eq = mState.eq || { bassDb: 0, midDb: 0, trebleDb: 0 };
+          const fmtDb = (v) => (Number(v || 0) > 0 ? "+" + Number(v) : String(Number(v || 0))) + "dB";
+          const eqSlider = (key, label, val) =>
+            '<label style="display:inline-flex;align-items:center;gap:6px;font-size:0.76rem">' +
+              '<span class="muted" style="min-width:34px">' + label + '</span>' +
+              '<input type="range" min="-12" max="12" step="1" value="' + Number(val || 0) + '" style="width:110px" ' +
+                'oninput="const el=document.getElementById(\\'vcm-eq-' + key + '\\');if(el){const n=Number(this.value);el.textContent=(n>0?\\'+\\'+n:String(n))+\\'dB\\';}" ' +
+                'onchange="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'eq\\',{' + key + ':Number(this.value)})" />' +
+              '<strong id="vcm-eq-' + key + '" style="min-width:36px;font-variant-numeric:tabular-nums">' + fmtDb(val) + '</strong>' +
+            '</label>';
+          const isFlat = !eq.bassDb && !eq.midDb && !eq.trebleDb;
+          return '<div class="row" style="margin-bottom:8px;flex-wrap:wrap;gap:10px;align-items:center">' +
+            '<span class="muted" style="font-size:0.78rem">🎚️ 3バンドEQ:</span>' +
+            eqSlider("bassDb", "低音", eq.bassDb) +
+            eqSlider("midDb", "中音", eq.midDb) +
+            eqSlider("trebleDb", "高音", eq.trebleDb) +
+            '<button type="button" ' + (isFlat ? 'disabled ' : '') + 'style="padding:2px 8px;font-size:0.74rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'eq\\',{bassDb:0,midDb:0,trebleDb:0})">🔄 フラット</button>' +
+          '</div>';
+        })() +
         (() => {
           const sleepRemainMin = mSleep.mode === "duration" && mSleep.endsAtMs
             ? Math.max(1, Math.ceil((mSleep.endsAtMs - Date.now()) / 60000))

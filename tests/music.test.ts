@@ -504,6 +504,77 @@ describe("VC 音楽プレイヤー (/music)", () => {
         },
       );
       assert.equal(triviaEmptyRes.status, 400);
+
+      // 10. トークオーバー（一時減音ダッキング ON/OFF）
+      setMusicVolume(gid, 45);
+      const duckOnRes = await fetch(
+        `${running.url}/api/guild-admin/vc-mixer/music/control`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ guildId: gid, action: "duck" }),
+        },
+      );
+      assert.equal(duckOnRes.status, 200);
+      assert.equal(getMusicSnapshot(gid).ducking, true);
+      assert.equal(getMusicSnapshot(gid).volumePct, 10);
+      assert.equal(getMusicSnapshot(gid).preDuckVolumePct, 45);
+
+      const duckOffRes = await fetch(
+        `${running.url}/api/guild-admin/vc-mixer/music/control`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ guildId: gid, action: "duck" }),
+        },
+      );
+      assert.equal(duckOffRes.status, 200);
+      assert.equal(getMusicSnapshot(gid).ducking, false);
+      assert.equal(getMusicSnapshot(gid).volumePct, 45);
+      assert.equal(getMusicSnapshot(gid).preDuckVolumePct, null);
+
+      // 11. 3 バンド簡易イコライザー (action: "eq")
+      const eqRes = await fetch(
+        `${running.url}/api/guild-admin/vc-mixer/music/control`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            guildId: gid,
+            action: "eq",
+            bassDb: 20,
+            midDb: -3,
+            trebleDb: 5,
+          }),
+        },
+      );
+      assert.equal(eqRes.status, 200);
+      assert.deepEqual(getMusicSnapshot(gid).eq, {
+        bassDb: 12,
+        midDb: -3,
+        trebleDb: 5,
+      });
+
+      const eqResetRes = await fetch(
+        `${running.url}/api/guild-admin/vc-mixer/music/control`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            guildId: gid,
+            action: "eq",
+            bassDb: 0,
+            midDb: 0,
+            trebleDb: 0,
+          }),
+        },
+      );
+      assert.equal(eqResetRes.status, 200);
+      assert.deepEqual(getMusicSnapshot(gid).eq, {
+        bassDb: 0,
+        midDb: 0,
+        trebleDb: 0,
+      });
     } finally {
       await running.close();
     }

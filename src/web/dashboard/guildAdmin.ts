@@ -24,11 +24,13 @@ import {
   searchMusicCandidates,
   seekMusicTrack,
   setMusicAudioEffect,
+  setMusicEq,
   setMusicSleepTimer,
   setMusicVolume,
   shuffleMusicQueue,
   skipMusicTrack,
   stopMusicPlayer,
+  toggleMusicDucking,
   toggleMusicPause,
   type MusicAudioEffect,
   type MusicSleepTimerMode,
@@ -3236,6 +3238,11 @@ export async function handleGuildAdminRoutes(
       mode?: string;
       minutes?: number;
       effect?: string;
+      enabled?: boolean;
+      duckVolumePct?: number;
+      bassDb?: number;
+      midDb?: number;
+      trebleDb?: number;
     };
     const guildId = body.guildId?.trim() ?? "";
     const action = body.action?.trim() ?? "";
@@ -3348,6 +3355,34 @@ export async function handleGuildAdminRoutes(
       sendJson(res, 200, {
         ok: true,
         effect: applied,
+        music: getMusicSnapshot(guildId),
+      });
+      return true;
+    }
+    if (action === "eq") {
+      const applied = await setMusicEq(guildId, {
+        bassDb: typeof body.bassDb === "number" ? body.bassDb : undefined,
+        midDb: typeof body.midDb === "number" ? body.midDb : undefined,
+        trebleDb: typeof body.trebleDb === "number" ? body.trebleDb : undefined,
+      });
+      sendJson(res, 200, {
+        ok: true,
+        eq: applied,
+        music: getMusicSnapshot(guildId),
+      });
+      return true;
+    }
+    if (action === "duck") {
+      const duckResult = toggleMusicDucking(
+        guildId,
+        typeof body.enabled === "boolean" ? body.enabled : undefined,
+        typeof body.duckVolumePct === "number" && Number.isFinite(body.duckVolumePct)
+          ? body.duckVolumePct
+          : 10,
+      );
+      sendJson(res, 200, {
+        ok: true,
+        ...duckResult,
         music: getMusicSnapshot(guildId),
       });
       return true;

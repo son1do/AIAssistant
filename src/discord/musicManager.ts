@@ -66,6 +66,39 @@ export type MusicAudioEffect =
   | "bass"
   | "normalize"
   | "vaporwave";
+
+export interface MusicEqSettings {
+  bassDb: number;
+  midDb: number;
+  trebleDb: number;
+}
+
+const DEFAULT_MUSIC_EQ: MusicEqSettings = {
+  bassDb: 0,
+  midDb: 0,
+  trebleDb: 0,
+};
+
+function normalizeEqSettings(input?: Partial<MusicEqSettings>): MusicEqSettings {
+  const clamp = (v: unknown) => {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return 0;
+    return Math.max(-12, Math.min(12, Math.round(n)));
+  };
+  return {
+    bassDb: clamp(input?.bassDb),
+    midDb: clamp(input?.midDb),
+    trebleDb: clamp(input?.trebleDb),
+  };
+}
+
+function formatEqKey(eq: MusicEqSettings): string {
+  return `${eq.bassDb},${eq.midDb},${eq.trebleDb}`;
+}
+
+function isFlatEq(eq: MusicEqSettings): boolean {
+  return eq.bassDb === 0 && eq.midDb === 0 && eq.trebleDb === 0;
+}
 export type MusicSleepTimerMode = "off" | "after_track" | "after_queue" | "duration";
 
 const MAX_HISTORY_LENGTH = 20;
@@ -96,15 +129,19 @@ export interface MusicGuildState {
   paused: boolean;
   loopMode: MusicLoopMode;
   volumePct: number;
+  ducking: boolean;
+  preDuckVolumePct: number | null;
   playGeneration: number;
   startedAtMs: number;
   seekBaseSec: number;
   pausedAtSec: number;
   activeDurationSec: number;
   effect: MusicAudioEffect;
+  eq: MusicEqSettings;
   effectPcmCache?: {
     trackId: string;
     effect: MusicAudioEffect;
+    eqKey: string;
     pcm: Buffer;
     durationSec: number;
   };
@@ -124,12 +161,15 @@ function ensureGuildMusicState(guildId: string): MusicGuildState {
       paused: false,
       loopMode: "off",
       volumePct: DEFAULT_MUSIC_VOLUME,
+      ducking: false,
+      preDuckVolumePct: null,
       playGeneration: 0,
       startedAtMs: 0,
       seekBaseSec: 0,
       pausedAtSec: 0,
       activeDurationSec: 0,
       effect: "normal",
+      eq: { ...DEFAULT_MUSIC_EQ },
       history: [],
       sleepTimer: { mode: "off", leaveVc: false },
     };
@@ -159,9 +199,12 @@ export interface MusicGuildSnapshot {
   paused: boolean;
   loopMode: MusicLoopMode;
   volumePct: number;
+  ducking: boolean;
+  preDuckVolumePct: number | null;
   elapsedSec: number;
   activeDurationSec: number;
   effect: MusicAudioEffect;
+  eq: MusicEqSettings;
   history: MusicHistoryItem[];
   sleepTimer: {
     mode: MusicSleepTimerMode;
@@ -206,9 +249,12 @@ export function getMusicSnapshot(guildId: string): MusicGuildSnapshot {
       paused: false,
       loopMode: "off",
       volumePct: DEFAULT_MUSIC_VOLUME,
+      ducking: false,
+      preDuckVolumePct: null,
       elapsedSec: 0,
       activeDurationSec: 0,
       effect: "normal",
+      eq: { ...DEFAULT_MUSIC_EQ },
       history: [],
       sleepTimer: { mode: "off", endsAtMs: null, leaveVc: false },
     };
@@ -222,9 +268,12 @@ export function getMusicSnapshot(guildId: string): MusicGuildSnapshot {
     paused: st.paused,
     loopMode: st.loopMode,
     volumePct: st.volumePct,
+    ducking: st.ducking,
+    preDuckVolumePct: st.preDuckVolumePct,
     elapsedSec: getMusicElapsedSeconds(st),
     activeDurationSec,
     effect: st.effect,
+    eq: { ...st.eq },
     history: st.history.map((h) => ({ ...h })),
     sleepTimer: {
       mode: st.sleepTimer.mode,
@@ -691,28 +740,48 @@ export async function resolveMusicTrack(input: {
   };
 }
 
-function getFfmpegAudioFilterForEffect(effect: MusicAudioEffect): string | null {
+function getFfmpegAudioFilterForEffect(
+  effect: MusicAudioEffect,
+  eq: MusicEqSettings = DEFAULT_MUSIC_EQ,
+): string | null {
+  const parts: string[] = [];
   switch (effect) {
     case "nightcore":
-      return "asetrate=48000*1.2,aresample=48000";
+      parts.push("asetrate=48000*1.2,aresample=48000");
+      break;
     case "lofi":
-      return "asetrate=48000*0.85,aresample=48000,lowpass=f=3800";
+      parts.push("asetrate=48000*0.85,aresample=48000,lowpass=f=3800");
+      break;
     case "bass":
-      return "bass=g=8:f=110:w=0.6,acompressor=threshold=0.5:ratio=3";
+      parts.push("bass=g=8:f=110:w=0.6,acompressor=threshold=0.5:ratio=3");
+      break;
     case "normalize":
-      return "dynaudnorm=f=150:g=15";
+      parts.push("dynaudnorm=f=150:g=15");
+      break;
     case "vaporwave":
-      return "asetrate=48000*0.92,aresample=48000,aecho=0.8:0.88:60:0.4";
+      parts.push("asetrate=48000*0.92,aresample=48000,aecho=0.8:0.88:60:0.4");
+      break;
     default:
-      return null;
+      break;
   }
+  if (eq.bassDb !== 0) {
+    parts.push(`bass=g=${eq.bassDb}:f=110:w=0.6`);
+  }
+  if (eq.midDb !== 0) {
+    parts.push(`equalizer=f=1000:width_type=q:width=1.0:g=${eq.midDb}`);
+  }
+  if (eq.trebleDb !== 0) {
+    parts.push(`treble=g=${eq.trebleDb}:f=6000:w=0.6`);
+  }
+  return parts.length > 0 ? parts.join(",") : null;
 }
 
 export async function applyAudioEffectToPcm(
   pcm: Buffer,
   effect: MusicAudioEffect,
+  eq: MusicEqSettings = DEFAULT_MUSIC_EQ,
 ): Promise<Buffer> {
-  const filter = getFfmpegAudioFilterForEffect(effect);
+  const filter = getFfmpegAudioFilterForEffect(effect, eq);
   if (!filter || pcm.length === 0) return pcm;
   const ffmpegBin = resolveFfmpegBinary();
   return await new Promise<Buffer>((resolve) => {
@@ -806,11 +875,14 @@ function getPlayablePcmForState(st: MusicGuildState): {
   durationSec: number;
 } | null {
   if (!st.current) return null;
+  const needsFx = st.effect !== "normal" || !isFlatEq(st.eq);
+  const eqKey = formatEqKey(st.eq);
   if (
-    st.effect !== "normal" &&
+    needsFx &&
     st.effectPcmCache &&
     st.effectPcmCache.trackId === st.current.id &&
-    st.effectPcmCache.effect === st.effect
+    st.effectPcmCache.effect === st.effect &&
+    st.effectPcmCache.eqKey === eqKey
   ) {
     return {
       pcm: st.effectPcmCache.pcm,
@@ -848,23 +920,28 @@ function startPlayingCurrentTrack(
     return false;
   }
 
-  // エフェクト有効かつ未キャッシュなら非同期変換して再適用
+  // エフェクトまたは EQ が有効かつ未キャッシュなら非同期変換して再適用
+  const needsFx = st.effect !== "normal" || !isFlatEq(st.eq);
+  const targetEqKey = formatEqKey(st.eq);
   if (
-    st.effect !== "normal" &&
+    needsFx &&
     (!st.effectPcmCache ||
       st.effectPcmCache.trackId !== st.current.id ||
-      st.effectPcmCache.effect !== st.effect)
+      st.effectPcmCache.effect !== st.effect ||
+      st.effectPcmCache.eqKey !== targetEqKey)
   ) {
     const targetTrack = st.current;
     const targetEffect = st.effect;
+    const targetEq = { ...st.eq };
     const targetGen = ++st.playGeneration;
-    void applyAudioEffectToPcm(targetTrack.pcm, targetEffect).then((fxPcm) => {
+    void applyAudioEffectToPcm(targetTrack.pcm, targetEffect, targetEq).then((fxPcm) => {
       const latest = guildMusicStates.get(guildId);
       if (
         !latest ||
         latest.playGeneration !== targetGen ||
         latest.current?.id !== targetTrack.id ||
-        latest.effect !== targetEffect
+        latest.effect !== targetEffect ||
+        formatEqKey(latest.eq) !== targetEqKey
       ) {
         return;
       }
@@ -872,6 +949,7 @@ function startPlayingCurrentTrack(
       latest.effectPcmCache = {
         trackId: targetTrack.id,
         effect: targetEffect,
+        eqKey: targetEqKey,
         pcm: fxPcm,
         durationSec: fxDur,
       };
@@ -1110,6 +1188,34 @@ export function setMusicSleepTimer(
   return { mode: input.mode, endsAtMs: null, leaveVc };
 }
 
+async function reapplyAudioProcessingForCurrentTrack(
+  guildId: string,
+  st: MusicGuildState,
+): Promise<void> {
+  if (!st.current) return;
+  const prevDur = Math.max(1, st.activeDurationSec || st.current.durationSec || 1);
+  const curRatio = Math.min(0.99, getMusicElapsedSeconds(st) / prevDur);
+  const needsFx = st.effect !== "normal" || !isFlatEq(st.eq);
+  if (!needsFx) {
+    st.effectPcmCache = undefined;
+    const newSeek = Math.floor(st.current.durationSec * curRatio);
+    startPlayingCurrentTrack(guildId, newSeek, false);
+    return;
+  }
+  const eqKey = formatEqKey(st.eq);
+  const fxPcm = await applyAudioEffectToPcm(st.current.pcm, st.effect, st.eq);
+  const fxDur = estimatePcmDurationSec(fxPcm);
+  st.effectPcmCache = {
+    trackId: st.current.id,
+    effect: st.effect,
+    eqKey,
+    pcm: fxPcm,
+    durationSec: fxDur,
+  };
+  const newSeek = Math.floor(fxDur * curRatio);
+  startPlayingCurrentTrack(guildId, newSeek, false);
+}
+
 export async function setMusicAudioEffect(
   guildId: string,
   effect: MusicAudioEffect,
@@ -1129,25 +1235,26 @@ export async function setMusicAudioEffect(
   if (prevEffect === next || !st.current) {
     return st.effect;
   }
-  const prevDur = Math.max(1, st.activeDurationSec || st.current.durationSec || 1);
-  const curRatio = Math.min(0.99, getMusicElapsedSeconds(st) / prevDur);
-  if (next === "normal") {
-    st.effectPcmCache = undefined;
-    const newSeek = Math.floor(st.current.durationSec * curRatio);
-    startPlayingCurrentTrack(guildId, newSeek, false);
-    return st.effect;
-  }
-  const fxPcm = await applyAudioEffectToPcm(st.current.pcm, next);
-  const fxDur = estimatePcmDurationSec(fxPcm);
-  st.effectPcmCache = {
-    trackId: st.current.id,
-    effect: next,
-    pcm: fxPcm,
-    durationSec: fxDur,
-  };
-  const newSeek = Math.floor(fxDur * curRatio);
-  startPlayingCurrentTrack(guildId, newSeek, false);
+  await reapplyAudioProcessingForCurrentTrack(guildId, st);
   return st.effect;
+}
+
+export async function setMusicEq(
+  guildId: string,
+  eq: Partial<MusicEqSettings>,
+): Promise<MusicEqSettings> {
+  const st = ensureGuildMusicState(guildId);
+  const prevKey = formatEqKey(st.eq);
+  st.eq = normalizeEqSettings({
+    bassDb: eq.bassDb ?? st.eq.bassDb,
+    midDb: eq.midDb ?? st.eq.midDb,
+    trebleDb: eq.trebleDb ?? st.eq.trebleDb,
+  });
+  if (prevKey === formatEqKey(st.eq) || !st.current) {
+    return { ...st.eq };
+  }
+  await reapplyAudioProcessingForCurrentTrack(guildId, st);
+  return { ...st.eq };
 }
 
 export function setMusicLoopMode(
@@ -1174,8 +1281,43 @@ export function cycleMusicLoopMode(guildId: string): MusicLoopMode {
 export function setMusicVolume(guildId: string, volumePct: number): number {
   const st = ensureGuildMusicState(guildId);
   st.volumePct = Math.max(1, Math.min(100, Math.round(volumePct)));
+  st.ducking = false;
+  st.preDuckVolumePct = null;
   setActiveMusicPlayerVolume(guildId, st.volumePct);
   return st.volumePct;
+}
+
+export function toggleMusicDucking(
+  guildId: string,
+  enabled?: boolean,
+  duckVolumePct = 10,
+): { ducking: boolean; volumePct: number; preDuckVolumePct: number | null } {
+  const st = ensureGuildMusicState(guildId);
+  const next = typeof enabled === "boolean" ? enabled : !st.ducking;
+  if (next) {
+    if (!st.ducking) {
+      st.preDuckVolumePct = st.volumePct;
+      st.ducking = true;
+    }
+    const targetVol = Math.max(
+      1,
+      Math.min(100, Math.min(st.preDuckVolumePct ?? st.volumePct, Math.round(duckVolumePct))),
+    );
+    st.volumePct = targetVol;
+    setActiveMusicPlayerVolume(guildId, st.volumePct);
+  } else {
+    if (st.ducking && st.preDuckVolumePct !== null) {
+      st.volumePct = Math.max(1, Math.min(100, Math.round(st.preDuckVolumePct)));
+      setActiveMusicPlayerVolume(guildId, st.volumePct);
+    }
+    st.ducking = false;
+    st.preDuckVolumePct = null;
+  }
+  return {
+    ducking: st.ducking,
+    volumePct: st.volumePct,
+    preDuckVolumePct: st.preDuckVolumePct,
+  };
 }
 
 export function stopMusicPlayer(guildId: string, disconnectVc = false): boolean {

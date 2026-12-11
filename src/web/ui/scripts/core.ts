@@ -877,6 +877,18 @@ let vcMusicAiDjMood = "";
 let vcMusicAiDjTracks = [];
 let vcMusicTriviaLoading = false;
 let vcMusicTriviaData = null;
+let guildAdminFetchedAt = Date.now();
+let vcMusicSeeking = false;
+let vcMusicEndedSyncTrackId = "";
+
+function computeLiveMusicElapsedSec(mState) {
+  if (!mState || !mState.current) return 0;
+  const dur = Math.max(1, Number(mState.activeDurationSec || mState.current.durationSec || 1));
+  const base = Math.max(0, Number(mState.elapsedSec || 0));
+  if (mState.paused) return Math.min(dur, Math.floor(base));
+  const delta = Math.max(0, (Date.now() - guildAdminFetchedAt) / 1000);
+  return Math.min(dur, Math.floor(base + delta));
+}
 let matrixOnlyIncomplete = false;
 let schedulePollOnlyOpen = false;
 let expandedEventId = "";
@@ -1827,6 +1839,8 @@ async function refreshAll() {
     state.tasks = tasks;
     state.ai = ai;
     state.guildadmin = guildadmin;
+    guildAdminFetchedAt = Date.now();
+    vcMusicEndedSyncTrackId = "";
     if (unifiedCalMonth && guildadmin?.unifiedCalendar?.month !== unifiedCalMonth) {
       const uqs = "month=" + encodeURIComponent(unifiedCalMonth) +
         (globalGuildFilter ? "&guildId=" + encodeURIComponent(globalGuildFilter) : "");

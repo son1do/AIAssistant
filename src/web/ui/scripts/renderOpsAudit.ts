@@ -641,7 +641,7 @@ function updateMusicMiniPlayerBar() {
     return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
   };
   const dur = Math.max(1, m.activeDurationSec || cur.durationSec || 1);
-  const elap = Math.min(dur, Math.max(0, Number(m.elapsedSec || 0)));
+  const elap = computeLiveMusicElapsedSec(m);
   const vol = m.volumePct ?? 20;
   const thumbHtml = cur.thumbnail
     ? '<img src="' + esc(cur.thumbnail) + '" referrerpolicy="no-referrer" alt="" style="width:42px;height:42px;object-fit:cover;border-radius:6px;flex-shrink:0" />'
@@ -653,7 +653,7 @@ function updateMusicMiniPlayerBar() {
         '<div style="min-width:0">' +
           '<div style="font-weight:700;font-size:0.86rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(cur.title) + '</div>' +
           '<div class="muted" style="font-size:0.75rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' +
-            esc(cur.artist) + ' ・ ' + fmtS(elap) + ' / ' + fmtS(dur) +
+            esc(cur.artist) + ' ・ <span id="mini-seek-cur" style="font-variant-numeric:tabular-nums">' + fmtS(elap) + '</span> / ' + fmtS(dur) +
             ' <span class="badge" style="margin-left:4px">' + esc(activeGuild.guildName || activeGuild.guildId) + '</span>' +
           '</div>' +
         '</div>' +
@@ -661,6 +661,7 @@ function updateMusicMiniPlayerBar() {
       '<div class="row" style="align-items:center;gap:6px;flex-wrap:wrap">' +
         '<button type="button" style="padding:4px 10px" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'pause\\')">' + (m.paused ? '▶️' : '⏸️') + '</button>' +
         '<button type="button" style="padding:4px 10px" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'skip\\')">⏭️</button>' +
+        '<button type="button" class="' + (m.ducking ? 'active' : '') + '" style="padding:4px 9px;font-size:0.78rem" title="トークオーバー（一時減音 10% ON/OFF）" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'duck\\')">' + (m.ducking ? '🎙️ ON' : '🎙️') + '</button>' +
         '<span class="muted" style="font-size:0.76rem">🔊 <strong id="mini-vol-lbl">' + vol + '%</strong></span>' +
         '<input type="range" min="1" max="100" step="1" value="' + vol + '" style="width:160px;max-width:35vw" oninput="const el=document.getElementById(\\'mini-vol-lbl\\');if(el)el.textContent=this.value+\\'%\\'" onchange="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'volume\\',{volumePct:Number(this.value)})" />' +
         '<button type="button" style="padding:4px 10px;font-size:0.78rem" onclick="openGuildAdminSubTab(\\'vcmixer\\')">🎛️ DJブース</button>' +
@@ -797,6 +798,48 @@ setInterval(() => {
     scheduleAutoRefresh();
   }
 }, 15000);
+
+function tickMusicSeekBars() {
+  const guilds = state.guildadmin?.vcMixer?.guilds || [];
+  if (guilds.length === 0) return;
+  const fmtS = (sec) => {
+    const s = Math.max(0, Math.round(sec || 0));
+    return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+  };
+  const djGuild =
+    (vcMixerGuildId ? guilds.find((g) => g.guildId === vcMixerGuildId) : null) ||
+    guilds.find((g) => g.music?.current) ||
+    guilds[0];
+  if (djGuild && djGuild.music?.current && !djGuild.music.paused) {
+    const m = djGuild.music;
+    const dur = Math.max(1, Number(m.activeDurationSec || m.current.durationSec || 1));
+    const elap = computeLiveMusicElapsedSec(m);
+    if (!vcMusicSeeking) {
+      const seekBar = document.getElementById("vcm-seek-bar");
+      const seekCur = document.getElementById("vcm-seek-cur");
+      if (seekBar) seekBar.value = String(elap);
+      if (seekCur) seekCur.textContent = fmtS(elap);
+    }
+    if (elap >= dur && vcMusicEndedSyncTrackId !== m.current.id) {
+      vcMusicEndedSyncTrackId = m.current.id;
+      scheduleAutoRefresh();
+    }
+  }
+  const miniGuild =
+    (globalGuildFilter
+      ? guilds.find((g) => g.guildId === globalGuildFilter && g.music?.current)
+      : null) || guilds.find((g) => g.music?.current);
+  if (miniGuild && miniGuild.music?.current && !miniGuild.music.paused) {
+    const elap = computeLiveMusicElapsedSec(miniGuild.music);
+    const miniCur = document.getElementById("mini-seek-cur");
+    if (miniCur) miniCur.textContent = fmtS(elap);
+  }
+}
+
+setInterval(() => {
+  if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+  tickMusicSeekBars();
+}, 1000);
 
 // --- コマンドパレット (Ctrl+K クイックジャンプ) ---
 let cpOpen = false;

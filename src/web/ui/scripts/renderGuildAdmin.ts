@@ -1459,13 +1459,29 @@ function renderWebDj() {
   const gidEsc = esc(mg.guildId);
   const isConnected = Boolean(mg.ttsSession);
   const guildSelectHtml =
-    '<select id="vcm-guild" onchange="vcMixerGuildId=this.value;render()" style="min-width:190px">' +
+    '<select id="vcm-guild" onchange="vcMixerGuildId=this.value;vcMixerSelectedVcId=\\'\\';render()" style="min-width:190px">' +
     mixerGuilds.map((x) =>
       '<option value="' + esc(x.guildId) + '"' + (x.guildId === mg.guildId ? " selected" : "") + '>' +
       (x.music?.current ? "🎵 " : x.ttsSession ? "🟢 " : "⚪ ") + esc(x.guildName) +
       '</option>',
     ).join("") +
     '</select>';
+  const guildVcs = (state.overview?.voiceChannels || []).filter((c) => c.guildId === mg.guildId);
+  const currentVcId = mg.ttsSession?.voiceChannelId || "";
+  const effectiveVcId =
+    (vcMixerSelectedVcId && guildVcs.some((c) => c.id === vcMixerSelectedVcId) ? vcMixerSelectedVcId : "") ||
+    (currentVcId && guildVcs.some((c) => c.id === currentVcId) ? currentVcId : "") ||
+    (guildVcs[0]?.id || "");
+  const vcJoinControlHtml = guildVcs.length > 0
+    ? '<select id="vcm-vc-select" onchange="vcMixerSelectedVcId=this.value" style="min-width:140px;max-width:210px" title="接続先のボイスチャンネル">' +
+        guildVcs.map((c) =>
+          '<option value="' + esc(c.id) + '"' + (c.id === effectiveVcId ? " selected" : "") + '>🔊 ' + esc(c.name) + '</option>',
+        ).join("") +
+      '</select>' +
+      '<button type="button" class="' + (isConnected ? "" : "primary") + '" ' + (vcMixerJoiningVc ? 'disabled ' : '') + 'onclick="vcMixerJoinVc(\\'' + gidEsc + '\\',\\'vcm-vc-select\\')">' +
+        (vcMixerJoiningVc ? '⏳ 接続中...' : (isConnected ? '🔀 VC移動' : '🔊 VC接続')) +
+      '</button>'
+    : '';
 
   const mState = mg.music || {
     current: null,
@@ -1903,12 +1919,13 @@ function renderWebDj() {
       '<div class="row" style="align-items:center;gap:6px;flex-wrap:wrap">' +
         guildSelectHtml +
         '<span class="badge ' + (isConnected ? "ok" : "warn") + '">' + (isConnected ? "🟢 VC接続中 (" + esc(getChannelLabel(mg.ttsSession.voiceChannelId)) + ")" : "⚪ VC未接続") + '</span>' +
+        vcJoinControlHtml +
         (isConnected ? '<button type="button" class="danger" onclick="vcMixerControl(\\'' + gidEsc + '\\',\\'leave\\')">👋 VC切断</button>' : '') +
         '<button type="button" onclick="openGuildAdminSubTab(\\'vcmixer\\')">🎙️ VCミキサーへ</button>' +
       '</div>' +
     '</div>' +
     djShareBarHtml +
-    (!isConnected ? '<div class="muted" style="margin-bottom:10px">※ 音楽の遠隔再生は、Discord 側で Bot を VC に接続（<code>/music play</code> や <code>/tts join</code>）すると有効になります。</div>' : '') +
+    (!isConnected ? '<div class="muted" style="margin-bottom:10px">※ 上のボイスチャンネルを選んで「🔊 VC接続」を押すか、Discord 側で Bot を VC に接続（<code>/dj</code>・<code>/music play</code>・<code>/tts join</code>）すると音楽再生が有効になります。</div>' : '') +
     '<div class="row" style="justify-content:flex-end;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px">' +
       '<button id="vcm-music-mute-btn" type="button" class="btn-sm' + (mVol === 0 ? ' active' : '') + '" title="' + (mVol === 0 ? 'ミュート解除' : 'ミュート') + '" aria-label="' + (mVol === 0 ? 'ミュート解除' : 'ミュート') + '" onclick="vcMixerToggleMute(\\'' + gidEsc + '\\')">' + (mVol === 0 ? '🔇' : '🔊') + '</button>' +
       '<span class="muted" style="font-size:0.8rem">音楽音量: <strong id="vcm-music-vol-lbl">' + mVol + '%</strong></span>' +

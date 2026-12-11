@@ -285,4 +285,122 @@ describe("dashboard enhancements (modals, undo, readonly tokens, compare, v2 bui
       await running.close();
     }
   });
+
+  it("Web DJ ブース（管理画面＆共有ページ）から Bot を VC に接続・切断できる", async () => {
+    resetAccessControlForTests();
+    const joinedCalls: Array<{ guildId: string; channelId: string }> = [];
+    const running = await startDashboardServer({
+      port: 0,
+      host: "127.0.0.1",
+      token: "admin-secret",
+      getClientStats: () => ({
+        guilds: 1,
+        pingMs: 12,
+        guildNames: { "g-vc-1": "テストサーバー" },
+        voiceChannels: [
+          {
+            id: "vc-101",
+            name: "雑談VC",
+            guildId: "g-vc-1",
+            guildName: "テストサーバー",
+          },
+          {
+            id: "vc-202",
+            name: "他サーバーVC",
+            guildId: "g-other",
+            guildName: "別サーバー",
+          },
+        ],
+      }),
+      onJoinVoiceChannel: async ({ guildId, channelId }) => {
+        joinedCalls.push({ guildId, channelId });
+        return { voiceChannelId: channelId, voiceChannelName: "雑談VC" };
+      },
+    });
+    const baseUrl = running.url;
+    try {
+      const adminHeaders = {
+        Authorization: "Bearer admin-secret",
+        "Content-Type": "application/json",
+      };
+
+      // 1. 管理画面 API: VC 接続
+      const adminJoinRes = await fetch(
+        `${baseUrl}/api/guild-admin/vc-mixer/vc-control`,
+        {
+          method: "POST",
+          headers: adminHeaders,
+          body: JSON.stringify({
+            guildId: "g-vc-1",
+            action: "join",
+            channelId: "vc-101",
+          }),
+        },
+      );
+      assert.equal(adminJoinRes.status, 200);
+      const adminJoinBody = (await adminJoinRes.json()) as {
+        ok: boolean;
+        voiceChannelId: string;
+        voiceChannelName: string;
+      };
+      assert.equal(adminJoinBody.ok, true);
+      assert.equal(adminJoinBody.voiceChannelId, "vc-101");
+      assert.equal(adminJoinBody.voiceChannelName, "雑談VC");
+
+      // 2. 共有トークン発行 → /api/dj/:guildId/state に自ギルドの VC 一覧のみ返る
+      const issueRes = await fetch(
+        `${baseUrl}/api/guild-admin/vc-mixer/music/share-token`,
+        {
+          method: "POST",
+          headers: adminHeaders,
+          body: JSON.stringify({ guildId: "g-vc-1" }),
+        },
+      );
+      assert.equal(issueRes.status, 200);
+      const issued = (await issueRes.json()) as { token: string };
+      assert.ok(issued.token);
+
+      const djStateRes = await fetch(
+        `${baseUrl}/api/dj/g-vc-1/state?token=${encodeURIComponent(issued.token)}`,
+      );
+      assert.equal(djStateRes.status, 200);
+      const djState = (await djStateRes.json()) as {
+        voiceChannels: Array<{ id: string; name: string }>;
+      };
+      assert.deepEqual(djState.voiceChannels, [{ id: "vc-101", name: "雑談VC" }]);
+
+      // 3. 共有ページ API: VC 接続 & 切断
+      const djJoinRes = await fetch(
+        `${baseUrl}/api/dj/g-vc-1/vc?token=${encodeURIComponent(issued.token)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "join", channelId: "vc-101" }),
+        },
+      );
+      assert.equal(djJoinRes.status, 200);
+      const djJoinBody = (await djJoinRes.json()) as {
+        ok: boolean;
+        connected: boolean;
+        voiceChannelName: string;
+      };
+      assert.equal(djJoinBody.ok, true);
+      assert.equal(djJoinBody.connected, true);
+      assert.equal(djJoinBody.voiceChannelName, "雑談VC");
+
+      const djLeaveRes = await fetch(
+        `${baseUrl}/api/dj/g-vc-1/vc?token=${encodeURIComponent(issued.token)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "leave" }),
+        },
+      );
+      assert.equal(djLeaveRes.status, 200);
+      assert.equal(joinedCalls.length, 2);
+      assert.ok(DASHBOARD_HTML.includes("vcMixerJoinVc("));
+    } finally {
+      await running.close();
+    }
+  });
 });

@@ -143,6 +143,8 @@ let djAiDjMood = "";
 let djAiDjTracks = [];
 let djTriviaLoading = false;
 let djTriviaData = null;
+let djSelectedVcId = "";
+let djJoiningVc = false;
 let djLyricsLoading = false;
 let djLyricsData = null;
 let djAdding = false;
@@ -304,6 +306,46 @@ async function refreshDjState(forceRender) {
         esc(err instanceof Error ? err.message : String(err)) +
         '（共有リンクが無効化されたか、期限切れの可能性があります）</div></div>';
     }
+  }
+}
+
+async function djJoinVc() {
+  const sel = document.getElementById("dj-vc-select");
+  const channelId = String(sel?.value || djSelectedVcId || "").trim();
+  if (!channelId) {
+    showToast("接続先のボイスチャンネルを選択してください", "error");
+    return;
+  }
+  djSelectedVcId = channelId;
+  djJoiningVc = true;
+  renderDj();
+  try {
+    const res = await djApi("/vc", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "join", channelId }),
+    });
+    showToast("🔊 VC「" + (res?.voiceChannelName || channelId) + "」に接続しました", "ok");
+    await refreshDjState(true);
+  } catch (err) {
+    showToast("VC 接続エラー: " + (err instanceof Error ? err.message : String(err)), "error");
+  } finally {
+    djJoiningVc = false;
+    renderDj();
+  }
+}
+
+async function djLeaveVc() {
+  try {
+    await djApi("/vc", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "leave" }),
+    });
+    showToast("👋 VC から切断しました", "ok");
+    await refreshDjState(true);
+  } catch (err) {
+    showToast("VC 切断エラー: " + (err instanceof Error ? err.message : String(err)), "error");
   }
 }
 
@@ -990,9 +1032,39 @@ function renderDj() {
         '</tr>'
       ).join("");
 
+  const vcList = Array.isArray(djState.voiceChannels) ? djState.voiceChannels : [];
+  const currentVcId = djState.voiceChannelId || "";
+  const effectiveVcId =
+    (djSelectedVcId && vcList.some((c) => c.id === djSelectedVcId) ? djSelectedVcId : "") ||
+    (currentVcId && vcList.some((c) => c.id === currentVcId) ? currentVcId : "") ||
+    (vcList[0]?.id || "");
+  const vcBarHtml =
+    vcList.length > 0 || isConnected
+      ? '<div class="row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;padding:8px 10px;border-radius:10px;background:var(--card2);border:1px solid var(--border)">' +
+          '<div class="muted" style="font-size:0.78rem">' +
+            (isConnected
+              ? '🟢 Bot は現在 <strong>' + esc(djState.voiceChannelName || currentVcId || "VC") + '</strong> に接続中です'
+              : '⚪ Bot が VC に未接続です。接続先を選んで呼んでください。') +
+          '</div>' +
+          '<div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">' +
+            (vcList.length > 0
+              ? '<select id="dj-vc-select" onchange="djSelectedVcId=this.value" style="min-width:140px;max-width:220px" title="接続先のボイスチャンネル">' +
+                  vcList.map((c) =>
+                    '<option value="' + esc(c.id) + '"' + (c.id === effectiveVcId ? " selected" : "") + '>🔊 ' + esc(c.name) + '</option>',
+                  ).join("") +
+                '</select>' +
+                '<button type="button" class="' + (isConnected ? "" : "primary") + '" ' + (djJoiningVc ? 'disabled ' : '') + 'onclick="djJoinVc()">' +
+                  (djJoiningVc ? '⏳ 接続中...' : (isConnected ? '🔀 VC移動' : '🔊 Bot を VC に呼ぶ')) +
+                '</button>'
+              : '') +
+            (isConnected ? '<button type="button" class="danger" onclick="djLeaveVc()">👋 VC切断</button>' : '') +
+          '</div>' +
+        '</div>'
+      : (!isConnected ? '<div class="muted" style="margin-bottom:10px">※ 音楽を再生するには、Discord 側で Bot を VC に接続（<code>/dj</code>・<code>/music play</code>・<code>/tts join</code>）してください。</div>' : '');
+
   root.innerHTML =
     '<div class="card">' +
-      (!isConnected ? '<div class="muted" style="margin-bottom:10px">※ 音楽を再生するには、Discord 側で Bot を VC に接続（<code>/music play</code> や <code>/tts join</code>）してください。</div>' : '') +
+      vcBarHtml +
       '<div class="row" style="justify-content:flex-end;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px">' +
         '<button id="dj-mute-btn" type="button" class="btn-sm' + (mVol === 0 ? ' active' : '') + '" title="' + (mVol === 0 ? 'ミュート解除' : 'ミュート') + '" aria-label="' + (mVol === 0 ? 'ミュート解除' : 'ミュート') + '" onclick="djToggleMute()">' + (mVol === 0 ? '🔇' : '🔊') + '</button>' +
         '<span class="muted" style="font-size:0.8rem">音楽音量: <strong id="dj-vol-lbl">' + mVol + '%</strong></span>' +

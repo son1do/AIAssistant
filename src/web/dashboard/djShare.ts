@@ -32,7 +32,11 @@ import {
   type MusicAudioEffect,
   type MusicSleepTimerMode,
 } from "../../discord/musicManager.js";
-import { getTtsSessionInfo, isTtsActiveInGuild } from "../../discord/ttsManager.js";
+import {
+  getTtsSessionInfo,
+  isTtsActiveInGuild,
+  leaveTtsChannel,
+} from "../../discord/ttsManager.js";
 import {
   generateAiDjPlaylist,
   generateTrackTrivia,
@@ -183,7 +187,10 @@ export async function handleDjShareRequest(
   req: http.IncomingMessage,
   res: http.ServerResponse,
   url: URL,
-  options: Pick<DashboardOptions, "token" | "getClientStats">,
+  options: Pick<
+    DashboardOptions,
+    "token" | "getClientStats" | "onJoinVoiceChannel"
+  >,
 ): Promise<boolean> {
   const method = req.method ?? "GET";
 
@@ -261,17 +268,63 @@ export async function handleDjShareRequest(
     }
     const { guildName, voiceChannelName } = resolveGuildMeta(guildId, options);
     const tts = getTtsSessionInfo(guildId);
+    const voiceChannels = (options.getClientStats?.()?.voiceChannels ?? [])
+      .filter((c) => c.guildId === guildId)
+      .map((c) => ({ id: c.id, name: c.name }));
     sendJson(res, 200, {
       guildId,
       guildName,
       connected: Boolean(tts),
       voiceChannelId: tts?.voiceChannelId ?? null,
       voiceChannelName,
+      voiceChannels,
       music: getMusicSnapshot(guildId),
       playlists: getGuildMusicPlaylists(guildId),
       topTracks: getGuildMusicTopTracks(guildId, 10),
       favorites: getGuildMusicFavorites(guildId),
     });
+    return true;
+  }
+
+  // POST /api/dj/:guildId/vc (Bot を VC に接続・移動・切断)
+  if (method === "POST" && subPath === "/vc") {
+    const body = (await readJsonBody(req)) as {
+      action?: string;
+      channelId?: string;
+    };
+    const action = body.action?.trim() ?? "";
+    if (action !== "join" && action !== "leave") {
+      sendJson(res, 400, { error: "action (join|leave) is required" });
+      return true;
+    }
+    if (action === "leave") {
+      const ok = leaveTtsChannel(guildId);
+      sendJson(res, 200, { ok, connected: false });
+      return true;
+    }
+    const channelId = body.channelId?.trim() ?? "";
+    if (!channelId) {
+      sendJson(res, 400, { error: "channelId is required" });
+      return true;
+    }
+    if (!options.onJoinVoiceChannel) {
+      sendJson(res, 501, { error: "VC 接続機能が利用できません" });
+      return true;
+    }
+    try {
+      const joined = await options.onJoinVoiceChannel({ guildId, channelId });
+      sendJson(res, 200, {
+        ok: true,
+        connected: true,
+        voiceChannelId: joined.voiceChannelId,
+        voiceChannelName: joined.voiceChannelName,
+      });
+    } catch (err) {
+      sendJson(res, 400, {
+        error:
+          err instanceof Error ? err.message : "VC への接続に失敗しました",
+      });
+    }
     return true;
   }
 

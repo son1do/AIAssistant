@@ -1129,6 +1129,32 @@ async function vcMixerControl(guildId, action) {
   }
 }
 
+async function vcMixerJoinVc(guildId, selectId) {
+  const sel = document.getElementById(selectId || "vcm-vc-select");
+  const channelId = String(sel?.value || vcMixerSelectedVcId || "").trim();
+  if (!channelId) {
+    alert("接続先のボイスチャンネルを選択してください。");
+    return;
+  }
+  vcMixerSelectedVcId = channelId;
+  vcMixerJoiningVc = true;
+  render();
+  try {
+    const res = await api("/api/guild-admin/vc-mixer/vc-control", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId, action: "join", channelId }),
+    });
+    showToast("🔊 VC「" + (res?.voiceChannelName || channelId) + "」に接続しました", "ok");
+    await refreshAll();
+  } catch (err) {
+    alert("VC 接続エラー: " + (err instanceof Error ? err.message : String(err)));
+  } finally {
+    vcMixerJoiningVc = false;
+    render();
+  }
+}
+
 async function vcMixerPomodoro(guildId, action) {
   try {
     await api("/api/guild-admin/vc-mixer/pomodoro", {

@@ -155,6 +155,7 @@ import {
   disconnectAllTtsSessions,
   handleTtsMessage,
   handleTtsVoiceStateUpdate,
+  joinTtsChannel,
 } from "./discord/ttsManager.js";
 import { handleVcJingleVoiceStateUpdate } from "./discord/vcJingleManager.js";
 import {
@@ -731,6 +732,35 @@ client.once(Events.ClientReady, async (readyClient) => {
         const guildName = guild.name;
         await guild.leave();
         return { guildId, guildName };
+      },
+      onJoinVoiceChannel: async ({ guildId, channelId }) => {
+        const guild =
+          readyClient.guilds.cache.get(guildId) ??
+          (await readyClient.guilds.fetch(guildId).catch(() => null));
+        if (!guild) {
+          throw new Error("指定されたサーバーが見つかりません");
+        }
+        const ch =
+          guild.channels.cache.get(channelId) ??
+          (await guild.channels.fetch(channelId).catch(() => null));
+        if (!ch || ch.guildId !== guildId || !ch.isVoiceBased()) {
+          throw new Error("指定されたボイスチャンネルが見つかりません");
+        }
+        const me = guild.members.me;
+        if (me) {
+          const perms = ch.permissionsFor(me);
+          if (!perms?.has("Connect") || !perms?.has("Speak")) {
+            throw new Error(
+              `Bot にボイスチャンネル「${ch.name}」への接続・発言権限がありません`,
+            );
+          }
+        }
+        await joinTtsChannel({
+          voiceChannel: ch,
+          announceGreeting: false,
+          enableTts: false,
+        });
+        return { voiceChannelId: ch.id, voiceChannelName: ch.name };
       },
       onTestAnomalyAlert: async () =>
         dispatchAdminAnomalyAlert(readyClient, {

@@ -3916,16 +3916,49 @@ export async function handleGuildAdminRoutes(
     const body = (await readJsonBody(req)) as {
       guildId?: string;
       action?: string;
+      channelId?: string;
     };
     const guildId = body.guildId?.trim() ?? "";
     const action = body.action?.trim() ?? "";
     if (
       !guildId ||
-      (action !== "skip" && action !== "leave" && action !== "toggle_tts")
+      (action !== "skip" &&
+        action !== "leave" &&
+        action !== "toggle_tts" &&
+        action !== "join")
     ) {
       sendJson(res, 400, {
-        error: "guildId and action (skip|leave|toggle_tts) are required",
+        error: "guildId and action (skip|leave|toggle_tts|join) are required",
       });
+      return true;
+    }
+    if (action === "join") {
+      const channelId = body.channelId?.trim() ?? "";
+      if (!channelId) {
+        sendJson(res, 400, { error: "channelId is required" });
+        return true;
+      }
+      if (!options.onJoinVoiceChannel) {
+        sendJson(res, 501, { error: "VC 接続機能が利用できません" });
+        return true;
+      }
+      try {
+        const joined = await options.onJoinVoiceChannel({ guildId, channelId });
+        sendJson(res, 200, {
+          ok: true,
+          guildId,
+          action,
+          voiceChannelId: joined.voiceChannelId,
+          voiceChannelName: joined.voiceChannelName,
+        });
+      } catch (err) {
+        sendJson(res, 400, {
+          error:
+            err instanceof Error
+              ? err.message
+              : "VC への接続に失敗しました",
+        });
+      }
       return true;
     }
     if (action === "toggle_tts") {

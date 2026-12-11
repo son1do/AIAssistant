@@ -129,6 +129,10 @@ export interface DashboardOptions {
   onLeaveGuild?: (
     guildId: string,
   ) => Promise<{ guildId: string; guildName: string }>;
+  onJoinVoiceChannel?: (input: {
+    guildId: string;
+    channelId: string;
+  }) => Promise<{ voiceChannelId: string; voiceChannelName: string }>;
   onTestAnomalyAlert?: () => Promise<{ sentChannel: boolean; sentDm: boolean }>;
   onSendRemoteBackup?: (
     channelId: string,

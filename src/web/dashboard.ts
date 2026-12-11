@@ -695,6 +695,7 @@ export async function startDashboardServer(
     onPublishRecap: options.onPublishRecap,
     onSyncGuildCommands: options.onSyncGuildCommands,
     onLeaveGuild: options.onLeaveGuild,
+    onJoinVoiceChannel: options.onJoinVoiceChannel,
     onTestAnomalyAlert: options.onTestAnomalyAlert,
     onSendRemoteBackup: options.onSendRemoteBackup,
     onGenerateOgiriPreview: options.onGenerateOgiriPreview,

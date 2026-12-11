@@ -193,6 +193,8 @@ let guildAdminSubTab = (() => {
   return "settings";
 })();
 let vcMixerGuildId = "";
+let vcMixerSelectedVcId = "";
+let vcMixerJoiningVc = false;
 let cmdCtrlGuildId = "";
 let cmdCtrlQuery = "";
 let unifiedCalMonth = new Date().toISOString().slice(0, 7);

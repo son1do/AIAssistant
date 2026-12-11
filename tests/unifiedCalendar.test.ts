@@ -176,5 +176,11 @@ describe("統合イベントカレンダー（月間カレンダービュー）"
     const febSummary = febCal.scheduledMonths.find((m) => m.month === "2027-02");
     assert.ok(febSummary);
     assert.equal(febSummary.countdownCount, 2);
+    // 12月表示中でも全月累計 totalCounts.countdown に2月分も含まれる
+    const decCal = buildUnifiedMonthlyCalendar({
+      month: "2026-12",
+      guildNames: { "g-ucal-1": "カレンダー鯖" },
+    });
+    assert.ok(decCal.totalCounts.countdown >= 3);
   });
 });

@@ -804,6 +804,13 @@ export interface UnifiedMonthlyCalendarResult {
     announcement: number;
     ifttt: number;
   };
+  totalCounts: {
+    event: number;
+    birthday: number;
+    countdown: number;
+    announcement: number;
+    ifttt: number;
+  };
   scheduledMonths: Array<{
     month: string;
     label: string;
@@ -855,6 +862,13 @@ export function buildUnifiedMonthlyCalendar(input: {
     announcement: 0,
     ifttt: 0,
   };
+  const totalCounts = {
+    event: 0,
+    birthday: 0,
+    countdown: 0,
+    announcement: 0,
+    ifttt: 0,
+  };
 
   const pushItem = (item: UnifiedCalendarItem) => {
     if (!item.date.startsWith(`${month}-`)) return;
@@ -867,6 +881,7 @@ export function buildUnifiedMonthlyCalendar(input: {
   // 1. /event
   for (const ev of getAllGuildEvents()) {
     if (gf && ev.guildId && ev.guildId !== gf) continue;
+    totalCounts.event += 1;
     const { date, time } = formatJstDateKey(ev.eventAt);
     if (!date.startsWith(`${month}-`)) continue;
     const rsvpCount = getEventRsvpGroups(ev).joined.length;
@@ -891,6 +906,7 @@ export function buildUnifiedMonthlyCalendar(input: {
   for (const gid of guildIdsForBd) {
     if (gf && gid !== gf) continue;
     for (const bd of getGuildBirthdays(gid)) {
+      totalCounts.birthday += 1;
       if (bd.month !== monthNum) continue;
       if (bd.day < 1 || bd.day > daysInMonth) continue;
       const date = `${month}-${String(bd.day).padStart(2, "0")}`;
@@ -928,6 +944,7 @@ export function buildUnifiedMonthlyCalendar(input: {
   for (const cd of getAllCountdowns()) {
     const normDate = normalizeCalendarDateKey(cd.targetDate);
     if (!normDate) continue;
+    totalCounts.countdown += 1;
     bumpMonthSummary(normDate.slice(0, 7), true);
     if (!normDate.startsWith(`${month}-`)) continue;
     const baseDetail = cd.mode === "daily" ? "毎日通知" : "節目通知";
@@ -944,6 +961,7 @@ export function buildUnifiedMonthlyCalendar(input: {
 
   // 4. 予約投稿 (scheduledAnnouncements)
   for (const sa of getAllScheduledAnnouncements()) {
+    totalCounts.announcement += 1;
     const { date, time } = formatJstDateKey(sa.sendAt);
     if (!date.startsWith(`${month}-`)) continue;
     const title =
@@ -981,6 +999,7 @@ export function buildUnifiedMonthlyCalendar(input: {
     }))
     .sort((a, b) => a.time.localeCompare(b.time));
   counts.ifttt = dailyIftttRules.length;
+  totalCounts.ifttt = dailyIftttRules.length;
 
   for (const date of Object.keys(itemsByDate)) {
     itemsByDate[date].sort((a, b) =>
@@ -1009,6 +1028,7 @@ export function buildUnifiedMonthlyCalendar(input: {
     itemsByDate,
     dailyIftttRules,
     counts,
+    totalCounts,
     scheduledMonths,
   };
 }

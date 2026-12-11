@@ -1336,12 +1336,13 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
               dailyIftttRules: [],
               counts: { event: 0, birthday: 0, countdown: 0, announcement: 0, ifttt: 0 },
             });
+  const ucalCounts = ucal.totalCounts || ucal.counts || {};
   const ucalTotalItems =
-    (ucal.counts?.event || 0) +
-    (ucal.counts?.birthday || 0) +
-    (ucal.counts?.countdown || 0) +
-    (ucal.counts?.announcement || 0) +
-    (ucal.counts?.ifttt || 0);
+    (ucalCounts.event || 0) +
+    (ucalCounts.birthday || 0) +
+    (ucalCounts.countdown || 0) +
+    (ucalCounts.announcement || 0) +
+    (ucalCounts.ifttt || 0);
 
   const unifiedCalendarSectionHtml = (() => {
     const typeMeta = {
@@ -1360,11 +1361,11 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
 
     const filterButtons = [
       { key: "all", label: "すべて (" + ucalTotalItems + ")" },
-      { key: "event", label: "📅 イベント (" + (ucal.counts?.event || 0) + ")" },
-      { key: "birthday", label: "🎂 誕生日 (" + (ucal.counts?.birthday || 0) + ")" },
-      { key: "countdown", label: "⏳ カウントダウン (" + (ucal.counts?.countdown || 0) + ")" },
-      { key: "announcement", label: "📣 予約投稿 (" + (ucal.counts?.announcement || 0) + ")" },
-      { key: "ifttt", label: "⏰ 定時IFTTT (" + (ucal.counts?.ifttt || 0) + ")" },
+      { key: "event", label: "📅 イベント (" + (ucalCounts.event || 0) + ")" },
+      { key: "birthday", label: "🎂 誕生日 (" + (ucalCounts.birthday || 0) + ")" },
+      { key: "countdown", label: "⏳ カウントダウン (" + (ucalCounts.countdown || 0) + ")" },
+      { key: "announcement", label: "📣 予約投稿 (" + (ucalCounts.announcement || 0) + ")" },
+      { key: "ifttt", label: "⏰ 定時IFTTT (" + (ucalCounts.ifttt || 0) + ")" },
     ].map((f) =>
       '<button type="button" class="' + (unifiedCalFilter === f.key ? "active" : "") + '" onclick="setUnifiedCalFilter(\\'' + f.key + '\\')">' + f.label + '</button>',
     ).join("");
@@ -1448,17 +1449,6 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
     const selParts = unifiedCalSelectedDate.split("-");
     const selLabel = selParts.length === 3 ? (selParts[0] + "年" + Number(selParts[1]) + "月" + Number(selParts[2]) + "日") : unifiedCalSelectedDate;
 
-    const scheduledMonthsHtml = (ucal.scheduledMonths || []).length === 0
-      ? ""
-      : '<div class="row" style="flex-wrap:wrap;gap:5px;margin-bottom:8px;align-items:center">' +
-          '<span class="muted" style="font-size:0.76rem">📌 予定・カウントダウンがある月:</span>' +
-          (ucal.scheduledMonths || []).map((sm) =>
-            '<button type="button" class="' + (sm.month === ucal.month ? 'active' : '') + '" style="padding:2px 8px;font-size:0.75rem" onclick="jumpUnifiedCalMonth(\\'' + esc(sm.month) + '\\')">' +
-              (sm.countdownCount > 0 ? '⏳ ' : '📅 ') + esc(sm.label) + ' (' + sm.count + '件)' +
-            '</button>'
-          ).join("") +
-        '</div>';
-
     return '<div class="card">' +
       '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap">' +
         '<h2>📅 統合イベントカレンダー（' + ucal.year + '年' + ucal.monthNum + '月）</h2>' +
@@ -1469,7 +1459,6 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
           '<input type="month" value="' + esc(ucal.month) + '" onchange="jumpUnifiedCalMonth(this.value)" style="padding:4px 8px" title="年月を直接選択" />' +
         '</div>' +
       '</div>' +
-      scheduledMonthsHtml +
       '<div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:10px">' + filterButtons + '</div>' +
       '<div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px">' + headerCells + cells.join("") + '</div>' +
     '</div>' +

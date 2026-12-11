@@ -349,7 +349,7 @@ export async function handleDjShareRequest(
 
   // POST /api/dj/:guildId/play
   if (method === "POST" && subPath === "/play") {
-    const body = (await readJsonBody(req)) as { query?: string };
+    const body = (await readJsonBody(req)) as { query?: string; requestedBy?: string };
     const query = body.query?.trim() ?? "";
     if (!query) {
       sendJson(res, 400, { error: "query is required" });
@@ -363,7 +363,7 @@ export async function handleDjShareRequest(
     }
     const resolved = await resolveMusicTrack({
       query,
-      requestedBy: `共有DJ (${auth.label})`,
+      requestedBy: resolveDjRequestedBy(body.requestedBy, `共有DJ (${auth.label})`),
       allowItunesFallback: false,
     });
     if (!resolved.ok || !resolved.track) {
@@ -645,6 +645,7 @@ export async function handleDjShareRequest(
       mood?: string;
       count?: number;
       mode?: "preview" | "enqueue" | "save_playlist";
+      requestedBy?: string;
       tracks?: Array<{ title: string; artist: string; query: string; reason?: string }>;
     };
     const mood = body.mood?.trim() ?? "";
@@ -681,7 +682,7 @@ export async function handleDjShareRequest(
       try {
         const resolved = await resolveMusicTrack({
           query: t.query || `${t.artist} ${t.title}`,
-          requestedBy: `共有AI DJ (${auth.label})`,
+          requestedBy: resolveDjRequestedBy(body.requestedBy, `共有AI DJ (${auth.label})`),
           allowItunesFallback: false,
         });
         if (resolved.ok && resolved.track) {
@@ -699,6 +700,7 @@ export async function handleDjShareRequest(
     const body = (await readJsonBody(req, 24 * 1024 * 1024)) as {
       fileName?: string;
       base64?: string;
+      requestedBy?: string;
     };
     const fileName = body.fileName?.trim() || "audio.mp3";
     const base64 = body.base64?.trim() ?? "";
@@ -714,7 +716,7 @@ export async function handleDjShareRequest(
     const created = await createTrackFromUploadedBuffer({
       buffer: buf,
       fileName,
-      requestedBy: `共有DJ (${auth.label})`,
+      requestedBy: resolveDjRequestedBy(body.requestedBy, `共有DJ (${auth.label})`),
     });
     if (!created.ok) {
       sendJson(res, 400, { error: created.error });
@@ -736,6 +738,7 @@ export async function handleDjShareRequest(
       url?: string;
       name?: string;
       mode?: "save" | "queue";
+      requestedBy?: string;
     };
     const plUrl = body.url?.trim() ?? "";
     if (!plUrl) {
@@ -770,7 +773,7 @@ export async function handleDjShareRequest(
       try {
         const resolved = await resolveMusicTrack({
           query: e.url,
-          requestedBy: `共有DJ (${auth.label})`,
+          requestedBy: resolveDjRequestedBy(body.requestedBy, `共有DJ (${auth.label})`),
           allowItunesFallback: false,
         });
         if (resolved.ok && resolved.track) {
@@ -841,7 +844,7 @@ export async function handleDjShareRequest(
 
   // POST /api/dj/:guildId/playlists/load
   if (method === "POST" && subPath === "/playlists/load") {
-    const body = (await readJsonBody(req)) as { playlistId?: string };
+    const body = (await readJsonBody(req)) as { playlistId?: string; requestedBy?: string };
     const pl = body.playlistId ? getGuildMusicPlaylistById(body.playlistId) : null;
     if (!pl || pl.guildId !== guildId) {
       sendJson(res, 404, { error: "プレイリストが見つかりません" });
@@ -856,7 +859,7 @@ export async function handleDjShareRequest(
       try {
         const resolved = await resolveMusicTrack({
           query: q,
-          requestedBy: `共有DJ (${auth.label})`,
+          requestedBy: resolveDjRequestedBy(body.requestedBy, `共有DJ (${auth.label})`),
           allowItunesFallback: false,
         });
         if (resolved.ok && resolved.track) {
@@ -884,4 +887,17 @@ export async function handleDjShareRequest(
 
   sendJson(res, 404, { error: "Not Found" });
   return true;
+}
+
+export function resolveDjRequestedBy(
+  raw: unknown,
+  fallback: string,
+): string {
+  if (typeof raw !== "string") return fallback;
+  const cleaned = raw
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 24);
+  return cleaned || fallback;
 }

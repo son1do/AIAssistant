@@ -59,6 +59,7 @@ import {
   stripLrcTimestamps,
 } from "../src/discord/lyricsManager.js";
 import { musicVolumePctToGain } from "../src/discord/ttsManager.js";
+import { resolveDjRequestedBy } from "../src/web/dashboard/djShare.js";
 import { startDashboardServer } from "../src/web/dashboard.js";
 
 function makeTrack(id: string, title: string, sec = 30): MusicTrack {
@@ -313,6 +314,11 @@ describe("VC 音楽プレイヤー (/music)", () => {
     assert.equal(rxBad.ok, false);
     unsub();
     assert.equal(getDjListenerCount(gid), 1);
+
+    // 共有 DJ リスナーニックネームのサニタイズ＆フォールバック検証
+    assert.equal(resolveDjRequestedBy("  たろう\nDJ  ", "共有DJ (member)"), "たろうDJ");
+    assert.equal(resolveDjRequestedBy("   ", "共有DJ (member)"), "共有DJ (member)");
+    assert.equal(resolveDjRequestedBy("あ".repeat(40), "fallback").length, 24);
   });
 
   it("キュー追加・ループ切替・音量調整・スキップ・停止・Components V2パネルが一貫動作する", () => {

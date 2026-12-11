@@ -1658,7 +1658,7 @@ function renderWebDj() {
             '<div style="min-width:0">' +
               '<div><span class="badge ' + (mState.paused ? "warn" : "ok") + '">' + (mState.paused ? "一時停止中" : "再生中") + '</span> ' +
               '<strong>' + esc(mState.current.title) + '</strong></div>' +
-              '<div class="muted" style="font-size:0.8rem">' + esc(mState.current.artist) + '</div>' +
+              '<div class="muted" style="font-size:0.8rem">' + esc(mState.current.artist) + (mState.current.requestedBy ? ' <span class="badge" style="margin-left:4px;font-size:0.7rem">🙋 ' + esc(mState.current.requestedBy) + '</span>' : '') + '</div>' +
             '</div>' +
           '</div>' +
           '<div class="row" style="align-items:center;gap:6px;flex-shrink:0">' +
@@ -1764,7 +1764,7 @@ function renderWebDj() {
           'ondragleave="this.style.outline=\\'\\'" ' +
           'ondrop="event.preventDefault();this.style.outline=\\'\\';if(vcMusicDragIndex>=0&&vcMusicDragIndex!==' + idx + '){const fi=vcMusicDragIndex;vcMusicDragIndex=-1;vcMixerMusicControl(\\'' + gidEsc + '\\',\\'reorder\\',{fromIndex:fi,toIndex:' + idx + '})}">' +
           '<td style="white-space:nowrap"><span title="ドラッグして順番入れ替え" style="opacity:0.6;margin-right:4px">⠿</span>#' + (idx + 1) + '</td>' +
-          '<td><strong>' + esc(t.title) + '</strong> <span class="muted">— ' + esc(t.artist) + '</span></td>' +
+          '<td><strong>' + esc(t.title) + '</strong> <span class="muted">— ' + esc(t.artist) + '</span>' + (t.requestedBy ? ' <span class="badge" style="font-size:0.68rem">🙋 ' + esc(t.requestedBy) + '</span>' : '') + '</td>' +
           '<td class="muted">' + fmtSec(t.durationSec) + '</td>' +
           '<td class="row" style="gap:4px">' +
             '<button type="button" ' + (idx === 0 ? 'disabled ' : '') + 'onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'move\\',{index:' + idx + ',direction:\\'up\\'})">⬆️</button>' +
@@ -1943,7 +1943,7 @@ function renderWebDj() {
             const safeKey = esc(t.key || "").replace(/\\\\/g, "\\\\\\\\").replace(/\\'/g, "\\\\\\'");
             return '<tr>' +
               '<td><strong>#' + (i + 1) + '</strong></td>' +
-              '<td><strong>' + esc(t.title) + '</strong> <span class="muted">— ' + esc(t.artist) + '</span></td>' +
+              '<td><strong>' + esc(t.title) + '</strong> <span class="muted">— ' + esc(t.artist) + '</span>' + (t.requestedBy ? ' <span class="badge" style="font-size:0.68rem">🙋 ' + esc(t.requestedBy) + '</span>' : '') + '</td>' +
               '<td class="muted">' + (t.playCount || 0) + '回</td>' +
               '<td class="row" style="gap:4px">' +
                 '<button type="button" style="padding:2px 7px;font-size:0.76rem" onclick="vcMixerToggleFavorite(\\'' + gidEsc + '\\',{key:\\'' + safeKey + '\\'})">' + (t.favorite ? '⭐' : '☆') + '</button>' +

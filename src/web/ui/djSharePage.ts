@@ -96,7 +96,8 @@ ${DASHBOARD_STYLES}
         <div class="muted" style="font-size:0.74rem" id="dj-status-line">読み込み中...</div>
       </div>
     </div>
-    <div class="row" style="gap:6px;flex-wrap:wrap">
+    <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">
+      <input id="dj-nickname-input" type="text" maxlength="24" placeholder="👤 あなたの名前" title="設定するとリクエストした曲に名前が表示されます" style="width:130px;padding:4px 9px;font-size:0.78rem;border-radius:999px" onchange="saveDjNickname(this.value)" />
       <span id="dj-vc-badge" class="badge warn">⚪ 確認中...</span>
       <button type="button" id="dj-theme-btn" onclick="toggleDjTheme()">☀️ ライト</button>
       <button type="button" onclick="refreshDjState(true)">🔄 更新</button>
@@ -196,12 +197,50 @@ try {
   if (savedTheme === "light" || savedTheme === "dark") applyDjTheme(savedTheme);
 } catch {}
 
+let djNickname = "";
+try {
+  djNickname = (localStorage.getItem("dj-share-nickname") || "").trim().slice(0, 24);
+  const nickInput = document.getElementById("dj-nickname-input");
+  if (nickInput && djNickname) nickInput.value = djNickname;
+} catch {}
+
+function saveDjNickname(val) {
+  djNickname = String(val || "").trim().slice(0, 24);
+  const nickInput = document.getElementById("dj-nickname-input");
+  if (nickInput && nickInput.value !== djNickname) nickInput.value = djNickname;
+  try {
+    if (djNickname) localStorage.setItem("dj-share-nickname", djNickname);
+    else localStorage.removeItem("dj-share-nickname");
+  } catch {}
+  showToast(djNickname ? "👤 名前を「" + djNickname + "」に設定しました" : "👤 名前設定を解除しました", "ok");
+}
+
 async function djApi(subpath, opts) {
   const headers = Object.assign(
     { Authorization: "Bearer " + djToken },
     (opts && opts.headers) || {},
   );
-  const res = await fetch("/api/dj/" + encodeURIComponent(GUILD_ID) + subpath, Object.assign({}, opts || {}, { headers }));
+  const nextOpts = Object.assign({}, opts || {}, { headers });
+  if (djNickname && nextOpts.method && nextOpts.method.toUpperCase() === "POST" && nextOpts.body) {
+    try {
+      if (typeof nextOpts.body === "string") {
+        const parsed = JSON.parse(nextOpts.body);
+        if (parsed && typeof parsed === "object" && !parsed.requestedBy) {
+          parsed.requestedBy = djNickname;
+          nextOpts.body = JSON.stringify(parsed);
+        }
+      } else if (typeof nextOpts.body === "object") {
+        const cloned = Object.assign({}, nextOpts.body);
+        if (!cloned.requestedBy) cloned.requestedBy = djNickname;
+        nextOpts.body = JSON.stringify(cloned);
+        if (!headers["Content-Type"]) headers["Content-Type"] = "application/json";
+      }
+    } catch {}
+  } else if (nextOpts.body && typeof nextOpts.body === "object") {
+    nextOpts.body = JSON.stringify(nextOpts.body);
+    if (!headers["Content-Type"]) headers["Content-Type"] = "application/json";
+  }
+  const res = await fetch("/api/dj/" + encodeURIComponent(GUILD_ID) + subpath, nextOpts);
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data.error || ("HTTP " + res.status));
@@ -725,7 +764,7 @@ function renderDj() {
               : '<div class="dj-glass-art-fallback">🎵</div>') +
             '<div style="min-width:0">' +
               '<div><span class="badge ' + (mState.paused ? "warn" : "ok") + '">' + (mState.paused ? "一時停止中" : "再生中") + '</span> <strong>' + esc(mState.current.title) + '</strong></div>' +
-              '<div class="muted" style="font-size:0.8rem">' + esc(mState.current.artist) + '</div>' +
+              '<div class="muted" style="font-size:0.8rem">' + esc(mState.current.artist) + (mState.current.requestedBy ? ' <span class="badge" style="margin-left:4px;font-size:0.7rem">🙋 ' + esc(mState.current.requestedBy) + '</span>' : '') + '</div>' +
             '</div>' +
           '</div>' +
           '<div class="row" style="align-items:center;gap:6px;flex-shrink:0">' +
@@ -819,7 +858,7 @@ function renderDj() {
     : mState.queue.map((t, idx) =>
         '<tr draggable="true" style="cursor:grab" ondragstart="djDragIndex=' + idx + ';this.style.opacity=\\'0.45\\'" ondragend="djDragIndex=-1;this.style.opacity=\\'1\\'" ondragover="event.preventDefault();this.style.outline=\\'2px solid var(--accent)\\'" ondragleave="this.style.outline=\\'\\'" ondrop="event.preventDefault();this.style.outline=\\'\\';if(djDragIndex>=0&&djDragIndex!==' + idx + '){const fi=djDragIndex;djDragIndex=-1;djControl(\\'reorder\\',{fromIndex:fi,toIndex:' + idx + '})}">' +
           '<td style="white-space:nowrap"><span style="opacity:0.6;margin-right:4px">⠿</span>#' + (idx + 1) + '</td>' +
-          '<td><strong>' + esc(t.title) + '</strong> <span class="muted">— ' + esc(t.artist) + '</span></td>' +
+          '<td><strong>' + esc(t.title) + '</strong> <span class="muted">— ' + esc(t.artist) + '</span>' + (t.requestedBy ? ' <span class="badge" style="font-size:0.68rem">🙋 ' + esc(t.requestedBy) + '</span>' : '') + '</td>' +
           '<td class="muted">' + fmtSec(t.durationSec) + '</td>' +
           '<td class="row" style="gap:4px">' +
             '<button type="button" ' + (idx === 0 ? 'disabled ' : '') + 'onclick="djControl(\\'move\\',{index:' + idx + ',direction:\\'up\\'})">⬆️</button>' +
@@ -848,7 +887,7 @@ function renderDj() {
         const safeKey = esc(t.key || "").replace(/\\\\/g, "\\\\\\\\").replace(/\\'/g, "\\\\\\'");
         return '<tr>' +
           '<td><strong>#' + (i + 1) + '</strong></td>' +
-          '<td><strong>' + esc(t.title) + '</strong> <span class="muted">— ' + esc(t.artist) + '</span></td>' +
+          '<td><strong>' + esc(t.title) + '</strong> <span class="muted">— ' + esc(t.artist) + '</span>' + (t.requestedBy ? ' <span class="badge" style="font-size:0.68rem">🙋 ' + esc(t.requestedBy) + '</span>' : '') + '</td>' +
           '<td class="muted">' + (t.playCount || 0) + '回</td>' +
           '<td class="row" style="gap:4px">' +
             '<button type="button" style="padding:2px 7px;font-size:0.76rem" onclick="djToggleFavorite(\\'' + safeKey + '\\')">' + (t.favorite ? '⭐' : '☆') + '</button>' +

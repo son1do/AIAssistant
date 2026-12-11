@@ -5,12 +5,14 @@ import { musicCommand } from "../src/commands/music.js";
 import {
   buildMusicPanelV2Payload,
   buildMusicQueueText,
+  createTrackFromUploadedBuffer,
   cycleMusicLoopMode,
   enqueueMusicTrack,
   formatTrackDuration,
   getMusicGuildState,
   getMusicSnapshot,
   isSafePublicAudioUrl,
+  isYouTubePlaylistUrl,
   isYouTubeUrl,
   moveMusicQueueItem,
   removeMusicQueueItem,
@@ -289,6 +291,55 @@ describe("VC 音楽プレイヤー (/music)", () => {
       );
       assert.equal(fadeRes.status, 200);
       assert.equal(getMusicSnapshot(gid).current, null);
+
+      // 6. YouTube 再生リスト URL 判定・不正 URL 400・お気に入りトグル＆Top 10・ローカル音声アップロード検証
+      assert.equal(
+        isYouTubePlaylistUrl("https://www.youtube.com/playlist?list=PL12345"),
+        true,
+      );
+      assert.equal(isYouTubePlaylistUrl("https://www.youtube.com/watch?v=abc"), false);
+
+      const badPlRes = await fetch(
+        `${running.url}/api/guild-admin/vc-mixer/music/import-playlist`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ guildId: gid, url: "https://example.com/nope", mode: "save" }),
+        },
+      );
+      assert.equal(badPlRes.status, 400);
+
+      const favRes = await fetch(
+        `${running.url}/api/guild-admin/vc-mixer/music/favorite`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            guildId: gid,
+            title: "Track One",
+            artist: "Artist A",
+            query: "Track One Artist A",
+            durationSec: 180,
+          }),
+        },
+      );
+      assert.equal(favRes.status, 200);
+      const favJson = (await favRes.json()) as {
+        ok: boolean;
+        favorites: Array<{ title: string; favorite: boolean }>;
+        topTracks: Array<{ title: string; playCount: number }>;
+      };
+      assert.equal(favJson.ok, true);
+      assert.equal(favJson.favorites.length, 1);
+      assert.equal(favJson.favorites[0].title, "Track One");
+      assert.ok(favJson.topTracks.some((t) => t.title === "Track One" && t.playCount >= 1));
+
+      const badExt = await createTrackFromUploadedBuffer({
+        fileName: "malware.exe",
+        buffer: Buffer.from("abc"),
+        requestedBy: "DJ",
+      });
+      assert.equal(badExt.ok, false);
     } finally {
       await running.close();
     }

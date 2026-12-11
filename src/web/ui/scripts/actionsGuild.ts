@@ -569,6 +569,106 @@ async function toggleGuildCommandCategoryDirect(guildId, categoryId, enabled) {
   }
 }
 
+async function vcMixerMusicSearchCandidates() {
+  const input = document.getElementById("vcm-music-query");
+  const query = input?.value?.trim() || "";
+  if (!query) { showToast("検索キーワードを入力してください", "err"); return; }
+  vcMusicSearching = true;
+  render();
+  try {
+    const res = await api("/api/guild-admin/vc-mixer/music/search", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query, limit: 5 }),
+    });
+    vcMusicSearchResults = Array.isArray(res.candidates) ? res.candidates : [];
+    if (vcMusicSearchResults.length === 0) {
+      showToast("一致する候補が見つかりませんでした", "warn");
+    } else {
+      showToast("🔍 " + vcMusicSearchResults.length + "件の候補を取得しました", "ok");
+    }
+  } catch (err) {
+    showToast("検索エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  } finally {
+    vcMusicSearching = false;
+    render();
+  }
+}
+
+async function vcMixerImportYtPlaylist(guildId, mode) {
+  const urlEl = document.getElementById("vcm-ytpl-url");
+  const nameEl = document.getElementById("vcm-ytpl-name");
+  const plUrl = urlEl?.value?.trim() || "";
+  const name = nameEl?.value?.trim() || "";
+  if (!plUrl) { showToast("YouTube 再生リスト URL を入力してください", "err"); return; }
+  vcMusicImportingPl = true;
+  render();
+  try {
+    const res = await api("/api/guild-admin/vc-mixer/music/import-playlist", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId, url: plUrl, mode: mode || "save", name: name || undefined }),
+    });
+    if (urlEl) urlEl.value = "";
+    if (nameEl) nameEl.value = "";
+    if (res.mode === "queue") {
+      showToast("🎵 再生リストから " + (res.added || 0) + " 曲をキューへ投入しました", "ok");
+    } else {
+      showToast("💾 再生リスト（" + (res.count || 0) + "曲）を保存しました", "ok");
+    }
+    await refreshAll();
+  } catch (err) {
+    showToast("再生リスト取込エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  } finally {
+    vcMusicImportingPl = false;
+    render();
+  }
+}
+
+async function vcMixerUploadAudioFile(guildId, file) {
+  if (!file) return;
+  if (file.size > 16 * 1024 * 1024) {
+    showToast("音声ファイルは 16MB 以下にしてください", "err");
+    return;
+  }
+  vcMusicUploading = true;
+  render();
+  try {
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(new Error("ファイルの読み込みに失敗しました"));
+      reader.readAsDataURL(file);
+    });
+    const res = await api("/api/guild-admin/vc-mixer/music/upload", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId, fileName: file.name, dataBase64: dataUrl }),
+    });
+    showToast(res.startedImmediately ? "🎵 「" + file.name + "」の再生を開始しました" : "🎵 「" + file.name + "」をキュー #" + res.position + " に追加しました", "ok");
+    await refreshAll();
+  } catch (err) {
+    showToast("音声アップロード再生エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  } finally {
+    vcMusicUploading = false;
+    render();
+  }
+}
+
+async function vcMixerToggleFavorite(guildId, payload) {
+  try {
+    const res = await api("/api/guild-admin/vc-mixer/music/favorite", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId, ...(payload || {}) }),
+    });
+    showToast(res.entry?.favorite ? "⭐ お気に入りに登録しました" : "☆ お気に入りを解除しました", "ok");
+    await refreshAll();
+  } catch (err) {
+    showToast("お気に入り更新エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
 async function vcMixerMusicPlayQuery(guildId, rawQuery) {
   const query = String(rawQuery || "").trim();
   if (!query) return;

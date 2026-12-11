@@ -857,6 +857,19 @@ export interface GuildUserVcJingleEntry {
   updatedAt: number;
 }
 
+export interface GuildMusicTrackStatEntry {
+  key: string;
+  title: string;
+  artist: string;
+  query: string;
+  url?: string;
+  thumbnail?: string;
+  durationSec: number;
+  playCount: number;
+  favorite: boolean;
+  lastPlayedAt: number;
+}
+
 export interface GuildMusicPlaylistEntry {
   id: string;
   guildId: string;
@@ -1209,6 +1222,7 @@ export interface PersistedState {
   guildThanksMonthly?: Record<string, GuildThanksMonthlyBucket>;
   guildUserVcJingles?: Record<string, GuildUserVcJingleEntry>;
   guildMusicPlaylists?: GuildMusicPlaylistEntry[];
+  guildMusicTrackStats?: Record<string, Record<string, GuildMusicTrackStatEntry>>;
   guildDisabledCommands?: Record<string, string[]>;
   externalWebhooks?: ExternalWebhookTarget[];
   guildVcAccessLogs?: Record<string, VcAccessLogEntry[]>;

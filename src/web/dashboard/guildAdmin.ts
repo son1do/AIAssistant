@@ -7,13 +7,16 @@ import {
 import { getEventRsvpGroups } from "../../discord/eventManager.js";
 import { addGuildKeywordTrigger } from "../../discord/keywordTrigger.js";
 import {
+  createTrackFromUploadedBuffer,
   cycleMusicLoopMode,
   enqueueMusicTrack,
+  extractYouTubePlaylistEntries,
   fadeOutAndStopMusic,
   getMusicSnapshot,
   moveMusicQueueItem,
   removeMusicQueueItem,
   resolveMusicTrack,
+  searchMusicCandidates,
   seekMusicTrack,
   setMusicAudioEffect,
   setMusicSleepTimer,
@@ -93,8 +96,11 @@ import {
   getGuildBirthdays,
   getGuildEvent,
   getGuildKeywordTriggers,
+  getGuildMusicFavorites,
   getGuildMusicPlaylistById,
   getGuildMusicPlaylists,
+  getGuildMusicTopTracks,
+  toggleGuildMusicFavorite,
   getGuildQaEntry,
   getGuildQuoteThreshold,
   getGuildTtsConfig,
@@ -740,6 +746,8 @@ function buildGuildAdminResponse(
           jingles,
           music: getMusicSnapshot(gid),
           playlists: getGuildMusicPlaylists(gid),
+          topTracks: getGuildMusicTopTracks(gid, 10),
+          favorites: getGuildMusicFavorites(gid),
         };
       });
       return {
@@ -2753,6 +2761,184 @@ export async function handleGuildAdminRoutes(
       guildFilter,
     });
     sendJson(res, 200, result);
+    return true;
+  }
+
+  if (
+    method === "POST" &&
+    url.pathname === "/api/guild-admin/vc-mixer/music/search"
+  ) {
+    const body = (await readJsonBody(req)) as { query?: string; limit?: number };
+    const query = body.query?.trim() ?? "";
+    if (!query) {
+      sendJson(res, 400, { error: "検索キーワードを入力してください" });
+      return true;
+    }
+    const candidates = await searchMusicCandidates(query, body.limit ?? 5);
+    sendJson(res, 200, { ok: true, query, candidates });
+    return true;
+  }
+
+  if (
+    method === "POST" &&
+    url.pathname === "/api/guild-admin/vc-mixer/music/import-playlist"
+  ) {
+    const body = (await readJsonBody(req)) as {
+      guildId?: string;
+      url?: string;
+      mode?: "save" | "queue";
+      name?: string;
+    };
+    const guildId = body.guildId?.trim() ?? "";
+    const plUrl = body.url?.trim() ?? "";
+    const mode = body.mode === "queue" ? "queue" : "save";
+    if (!guildId || !plUrl) {
+      sendJson(res, 400, { error: "guildId と YouTube 再生リスト URL を入力してください" });
+      return true;
+    }
+    const extracted = await extractYouTubePlaylistEntries(plUrl, 20);
+    if (!extracted.ok) {
+      sendJson(res, 400, { error: extracted.error || "再生リストの取得に失敗しました" });
+      return true;
+    }
+    if (mode === "save") {
+      const playlistName =
+        body.name?.trim().slice(0, 60) ||
+        extracted.playlistTitle?.slice(0, 60) ||
+        "YouTube 再生リスト";
+      const saved = upsertGuildMusicPlaylist({
+        id: `pl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        guildId,
+        name: playlistName,
+        queries: extracted.entries.map((e) => e.url),
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      });
+      sendJson(res, 200, {
+        ok: true,
+        mode: "save",
+        count: extracted.entries.length,
+        playlist: saved,
+      });
+      return true;
+    }
+    if (!isTtsActiveInGuild(guildId)) {
+      sendJson(res, 409, {
+        error: "Bot が VC に接続していません。先に Discord で /tts join または /music play を実行してください。",
+      });
+      return true;
+    }
+    let added = 0;
+    let failed = 0;
+    for (const entry of extracted.entries.slice(0, 10)) {
+      const resolved = await resolveMusicTrack({
+        query: entry.url,
+        requestedBy: "Dashboard Playlist",
+      });
+      if (!resolved.ok || !resolved.track) {
+        failed++;
+        continue;
+      }
+      const enq = enqueueMusicTrack(guildId, resolved.track);
+      if (enq.error) break;
+      added++;
+    }
+    sendJson(res, 200, {
+      ok: true,
+      mode: "queue",
+      added,
+      failed,
+      totalFound: extracted.entries.length,
+      music: getMusicSnapshot(guildId),
+    });
+    return true;
+  }
+
+  if (
+    method === "POST" &&
+    url.pathname === "/api/guild-admin/vc-mixer/music/upload"
+  ) {
+    const body = (await readJsonBody(req, 24 * 1024 * 1024)) as {
+      guildId?: string;
+      fileName?: string;
+      dataBase64?: string;
+    };
+    const guildId = body.guildId?.trim() ?? "";
+    const fileName = body.fileName?.trim() ?? "";
+    const dataBase64 = body.dataBase64?.trim() ?? "";
+    if (!guildId || !fileName || !dataBase64) {
+      sendJson(res, 400, { error: "guildId, fileName, dataBase64 が必要です" });
+      return true;
+    }
+    if (!isTtsActiveInGuild(guildId)) {
+      sendJson(res, 409, {
+        error: "Bot が VC に接続していません。先に Discord で /tts join または /music play を実行してください。",
+      });
+      return true;
+    }
+    const cleanB64 = dataBase64.includes(",")
+      ? dataBase64.slice(dataBase64.indexOf(",") + 1)
+      : dataBase64;
+    const buffer = Buffer.from(cleanB64, "base64");
+    const created = await createTrackFromUploadedBuffer({
+      fileName,
+      buffer,
+      requestedBy: "Dashboard Upload",
+    });
+    if (!created.ok) {
+      sendJson(res, 400, { error: created.error });
+      return true;
+    }
+    const enq = enqueueMusicTrack(guildId, created.track);
+    if (enq.error) {
+      sendJson(res, 409, { error: enq.error });
+      return true;
+    }
+    sendJson(res, 200, {
+      ok: true,
+      startedImmediately: enq.startedImmediately,
+      position: enq.position,
+      music: getMusicSnapshot(guildId),
+    });
+    return true;
+  }
+
+  if (
+    method === "POST" &&
+    url.pathname === "/api/guild-admin/vc-mixer/music/favorite"
+  ) {
+    const body = (await readJsonBody(req)) as {
+      guildId?: string;
+      key?: string;
+      title?: string;
+      artist?: string;
+      query?: string;
+      url?: string;
+      durationSec?: number;
+    };
+    const guildId = body.guildId?.trim() ?? "";
+    if (!guildId) {
+      sendJson(res, 400, { error: "guildId is required" });
+      return true;
+    }
+    const updated = toggleGuildMusicFavorite(guildId, {
+      key: body.key,
+      title: body.title,
+      artist: body.artist,
+      query: body.query,
+      url: body.url,
+      durationSec: body.durationSec,
+    });
+    if (!updated) {
+      sendJson(res, 400, { error: "お気に入り対象を特定できませんでした" });
+      return true;
+    }
+    sendJson(res, 200, {
+      ok: true,
+      entry: updated,
+      favorites: getGuildMusicFavorites(guildId),
+      topTracks: getGuildMusicTopTracks(guildId, 10),
+    });
     return true;
   }
 

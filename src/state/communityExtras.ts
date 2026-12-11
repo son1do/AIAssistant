@@ -8,6 +8,7 @@ import type {
   GuildBetEvent,
   GuildIntroStatsEntry,
   GuildMusicPlaylistEntry,
+  GuildMusicTrackStatEntry,
   GuildRecruitTemplate,
   GuildThanksMonthlyBucket,
   GuildThanksUserEntry,
@@ -294,6 +295,7 @@ export function resetCommunityExtrasForTests(): void {
   guildThanksMonthlyStore.clear();
   guildUserVcJingleStore.clear();
   guildMusicPlaylistStore.clear();
+  guildMusicTrackStatsStore.clear();
   guildDisabledCommandsStore.clear();
   externalWebhookStore.clear();
   guildVcAccessLogsStore.clear();
@@ -433,6 +435,152 @@ export function setGuildCommandsDisabledBulk(
   }
   persistState();
   return getGuildDisabledCommands(guildId);
+}
+
+// --- サーバー別 よく聴かれる曲 Top 10 & お気に入り ---
+const MAX_MUSIC_STATS_PER_GUILD = 200;
+const guildMusicTrackStatsStore = new Map<
+  string,
+  Map<string, GuildMusicTrackStatEntry>
+>();
+
+export function buildMusicTrackStatKey(
+  title: string,
+  artist: string,
+  url?: string,
+): string {
+  const cleanUrl = (url || "").trim();
+  if (cleanUrl) return `url:${cleanUrl.slice(0, 180)}`;
+  return `t:${title.trim().toLowerCase().slice(0, 80)}|${artist.trim().toLowerCase().slice(0, 60)}`;
+}
+
+export function recordGuildMusicPlayStat(
+  guildId: string,
+  input: {
+    title: string;
+    artist: string;
+    query: string;
+    url?: string;
+    thumbnail?: string;
+    durationSec: number;
+  },
+): GuildMusicTrackStatEntry {
+  let gMap = guildMusicTrackStatsStore.get(guildId);
+  if (!gMap) {
+    gMap = new Map<string, GuildMusicTrackStatEntry>();
+    guildMusicTrackStatsStore.set(guildId, gMap);
+  }
+  const key = buildMusicTrackStatKey(input.title, input.artist, input.url);
+  const existing = gMap.get(key);
+  const now = Date.now();
+  const next: GuildMusicTrackStatEntry = existing
+    ? {
+        ...existing,
+        title: input.title || existing.title,
+        artist: input.artist || existing.artist,
+        query: input.query || existing.query,
+        url: input.url || existing.url,
+        thumbnail: input.thumbnail || existing.thumbnail,
+        durationSec: input.durationSec || existing.durationSec,
+        playCount: existing.playCount + 1,
+        lastPlayedAt: now,
+      }
+    : {
+        key,
+        title: input.title,
+        artist: input.artist,
+        query: input.query,
+        url: input.url,
+        thumbnail: input.thumbnail,
+        durationSec: input.durationSec,
+        playCount: 1,
+        favorite: false,
+        lastPlayedAt: now,
+      };
+  gMap.set(key, next);
+  if (gMap.size > MAX_MUSIC_STATS_PER_GUILD) {
+    const removable = [...gMap.values()]
+      .filter((x) => !x.favorite)
+      .sort((a, b) => a.lastPlayedAt - b.lastPlayedAt);
+    while (gMap.size > MAX_MUSIC_STATS_PER_GUILD && removable.length > 0) {
+      const oldest = removable.shift();
+      if (oldest) gMap.delete(oldest.key);
+    }
+  }
+  persistState();
+  return { ...next };
+}
+
+export function toggleGuildMusicFavorite(
+  guildId: string,
+  input: {
+    key?: string;
+    title?: string;
+    artist?: string;
+    query?: string;
+    url?: string;
+    durationSec?: number;
+  },
+): GuildMusicTrackStatEntry | null {
+  let gMap = guildMusicTrackStatsStore.get(guildId);
+  if (!gMap) {
+    gMap = new Map<string, GuildMusicTrackStatEntry>();
+    guildMusicTrackStatsStore.set(guildId, gMap);
+  }
+  const key =
+    input.key?.trim() ||
+    (input.title
+      ? buildMusicTrackStatKey(input.title, input.artist || "", input.url)
+      : "");
+  if (!key) return null;
+  const existing = gMap.get(key);
+  if (existing) {
+    existing.favorite = !existing.favorite;
+    persistState();
+    return { ...existing };
+  }
+  if (!input.title || !input.query) return null;
+  const created: GuildMusicTrackStatEntry = {
+    key,
+    title: input.title,
+    artist: input.artist || "Unknown",
+    query: input.query,
+    url: input.url,
+    durationSec: Number(input.durationSec) || 0,
+    playCount: 0,
+    favorite: true,
+    lastPlayedAt: Date.now(),
+  };
+  gMap.set(key, created);
+  persistState();
+  return { ...created };
+}
+
+export function getGuildMusicTopTracks(
+  guildId: string,
+  limit = 10,
+): GuildMusicTrackStatEntry[] {
+  const gMap = guildMusicTrackStatsStore.get(guildId);
+  if (!gMap) return [];
+  return [...gMap.values()]
+    .filter((x) => x.playCount > 0)
+    .sort((a, b) => {
+      if (b.playCount !== a.playCount) return b.playCount - a.playCount;
+      return b.lastPlayedAt - a.lastPlayedAt;
+    })
+    .slice(0, Math.max(1, limit))
+    .map((x) => ({ ...x }));
+}
+
+export function getGuildMusicFavorites(
+  guildId: string,
+): GuildMusicTrackStatEntry[] {
+  const gMap = guildMusicTrackStatsStore.get(guildId);
+  if (!gMap) return [];
+  return [...gMap.values()]
+    .filter((x) => x.favorite)
+    .sort((a, b) => b.lastPlayedAt - a.lastPlayedAt)
+    .map((x) => ({ ...x }));
 }
 
 // --- サーバー別音楽プレイリスト ---
@@ -885,6 +1033,12 @@ registerStateSlice({
     guildThanksMonthly: Object.fromEntries(guildThanksMonthlyStore),
     guildUserVcJingles: Object.fromEntries(guildUserVcJingleStore),
     guildMusicPlaylists: [...guildMusicPlaylistStore.values()],
+    guildMusicTrackStats: Object.fromEntries(
+      [...guildMusicTrackStatsStore.entries()].map(([gid, map]) => [
+        gid,
+        Object.fromEntries(map),
+      ]),
+    ),
     guildDisabledCommands: getAllGuildDisabledCommands(),
     externalWebhooks: getAllExternalWebhooks(),
     guildVcAccessLogs: Object.fromEntries(guildVcAccessLogsStore),
@@ -1096,6 +1250,33 @@ registerStateSlice({
             updatedAt: Number(p.updatedAt) || Date.now(),
           });
         }
+      }
+    }
+    if (
+      parsed.guildMusicTrackStats &&
+      typeof parsed.guildMusicTrackStats === "object"
+    ) {
+      for (const [gid, obj] of Object.entries(parsed.guildMusicTrackStats)) {
+        if (!obj || typeof obj !== "object") continue;
+        const gMap = new Map<string, GuildMusicTrackStatEntry>();
+        for (const [k, item] of Object.entries(obj)) {
+          if (item && typeof item.title === "string" && typeof item.query === "string") {
+            gMap.set(k, {
+              key: typeof item.key === "string" ? item.key : k,
+              title: item.title,
+              artist: typeof item.artist === "string" ? item.artist : "",
+              query: item.query,
+              url: typeof item.url === "string" ? item.url : undefined,
+              thumbnail:
+                typeof item.thumbnail === "string" ? item.thumbnail : undefined,
+              durationSec: Number(item.durationSec) || 0,
+              playCount: Number(item.playCount) || 0,
+              favorite: Boolean(item.favorite),
+              lastPlayedAt: Number(item.lastPlayedAt) || Date.now(),
+            });
+          }
+        }
+        if (gMap.size > 0) guildMusicTrackStatsStore.set(gid, gMap);
       }
     }
     if (

@@ -19,6 +19,7 @@ import {
   type Guild,
   type GuildMember,
 } from "discord.js";
+import { recordGuildMusicPlayStat } from "../state.js";
 import {
   decodeAudioBufferToDiscordPcm,
   resolveFfmpegBinary,
@@ -771,6 +772,13 @@ function recordHistoryEntry(st: MusicGuildState, track: MusicTrack): void {
   if (st.history.length > MAX_HISTORY_LENGTH) {
     st.history.length = MAX_HISTORY_LENGTH;
   }
+  recordGuildMusicPlayStat(st.guildId, {
+    title: track.title,
+    artist: track.artist,
+    query,
+    url: track.url,
+    durationSec: track.durationSec,
+  });
 }
 
 function getPlayablePcmForState(st: MusicGuildState): {
@@ -1325,6 +1333,283 @@ export async function handleMusicButton(
     return true;
   }
   return true;
+}
+
+export interface MusicSearchCandidate {
+  id: string;
+  title: string;
+  artist: string;
+  durationSec: number;
+  thumbnail?: string;
+  url: string;
+  source: "youtube" | "itunes";
+}
+
+export async function searchMusicCandidates(
+  query: string,
+  limit = 5,
+): Promise<MusicSearchCandidate[]> {
+  const trimmed = query.trim();
+  if (!trimmed) return [];
+  const safeLimit = Math.max(1, Math.min(8, Math.floor(limit)));
+
+  // 1. yt-dlp による YouTube 検索（サムネイル・再生時間・投稿者付き）
+  try {
+    const ytDlpBin = resolveYtDlpBinary();
+    const { stdout } = await execFileAsync(
+      ytDlpBin,
+      [
+        "--flat-playlist",
+        "--dump-json",
+        "--no-warnings",
+        `ytsearch${safeLimit}:${trimmed}`,
+      ],
+      { timeout: 25_000, maxBuffer: 4 * 1024 * 1024, windowsHide: true },
+    );
+    const results: MusicSearchCandidate[] = [];
+    for (const line of stdout.trim().split(/\r?\n/)) {
+      const l = line.trim();
+      if (!l.startsWith("{")) continue;
+      try {
+        const rec = JSON.parse(l) as {
+          id?: string;
+          title?: string;
+          uploader?: string;
+          channel?: string;
+          duration?: number;
+          url?: string;
+          webpage_url?: string;
+          thumbnails?: Array<{ url?: string }>;
+          thumbnail?: string;
+        };
+        const vid = rec.id || "";
+        const videoUrl =
+          rec.webpage_url ||
+          (rec.url?.startsWith("http")
+            ? rec.url
+            : vid
+              ? `https://www.youtube.com/watch?v=${vid}`
+              : "");
+        if (!videoUrl || !rec.title) continue;
+        const thumb =
+          rec.thumbnail ||
+          rec.thumbnails?.[rec.thumbnails.length - 1]?.url ||
+          (vid ? `https://i.ytimg.com/vi/${vid}/mqdefault.jpg` : undefined);
+        results.push({
+          id: vid || `yt-${results.length}`,
+          title: rec.title.trim(),
+          artist: (rec.channel || rec.uploader || "YouTube").trim(),
+          durationSec:
+            typeof rec.duration === "number" && Number.isFinite(rec.duration)
+              ? Math.max(0, Math.round(rec.duration))
+              : 0,
+          thumbnail: thumb,
+          url: videoUrl,
+          source: "youtube",
+        });
+      } catch {
+        // skip malformed line
+      }
+    }
+    if (results.length > 0) return results.slice(0, safeLimit);
+  } catch {
+    // yt-dlp 利用不可時は iTunes へフォールバック
+  }
+
+  // 2. iTunes Search API フォールバック
+  try {
+    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(trimmed)}&media=music&entity=song&country=jp&limit=${safeLimit}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10_000);
+    try {
+      const res = await fetch(url, { signal: controller.signal });
+      if (!res.ok) return [];
+      const json = (await res.json()) as {
+        results?: Array<{
+          trackId?: number;
+          trackName?: string;
+          artistName?: string;
+          previewUrl?: string;
+          artworkUrl100?: string;
+          trackTimeMillis?: number;
+        }>;
+      };
+      return (json.results ?? [])
+        .filter((r) => Boolean(r.previewUrl && r.trackName))
+        .slice(0, safeLimit)
+        .map((r, idx) => ({
+          id: String(r.trackId ?? `it-${idx}`),
+          title: r.trackName?.trim() || "不明なトラック",
+          artist: r.artistName?.trim() || "不明なアーティスト",
+          durationSec: 30,
+          thumbnail: r.artworkUrl100,
+          url: r.previewUrl!,
+          source: "itunes" as const,
+        }));
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    return [];
+  }
+}
+
+export function isYouTubePlaylistUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw.trim());
+    const host = u.hostname.toLowerCase();
+    if (
+      host !== "youtube.com" &&
+      host !== "www.youtube.com" &&
+      host !== "m.youtube.com" &&
+      host !== "music.youtube.com" &&
+      host !== "youtu.be"
+    ) {
+      return false;
+    }
+    return Boolean(u.searchParams.get("list")?.trim());
+  } catch {
+    return false;
+  }
+}
+
+export async function extractYouTubePlaylistEntries(
+  playlistUrl: string,
+  maxItems = 20,
+): Promise<{
+  ok: boolean;
+  playlistTitle?: string;
+  entries: Array<{ title: string; artist: string; url: string; durationSec: number }>;
+  error?: string;
+}> {
+  if (!isYouTubePlaylistUrl(playlistUrl)) {
+    return {
+      ok: false,
+      entries: [],
+      error: "有効な YouTube 再生リスト URL（list=... を含む URL）を入力してください。",
+    };
+  }
+  const safeMax = Math.max(1, Math.min(20, Math.floor(maxItems)));
+  const ytDlpBin = resolveYtDlpBinary();
+  try {
+    const { stdout } = await execFileAsync(
+      ytDlpBin,
+      [
+        "--flat-playlist",
+        "--dump-json",
+        "--no-warnings",
+        "--playlist-end",
+        String(safeMax),
+        playlistUrl.trim(),
+      ],
+      { timeout: 30_000, maxBuffer: 6 * 1024 * 1024, windowsHide: true },
+    );
+    const entries: Array<{
+      title: string;
+      artist: string;
+      url: string;
+      durationSec: number;
+    }> = [];
+    let playlistTitle: string | undefined;
+    for (const line of stdout.trim().split(/\r?\n/)) {
+      const l = line.trim();
+      if (!l.startsWith("{")) continue;
+      try {
+        const rec = JSON.parse(l) as {
+          id?: string;
+          title?: string;
+          uploader?: string;
+          channel?: string;
+          playlist_title?: string;
+          duration?: number;
+          url?: string;
+          webpage_url?: string;
+        };
+        if (!playlistTitle && rec.playlist_title) {
+          playlistTitle = rec.playlist_title.trim();
+        }
+        const vid = rec.id || "";
+        const videoUrl =
+          rec.webpage_url ||
+          (rec.url?.startsWith("http")
+            ? rec.url
+            : vid
+              ? `https://www.youtube.com/watch?v=${vid}`
+              : "");
+        if (!videoUrl || !rec.title) continue;
+        entries.push({
+          title: rec.title.trim(),
+          artist: (rec.channel || rec.uploader || "YouTube").trim(),
+          url: videoUrl,
+          durationSec:
+            typeof rec.duration === "number" && Number.isFinite(rec.duration)
+              ? Math.max(0, Math.round(rec.duration))
+              : 0,
+        });
+      } catch {
+        // skip
+      }
+    }
+    if (entries.length === 0) {
+      return {
+        ok: false,
+        entries: [],
+        error: "再生リストから曲を取得できませんでした（非公開プレイリストの可能性があります）。",
+      };
+    }
+    return { ok: true, playlistTitle, entries: entries.slice(0, safeMax) };
+  } catch (err) {
+    return {
+      ok: false,
+      entries: [],
+      error: `再生リストの読み込みに失敗しました: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+}
+
+export async function createTrackFromUploadedBuffer(input: {
+  fileName: string;
+  buffer: Buffer;
+  requestedBy: string;
+}): Promise<{ ok: true; track: MusicTrack } | { ok: false; error: string }> {
+  const safeName = input.fileName.trim() || "upload.mp3";
+  const ext = path.extname(safeName).replace(".", "").toLowerCase() || "mp3";
+  if (!["mp3", "wav", "m4a", "ogg", "flac", "webm", "aac", "opus"].includes(ext)) {
+    return {
+      ok: false,
+      error: "対応している音声形式は .mp3 / .wav / .m4a / .ogg / .flac / .webm です。",
+    };
+  }
+  if (input.buffer.length === 0 || input.buffer.length > 16 * 1024 * 1024) {
+    return {
+      ok: false,
+      error: "音声ファイルは 16MB 以下にしてください。",
+    };
+  }
+  const pcm = await decodeAudioBufferToDiscordPcm(
+    input.buffer,
+    ext,
+    MAX_MUSIC_DECODE_SECONDS,
+  );
+  if (!pcm) {
+    return {
+      ok: false,
+      error: `ローカル音声ファイル (.${ext}) のデコードに失敗しました。`,
+    };
+  }
+  const baseTitle = path.basename(safeName, path.extname(safeName)) || safeName;
+  return {
+    ok: true,
+    track: {
+      id: `up-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: baseTitle.slice(0, 100),
+      artist: "ローカルファイル",
+      sourceLabel: "Upload",
+      requestedBy: input.requestedBy,
+      durationSec: estimatePcmDurationSec(pcm),
+      pcm,
+    },
+  };
 }
 
 export function isYtDlpAvailable(): boolean {

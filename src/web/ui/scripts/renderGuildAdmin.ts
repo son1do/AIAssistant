@@ -1267,9 +1267,38 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
           '</div>' +
         '</div>' +
         nowPlayingHtml +
-        '<div class="row card-head-keep" style="margin-bottom:10px;flex-wrap:wrap;gap:6px">' +
+        '<div class="row card-head-keep" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">' +
           '<input id="vcm-music-query" placeholder="曲名・アーティスト名・音声URL・YouTube URL を入力..." style="flex:1;min-width:200px" onkeydown="if(event.key===\\'Enter\\'){vcMixerMusicPlay(\\'' + gidEsc + '\\')}" />' +
-          '<button type="button" onclick="vcMixerMusicPlay(\\'' + gidEsc + '\\')">🎵 再生 / キュー追加</button>' +
+          '<button type="button" ' + (vcMusicSearching ? 'disabled ' : '') + 'onclick="vcMixerMusicSearchCandidates()">' + (vcMusicSearching ? '⏳ 検索中...' : '🔍 候補検索 (Top 5)') + '</button>' +
+          '<button type="button" class="primary" onclick="vcMixerMusicPlay(\\'' + gidEsc + '\\')">🎵 再生 / キュー追加</button>' +
+        '</div>' +
+        (() => {
+          if (!vcMusicSearchResults || vcMusicSearchResults.length === 0) return "";
+          return '<div style="margin-bottom:10px;padding:8px 10px;border-radius:8px;background:var(--card2);border:1px solid var(--border)">' +
+            '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px">' +
+              '<strong style="font-size:0.82rem">🔍 検索候補 Top ' + vcMusicSearchResults.length + '（クリックしてキュー投入）</strong>' +
+              '<button type="button" style="padding:2px 8px;font-size:0.74rem" onclick="vcMusicSearchResults=[];render()">✕ 閉じる</button>' +
+            '</div>' +
+            vcMusicSearchResults.map((c) => {
+              const safeUrl = esc(c.url || "").replace(/\\\\/g, "\\\\\\\\").replace(/\\'/g, "\\\\\\'");
+              return '<div style="display:flex;align-items:center;gap:10px;padding:5px 0;border-top:1px dashed rgba(128,128,128,0.2)">' +
+                (c.thumbnail ? '<img src="' + esc(c.thumbnail) + '" referrerpolicy="no-referrer" alt="" style="width:56px;height:36px;object-fit:cover;border-radius:4px;flex-shrink:0" />' : '') +
+                '<div style="flex:1;min-width:0">' +
+                  '<div style="font-weight:700;font-size:0.84rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(c.title) + '</div>' +
+                  '<div class="muted" style="font-size:0.74rem">' + esc(c.artist) + ' ・ ' + fmtSec(c.durationSec) + ' ・ ' + (c.source === "youtube" ? "YouTube" : "iTunes試聴") + '</div>' +
+                '</div>' +
+                '<button type="button" class="primary" style="padding:3px 9px;font-size:0.76rem;flex-shrink:0" onclick="vcMixerMusicPlayQuery(\\'' + gidEsc + '\\',\\'' + safeUrl + '\\')">▶️ 追加</button>' +
+              '</div>';
+            }).join("") +
+          '</div>';
+        })() +
+        '<div style="margin-bottom:10px;padding:10px 12px;border:1px dashed var(--border);border-radius:8px;text-align:center;background:rgba(148,163,184,0.05);cursor:pointer" ' +
+          'ondragover="event.preventDefault();this.style.borderColor=\\'var(--accent)\\'" ' +
+          'ondragleave="this.style.borderColor=\\'var(--border)\\'" ' +
+          'ondrop="event.preventDefault();this.style.borderColor=\\'var(--border)\\';if(event.dataTransfer?.files?.[0])vcMixerUploadAudioFile(\\'' + gidEsc + '\\',event.dataTransfer.files[0])" ' +
+          'onclick="document.getElementById(\\'vcm-audio-file-input\\')?.click()">' +
+          '<input id="vcm-audio-file-input" type="file" accept=".mp3,.wav,.m4a,.ogg,.flac,.webm,audio/*" style="display:none" onchange="if(this.files?.[0]){vcMixerUploadAudioFile(\\'' + gidEsc + '\\',this.files[0]);this.value=\\'\\';}" />' +
+          '<div style="font-size:0.8rem">' + (vcMusicUploading ? '⏳ 音声ファイルをデコード＆VC 送信中...' : '📂 ローカル音声ファイル（.mp3 / .wav / .m4a / .ogg / .flac・最大16MB）をここにドロップ、またはクリックして即 VC 再生') + '</div>' +
         '</div>' +
         '<div class="row" style="margin-bottom:10px;flex-wrap:wrap;gap:6px">' +
           '<button type="button" ' + (!mState.current ? 'disabled ' : '') + 'onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'pause\\')">' + (mState.paused ? "▶️ 再開" : "⏸️ 一時停止") + '</button>' +
@@ -1325,6 +1354,38 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
             '<table><thead><tr><th>時刻</th><th>トラック</th><th>時間</th><th>操作</th></tr></thead><tbody>' + histRows + '</tbody></table>' +
           '</div>';
         })() +
+        (() => {
+          const topList = mg.topTracks || [];
+          const favList = mg.favorites || [];
+          const renderStatRows = (arr, emptyMsg) => arr.length === 0
+            ? '<tr><td colspan="4" class="muted">' + emptyMsg + '</td></tr>'
+            : arr.map((t, i) => {
+                const safeQ = esc(t.query || "").replace(/\\\\/g, "\\\\\\\\").replace(/\\'/g, "\\\\\\'");
+                const safeKey = esc(t.key || "").replace(/\\\\/g, "\\\\\\\\").replace(/\\'/g, "\\\\\\'");
+                return '<tr>' +
+                  '<td><strong>#' + (i + 1) + '</strong></td>' +
+                  '<td><strong>' + esc(t.title) + '</strong> <span class="muted">— ' + esc(t.artist) + '</span></td>' +
+                  '<td class="muted">' + (t.playCount || 0) + '回</td>' +
+                  '<td class="row" style="gap:4px">' +
+                    '<button type="button" style="padding:2px 7px;font-size:0.76rem" onclick="vcMixerToggleFavorite(\\'' + gidEsc + '\\',{key:\\'' + safeKey + '\\'})">' + (t.favorite ? '⭐' : '☆') + '</button>' +
+                    '<button type="button" style="padding:2px 8px;font-size:0.75rem" onclick="vcMixerMusicPlayQuery(\\'' + gidEsc + '\\',\\'' + safeQ + '\\')">▶️ 流す</button>' +
+                  '</td>' +
+                '</tr>';
+              }).join("");
+          return '<div class="grid-2" style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--border)">' +
+            '<div><h3 style="font-size:0.86rem;margin:0 0 6px">🏆 よく聴かれる曲 Top 10</h3><table><thead><tr><th>#</th><th>曲</th><th>回数</th><th>操作</th></tr></thead><tbody>' + renderStatRows(topList, "まだ再生回数データはありません") + '</tbody></table></div>' +
+            '<div><h3 style="font-size:0.86rem;margin:0 0 6px">⭐ お気に入り曲 (' + favList.length + '曲)</h3><table><thead><tr><th>#</th><th>曲</th><th>回数</th><th>操作</th></tr></thead><tbody>' + renderStatRows(favList, "☆ ボタンでお気に入りに登録できます") + '</tbody></table></div>' +
+          '</div>';
+        })() +
+        '<div style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--border)">' +
+          '<h3 style="font-size:0.86rem;margin:0 0 6px">📥 YouTube 再生リスト（list=...）一括取り込み（最大20曲）</h3>' +
+          '<div class="row card-head-keep" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">' +
+            '<input id="vcm-ytpl-url" placeholder="https://www.youtube.com/playlist?list=..." style="flex:2;min-width:220px" />' +
+            '<input id="vcm-ytpl-name" placeholder="保存名 (省略時は再生リスト名)" style="flex:1;min-width:160px" />' +
+            '<button type="button" ' + (vcMusicImportingPl ? 'disabled ' : '') + 'onclick="vcMixerImportYtPlaylist(\\'' + gidEsc + '\\',\\'save\\')">💾 プレイリスト保存</button>' +
+            '<button type="button" class="primary" ' + (vcMusicImportingPl ? 'disabled ' : '') + 'onclick="vcMixerImportYtPlaylist(\\'' + gidEsc + '\\',\\'queue\\')">▶️ キューへ一括投入</button>' +
+          '</div>' +
+        '</div>' +
         '<div style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--border)">' +
           '<h3 style="font-size:0.86rem;margin:0 0 6px">💾 サーバー別プレイリスト（' + plList.length + '件）</h3>' +
           '<div class="row" style="margin-bottom:6px;flex-wrap:wrap">' +

@@ -827,6 +827,22 @@ let cmdRankScope = "30d";
 let memberQuery = "";
 let selectedMemberId = "";
 let ogiriHofQuery = "";
+let ogiriStudio = {
+  mode: "text",
+  channelId: "",
+  theme: "",
+  topic: "",
+  judgeStyle: "standard",
+  timeInput: "1h",
+  photoUrl: "",
+  photoAlt: "",
+  photoPageUrl: "",
+  photoPreviewDataUrl: "",
+  generating: false,
+  publishing: false,
+  lastPublished: null,
+  history: [],
+};
 let monitorCreateKind = "watch";
 let watchCreatePlatform = "youtube";
 let editingWatchId = "";

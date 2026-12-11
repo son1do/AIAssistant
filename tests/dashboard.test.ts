@@ -3809,4 +3809,117 @@ describe("local web dashboard", () => {
       await running.close();
     }
   });
+
+  it("POST /api/games/ogiri/preview と /api/games/ogiri/publish で大喜利ネタをプレビュー後に投稿できる", async () => {
+    const published: Array<{
+      channelId: string;
+      mode: string;
+      topic: string;
+      photoUrl?: string;
+    }> = [];
+    const running = await startDashboardServer({
+      port: 0,
+      onGenerateOgiriPreview: async ({ mode, theme }) =>
+        mode === "photo"
+          ? {
+              mode: "photo",
+              topic: "この写真で一言！",
+              photoUrl: "https://oogiri.pakutaso.com/images/sample.jpg",
+              photoAlt: "テスト写真",
+              photoPageUrl: "https://oogiri.pakutaso.com/post/1",
+              photoPreviewDataUrl: "data:image/jpeg;base64,AAAA",
+            }
+          : {
+              mode: "text",
+              topic: `AI生成テストお題(${theme ?? "全般"})`,
+              theme,
+            },
+      onPublishOgiri: async (input) => {
+        published.push({
+          channelId: input.channelId,
+          mode: input.mode,
+          topic: input.topic,
+          photoUrl: input.photoUrl,
+        });
+        return {
+          messageId: "msg-ogiri-1",
+          channelId: input.channelId,
+          guildId: "g-1",
+          endUnix: Math.floor(Date.now() / 1000) + 3600,
+          topic: input.topic,
+          mode: input.mode,
+        };
+      },
+    });
+    try {
+      // テキストお題プレビュー
+      const textPrev = await fetch(`${running.url}/api/games/ogiri/preview`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "text", theme: "学校" }),
+      });
+      assert.equal(textPrev.status, 200);
+      const textJson = (await textPrev.json()) as { ok: boolean; topic: string };
+      assert.equal(textJson.ok, true);
+      assert.equal(textJson.topic, "AI生成テストお題(学校)");
+
+      // 写真お題プレビュー
+      const photoPrev = await fetch(`${running.url}/api/games/ogiri/preview`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "photo" }),
+      });
+      assert.equal(photoPrev.status, 200);
+      const photoJson = (await photoPrev.json()) as {
+        ok: boolean;
+        photoUrl: string;
+        photoPreviewDataUrl: string;
+      };
+      assert.equal(photoJson.ok, true);
+      assert.equal(
+        photoJson.photoUrl,
+        "https://oogiri.pakutaso.com/images/sample.jpg",
+      );
+      assert.ok(photoJson.photoPreviewDataUrl.startsWith("data:image/jpeg;base64,"));
+
+      // バリデーションエラー（写真モードで画像URLなし）
+      const badPub = await fetch(`${running.url}/api/games/ogiri/publish`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          channelId: "ch-1",
+          mode: "photo",
+          topic: "この写真で一言！",
+          timeInput: "30m",
+        }),
+      });
+      assert.equal(badPub.status, 400);
+
+      // 本番投稿成功
+      const okPub = await fetch(`${running.url}/api/games/ogiri/publish`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          channelId: "ch-1",
+          mode: "photo",
+          topic: "この写真で一言！",
+          judgeStyle: "kansai",
+          timeInput: "30m",
+          photoUrl: photoJson.photoUrl,
+          photoAlt: "テスト写真",
+        }),
+      });
+      assert.equal(okPub.status, 200);
+      const pubJson = (await okPub.json()) as {
+        ok: boolean;
+        messageId: string;
+      };
+      assert.equal(pubJson.ok, true);
+      assert.equal(pubJson.messageId, "msg-ogiri-1");
+      assert.equal(published.length, 1);
+      assert.equal(published[0].channelId, "ch-1");
+    } finally {
+      await running.close();
+    }
+  });
 });

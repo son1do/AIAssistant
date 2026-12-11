@@ -3,6 +3,19 @@ import {
   getRecentActivityEvents,
   recordActivityEvent,
 } from "../../discord/activityFeed.js";
+import {
+  getOgiriSession,
+  type OgiriMode,
+} from "../../discord/ogiriGame.js";
+import {
+  downloadImageBuffer,
+  fetchRandomPakutasoPhoto,
+} from "../../discord/pakutasoOgiri.js";
+import { parseRemindTime } from "../../discord/time.js";
+import {
+  generateOgiriTopic,
+  type OgiriJudgeStyle,
+} from "../../gemini.js";
 import { GACHA_ITEMS } from "../../discord/coinManager.js";
 import {
   applyPetDecay,
@@ -2025,6 +2038,180 @@ export async function handleCommunityRoutes(
     const guildFilter = url.searchParams.get("guildId")?.trim() || "";
     sendJson(res, 200, buildArenaBoard({ month, scope, guildFilter }));
     return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/games/ogiri/preview") {
+    const body = (await readJsonBody(req)) as {
+      mode?: string;
+      theme?: string;
+      excludeTopics?: string[];
+      excludePhotoUrls?: string[];
+    };
+    const mode: OgiriMode = body.mode === "photo" ? "photo" : "text";
+    const theme = body.theme?.trim().slice(0, 50) || undefined;
+    const excludeTopics = Array.isArray(body.excludeTopics)
+      ? body.excludeTopics
+          .filter((x): x is string => typeof x === "string" && x.trim().length > 0)
+          .slice(-20)
+      : [];
+    const excludePhotoUrls = Array.isArray(body.excludePhotoUrls)
+      ? body.excludePhotoUrls
+          .filter((x): x is string => typeof x === "string" && x.trim().length > 0)
+          .slice(-20)
+      : [];
+
+    try {
+      if (ctx.options.onGenerateOgiriPreview) {
+        const preview = await ctx.options.onGenerateOgiriPreview({
+          mode,
+          theme,
+          excludeTopics,
+          excludePhotoUrls,
+        });
+        sendJson(res, 200, { ok: true, ...preview });
+        return true;
+      }
+
+      if (mode === "photo") {
+        const photo = await fetchRandomPakutasoPhoto(excludePhotoUrls);
+        const downloaded = await downloadImageBuffer(photo.imageUrl);
+        const photoPreviewDataUrl = downloaded
+          ? `data:${downloaded.mimeType};base64,${downloaded.buffer.toString("base64")}`
+          : undefined;
+        sendJson(res, 200, {
+          ok: true,
+          mode: "photo",
+          topic: "この写真で一言！",
+          theme,
+          photoUrl: photo.imageUrl,
+          photoAlt: photo.alt,
+          photoPageUrl: photo.pageUrl,
+          photoPreviewDataUrl,
+        });
+        return true;
+      }
+
+      const topic = await generateOgiriTopic(theme, excludeTopics);
+      sendJson(res, 200, {
+        ok: true,
+        mode: "text",
+        topic,
+        theme,
+      });
+      return true;
+    } catch (error) {
+      sendJson(res, 500, {
+        error:
+          error instanceof Error
+            ? error.message
+            : "大喜利プレビューの生成に失敗しました",
+      });
+      return true;
+    }
+  }
+
+  if (method === "POST" && url.pathname === "/api/games/ogiri/publish") {
+    if (!ctx.options.onPublishOgiri) {
+      sendJson(res, 501, {
+        error: "Discord クライアント未接続のため大喜利を投稿できません",
+      });
+      return true;
+    }
+    const body = (await readJsonBody(req)) as {
+      channelId?: string;
+      mode?: string;
+      topic?: string;
+      theme?: string;
+      judgeStyle?: string;
+      timeInput?: string;
+      photoUrl?: string;
+      photoAlt?: string;
+      photoPageUrl?: string;
+    };
+
+    const channelId = body.channelId?.trim() || "";
+    if (!channelId) {
+      sendJson(res, 400, { error: "投稿先チャンネルを選択してください" });
+      return true;
+    }
+    if (getOgiriSession(channelId)) {
+      sendJson(res, 409, {
+        error: "選択されたチャンネルではすでに大喜利バトルが進行中です",
+      });
+      return true;
+    }
+
+    const mode: OgiriMode = body.mode === "photo" ? "photo" : "text";
+    const topic = body.topic?.trim().slice(0, 150) || "";
+    if (!topic) {
+      sendJson(res, 400, { error: "お題を入力または生成してください" });
+      return true;
+    }
+
+    const photoUrl = body.photoUrl?.trim() || undefined;
+    if (mode === "photo") {
+      if (!photoUrl || !/^https?:\/\//i.test(photoUrl)) {
+        sendJson(res, 400, {
+          error: "写真で一言モードでは有効な画像 URL（http/https）が必要です",
+        });
+        return true;
+      }
+    }
+
+    const validJudgeStyles: OgiriJudgeStyle[] = [
+      "standard",
+      "strict",
+      "sweet",
+      "kansai",
+    ];
+    const judgeStyle: OgiriJudgeStyle = validJudgeStyles.includes(
+      body.judgeStyle as OgiriJudgeStyle,
+    )
+      ? (body.judgeStyle as OgiriJudgeStyle)
+      : "standard";
+
+    const timeInput = body.timeInput?.trim() || "1h";
+    const now = Date.now();
+    const endAt = parseRemindTime(timeInput, new Date(now));
+    if (!endAt) {
+      sendJson(res, 400, {
+        error:
+          "時間の形式を認識できませんでした（例: 60s / 30m / 1h / 3h / 24h / 21:00）",
+      });
+      return true;
+    }
+    const durationMs = endAt - now;
+    if (durationMs < 20_000 || durationMs > 7 * 24 * 60 * 60 * 1000) {
+      sendJson(res, 400, {
+        error: "受付時間は 20秒〜7日以内 で指定してください",
+      });
+      return true;
+    }
+
+    try {
+      const result = await ctx.options.onPublishOgiri({
+        channelId,
+        mode,
+        topic,
+        theme: body.theme?.trim().slice(0, 50) || undefined,
+        judgeStyle,
+        timeInput,
+        photoUrl: mode === "photo" ? photoUrl : undefined,
+        photoAlt: mode === "photo" ? body.photoAlt?.trim() || undefined : undefined,
+        photoPageUrl:
+          mode === "photo" ? body.photoPageUrl?.trim() || undefined : undefined,
+      });
+      sendJson(res, 200, { ok: true, ...result });
+      return true;
+    } catch (error) {
+      sendJson(res, 500, {
+        error:
+          error instanceof Error
+            ? error.message
+            : "大喜利の投稿に失敗しました",
+      });
+      return true;
+    }
   }
 
   if (method === "DELETE" && url.pathname.startsWith("/api/games/ogiri-hof/")) {

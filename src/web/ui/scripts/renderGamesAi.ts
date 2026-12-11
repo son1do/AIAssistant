@@ -24,6 +24,157 @@ function setArenaScope(scope) {
   }
 }
 
+const OGIRI_JUDGE_LABELS_UI = {
+  standard: "🎤 標準（愛あるツッコミ）",
+  strict: "🔥 超辛口（賞レース審査員風）",
+  sweet: "💖 甘々（何でも爆笑＆ベタ褒め）",
+  kansai: "🐙 関西弁のお笑い師匠",
+};
+
+function setOgiriStudioMode(mode) {
+  ogiriStudio.mode = mode === "photo" ? "photo" : "text";
+  if (ogiriStudio.mode === "photo" && !ogiriStudio.topic.trim()) {
+    ogiriStudio.topic = "この写真で一言！";
+  }
+  render();
+}
+
+function setOgiriStudioTime(t) {
+  ogiriStudio.timeInput = t;
+  render();
+}
+
+function applyOgiriHistory(idx) {
+  const item = ogiriStudio.history[idx];
+  if (!item) return;
+  ogiriStudio.mode = item.mode;
+  ogiriStudio.topic = item.topic || "";
+  ogiriStudio.theme = item.theme || "";
+  ogiriStudio.photoUrl = item.photoUrl || "";
+  ogiriStudio.photoAlt = item.photoAlt || "";
+  ogiriStudio.photoPageUrl = item.photoPageUrl || "";
+  ogiriStudio.photoPreviewDataUrl = item.photoPreviewDataUrl || "";
+  render();
+}
+
+async function generateOgiriPreviewDirect() {
+  if (ogiriStudio.generating) return;
+  ogiriStudio.generating = true;
+  render();
+  try {
+    const excludeTopics = ogiriStudio.history
+      .filter((x) => x.mode === "text" && x.topic)
+      .map((x) => x.topic);
+    const excludePhotoUrls = ogiriStudio.history
+      .filter((x) => x.mode === "photo" && x.photoUrl)
+      .map((x) => x.photoUrl);
+    if (ogiriStudio.topic && ogiriStudio.mode === "text") {
+      excludeTopics.push(ogiriStudio.topic);
+    }
+    if (ogiriStudio.photoUrl && ogiriStudio.mode === "photo") {
+      excludePhotoUrls.push(ogiriStudio.photoUrl);
+    }
+    const res = await api("/api/games/ogiri/preview", {
+      method: "POST",
+      body: JSON.stringify({
+        mode: ogiriStudio.mode,
+        theme: ogiriStudio.theme.trim() || undefined,
+        excludeTopics,
+        excludePhotoUrls,
+      }),
+    });
+    ogiriStudio.topic = res.topic || (ogiriStudio.mode === "photo" ? "この写真で一言！" : "");
+    if (ogiriStudio.mode === "photo") {
+      ogiriStudio.photoUrl = res.photoUrl || "";
+      ogiriStudio.photoAlt = res.photoAlt || "";
+      ogiriStudio.photoPageUrl = res.photoPageUrl || "";
+      ogiriStudio.photoPreviewDataUrl = res.photoPreviewDataUrl || "";
+    } else {
+      ogiriStudio.photoUrl = "";
+      ogiriStudio.photoAlt = "";
+      ogiriStudio.photoPageUrl = "";
+      ogiriStudio.photoPreviewDataUrl = "";
+    }
+    ogiriStudio.history.unshift({
+      mode: ogiriStudio.mode,
+      topic: ogiriStudio.topic,
+      theme: ogiriStudio.theme.trim(),
+      photoUrl: ogiriStudio.photoUrl,
+      photoAlt: ogiriStudio.photoAlt,
+      photoPageUrl: ogiriStudio.photoPageUrl,
+      photoPreviewDataUrl: ogiriStudio.photoPreviewDataUrl,
+      ts: Date.now(),
+    });
+    if (ogiriStudio.history.length > 8) {
+      ogiriStudio.history = ogiriStudio.history.slice(0, 8);
+    }
+    showToast(ogiriStudio.mode === "photo" ? "📸 ぱくたそ写真を取得しました！" : "🎲 AIお題を生成しました！", "ok");
+  } catch (err) {
+    showToast("生成エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  } finally {
+    ogiriStudio.generating = false;
+    render();
+  }
+}
+
+async function publishOgiriStudioDirect() {
+  if (ogiriStudio.publishing) return;
+  const chList = (state.overview?.textChannels || []).filter((c) => !globalGuildFilter || c.guildId === globalGuildFilter);
+  const channelId = ogiriStudio.channelId || (chList[0]?.id || "");
+  if (!channelId) {
+    showToast("投稿先チャンネルを選択してください", "err");
+    return;
+  }
+  const topic = (ogiriStudio.topic || "").trim();
+  if (!topic) {
+    showToast("お題を入力するか「生成」ボタンで作成してください", "err");
+    return;
+  }
+  if (ogiriStudio.mode === "photo" && !/^https?:\\/\\//i.test((ogiriStudio.photoUrl || "").trim())) {
+    showToast("写真で一言モードでは「ぱくたそ写真をガチャる」か有効な画像URLを入力してください", "err");
+    return;
+  }
+  const chMeta = (state.overview?.textChannels || []).find((c) => c.id === channelId);
+  const chLabel = chMeta ? chMeta.guildName + " / #" + chMeta.name : channelId;
+  const ok = await showConfirmDialog(
+    "以下の内容で Discord に大喜利バトル (/ogiri) を投稿・開始しますか？\\n\\n投稿先: " + chLabel + "\\n形式: " + (ogiriStudio.mode === "photo" ? "写真で一言" : "テキストお題") + "\\nお題: " + topic + "\\n受付時間: " + (ogiriStudio.timeInput || "1h"),
+    { title: "🚀 大喜利バトルを Discord へ投稿", okLabel: "投稿して開始する" },
+  );
+  if (!ok) return;
+
+  ogiriStudio.publishing = true;
+  render();
+  try {
+    const res = await api("/api/games/ogiri/publish", {
+      method: "POST",
+      body: JSON.stringify({
+        channelId,
+        mode: ogiriStudio.mode,
+        topic,
+        theme: ogiriStudio.theme.trim() || undefined,
+        judgeStyle: ogiriStudio.judgeStyle || "standard",
+        timeInput: ogiriStudio.timeInput.trim() || "1h",
+        photoUrl: ogiriStudio.mode === "photo" ? ogiriStudio.photoUrl.trim() : undefined,
+        photoAlt: ogiriStudio.mode === "photo" ? ogiriStudio.photoAlt.trim() || undefined : undefined,
+        photoPageUrl: ogiriStudio.mode === "photo" ? ogiriStudio.photoPageUrl.trim() || undefined : undefined,
+      }),
+    });
+    ogiriStudio.lastPublished = {
+      channelLabel: chLabel,
+      topic: res.topic || topic,
+      mode: res.mode || ogiriStudio.mode,
+      endUnix: res.endUnix,
+      ts: Date.now(),
+    };
+    showToast("🎤 大喜利バトルを " + chLabel + " に投稿しました！", "ok");
+  } catch (err) {
+    showToast("投稿エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  } finally {
+    ogiriStudio.publishing = false;
+    render();
+  }
+}
+
 async function removeOgiriHofDirect(scopeId, createdAt, userId) {
   if (!(await showConfirmDialog("この大喜利 殿堂入り回答を削除しますか？", { title: "🗑️ 殿堂入り回答の削除", okLabel: "削除する" }))) return;
   await api(
@@ -199,7 +350,100 @@ function renderGames() {
       '</tbody></table>' +
     '</div>';
 
+  const ogiriChList = (state.overview?.textChannels || []).filter((c) => !globalGuildFilter || c.guildId === globalGuildFilter);
+  if (!ogiriStudio.channelId && ogiriChList.length > 0) {
+    ogiriStudio.channelId = ogiriChList[0].id;
+  }
+  const ogiriChOptions = ogiriChList.length === 0
+    ? '<option value="">（テキストチャンネルなし）</option>'
+    : ogiriChList.map((c) => '<option value="' + esc(c.id) + '"' + (c.id === ogiriStudio.channelId ? ' selected' : '') + '>' + esc(c.guildName + " / #" + c.name) + '</option>').join("");
+  const ogiriJudgeLabel = OGIRI_JUDGE_LABELS_UI[ogiriStudio.judgeStyle] || OGIRI_JUDGE_LABELS_UI.standard;
+  const ogiriPreviewImgSrc = ogiriStudio.photoPreviewDataUrl || ( /^https?:\\/\\//i.test(ogiriStudio.photoUrl || "") ? ogiriStudio.photoUrl : "" );
+  const ogiriHistoryHtml = ogiriStudio.history.length === 0
+    ? ''
+    : '<div style="margin-top:8px"><div class="muted" style="font-size:0.75rem;margin-bottom:4px">🕘 引き直し履歴（クリックで復元）</div><div class="row" style="gap:4px;flex-wrap:wrap">' +
+        ogiriStudio.history.map((h, i) =>
+          '<button type="button" style="padding:3px 8px;font-size:0.74rem;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" onclick="applyOgiriHistory(' + i + ')" title="' + esc(h.mode === "photo" ? (h.photoAlt || h.topic) : h.topic) + '">' +
+            (h.mode === "photo" ? "🖼️ " + esc((h.photoAlt || h.topic || "写真").slice(0, 18)) : "💬 " + esc((h.topic || "").slice(0, 18))) +
+          '</button>'
+        ).join("") +
+      '</div></div>';
+  const ogiriStudioHtml =
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap">' +
+        '<div><h2 style="margin:0">🎤 /ogiri ネタ プレビュー＆投稿スタジオ</h2><div class="muted" style="font-size:0.8rem">AIお題やぱくたそ写真を何度でも引き直してプレビュー確認してから、気に入ったネタだけを Discord へ本番投稿できます。</div></div>' +
+        '<div class="row" style="gap:6px">' +
+          '<button type="button" class="' + (ogiriStudio.mode === "text" ? "active" : "") + '" onclick="setOgiriStudioMode(\\'text\\')">💬 テキストお題</button>' +
+          '<button type="button" class="' + (ogiriStudio.mode === "photo" ? "active" : "") + '" onclick="setOgiriStudioMode(\\'photo\\')">🖼️ 写真で一言</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="grid-2" style="align-items:start">' +
+        '<div style="background:var(--card2);border:1px solid var(--border);border-radius:10px;padding:12px">' +
+          '<div class="row" style="margin-bottom:8px;flex-wrap:wrap">' +
+            '<label style="flex:1;min-width:180px"><div class="muted" style="font-size:0.76rem;margin-bottom:3px">📢 投稿先チャンネル</div><select style="width:100%" onchange="ogiriStudio.channelId=this.value">' + ogiriChOptions + '</select></label>' +
+            '<label style="flex:1;min-width:160px"><div class="muted" style="font-size:0.76rem;margin-bottom:3px">⚖️ AI 審査員タイプ</div><select style="width:100%" onchange="ogiriStudio.judgeStyle=this.value;render()">' +
+              Object.entries(OGIRI_JUDGE_LABELS_UI).map(([k, v]) => '<option value="' + k + '"' + (ogiriStudio.judgeStyle === k ? ' selected' : '') + '>' + esc(v) + '</option>').join("") +
+            '</select></label>' +
+          '</div>' +
+          '<div style="margin-bottom:8px">' +
+            '<div class="muted" style="font-size:0.76rem;margin-bottom:3px">⏰ 受付時間（例: 60s / 30m / 1h / 24h / 21:00）</div>' +
+            '<div class="row" style="gap:6px;flex-wrap:wrap">' +
+              '<input value="' + esc(ogiriStudio.timeInput) + '" style="width:110px" placeholder="1h" oninput="ogiriStudio.timeInput=this.value" />' +
+              ["60s", "10m", "30m", "1h", "3h", "24h"].map((t) => '<button type="button" class="' + (ogiriStudio.timeInput === t ? "active" : "") + '" style="padding:3px 8px;font-size:0.76rem" onclick="setOgiriStudioTime(\\'' + t + '\\')">' + t + '</button>').join("") +
+            '</div>' +
+          '</div>' +
+          (ogiriStudio.mode === "text"
+            ? '<div style="margin-bottom:8px">' +
+                '<div class="muted" style="font-size:0.76rem;margin-bottom:3px">🎯 ジャンル（任意・例: FF14, 学校, 会社）</div>' +
+                '<div class="row" style="gap:6px">' +
+                  '<input value="' + esc(ogiriStudio.theme) + '" style="flex:1" placeholder="空欄ならランダムジャンル..." oninput="ogiriStudio.theme=this.value" />' +
+                  '<button type="button" class="primary" ' + (ogiriStudio.generating ? 'disabled ' : '') + 'onclick="generateOgiriPreviewDirect()">' + (ogiriStudio.generating ? "⏳ 生成中..." : "🎲 AIでお題を生成") + '</button>' +
+                '</div>' +
+              '</div>'
+            : '<div style="margin-bottom:8px">' +
+                '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:4px">' +
+                  '<span class="muted" style="font-size:0.76rem">📸 ぱくたそ大喜利ガチャ / 画像URL</span>' +
+                  '<button type="button" class="primary" ' + (ogiriStudio.generating ? 'disabled ' : '') + 'onclick="generateOgiriPreviewDirect()">' + (ogiriStudio.generating ? "⏳ 取得中..." : "📸 ぱくたそ写真をガチャる") + '</button>' +
+                '</div>' +
+                '<input value="' + esc(ogiriStudio.photoUrl) + '" style="width:100%" placeholder="https://... （ガチャまたは手持ち画像URL）" oninput="ogiriStudio.photoUrl=this.value;ogiriStudio.photoPreviewDataUrl=\\'\\';ogiriStudio.photoPageUrl=\\'\\'" onchange="render()" />' +
+              '</div>'
+          ) +
+          '<div style="margin-bottom:8px">' +
+            '<div class="muted" style="font-size:0.76rem;margin-bottom:3px">📝 お題テキスト（生成後に手動微調整も可能・最大150文字）</div>' +
+            '<textarea rows="3" maxlength="150" style="width:100%;resize:vertical" placeholder="' + (ogiriStudio.mode === "photo" ? "この写真で一言！" : "AIでお題を生成するか、ここへ直接入力...") + '" oninput="ogiriStudio.topic=this.value;const el=document.getElementById(\\'ogiri-preview-topic\\');if(el)el.textContent=this.value||\\'（お題を入力または生成してください）\\'">' + esc(ogiriStudio.topic) + '</textarea>' +
+          '</div>' +
+          ogiriHistoryHtml +
+          (ogiriStudio.lastPublished
+            ? '<div style="margin-top:8px;padding:8px 10px;border-radius:8px;background:rgba(34,197,94,0.12);border:1px solid rgba(34,197,94,0.35);font-size:0.8rem">✅ 直前の投稿: <strong>' + esc(ogiriStudio.lastPublished.channelLabel) + '</strong> に「' + esc(ogiriStudio.lastPublished.topic) + '」を投稿しました</div>'
+            : '') +
+        '</div>' +
+        '<div style="background:#2b2d31;color:#dbdee1;border:1px solid #1e1f22;border-left:4px solid #ff9f43;border-radius:8px;padding:14px">' +
+          '<div style="font-size:0.72rem;color:#949ba4;margin-bottom:4px">Discord 投稿プレビュー</div>' +
+          '<div style="font-weight:700;font-size:1rem;color:#ffffff;margin-bottom:8px">' + (ogiriStudio.mode === "photo" ? "🖼️ 写真で一言バトル！（Round 1）" : "🎤 AI 審査員の大喜利バトル！（Round 1）") + '</div>' +
+          '<div style="background:#1e1f22;border-radius:6px;padding:10px;margin-bottom:10px;font-size:0.95rem;font-weight:700;color:#ffffff">🎯 お題: <span id="ogiri-preview-topic">' + esc(ogiriStudio.topic || "（お題を入力または生成してください）") + '</span></div>' +
+          (ogiriStudio.mode === "photo"
+            ? (ogiriPreviewImgSrc
+                ? '<div style="margin-bottom:10px;text-align:center"><img src="' + esc(ogiriPreviewImgSrc) + '" referrerpolicy="no-referrer" alt="' + esc(ogiriStudio.photoAlt || "大喜利写真プレビュー") + '" style="max-width:100%;max-height:280px;border-radius:8px;object-fit:contain;background:#111" />' +
+                  (ogiriStudio.photoAlt ? '<div style="font-size:0.74rem;color:#949ba4;margin-top:4px">' + esc(ogiriStudio.photoAlt) + (ogiriStudio.photoPageUrl ? ' · <a href="' + esc(ogiriStudio.photoPageUrl) + '" target="_blank" rel="noopener" style="color:#00a8fc">ぱくたそ大喜利</a>' : '') + '</div>' : '') +
+                  '</div>'
+                : '<div style="margin-bottom:10px;padding:24px;text-align:center;border:1px dashed #4e5058;border-radius:8px;color:#949ba4;font-size:0.84rem">📸 「ぱくたそ写真をガチャる」を押すとここに写真が表示されます</div>')
+            : '') +
+          '<div style="font-size:0.8rem;color:#b5bac1;line-height:1.6;margin-bottom:10px">' +
+            '<div>審査員: <strong>' + esc(ogiriJudgeLabel) + '</strong></div>' +
+            '<div>受付時間: <strong>' + esc(ogiriStudio.timeInput || "1h") + '</strong>（投稿時からカウントダウン開始）</div>' +
+            '<div>現在の回答: 0件</div>' +
+          '</div>' +
+          '<div class="row" style="gap:6px;margin-bottom:12px;opacity:0.85;pointer-events:none">' +
+            '<span style="background:#5865f2;color:#fff;padding:5px 10px;border-radius:4px;font-size:0.78rem;font-weight:600">✏️ ボケを投稿 / 編集</span>' +
+            '<span style="background:#248046;color:#fff;padding:5px 10px;border-radius:4px;font-size:0.78rem;font-weight:600">🏆 締切＆今すぐ審査</span>' +
+          '</div>' +
+          '<button type="button" class="primary" style="width:100%;padding:9px 14px;font-weight:700" ' + (ogiriStudio.publishing || !ogiriStudio.topic.trim() || (ogiriStudio.mode === "photo" && !/^https?:\\/\\//i.test(ogiriStudio.photoUrl || "")) ? 'disabled ' : '') + 'onclick="publishOgiriStudioDirect()">' + (ogiriStudio.publishing ? "⏳ Discord へ投稿中..." : "🚀 このネタで Discord へ大喜利を投稿") + '</button>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+
   return (
+    ogiriStudioHtml +
     arenaBoardHtml +
     '<div class="card">' +
       '<div class="row" style="justify-content:space-between;margin-bottom:10px">' +

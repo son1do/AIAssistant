@@ -131,6 +131,38 @@ export interface DashboardOptions {
   onSendRemoteBackup?: (
     channelId: string,
   ) => Promise<{ fileName: string; sizeKb: number }>;
+  onGenerateOgiriPreview?: (input: {
+    mode: "text" | "photo";
+    theme?: string;
+    excludeTopics?: string[];
+    excludePhotoUrls?: string[];
+  }) => Promise<{
+    mode: "text" | "photo";
+    topic: string;
+    theme?: string;
+    photoUrl?: string;
+    photoAlt?: string;
+    photoPageUrl?: string;
+    photoPreviewDataUrl?: string;
+  }>;
+  onPublishOgiri?: (input: {
+    channelId: string;
+    mode: "text" | "photo";
+    topic: string;
+    theme?: string;
+    judgeStyle: "standard" | "strict" | "sweet" | "kansai";
+    timeInput: string;
+    photoUrl?: string;
+    photoAlt?: string;
+    photoPageUrl?: string;
+  }) => Promise<{
+    messageId: string;
+    channelId: string;
+    guildId?: string;
+    endUnix: number;
+    topic: string;
+    mode: "text" | "photo";
+  }>;
 }
 
 export interface RunningDashboardServer {

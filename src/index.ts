@@ -41,6 +41,17 @@ import {
   notifyBotStartupIfEnabled,
 } from "./discord/anomalyNotifier.js";
 import {
+  attachSessionPhoto,
+  buildOgiriBoardEmbed,
+  buildOgiriButtons,
+  buildOgiriPhotoFiles,
+  finishAndJudgeOgiri,
+  getOgiriSession,
+  startOgiriSession,
+  type OgiriSession,
+} from "./discord/ogiriGame.js";
+import { parseRemindTime } from "./discord/time.js";
+import {
   sendBackupZipToChannel,
   startRemoteBackupScheduler,
 } from "./discord/backupExporter.js";
@@ -726,6 +737,80 @@ client.once(Events.ClientReady, async (readyClient) => {
         }),
       onSendRemoteBackup: async (channelId: string) =>
         sendBackupZipToChannel(readyClient, channelId, "手動外部バックアップ"),
+      onPublishOgiri: async ({
+        channelId,
+        mode,
+        topic,
+        theme,
+        judgeStyle,
+        timeInput,
+        photoUrl,
+        photoAlt,
+        photoPageUrl,
+      }) => {
+        if (getOgiriSession(channelId)) {
+          throw new Error("このチャンネルではすでに大喜利バトルが進行中です");
+        }
+        const ch = await readyClient.channels.fetch(channelId);
+        if (!ch || !ch.isTextBased() || !("send" in ch)) {
+          throw new Error("投稿先テキストチャンネルが見つかりません");
+        }
+        const now = Date.now();
+        const endAt = parseRemindTime(timeInput, new Date(now));
+        if (!endAt) {
+          throw new Error("受付時間の形式が不正です");
+        }
+        const durationMs = endAt - now;
+        if (durationMs < 20_000 || durationMs > 7 * 24 * 60 * 60 * 1000) {
+          throw new Error("受付時間は 20秒〜7日以内 で指定してください");
+        }
+        const guildId = "guildId" in ch && typeof ch.guildId === "string"
+          ? ch.guildId
+          : undefined;
+        const endUnix = Math.floor(endAt / 1000);
+        const session: OgiriSession = {
+          channelId,
+          guildId,
+          hostId: readyClient.user.id,
+          mode,
+          theme,
+          judgeStyle,
+          durationMs,
+          round: 1,
+          previousTopics: [topic],
+          previousPhotoUrls: photoUrl ? [photoUrl] : [],
+          totalScores: new Map(),
+          topic,
+          photoUrl,
+          photoAlt,
+          photoPageUrl,
+          phase: "collecting",
+          endUnix,
+          entries: new Map(),
+          judging: false,
+        };
+        if (mode === "photo" && photoUrl) {
+          await attachSessionPhoto(session, photoUrl);
+        }
+        startOgiriSession(session);
+        const sent = await ch.send({
+          embeds: [buildOgiriBoardEmbed(session)],
+          components: [buildOgiriButtons(false)],
+          files: buildOgiriPhotoFiles(session),
+        });
+        session.boardMessage = sent;
+        session.timer = setTimeout(() => {
+          void finishAndJudgeOgiri(session);
+        }, durationMs);
+        return {
+          messageId: sent.id,
+          channelId,
+          guildId,
+          endUnix,
+          topic,
+          mode,
+        };
+      },
     })
       .then((running) => {
         dashboardServer = running;

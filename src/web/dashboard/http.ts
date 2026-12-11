@@ -292,6 +292,12 @@ export function describeDashboardAuditAction(
       label: "サーバー設定 JSON インポート／複製",
     };
   }
+  if (pathname === "/api/games/ogiri/preview") {
+    return { category: "ゲーム", label: "大喜利 (/ogiri) ネタプレビュー生成" };
+  }
+  if (pathname === "/api/games/ogiri/publish") {
+    return { category: "ゲーム", label: "大喜利 (/ogiri) バトル投稿" };
+  }
   if (pathname.startsWith("/api/games/ogiri-hof/")) {
     return { category: "ゲーム", label: "大喜利 殿堂入り削除" };
   }

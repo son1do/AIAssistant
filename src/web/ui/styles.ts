@@ -628,11 +628,13 @@ export const DASHBOARD_STYLES = `<style>
   /* 10バンド・パラメトリックイコライザー縦型フェーダーラック */
   .dj-eq-rack {
     display: flex;
-    align-items: stretch;
-    justify-content: space-between;
-    gap: 6px;
+    align-items: center;
+    justify-content: safe center;
+    gap: 8px;
+    max-width: 640px;
+    margin: 0 auto;
     overflow-x: auto;
-    padding: 8px 6px 4px;
+    padding: 10px 12px 6px;
     border-radius: 10px;
     background: rgba(0, 0, 0, .18);
     border: 1px solid rgba(255, 255, 255, .10);
@@ -642,25 +644,31 @@ export const DASHBOARD_STYLES = `<style>
     border-color: rgba(15, 23, 42, .10);
   }
   .dj-eq-band {
-    flex: 1 0 42px;
+    flex: 0 0 50px;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 4px;
+    justify-content: center;
+    gap: 5px;
+    text-align: center;
   }
   .dj-eq-val {
     font-size: 0.68rem;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     min-height: 15px;
+    text-align: center;
   }
   .dj-eq-vrange {
     writing-mode: vertical-lr;
     direction: rtl;
-    width: 24px;
-    height: 104px;
-    margin: 0;
+    display: block;
+    width: 18px;
+    height: 108px;
+    margin: 0 auto;
     padding: 0 !important;
+    border: none !important;
+    background: transparent !important;
     cursor: pointer;
     accent-color: var(--dj-dyn, var(--accent));
   }
@@ -668,5 +676,6 @@ export const DASHBOARD_STYLES = `<style>
     font-size: 0.68rem;
     color: var(--muted);
     white-space: nowrap;
+    text-align: center;
   }
 </style>`;

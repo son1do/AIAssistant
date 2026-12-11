@@ -1573,13 +1573,13 @@ function renderWebDj() {
         '</div>'
       : eqOpen
         ? '<div style="margin-top:8px;padding-top:8px;border-top:1px dashed rgba(128,128,128,0.22)">' +
-            '<div class="row" style="flex-wrap:wrap;gap:5px;align-items:center;margin-bottom:6px">' +
+            '<div class="row" style="justify-content:center;flex-wrap:wrap;gap:5px;align-items:center;margin-bottom:6px">' +
               eqPresets.map(([lbl, arr]) => {
                 const isAct = arr.every((v, i) => Number(mEqBands[i] || 0) === v);
                 return '<button type="button" class="' + (isAct ? 'active' : '') + '" style="padding:3px 9px;font-size:0.74rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'eq\\',{bands:[' + arr.join(",") + ']})">' + lbl + '</button>';
               }).join("") +
             '</div>' +
-            '<div class="row" style="flex-wrap:wrap;gap:5px;align-items:center;margin-bottom:8px">' +
+            '<div class="row" style="justify-content:center;flex-wrap:wrap;gap:5px;align-items:center;margin-bottom:8px">' +
               '<span class="muted" style="font-size:0.73rem">パライコ Q値（帯域幅）:</span>' +
               [[0.7, "ワイド (0.7)"], [1.4, "標準 (1.4)"], [2.8, "シャープ (2.8)"], [4.0, "鋭角 (4.0)"]].map(([qv, ql]) =>
                 '<button type="button" class="' + (Math.abs(mEqQ - qv) < 0.05 ? 'active' : '') + '" style="padding:2px 8px;font-size:0.72rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'eq\\',{q:' + qv + '})">' + ql + '</button>'

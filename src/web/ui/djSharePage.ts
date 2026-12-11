@@ -977,6 +977,17 @@ function renderDj() {
         : '') +
       '<div style="margin-bottom:10px;padding:10px 12px;border-radius:8px;background:rgba(99,102,241,0.08);border:1px solid rgba(99,102,241,0.28)">' +
         '<div style="font-weight:700;font-size:0.84rem;margin-bottom:6px">🤖 AI オート DJ（Gemini ムード選曲＆一括キュー投入）</div>' +
+        '<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px;align-items:center">' +
+          '<span class="muted" style="font-size:0.74rem">1クリック起動:</span>' +
+          [
+            ["☕ 朝カフェ", "朝のカフェに合う爽やかなアコースティック・ボサノバ・J-POP"],
+            ["💻 集中作業", "集中作業が捗るインストゥルメンタル・Lo-Fi HipHop・チルビート"],
+            ["🌙 深夜チル", "深夜に落ち着いて聴けるエモいチル・R&B・シティポップ"],
+            ["🔥 テンション上げ", "一気にテンションが上がるアップテンポなアニソン・ロック・ダンス曲"],
+          ].map(([lbl, moodPrompt]) =>
+            '<button type="button" style="padding:4px 11px;border-radius:999px;font-size:0.76rem;font-weight:600" ' + (!djState.connected || djAiDjLoading ? 'disabled ' : '') + 'onclick="djAiQuickLaunch(\\'' + lbl + '\\',\\'' + moodPrompt + '\\')">' + lbl + '</button>'
+          ).join("") +
+        '</div>' +
         '<div class="row" style="margin-bottom:6px;flex-wrap:wrap;gap:6px">' +
           '<input id="dj-aidj-mood" value="' + esc(djAiDjMood) + '" placeholder="気分・テーマを入力..." style="flex:1;min-width:200px" oninput="djAiDjMood=this.value" onkeydown="if(event.key===\\'Enter\\'){djAiRun(\\'enqueue\\',false)}" />' +
           '<select id="dj-aidj-count" style="width:76px"><option value="3">3曲</option><option value="5" selected>5曲</option><option value="8">8曲</option><option value="10">10曲</option></select>' +
@@ -1134,6 +1145,15 @@ function spawnDjFloatingEmoji(emoji) {
   setTimeout(() => {
     try { el.remove(); } catch {}
   }, 1900);
+}
+
+async function djAiQuickLaunch(label, mood) {
+  if (djAiDjLoading) return;
+  djAiDjMood = String(mood || "");
+  const el = document.getElementById("dj-aidj-mood");
+  if (el) el.value = djAiDjMood;
+  showToast("🚀 " + label + " を1クリック起動中...", "ok");
+  await djAiRun("enqueue", false);
 }
 
 async function djFetchUpNext(force) {

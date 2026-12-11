@@ -1898,6 +1898,17 @@ function renderWebDj() {
     })() +
     '<div style="margin-bottom:10px;padding:10px 12px;border-radius:8px;background:rgba(99,102,241,0.08);border:1px solid rgba(99,102,241,0.28)">' +
       '<div style="font-weight:700;font-size:0.84rem;margin-bottom:6px">🤖 AI オート DJ（Gemini ムード選曲＆一括キュー投入）</div>' +
+      '<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px;align-items:center">' +
+        '<span class="muted" style="font-size:0.74rem">1クリック起動:</span>' +
+        [
+          ["☕ 朝カフェ", "朝のカフェに合う爽やかなアコースティック・ボサノバ・J-POP"],
+          ["💻 集中作業", "集中作業が捗るインストゥルメンタル・Lo-Fi HipHop・チルビート"],
+          ["🌙 深夜チル", "深夜に落ち着いて聴けるエモいチル・R&B・シティポップ"],
+          ["🔥 テンション上げ", "一気にテンションが上がるアップテンポなアニソン・ロック・ダンス曲"],
+        ].map(([lbl, moodPrompt]) =>
+          '<button type="button" style="padding:4px 11px;border-radius:999px;font-size:0.76rem;font-weight:600" ' + (!isConnected || vcMusicAiDjLoading ? 'disabled ' : '') + 'onclick="vcMixerAiDjQuickLaunch(\\'' + gidEsc + '\\',\\'' + lbl + '\\',\\'' + moodPrompt + '\\')">' + lbl + '</button>'
+        ).join("") +
+      '</div>' +
       '<div class="row card-head-keep" style="margin-bottom:6px;flex-wrap:wrap;gap:6px">' +
         '<input id="vcm-aidj-mood" value="' + esc(vcMusicAiDjMood) + '" placeholder="気分・テーマを入力（例: 深夜の作業向け Lo-Fi / 盛り上がるアニソン / 雨の日のジャズ）" style="flex:1;min-width:210px" oninput="vcMusicAiDjMood=this.value" onkeydown="if(event.key===\\'Enter\\'){vcMixerAiDjRun(\\'' + gidEsc + '\\',\\'enqueue\\',false)}" />' +
         '<select id="vcm-aidj-count" style="width:76px">' +

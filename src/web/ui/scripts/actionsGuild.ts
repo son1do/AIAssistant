@@ -691,6 +691,15 @@ function vcMixerAiDjPreset(mood) {
   }
 }
 
+async function vcMixerAiDjQuickLaunch(guildId, label, mood) {
+  if (vcMusicAiDjLoading) return;
+  vcMusicAiDjMood = String(mood || "");
+  const input = document.getElementById("vcm-aidj-mood");
+  if (input) input.value = vcMusicAiDjMood;
+  showToast("🚀 " + label + " を1クリック起動中...", "ok");
+  await vcMixerAiDjRun(guildId, "enqueue", false);
+}
+
 async function vcMixerAiDjRun(guildId, mode, usePreviewTracks) {
   if (vcMusicAiDjLoading) return;
   const input = document.getElementById("vcm-aidj-mood");

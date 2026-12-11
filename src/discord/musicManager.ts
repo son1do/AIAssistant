@@ -64,7 +64,8 @@ export type MusicAudioEffect =
   | "nightcore"
   | "lofi"
   | "bass"
-  | "normalize";
+  | "normalize"
+  | "vaporwave";
 export type MusicSleepTimerMode = "off" | "after_track" | "after_queue" | "duration";
 
 const MAX_HISTORY_LENGTH = 20;
@@ -700,6 +701,8 @@ function getFfmpegAudioFilterForEffect(effect: MusicAudioEffect): string | null 
       return "bass=g=8:f=110:w=0.6,acompressor=threshold=0.5:ratio=3";
     case "normalize":
       return "dynaudnorm=f=150:g=15";
+    case "vaporwave":
+      return "asetrate=48000*0.92,aresample=48000,aecho=0.8:0.88:60:0.4";
     default:
       return null;
   }
@@ -1118,6 +1121,7 @@ export async function setMusicAudioEffect(
     "lofi",
     "bass",
     "normalize",
+    "vaporwave",
   ];
   const next: MusicAudioEffect = valid.includes(effect) ? effect : "normal";
   const prevEffect = st.effect;

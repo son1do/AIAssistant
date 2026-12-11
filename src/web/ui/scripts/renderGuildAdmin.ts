@@ -1327,6 +1327,7 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
             ["lofi", "🌙 Lo-Fi (0.85x)"],
             ["bass", "🔊 重低音 (Bass)"],
             ["normalize", "🎚️ 音量均一化"],
+            ["vaporwave", "🌊 チル・リバーブ"],
           ].map(([k, lbl]) => '<button type="button" class="' + (mEffect === k ? 'active' : '') + '" style="padding:3px 8px;font-size:0.76rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'effect\\',{effect:\\'' + k + '\\'})">' + lbl + '</button>').join("") +
         '</div>' +
         (() => {

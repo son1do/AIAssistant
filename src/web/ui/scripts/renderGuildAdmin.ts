@@ -1658,6 +1658,7 @@ function renderWebDj() {
         '<button type="button" class="' + (slOpen || mSleep.mode !== 'off' ? 'active' : '') + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="vcMusicPanelSection=(vcMusicPanelSection===\\'sleep\\'?\\'\\':\\'sleep\\');render()">' + svgSleep + '<span>スリープ: ' + mSleepLabel + '</span></button>' +
         '<button type="button" class="' + (adOpen || mAutoDuck.enabled ? 'active' : '') + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="vcMusicPanelSection=(vcMusicPanelSection===\\'autoduck\\'?\\'\\':\\'autoduck\\');render()" title="VC で誰かが話すと自動で音量を下げ、無音後に自動復帰します">' + svgAutoDuck + '<span>自動減音: ' + mAutoDuckLabel + '</span></button>' +
         '<button type="button" class="' + (mState.normalizeVolume ? 'active' : '') + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'normalize\\')" title="曲ごとの音量差を自動で揃えます（任意のエフェクト・EQ と併用可能）">' + svgNorm + '<span>' + (mState.normalizeVolume ? '音量均一化 ON' : '音量均一化 OFF') + '</span></button>' +
+        '<button type="button" class="' + (vcMusicUpNextEnabled ? 'active' : '') + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="vcMixerToggleUpNext(\\'' + gidEsc + '\\')" title="再生中の曲に合う次の3曲をAIが自動提案します（OFFでAPI消費ゼロ）"><span>✨ ' + (vcMusicUpNextEnabled ? 'おすすめ ON' : 'おすすめ OFF') + '</span></button>' +
         '<button type="button" class="danger" ' + (!mState.current && (mState.queue || []).length === 0 ? 'disabled ' : '') + 'style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'stop\\')">' + svgStop + '<span>停止＆キュー消去</span></button>' +
       '</div>' +
       detailHtml +
@@ -1744,6 +1745,7 @@ function renderWebDj() {
           '</div>';
         })() +
         (() => {
+          if (!vcMusicUpNextEnabled) return "";
           const curKey = (String(mState.current.title || "").toLowerCase() + "::" + String(mState.current.artist || "").toLowerCase());
           if (typeof window !== "undefined" && typeof fetch === "function" && activeTab === "webdj" && vcMusicUpNextRequestedKey !== curKey && !vcMusicUpNextLoading) {
             vcMusicUpNextRequestedKey = curKey;
@@ -1769,7 +1771,10 @@ function renderWebDj() {
           return '<div class="dj-glass-subcard" style="border-color:rgba(168,85,247,0.32)">' +
             '<div class="row" style="justify-content:space-between;align-items:center;gap:6px">' +
               '<div style="font-size:0.76rem"><strong>✨ AI 次の1曲おすすめ (Up Next)</strong></div>' +
-              '<button type="button" style="padding:2px 7px;font-size:0.7rem" ' + (vcMusicUpNextLoading ? 'disabled ' : '') + 'onclick="vcMixerFetchUpNext(\\'' + gidEsc + '\\',true)">🔄 別の3曲</button>' +
+              '<div class="row" style="gap:4px">' +
+                '<button type="button" style="padding:2px 7px;font-size:0.7rem" ' + (vcMusicUpNextLoading ? 'disabled ' : '') + 'onclick="vcMixerFetchUpNext(\\'' + gidEsc + '\\',true)">🔄 別の3曲</button>' +
+                '<button type="button" style="padding:2px 7px;font-size:0.7rem" onclick="vcMixerToggleUpNext(\\'' + gidEsc + '\\')">OFF</button>' +
+              '</div>' +
             '</div>' +
             itemsHtml +
           '</div>';

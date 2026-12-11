@@ -890,6 +890,13 @@ let vcMusicAddingLabel = "";
 let vcMusicUpNextLoading = false;
 let vcMusicUpNextData = null;
 let vcMusicUpNextRequestedKey = "";
+let vcMusicUpNextEnabled = (() => {
+  try {
+    return localStorage.getItem("vcm-upnext-enabled") !== "0";
+  } catch {
+    return true;
+  }
+})();
 
 function computeLiveMusicElapsedSec(mState) {
   if (!mState || !mState.current) return 0;

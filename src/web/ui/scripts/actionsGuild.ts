@@ -793,8 +793,27 @@ async function vcMixerFetchTrackTrivia(guildId, force) {
   }
 }
 
+function vcMixerToggleUpNext(guildId) {
+  vcMusicUpNextEnabled = !vcMusicUpNextEnabled;
+  try {
+    localStorage.setItem("vcm-upnext-enabled", vcMusicUpNextEnabled ? "1" : "0");
+  } catch {}
+  if (!vcMusicUpNextEnabled) {
+    vcMusicUpNextRequestedKey = "";
+    showToast("✨ AI 次の1曲おすすめを OFF にしました", "ok");
+    render();
+    return;
+  }
+  vcMusicUpNextRequestedKey = "";
+  showToast("✨ AI 次の1曲おすすめを ON にしました", "ok");
+  render();
+  if (guildId) {
+    void vcMixerFetchUpNext(guildId, false);
+  }
+}
+
 async function vcMixerFetchUpNext(guildId, force) {
-  if (vcMusicUpNextLoading) return;
+  if (!vcMusicUpNextEnabled || vcMusicUpNextLoading) return;
   vcMusicUpNextLoading = true;
   if (force) render();
   try {

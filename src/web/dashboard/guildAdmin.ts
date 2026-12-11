@@ -3564,6 +3564,10 @@ export async function handleGuildAdminRoutes(
       Connection: "keep-alive",
       "X-Accel-Buffering": "no",
     });
+    res.flushHeaders?.();
+    try {
+      res.write("retry: 3000\n\n");
+    } catch {}
     const sendSse = (ev: unknown) => {
       if (res.writableEnded) return;
       try {
@@ -3584,11 +3588,13 @@ export async function handleGuildAdminRoutes(
       } catch {}
     }, 12_000);
     heartbeat.unref?.();
+    let cleaned = false;
     const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
       clearInterval(heartbeat);
       unsubscribe();
     };
-    req.on("close", cleanup);
     res.on("close", cleanup);
     return true;
   }

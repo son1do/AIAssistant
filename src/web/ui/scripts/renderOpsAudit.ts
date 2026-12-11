@@ -931,6 +931,19 @@ setInterval(() => {
 const vcDjClientId = "adm-" + Math.random().toString(36).slice(2, 10);
 let vcDjEventSource = null;
 let vcDjEventGuildId = "";
+const vcDjSeenReactionIds = new Set();
+let vcDjReactionsHydratedGuildId = "";
+
+function markVcDjReactionSeen(id) {
+  if (!id) return true;
+  if (vcDjSeenReactionIds.has(id)) return false;
+  vcDjSeenReactionIds.add(id);
+  if (vcDjSeenReactionIds.size > 120) {
+    const first = vcDjSeenReactionIds.values().next().value;
+    if (first) vcDjSeenReactionIds.delete(first);
+  }
+  return true;
+}
 
 function spawnVcDjFloatingEmoji(emoji) {
   const layer = document.getElementById("vcm-react-layer");
@@ -948,25 +961,54 @@ function spawnVcDjFloatingEmoji(emoji) {
   }, 1900);
 }
 
+function flushVcDjRecentReactions(guildId, list) {
+  if (!guildId || !Array.isArray(list)) return;
+  const isInitial = vcDjReactionsHydratedGuildId !== guildId;
+  vcDjReactionsHydratedGuildId = guildId;
+  for (let i = 0; i < list.length; i++) {
+    const item = list[i];
+    if (!item || !item.id || !item.emoji) continue;
+    if (!markVcDjReactionSeen(item.id)) continue;
+    if (!isInitial) {
+      spawnVcDjFloatingEmoji(item.emoji);
+    }
+  }
+}
+
 async function vcMixerSendReaction(guildId, emoji) {
   try {
-    await fetch("/api/guild-admin/vc-mixer/music/reaction", {
+    const res = await fetch(withToken("/api/guild-admin/vc-mixer/music/reaction"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ guildId, emoji, clientId: vcDjClientId }),
     });
+    if (res.ok) {
+      const data = await res.json().catch(() => null);
+      if (data?.event?.id && markVcDjReactionSeen(data.event.id)) {
+        spawnVcDjFloatingEmoji(data.event.emoji || emoji);
+      }
+      if (data?.listenerCount) {
+        const el = document.getElementById("vcm-listener-count");
+        if (el) el.textContent = String(Math.max(1, Number(data.listenerCount)));
+      }
+    }
   } catch {}
 }
 
 function syncVcDjLiveStream() {
-  if (typeof EventSource === "undefined") return;
   const guilds = state.guildadmin?.vcMixer?.guilds || [];
   const djGuild =
     (vcMixerGuildId ? guilds.find((g) => g.guildId === vcMixerGuildId) : null) ||
     guilds.find((g) => g.music?.current) ||
     guilds[0];
   const targetGuildId = activeTab === "webdj" && djGuild ? djGuild.guildId : "";
-  if (targetGuildId === vcDjEventGuildId) return;
+  if (targetGuildId && djGuild?.music?.recentReactions) {
+    flushVcDjRecentReactions(targetGuildId, djGuild.music.recentReactions);
+  }
+  if (typeof EventSource === "undefined") return;
+  const isConnected =
+    vcDjEventSource && vcDjEventSource.readyState !== 2;
+  if (targetGuildId === vcDjEventGuildId && (!targetGuildId || isConnected)) return;
   if (vcDjEventSource) {
     try { vcDjEventSource.close(); } catch {}
     vcDjEventSource = null;
@@ -975,21 +1017,30 @@ function syncVcDjLiveStream() {
   if (!targetGuildId) return;
   try {
     const es = new EventSource(
-      "/api/guild-admin/vc-mixer/music/events?guildId=" +
-        encodeURIComponent(targetGuildId) +
-        "&clientId=" +
-        encodeURIComponent(vcDjClientId),
+      withToken(
+        "/api/guild-admin/vc-mixer/music/events?guildId=" +
+          encodeURIComponent(targetGuildId) +
+          "&clientId=" +
+          encodeURIComponent(vcDjClientId),
+      ),
     );
     es.onmessage = (ev) => {
       try {
         const msg = JSON.parse(ev.data);
         if (msg.type === "reaction" && msg.emoji) {
-          spawnVcDjFloatingEmoji(msg.emoji);
+          if (markVcDjReactionSeen(msg.id)) {
+            spawnVcDjFloatingEmoji(msg.emoji);
+          }
         } else if (msg.type === "listeners") {
           const el = document.getElementById("vcm-listener-count");
           if (el) el.textContent = String(Math.max(1, Number(msg.count || 1)));
         }
       } catch {}
+    };
+    es.onerror = () => {
+      if (es.readyState === 2 && vcDjEventSource === es) {
+        vcDjEventSource = null;
+      }
     };
     vcDjEventSource = es;
   } catch {}

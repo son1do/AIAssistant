@@ -276,7 +276,7 @@ function isEditingDjInput() {
 
 async function refreshDjState(forceRender) {
   try {
-    const data = await djApi("/state");
+    const data = await djApi("/state?clientId=" + encodeURIComponent(djClientId));
     djState = data;
     djFetchedAt = Date.now();
     djEndedSyncTrackId = "";
@@ -294,6 +294,7 @@ async function refreshDjState(forceRender) {
     if (forceRender || !isEditingDjInput()) {
       renderDj();
     }
+    flushDjRecentReactions(data.music?.recentReactions);
   } catch (err) {
     const statusEl = document.getElementById("dj-status-line");
     if (statusEl) statusEl.textContent = "同期エラー: " + (err instanceof Error ? err.message : String(err));
@@ -1188,6 +1189,35 @@ setInterval(() => {
 }, 5000);
 
 const djClientId = "sh-" + Math.random().toString(36).slice(2, 10);
+const djSeenReactionIds = new Set();
+let djReactionsHydrated = false;
+let djEventSource = null;
+let djEventReconnectTimer = null;
+
+function markDjReactionSeen(id) {
+  if (!id) return true;
+  if (djSeenReactionIds.has(id)) return false;
+  djSeenReactionIds.add(id);
+  if (djSeenReactionIds.size > 120) {
+    const first = djSeenReactionIds.values().next().value;
+    if (first) djSeenReactionIds.delete(first);
+  }
+  return true;
+}
+
+function flushDjRecentReactions(list) {
+  if (!Array.isArray(list)) return;
+  const isInitial = !djReactionsHydrated;
+  djReactionsHydrated = true;
+  for (let i = 0; i < list.length; i++) {
+    const item = list[i];
+    if (!item || !item.id || !item.emoji) continue;
+    if (!markDjReactionSeen(item.id)) continue;
+    if (!isInitial) {
+      spawnDjFloatingEmoji(item.emoji);
+    }
+  }
+}
 function spawnDjFloatingEmoji(emoji) {
   const layer = document.getElementById("dj-react-layer");
   if (!layer) return;
@@ -1249,12 +1279,24 @@ async function djFetchUpNext(force) {
 
 async function djSendReaction(emoji) {
   try {
-    await djApi("/reaction", { method: "POST", body: { emoji, clientId: djClientId } });
+    const data = await djApi("/reaction", { method: "POST", body: { emoji, clientId: djClientId } });
+    if (data?.event?.id && markDjReactionSeen(data.event.id)) {
+      spawnDjFloatingEmoji(data.event.emoji || emoji);
+    }
+    if (data?.listenerCount) {
+      const el = document.getElementById("dj-listener-count");
+      if (el) el.textContent = String(Math.max(1, Number(data.listenerCount)));
+    }
   } catch {}
 }
 
 function connectDjLiveEvents() {
   if (typeof EventSource === "undefined" || !djToken) return;
+  if (djEventSource && djEventSource.readyState !== 2) return;
+  if (djEventReconnectTimer) {
+    clearTimeout(djEventReconnectTimer);
+    djEventReconnectTimer = null;
+  }
   try {
     const es = new EventSource(
       "/api/dj/" +
@@ -1268,13 +1310,27 @@ function connectDjLiveEvents() {
       try {
         const msg = JSON.parse(ev.data);
         if (msg.type === "reaction" && msg.emoji) {
-          spawnDjFloatingEmoji(msg.emoji);
+          if (markDjReactionSeen(msg.id)) {
+            spawnDjFloatingEmoji(msg.emoji);
+          }
         } else if (msg.type === "listeners") {
           const el = document.getElementById("dj-listener-count");
           if (el) el.textContent = String(Math.max(1, Number(msg.count || 1)));
         }
       } catch {}
     };
+    es.onerror = () => {
+      if (es.readyState === 2) {
+        if (djEventSource === es) djEventSource = null;
+        if (!djEventReconnectTimer) {
+          djEventReconnectTimer = setTimeout(() => {
+            djEventReconnectTimer = null;
+            connectDjLiveEvents();
+          }, 3000);
+        }
+      }
+    };
+    djEventSource = es;
   } catch {}
 }
 

@@ -379,6 +379,7 @@ export interface MusicGuildSnapshot {
   loopMode: MusicLoopMode;
   volumePct: number;
   listenerCount: number;
+  recentReactions: Array<{ id: string; emoji: DjReactionEmoji; ts: number }>;
   autoDuck: {
     enabled: boolean;
     holdSec: number;
@@ -822,6 +823,7 @@ export function getMusicSnapshot(guildId: string): MusicGuildSnapshot {
       loopMode: "off",
       volumePct: DEFAULT_MUSIC_VOLUME,
       listenerCount: getDjListenerCount(guildId),
+      recentReactions: getRecentDjReactions(guildId),
       autoDuck: {
         enabled: false,
         holdSec: DEFAULT_AUTO_DUCK_HOLD_SEC,
@@ -849,6 +851,7 @@ export function getMusicSnapshot(guildId: string): MusicGuildSnapshot {
     loopMode: st.loopMode,
     volumePct: st.volumePct,
     listenerCount: getDjListenerCount(guildId),
+    recentReactions: getRecentDjReactions(guildId),
     autoDuck: {
       enabled: st.autoDuckEnabled,
       holdSec: st.autoDuckHoldSec,
@@ -1124,6 +1127,30 @@ export function subscribeDjEvents(
   };
 }
 
+const DJ_REACTION_HISTORY_TTL_MS = 15_000;
+const DJ_REACTION_HISTORY_MAX = 40;
+const djRecentReactionsByGuild = new Map<
+  string,
+  Array<{ id: string; emoji: DjReactionEmoji; ts: number }>
+>();
+
+export function getRecentDjReactions(
+  guildId: string,
+  nowMs = Date.now(),
+): Array<{ id: string; emoji: DjReactionEmoji; ts: number }> {
+  const list = djRecentReactionsByGuild.get(guildId);
+  if (!list || list.length === 0) return [];
+  const fresh = list.filter((item) => nowMs - item.ts <= DJ_REACTION_HISTORY_TTL_MS);
+  if (fresh.length === 0) {
+    djRecentReactionsByGuild.delete(guildId);
+    return [];
+  }
+  if (fresh.length !== list.length) {
+    djRecentReactionsByGuild.set(guildId, fresh);
+  }
+  return fresh.map((item) => ({ ...item }));
+}
+
 export function emitDjReaction(
   guildId: string,
   emoji: string,
@@ -1132,12 +1159,20 @@ export function emitDjReaction(
   if (!(ALLOWED_DJ_REACTION_EMOJIS as readonly string[]).includes(trimmed)) {
     return { ok: false, error: "対応していないリアクション絵文字です" };
   }
+  const nowMs = Date.now();
   const event: Extract<DjLiveEvent, { type: "reaction" }> = {
     type: "reaction",
-    id: `rx-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    id: `rx-${nowMs.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
     emoji: trimmed,
-    ts: Date.now(),
+    ts: nowMs,
   };
+  const prev = djRecentReactionsByGuild.get(guildId) ?? [];
+  const next = prev.filter((item) => nowMs - item.ts <= DJ_REACTION_HISTORY_TTL_MS);
+  next.push({ id: event.id, emoji: event.emoji, ts: event.ts });
+  if (next.length > DJ_REACTION_HISTORY_MAX) {
+    next.splice(0, next.length - DJ_REACTION_HISTORY_MAX);
+  }
+  djRecentReactionsByGuild.set(guildId, next);
   broadcastDjEvent(guildId, event);
   return { ok: true, event };
 }
@@ -1151,6 +1186,7 @@ export function resetMusicStatesForTests(): void {
   guildMusicStates.clear();
   djListenersByGuild.clear();
   djEventSubscribersByGuild.clear();
+  djRecentReactionsByGuild.clear();
 }
 
 export function isYouTubeUrl(raw: string): boolean {

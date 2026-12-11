@@ -3398,7 +3398,6 @@ export async function handleGuildAdminRoutes(
         "hall",
         "8d",
         "underwater",
-        "bitcrush",
         "karaoke",
         "radio",
       ];

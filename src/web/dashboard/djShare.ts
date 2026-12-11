@@ -64,7 +64,6 @@ const VALID_EFFECTS: MusicAudioEffect[] = [
   "hall",
   "8d",
   "underwater",
-  "bitcrush",
   "karaoke",
   "radio",
 ];

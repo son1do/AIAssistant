@@ -71,7 +71,6 @@ export type MusicAudioEffect =
   | "hall"
   | "8d"
   | "underwater"
-  | "bitcrush"
   | "karaoke"
   | "radio";
 
@@ -823,9 +822,6 @@ function getFfmpegAudioFilterForEffect(
     case "underwater":
       parts.push("lowpass=f=500");
       break;
-    case "bitcrush":
-      parts.push("acrusher=bits=6:mode=log:aa=1");
-      break;
     case "karaoke":
       parts.push("stereotools=mlev=0.03");
       break;
@@ -1370,7 +1366,6 @@ export async function setMusicAudioEffect(
     "hall",
     "8d",
     "underwater",
-    "bitcrush",
     "karaoke",
     "radio",
   ];

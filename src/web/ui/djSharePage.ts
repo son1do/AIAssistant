@@ -525,7 +525,7 @@ function renderDj() {
   const mEqObj = mState.eq || { bassDb: 0, midDb: 0, trebleDb: 0 };
   const mEqFlat = !mEqObj.bassDb && !mEqObj.midDb && !mEqObj.trebleDb;
   const mEqBadge = mEqFlat ? "フラット" : (fmtDb(mEqObj.bassDb) + "/" + fmtDb(mEqObj.midDb) + "/" + fmtDb(mEqObj.trebleDb));
-  const mEffectNames = { normal: "標準", nightcore: "Nightcore", lofi: "Lo-Fi", bass: "重低音", vaporwave: "チル", hall: "ライブ会場", "8d": "8Dオーディオ", underwater: "水中", bitcrush: "8bitレトロ", karaoke: "カラオケ", radio: "ラジオ" };
+  const mEffectNames = { normal: "標準", nightcore: "Nightcore", lofi: "Lo-Fi", bass: "重低音", vaporwave: "チル", hall: "ライブ会場", "8d": "8Dオーディオ", underwater: "水中", karaoke: "カラオケ", radio: "ラジオ" };
   const sleepRemainMinTop = mSleep.mode === "duration" && mSleep.endsAtMs
     ? Math.max(1, Math.ceil((mSleep.endsAtMs - Date.now()) / 60000))
     : null;
@@ -569,7 +569,7 @@ function renderDj() {
           ["normal", "🎵 標準"], ["nightcore", "⚡ Nightcore (1.2x)"], ["lofi", "🌙 Lo-Fi (0.85x)"],
           ["bass", "🔊 重低音 (Bass)"], ["vaporwave", "🌊 チル・リバーブ"],
           ["hall", "🏟️ ライブ会場"], ["8d", "🌀 8Dオーディオ"], ["underwater", "🌌 水中"],
-          ["bitcrush", "👾 8bitレトロ"], ["karaoke", "🔇 ボーカルカット"], ["radio", "📻 ラジオ / 喫茶店"],
+          ["karaoke", "🔇 ボーカルカット"], ["radio", "📻 ラジオ / 喫茶店"],
         ].map(([k, lbl]) => '<button type="button" class="' + (mEffect === k ? 'active' : '') + '" style="padding:3px 9px;font-size:0.76rem" onclick="djControl(\\'effect\\',{effect:\\'' + k + '\\'})">' + lbl + '</button>').join("") +
       '</div>'
     : eqOpen

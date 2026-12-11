@@ -19,7 +19,6 @@ import {
   type Guild,
   type GuildMember,
 } from "discord.js";
-import { scalePcmVolume } from "./ambientSynth.js";
 import {
   decodeAudioBufferToDiscordPcm,
   resolveFfmpegBinary,
@@ -31,6 +30,7 @@ import {
   leaveTtsChannel,
   pauseTtsPlayer,
   playMusicPcmOnTtsPlayer,
+  setActiveMusicPlayerVolume,
   skipTtsCurrent,
   unpauseTtsPlayer,
 } from "./ttsManager.js";
@@ -597,12 +597,16 @@ function startPlayingCurrentTrack(guildId: string): boolean {
 
   const gen = ++st.playGeneration;
   st.paused = false;
-  const scaled = scalePcmVolume(st.current.pcm, st.volumePct);
-  return playMusicPcmOnTtsPlayer(guildId, scaled, () => {
-    const latest = guildMusicStates.get(guildId);
-    if (!latest || latest.playGeneration !== gen) return;
-    handleTrackFinished(guildId);
-  });
+  return playMusicPcmOnTtsPlayer(
+    guildId,
+    st.current.pcm,
+    () => {
+      const latest = guildMusicStates.get(guildId);
+      if (!latest || latest.playGeneration !== gen) return;
+      handleTrackFinished(guildId);
+    },
+    st.volumePct,
+  );
 }
 
 function handleTrackFinished(guildId: string): void {
@@ -746,6 +750,7 @@ export function cycleMusicLoopMode(guildId: string): MusicLoopMode {
 export function setMusicVolume(guildId: string, volumePct: number): number {
   const st = ensureGuildMusicState(guildId);
   st.volumePct = Math.max(1, Math.min(100, Math.round(volumePct)));
+  setActiveMusicPlayerVolume(guildId, st.volumePct);
   return st.volumePct;
 }
 

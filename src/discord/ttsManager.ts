@@ -9,6 +9,7 @@ import {
   StreamType,
   VoiceConnectionStatus,
   type AudioPlayer,
+  type AudioResource,
   type VoiceConnection,
 } from "@discordjs/voice";
 import type {
@@ -60,6 +61,7 @@ interface TtsSession {
   queue: TtsQueueItem[];
   processing: boolean;
   ambient?: AmbientLoopState;
+  activeMusicResource?: AudioResource;
   connectedAt: number;
   destroyed: boolean;
 }
@@ -138,6 +140,7 @@ function cleanupSession(guildId: string, destroyConn = true): void {
     s.ambient.active = false;
     stopAmbientStreamOnly(s);
   }
+  s.activeMusicResource = undefined;
   s.queue.length = 0;
   try {
     s.player.stop(true);
@@ -436,6 +439,7 @@ export function playMusicPcmOnTtsPlayer(
   guildId: string,
   pcm48kStereo: Buffer,
   onFinished?: () => void,
+  initialVolumePct = 100,
 ): boolean {
   const s = sessions.get(guildId);
   if (!s || s.destroyed || pcm48kStereo.length === 0) return false;
@@ -463,12 +467,19 @@ export function playMusicPcmOnTtsPlayer(
 
   const resource = createAudioResource(stream, {
     inputType: StreamType.Raw,
+    inlineVolume: true,
   });
+  const clampedVol = Math.max(1, Math.min(100, Math.round(initialVolumePct)));
+  resource.volume?.setVolume(clampedVol / 100);
+  s.activeMusicResource = resource;
 
   let done = false;
   const finish = () => {
     if (done) return;
     done = true;
+    if (s.activeMusicResource === resource) {
+      s.activeMusicResource = undefined;
+    }
     s.player.off(AudioPlayerStatus.Idle, finish);
     s.player.off("error", finish);
     onFinished?.();
@@ -476,6 +487,20 @@ export function playMusicPcmOnTtsPlayer(
   s.player.once(AudioPlayerStatus.Idle, finish);
   s.player.once("error", finish);
   s.player.play(resource);
+  return true;
+}
+
+/**
+ * 再生中の音楽トラックの音量をリアルタイムで変更する（1〜100%）
+ */
+export function setActiveMusicPlayerVolume(
+  guildId: string,
+  volumePct: number,
+): boolean {
+  const s = sessions.get(guildId);
+  if (!s || s.destroyed || !s.activeMusicResource?.volume) return false;
+  const clamped = Math.max(1, Math.min(100, Math.round(volumePct)));
+  s.activeMusicResource.volume.setVolume(clamped / 100);
   return true;
 }
 

@@ -30,10 +30,10 @@ describe("statsManager", () => {
 
   it("7日・30日の集計と前期比・ピーク時間帯・チャンネル/メンバーランキングが正しく算出される", () => {
     const guildId = `guild-stats-test-${Date.now()}`;
-    const now = new Date(2026, 11, 7, 21, 30, 0); // 2026-12-07 21:30
-    const yesterday = new Date(2026, 11, 6, 14, 15, 0);
-    const prevWeekDay = new Date(2026, 10, 28, 10, 0, 0); // 9日前（前期7日内）
-    const expiredDay = new Date(2026, 8, 1, 12, 0, 0); // 90日以上前（60日保持で自動削除対象）
+    const now = new Date("2026-12-07T21:30:00+09:00"); // 2026-12-07 21:30 JST
+    const yesterday = new Date("2026-12-06T14:15:00+09:00");
+    const prevWeekDay = new Date("2026-11-28T10:00:00+09:00"); // 9日前（前期7日内）
+    const expiredDay = new Date("2026-09-01T12:00:00+09:00"); // 90日以上前（60日保持で自動削除対象）
 
     try {
       clearGuildActivityDaily(guildId);

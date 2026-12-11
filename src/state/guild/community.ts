@@ -248,20 +248,28 @@ const guildActivityDailyStore = new Map<
   Record<string, GuildDailyActivityBucket>
 >();
 
+const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
+
 function formatLocalDateKeyForStats(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
+  const jst = new Date(date.getTime() + JST_OFFSET_MS);
+  const y = jst.getUTCFullYear();
+  const m = String(jst.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(jst.getUTCDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
+}
+
+function getJstHourKeyForStats(date: Date): string {
+  const jst = new Date(date.getTime() + JST_OFFSET_MS);
+  return String(jst.getUTCHours()).padStart(2, "0");
 }
 
 function pruneOldGuildActivityDays(
   byDate: Record<string, GuildDailyActivityBucket>,
   now: Date,
 ): void {
-  const cutoff = new Date(now);
-  cutoff.setHours(0, 0, 0, 0);
-  cutoff.setDate(cutoff.getDate() - (MAX_ACTIVITY_DAYS_RETAINED - 1));
+  const cutoff = new Date(
+    now.getTime() - (MAX_ACTIVITY_DAYS_RETAINED - 1) * 86_400_000,
+  );
   const cutoffKey = formatLocalDateKeyForStats(cutoff);
   for (const dateKey of Object.keys(byDate)) {
     if (dateKey < cutoffKey) {
@@ -278,7 +286,7 @@ export function recordGuildMessageActivity(
   now: Date = new Date(),
 ): void {
   const dateKey = formatLocalDateKeyForStats(now);
-  const hourKey = String(now.getHours()).padStart(2, "0");
+  const hourKey = getJstHourKeyForStats(now);
   const byDate = guildActivityDailyStore.get(guildId) ?? {};
   const bucket: GuildDailyActivityBucket = byDate[dateKey] ?? {
     messages: 0,

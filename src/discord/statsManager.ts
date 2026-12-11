@@ -70,10 +70,13 @@ export interface GuildStatsSummary {
   hourlyBlocks: HourlyBlockStat[];
 }
 
+const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
+
 export function formatLocalDateKey(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
+  const jst = new Date(date.getTime() + JST_OFFSET_MS);
+  const y = jst.getUTCFullYear();
+  const m = String(jst.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(jst.getUTCDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
 }
 
@@ -124,8 +127,7 @@ export function aggregateGuildStats(
   days: StatsPeriodDays,
   now: Date = new Date(),
 ): GuildStatsSummary {
-  const baseDate = new Date(now);
-  baseDate.setHours(0, 0, 0, 0);
+  const baseMs = now.getTime();
 
   const dailySeries: DailySeriesPoint[] = [];
   const channelTotals = new Map<string, number>();
@@ -135,10 +137,10 @@ export function aggregateGuildStats(
   let totalMessages = 0;
 
   for (let offset = days - 1; offset >= 0; offset--) {
-    const d = new Date(baseDate);
-    d.setDate(baseDate.getDate() - offset);
+    const d = new Date(baseMs - offset * 86_400_000);
+    const jst = new Date(d.getTime() + JST_OFFSET_MS);
     const dateKey = formatLocalDateKey(d);
-    const label = `${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")}(${WEEKDAYS_JA[d.getDay()]})`;
+    const label = `${String(jst.getUTCMonth() + 1).padStart(2, "0")}/${String(jst.getUTCDate()).padStart(2, "0")}(${WEEKDAYS_JA[jst.getUTCDay()]})`;
     const bucket = dailyMap[dateKey];
     const count = bucket?.messages ?? 0;
 
@@ -168,8 +170,7 @@ export function aggregateGuildStats(
   // 前期間（比較用）
   let prevTotalMessages = 0;
   for (let offset = days * 2 - 1; offset >= days; offset--) {
-    const d = new Date(baseDate);
-    d.setDate(baseDate.getDate() - offset);
+    const d = new Date(baseMs - offset * 86_400_000);
     const bucket = dailyMap[formatLocalDateKey(d)];
     prevTotalMessages += bucket?.messages ?? 0;
   }

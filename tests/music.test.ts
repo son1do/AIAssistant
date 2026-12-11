@@ -32,6 +32,13 @@ import {
   resetCommunityExtrasForTests,
 } from "../src/state.js";
 import { parseAiDjResponseJson, parseTrackTriviaJson } from "../src/gemini/features.js";
+import {
+  buildLyricsSearchLinks,
+  cleanTrackQueryForLyrics,
+  fetchTrackLyrics,
+  parseSyncedLyrics,
+  resetLyricsCacheForTests,
+} from "../src/discord/lyricsManager.js";
 import { musicVolumePctToGain } from "../src/discord/ttsManager.js";
 import { startDashboardServer } from "../src/web/dashboard.js";
 
@@ -814,5 +821,72 @@ describe("VC 音楽プレイヤー (/music)", () => {
     } finally {
       await running.close();
     }
+  });
+
+  it("LRCLIB 同期歌詞パーサー・曲名クリーニング・検索リンクフォールバックが正しく動作する", async () => {
+    resetLyricsCacheForTests();
+    const cleaned = cleanTrackQueryForLyrics(
+      "ずっと真夜中でいいのに。『秒針を噛む』MV (Official Music Video)",
+      "ずっと真夜中でいいのに。 - Topic",
+    );
+    assert.equal(cleaned.artist, "ずっと真夜中でいいのに。");
+    assert.equal(cleaned.altTitle, "秒針を噛む");
+
+    const parsed = parseSyncedLyrics(
+      "[00:12.50] 最初のフレーズ\n[00:18.00][01:02.25] 繰り返しのサビ\n[00:25.00] ",
+    );
+    assert.equal(parsed.length, 4);
+    assert.equal(parsed[0].timeSec, 12.5);
+    assert.equal(parsed[0].text, "最初のフレーズ");
+    assert.equal(parsed[1].timeSec, 18);
+    assert.equal(parsed[2].timeSec, 25);
+    assert.equal(parsed[2].text, "♪");
+    assert.equal(parsed[3].timeSec, 62.25);
+
+    const links = buildLyricsSearchLinks("YOASOBI「アイドル」 Official Music Video", "YOASOBI");
+    assert.ok(links.utanet.includes("uta-net.com"));
+    assert.ok(links.genius.includes("genius.com"));
+    assert.ok(links.google.includes("google.com"));
+
+    // モック fetch で同期歌詞ヒットケースを検証
+    const mockFetch = (async () =>
+      new Response(
+        JSON.stringify([
+          {
+            trackName: "アイドル",
+            artistName: "YOASOBI",
+            duration: 213,
+            syncedLyrics: "[00:05.00] 無敵の笑顔で荒らすメディア\n[00:10.50] 知りたいその秘密ミステリアス",
+            plainLyrics: "無敵の笑顔で荒らすメディア",
+          },
+        ]),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      )) as unknown as typeof fetch;
+
+    const hit = await fetchTrackLyrics({
+      title: "YOASOBI「アイドル」 Official Music Video",
+      artist: "YOASOBI",
+      durationSec: 213,
+      fetchFn: mockFetch,
+    });
+    assert.equal(hit.found, true);
+    assert.equal(hit.matchedTitle, "アイドル");
+    assert.equal(hit.synced.length, 2);
+    assert.equal(hit.synced[0].timeSec, 5);
+
+    // 未ヒット時は外部検索リンク付きで found=false を返す
+    const emptyFetch = (async () =>
+      new Response(JSON.stringify([]), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })) as unknown as typeof fetch;
+    const miss = await fetchTrackLyrics({
+      title: "Unknown Local Demo Track",
+      artist: "Nobody",
+      fetchFn: emptyFetch,
+    });
+    assert.equal(miss.found, false);
+    assert.equal(miss.synced.length, 0);
+    assert.ok(miss.searchLinks.google.includes("Unknown"));
   });
 });

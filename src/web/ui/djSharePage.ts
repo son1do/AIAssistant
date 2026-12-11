@@ -94,6 +94,43 @@ let djAiDjMood = "";
 let djAiDjTracks = [];
 let djTriviaLoading = false;
 let djTriviaData = null;
+let djLyricsLoading = false;
+let djLyricsData = null;
+let djLyricsLastIdx = -1;
+
+function findDjActiveLyricIndex(lines, elapsedSec) {
+  if (!Array.isArray(lines) || lines.length === 0) return -1;
+  let active = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (Number(lines[i].timeSec || 0) <= elapsedSec + 0.35) active = i;
+    else break;
+  }
+  return active;
+}
+
+function syncDjLyricsDom(elapsedSec) {
+  if (!djLyricsData || !djLyricsData.synced || djLyricsData.synced.length === 0) return;
+  const box = document.getElementById("dj-lyrics-box");
+  if (!box) return;
+  const nextIdx = findDjActiveLyricIndex(djLyricsData.synced, elapsedSec);
+  if (nextIdx === djLyricsLastIdx) return;
+  djLyricsLastIdx = nextIdx;
+  box.querySelectorAll("[data-lyric-idx]").forEach((row) => {
+    const idx = Number(row.getAttribute("data-lyric-idx"));
+    const isAct = idx === nextIdx;
+    row.style.color = isAct ? "var(--accent)" : "";
+    row.style.fontWeight = isAct ? "800" : "400";
+    row.style.fontSize = isAct ? "0.94rem" : "0.82rem";
+    row.style.opacity = isAct ? "1" : (idx < nextIdx ? "0.52" : "0.78");
+    row.style.background = isAct ? "rgba(96,165,250,0.14)" : "transparent";
+  });
+  if (nextIdx >= 0) {
+    const activeRow = box.querySelector('[data-lyric-idx="' + nextIdx + '"]');
+    if (activeRow && typeof activeRow.scrollIntoView === "function") {
+      try { activeRow.scrollIntoView({ block: "center", behavior: "smooth" }); } catch {}
+    }
+  }
+}
 
 function esc(s) {
   return String(s ?? "")
@@ -308,6 +345,30 @@ async function djAiRun(mode, usePreviewTracks) {
     showToast("AI オート DJ エラー: " + (err instanceof Error ? err.message : String(err)), "err");
   } finally {
     djAiDjLoading = false;
+    renderDj();
+  }
+}
+
+async function djFetchLyrics(force) {
+  djLyricsLoading = true;
+  renderDj();
+  try {
+    const data = await djApi("/lyrics", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ force: Boolean(force) }),
+    });
+    djLyricsData = data;
+    djLyricsLastIdx = -1;
+    if (data.found) {
+      showToast(data.synced && data.synced.length > 0 ? "📝 同期歌詞を取得しました（行クリックでシーク可能）" : "📝 歌詞を取得しました", "ok");
+    } else {
+      showToast("LRCLIB で歌詞が見つかりませんでした（外部検索リンクを表示します）", "ok");
+    }
+  } catch (err) {
+    showToast("歌詞取得失敗: " + (err instanceof Error ? err.message : String(err)), "err");
+  } finally {
+    djLyricsLoading = false;
     renderDj();
   }
 }
@@ -578,6 +639,7 @@ function renderDj() {
           '</div>' +
           '<div class="row" style="align-items:center;gap:6px;flex-shrink:0">' +
             '<span class="muted" style="font-size:0.8rem">' + esc(mState.current.sourceLabel) + '</span>' +
+            '<button type="button" style="padding:3px 9px;font-size:0.76rem" ' + (djLyricsLoading ? 'disabled ' : '') + 'onclick="djFetchLyrics(false)">' + (djLyricsLoading ? '⏳ 取得中...' : '📝 歌詞') + '</button>' +
             '<button type="button" style="padding:3px 9px;font-size:0.76rem" ' + (djTriviaLoading ? 'disabled ' : '') + 'onclick="djFetchTrivia(false)">' + (djTriviaLoading ? '⏳ 生成中...' : '📖 曲の解説') + '</button>' +
           '</div>' +
         '</div>' +
@@ -608,6 +670,53 @@ function renderDj() {
             '<div style="margin-bottom:4px"><strong>🎤 アーティスト:</strong> ' + esc(card.artistNote) + '</div>' +
             '<div style="margin-bottom:4px"><strong>✨ 聴きどころ:</strong> ' + esc(card.highlight) + '</div>' +
             '<div><strong>💡 豆知識:</strong> ' + esc(card.trivia) + '</div>' +
+          '</div>';
+        })() +
+        (() => {
+          const curKey = (String(mState.current.title || "").toLowerCase() + "::" + String(mState.current.artist || "").toLowerCase());
+          if (!djLyricsData || djLyricsData.trackKey !== curKey) return "";
+          const lyr = djLyricsData;
+          const links = lyr.searchLinks || {};
+          const searchLinksHtml =
+            '<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">' +
+              (links.utanet ? '<a href="' + esc(links.utanet) + '" target="_blank" rel="noopener noreferrer" style="font-size:0.75rem;padding:3px 9px;border-radius:6px;border:1px solid var(--border);text-decoration:none;color:inherit">🔍 歌ネットで検索</a>' : '') +
+              (links.genius ? '<a href="' + esc(links.genius) + '" target="_blank" rel="noopener noreferrer" style="font-size:0.75rem;padding:3px 9px;border-radius:6px;border:1px solid var(--border);text-decoration:none;color:inherit">🔍 Genius で検索</a>' : '') +
+              (links.google ? '<a href="' + esc(links.google) + '" target="_blank" rel="noopener noreferrer" style="font-size:0.75rem;padding:3px 9px;border-radius:6px;border:1px solid var(--border);text-decoration:none;color:inherit">🔍 Google で歌詞検索</a>' : '') +
+            '</div>';
+          let bodyHtml = "";
+          if (lyr.synced && lyr.synced.length > 0) {
+            const actIdx = findDjActiveLyricIndex(lyr.synced, mElapsed);
+            bodyHtml =
+              '<div id="dj-lyrics-box" style="max-height:240px;overflow-y:auto;padding:6px 4px;scroll-behavior:smooth">' +
+                lyr.synced.map((line, i) => {
+                  const isAct = i === actIdx;
+                  const style = 'padding:4px 8px;border-radius:6px;cursor:pointer;transition:all 0.15s ease;' +
+                    'color:' + (isAct ? 'var(--accent)' : 'inherit') + ';' +
+                    'font-weight:' + (isAct ? '800' : '400') + ';' +
+                    'font-size:' + (isAct ? '0.94rem' : '0.82rem') + ';' +
+                    'opacity:' + (isAct ? '1' : (i < actIdx ? '0.52' : '0.78')) + ';' +
+                    'background:' + (isAct ? 'rgba(96,165,250,0.14)' : 'transparent');
+                  return '<div data-lyric-idx="' + i + '" style="' + style + '" title="クリックでこの位置へシーク (' + fmtSec(line.timeSec) + ')" onclick="djControl(\\'seek\\',{seconds:' + Math.floor(line.timeSec) + '})">' +
+                    '<span class="muted" style="font-size:0.7rem;margin-right:8px;font-variant-numeric:tabular-nums">' + fmtSec(line.timeSec) + '</span>' +
+                    esc(line.text) +
+                  '</div>';
+                }).join("") +
+              '</div>';
+          } else if (lyr.plain) {
+            bodyHtml = '<div style="max-height:240px;overflow-y:auto;white-space:pre-wrap;line-height:1.65;font-size:0.82rem;padding:4px 6px">' + esc(lyr.plain) + '</div>';
+          } else if (lyr.instrumental) {
+            bodyHtml = '<div class="muted" style="font-size:0.8rem">🎼 インストゥルメンタル（歌詞なし）楽曲です。</div>' + searchLinksHtml;
+          } else {
+            bodyHtml = '<div class="muted" style="font-size:0.8rem">LRCLIB で歌詞が見つかりませんでした。外部歌詞サイトから検索できます：</div>' + searchLinksHtml;
+          }
+          return '<div style="margin-top:10px;padding:10px 12px;border-radius:8px;background:rgba(59,130,246,0.08);border:1px solid rgba(59,130,246,0.28);font-size:0.8rem">' +
+            '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:6px">' +
+              '<div><strong>📝 歌詞</strong> ' +
+                (lyr.synced && lyr.synced.length > 0 ? '<span class="badge ok">同期歌詞・クリックでシーク</span>' : lyr.plain ? '<span class="badge">通常歌詞</span>' : '<span class="badge warn">未ヒット</span>') +
+              '</div>' +
+              '<div class="row" style="gap:4px"><button type="button" style="padding:2px 7px;font-size:0.72rem" onclick="djFetchLyrics(true)">🔄 再取得</button><button type="button" style="padding:2px 7px;font-size:0.72rem" onclick="djLyricsData=null;djLyricsLastIdx=-1;renderDj()">✕</button></div>' +
+            '</div>' +
+            bodyHtml +
           '</div>';
         })() +
       '</div>'
@@ -773,6 +882,10 @@ setInterval(() => {
     const cur = document.getElementById("dj-seek-cur");
     if (bar) bar.value = String(elap);
     if (cur) cur.textContent = fmtSec(elap);
+  }
+  const curKey = (String(m.current.title || "").toLowerCase() + "::" + String(m.current.artist || "").toLowerCase());
+  if (djLyricsData && djLyricsData.trackKey === curKey) {
+    syncDjLyricsDom(elap);
   }
   if (elap >= dur && djEndedSyncTrackId !== m.current.id) {
     djEndedSyncTrackId = m.current.id;

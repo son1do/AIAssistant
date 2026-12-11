@@ -1622,6 +1622,7 @@ function renderWebDj() {
           '</div>' +
           '<div class="row" style="align-items:center;gap:6px;flex-shrink:0">' +
             '<span class="muted" style="font-size:0.8rem">' + esc(mState.current.sourceLabel) + '</span>' +
+            '<button type="button" style="padding:3px 9px;font-size:0.76rem" ' + (vcMusicLyricsLoading ? 'disabled ' : '') + 'onclick="vcMixerFetchTrackLyrics(\\'' + gidEsc + '\\',false)">' + (vcMusicLyricsLoading ? '⏳ 取得中...' : '📝 歌詞') + '</button>' +
             '<button type="button" style="padding:3px 9px;font-size:0.76rem" ' + (vcMusicTriviaLoading ? 'disabled ' : '') + 'onclick="vcMixerFetchTrackTrivia(\\'' + gidEsc + '\\',false)">' + (vcMusicTriviaLoading ? '⏳ 生成中...' : '📖 曲の解説') + '</button>' +
           '</div>' +
         '</div>' +
@@ -1655,6 +1656,57 @@ function renderWebDj() {
             '<div style="margin-bottom:4px"><strong>🎤 アーティスト:</strong> ' + esc(card.artistNote) + '</div>' +
             '<div style="margin-bottom:4px"><strong>✨ 聴きどころ:</strong> ' + esc(card.highlight) + '</div>' +
             '<div><strong>💡 豆知識:</strong> ' + esc(card.trivia) + '</div>' +
+          '</div>';
+        })() +
+        (() => {
+          const curKey = (String(mState.current.title || "").toLowerCase() + "::" + String(mState.current.artist || "").toLowerCase());
+          if (!vcMusicLyricsData || vcMusicLyricsData.trackKey !== curKey) return "";
+          const lyr = vcMusicLyricsData;
+          const links = lyr.searchLinks || {};
+          const searchLinksHtml =
+            '<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">' +
+              (links.utanet ? '<a href="' + esc(links.utanet) + '" target="_blank" rel="noopener noreferrer" style="font-size:0.75rem;padding:3px 9px;border-radius:6px;border:1px solid var(--border);text-decoration:none;color:inherit">🔍 歌ネットで検索</a>' : '') +
+              (links.genius ? '<a href="' + esc(links.genius) + '" target="_blank" rel="noopener noreferrer" style="font-size:0.75rem;padding:3px 9px;border-radius:6px;border:1px solid var(--border);text-decoration:none;color:inherit">🔍 Genius で検索</a>' : '') +
+              (links.google ? '<a href="' + esc(links.google) + '" target="_blank" rel="noopener noreferrer" style="font-size:0.75rem;padding:3px 9px;border-radius:6px;border:1px solid var(--border);text-decoration:none;color:inherit">🔍 Google で歌詞検索</a>' : '') +
+            '</div>';
+          let bodyHtml = "";
+          if (lyr.synced && lyr.synced.length > 0) {
+            const actIdx = findActiveLyricIndex(lyr.synced, mElapsed);
+            bodyHtml =
+              '<div id="vcm-lyrics-box" style="max-height:240px;overflow-y:auto;padding:6px 4px;scroll-behavior:smooth">' +
+                lyr.synced.map((line, i) => {
+                  const isAct = i === actIdx;
+                  const style = 'padding:4px 8px;border-radius:6px;cursor:pointer;transition:all 0.15s ease;' +
+                    'color:' + (isAct ? 'var(--accent)' : 'inherit') + ';' +
+                    'font-weight:' + (isAct ? '800' : '400') + ';' +
+                    'font-size:' + (isAct ? '0.94rem' : '0.82rem') + ';' +
+                    'opacity:' + (isAct ? '1' : (i < actIdx ? '0.52' : '0.78')) + ';' +
+                    'background:' + (isAct ? 'rgba(96,165,250,0.14)' : 'transparent');
+                  return '<div data-lyric-idx="' + i + '" style="' + style + '" title="クリックでこの位置へシーク (' + fmtSec(line.timeSec) + ')" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'seek\\',{seconds:' + Math.floor(line.timeSec) + '})">' +
+                    '<span class="muted" style="font-size:0.7rem;margin-right:8px;font-variant-numeric:tabular-nums">' + fmtSec(line.timeSec) + '</span>' +
+                    esc(line.text) +
+                  '</div>';
+                }).join("") +
+              '</div>';
+          } else if (lyr.plain) {
+            bodyHtml = '<div style="max-height:240px;overflow-y:auto;white-space:pre-wrap;line-height:1.65;font-size:0.82rem;padding:4px 6px">' + esc(lyr.plain) + '</div>';
+          } else if (lyr.instrumental) {
+            bodyHtml = '<div class="muted" style="font-size:0.8rem">🎼 インストゥルメンタル（歌詞なし）楽曲です。</div>' + searchLinksHtml;
+          } else {
+            bodyHtml = '<div class="muted" style="font-size:0.8rem">LRCLIB で歌詞が見つかりませんでした。外部歌詞サイトから検索できます：</div>' + searchLinksHtml;
+          }
+          return '<div style="margin-top:10px;padding:10px 12px;border-radius:8px;background:rgba(59,130,246,0.08);border:1px solid rgba(59,130,246,0.28);font-size:0.8rem">' +
+            '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:6px">' +
+              '<div><strong>📝 歌詞</strong> ' +
+                (lyr.synced && lyr.synced.length > 0 ? '<span class="badge ok">同期歌詞・クリックでシーク</span>' : lyr.plain ? '<span class="badge">通常歌詞</span>' : '<span class="badge warn">未ヒット</span>') +
+                (lyr.matchedTitle ? ' <span class="muted" style="font-size:0.72rem">(' + esc(lyr.matchedTitle) + (lyr.matchedArtist ? ' / ' + esc(lyr.matchedArtist) : '') + ')</span>' : '') +
+              '</div>' +
+              '<div class="row" style="gap:4px">' +
+                '<button type="button" style="padding:2px 7px;font-size:0.72rem" ' + (vcMusicLyricsLoading ? 'disabled ' : '') + 'onclick="vcMixerFetchTrackLyrics(\\'' + gidEsc + '\\',true)">🔄 再取得</button>' +
+                '<button type="button" style="padding:2px 7px;font-size:0.72rem" onclick="vcMusicLyricsData=null;vcMusicLyricsLastIdx=-1;render()">✕ 閉じる</button>' +
+              '</div>' +
+            '</div>' +
+            bodyHtml +
           '</div>';
         })() +
       '</div>'

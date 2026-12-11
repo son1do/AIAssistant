@@ -727,6 +727,31 @@ async function vcMixerAiDjRun(guildId, mode, usePreviewTracks) {
   }
 }
 
+async function vcMixerFetchTrackLyrics(guildId, force) {
+  if (vcMusicLyricsLoading) return;
+  vcMusicLyricsLoading = true;
+  render();
+  try {
+    const res = await api("/api/guild-admin/vc-mixer/music/lyrics", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId, force: Boolean(force) }),
+    });
+    vcMusicLyricsData = res;
+    vcMusicLyricsLastIdx = -1;
+    if (res.found) {
+      showToast(res.synced && res.synced.length > 0 ? "📝 同期歌詞を取得しました（行クリックでシーク可能）" : "📝 歌詞を取得しました", "ok");
+    } else {
+      showToast("LRCLIB で歌詞が見つかりませんでした（外部検索リンクを表示します）", "warn");
+    }
+  } catch (err) {
+    showToast("歌詞取得エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  } finally {
+    vcMusicLyricsLoading = false;
+    render();
+  }
+}
+
 async function vcMixerFetchTrackTrivia(guildId, force) {
   if (vcMusicTriviaLoading) return;
   vcMusicTriviaLoading = true;

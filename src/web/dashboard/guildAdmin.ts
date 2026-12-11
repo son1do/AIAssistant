@@ -12,6 +12,7 @@ import {
 } from "../../discord/ambientSynth.js";
 import { getEventRsvpGroups } from "../../discord/eventManager.js";
 import { addGuildKeywordTrigger } from "../../discord/keywordTrigger.js";
+import { fetchTrackLyrics } from "../../discord/lyricsManager.js";
 import {
   createTrackFromUploadedBuffer,
   cycleMusicLoopMode,
@@ -2992,6 +2993,34 @@ export async function handleGuildAdminRoutes(
       const msg = err instanceof Error ? err.message : String(err);
       sendJson(res, 503, { error: `解説カードの生成に失敗しました: ${msg}` });
     }
+    return true;
+  }
+
+  if (
+    method === "POST" &&
+    url.pathname === "/api/guild-admin/vc-mixer/music/lyrics"
+  ) {
+    const body = (await readJsonBody(req)) as {
+      guildId?: string;
+      force?: boolean;
+    };
+    const guildId = body.guildId?.trim() ?? "";
+    if (!guildId) {
+      sendJson(res, 400, { error: "guildId が必要です" });
+      return true;
+    }
+    const snap = getMusicSnapshot(guildId);
+    if (!snap.current) {
+      sendJson(res, 400, { error: "現在再生中のトラックがありません" });
+      return true;
+    }
+    const result = await fetchTrackLyrics({
+      title: snap.current.title,
+      artist: snap.current.artist,
+      durationSec: snap.current.durationSec,
+      force: Boolean(body.force),
+    });
+    sendJson(res, 200, { ok: true, ...result });
     return true;
   }
 

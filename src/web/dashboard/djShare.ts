@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import type http from "node:http";
+import { fetchTrackLyrics } from "../../discord/lyricsManager.js";
 import {
   createTrackFromUploadedBuffer,
   cycleMusicLoopMode,
@@ -469,6 +470,26 @@ export async function handleDjShareRequest(
       const msg = err instanceof Error ? err.message : String(err);
       sendJson(res, 503, { error: `解説カードの生成に失敗しました: ${msg}` });
     }
+    return true;
+  }
+
+  // POST /api/dj/:guildId/lyrics
+  if (method === "POST" && subPath === "/lyrics") {
+    const body = (await readJsonBody(req).catch(() => ({}))) as {
+      force?: boolean;
+    };
+    const snap = getMusicSnapshot(guildId);
+    if (!snap.current) {
+      sendJson(res, 400, { error: "現在再生中のトラックがありません" });
+      return true;
+    }
+    const result = await fetchTrackLyrics({
+      title: snap.current.title,
+      artist: snap.current.artist,
+      durationSec: snap.current.durationSec,
+      force: Boolean(body.force),
+    });
+    sendJson(res, 200, { ok: true, ...result });
     return true;
   }
 

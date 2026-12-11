@@ -881,6 +881,8 @@ let guildAdminFetchedAt = Date.now();
 let vcMusicSeeking = false;
 let vcMusicEndedSyncTrackId = "";
 let vcMusicPanelSection = "";
+let vcMusicShareUrlByGuild = {};
+let vcMusicShareLoading = false;
 
 function computeLiveMusicElapsedSec(mState) {
   if (!mState || !mState.current) return 0;

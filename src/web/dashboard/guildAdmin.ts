@@ -165,6 +165,11 @@ import {
   upsertGuildKeywordTrigger,
   upsertGuildSuggestion,
 } from "../../state.js";
+import {
+  createGuildDjShareToken,
+  getActiveGuildDjShareTokenMeta,
+  revokeGuildDjShareTokens,
+} from "./accessControl.js";
 import { readJsonBody, sendJson } from "./http.js";
 import type { DashboardRouteContext } from "./types.js";
 
@@ -754,6 +759,7 @@ function buildGuildAdminResponse(
           },
           jingles,
           music: getMusicSnapshot(gid),
+          djShare: getActiveGuildDjShareTokenMeta(gid),
           playlists: getGuildMusicPlaylists(gid),
           topTracks: getGuildMusicTopTracks(gid, 10),
           favorites: getGuildMusicFavorites(gid),
@@ -3549,6 +3555,50 @@ export async function handleGuildAdminRoutes(
       failed,
       music: getMusicSnapshot(guildId),
     });
+    return true;
+  }
+
+  if (
+    method === "POST" &&
+    url.pathname === "/api/guild-admin/vc-mixer/music/share-token"
+  ) {
+    const body = (await readJsonBody(req)) as {
+      guildId?: string;
+      label?: string;
+      expiresInDays?: number;
+    };
+    const guildId = body.guildId?.trim() ?? "";
+    if (!guildId) {
+      sendJson(res, 400, { error: "guildId is required" });
+      return true;
+    }
+    const { record, rawToken } = createGuildDjShareToken(guildId, {
+      label: body.label,
+      expiresInDays: body.expiresInDays,
+    });
+    const { tokenHash: _omit, ...safeRecord } = record;
+    sendJson(res, 200, {
+      ok: true,
+      token: rawToken,
+      path: `/dj/${encodeURIComponent(guildId)}?token=${encodeURIComponent(rawToken)}`,
+      record: { ...safeRecord, active: true },
+    });
+    return true;
+  }
+
+  if (
+    method === "DELETE" &&
+    url.pathname.startsWith("/api/guild-admin/vc-mixer/music/share-token/")
+  ) {
+    const guildId = decodeURIComponent(
+      url.pathname.slice("/api/guild-admin/vc-mixer/music/share-token/".length),
+    ).trim();
+    if (!guildId) {
+      sendJson(res, 400, { error: "guildId is required" });
+      return true;
+    }
+    const revokedCount = revokeGuildDjShareTokens(guildId);
+    sendJson(res, 200, { ok: true, guildId, revokedCount });
     return true;
   }
 

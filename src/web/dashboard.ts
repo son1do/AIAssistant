@@ -23,6 +23,7 @@ import {
 } from "./dashboard/accessControl.js";
 import { handleAiRoutes } from "./dashboard/ai.js";
 import { handleCommunityRoutes } from "./dashboard/community.js";
+import { handleDjShareRequest } from "./dashboard/djShare.js";
 import { handleGuildAdminRoutes } from "./dashboard/guildAdmin.js";
 import {
   buildAuthCookieHeader,
@@ -286,6 +287,12 @@ export function createDashboardServer(
     try {
       const method = req.method ?? "GET";
       const url = new URL(req.url ?? "/", "http://127.0.0.1");
+
+      // ギルド別共有 Web DJ ブース（/dj/:guildId および /api/dj/:guildId/*）
+      if (url.pathname.startsWith("/dj/") || url.pathname.startsWith("/api/dj/")) {
+        const handledDj = await handleDjShareRequest(req, res, url, options);
+        if (handledDj) return;
+      }
 
       let authRole: "admin" | "readonly" = "admin";
       let authLabel = "管理者";

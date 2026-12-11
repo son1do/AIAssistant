@@ -1,0 +1,777 @@
+import { DASHBOARD_STYLES } from "./styles.js";
+
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/**
+ * 特定ギルド専用の共有 Web DJ ブース HTML を生成する。
+ * 管理ダッシュボードの他タブや他ギルドの情報は一切含まない。
+ */
+export function buildGuildDjShareHtml(
+  guildId: string,
+  guildName: string,
+): string {
+  const safeGuildName = escapeHtml(guildName || guildId);
+  const jsonGuildId = JSON.stringify(guildId);
+  const jsonGuildName = JSON.stringify(guildName || guildId);
+
+  return `<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="theme-color" content="#0f172a" />
+<title>🎵 ${safeGuildName} — Web DJ ブース</title>
+${DASHBOARD_STYLES}
+<style>
+  body { margin: 0; background: var(--bg); color: var(--fg); }
+  .dj-share-wrap { max-width: 1040px; margin: 0 auto; padding: 14px 14px 48px; }
+  .dj-share-header { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-bottom:12px; padding:10px 14px; border-radius:12px; background:var(--card); border:1px solid var(--border); }
+  .dj-share-brand { display:flex; align-items:center; gap:10px; min-width:0; }
+  .dj-share-title { font-size:1.05rem; font-weight:800; margin:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+</style>
+</head>
+<body>
+<div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="false"></div>
+<div class="dj-share-wrap">
+  <header class="dj-share-header">
+    <div class="dj-share-brand">
+      <span style="font-size:1.35rem">🎵</span>
+      <div style="min-width:0">
+        <h1 class="dj-share-title" id="dj-guild-title">${safeGuildName} — Web DJ ブース</h1>
+        <div class="muted" style="font-size:0.74rem" id="dj-status-line">読み込み中...</div>
+      </div>
+    </div>
+    <div class="row" style="gap:6px;flex-wrap:wrap">
+      <span id="dj-vc-badge" class="badge warn">⚪ 確認中...</span>
+      <button type="button" id="dj-theme-btn" onclick="toggleDjTheme()">☀️ ライト</button>
+      <button type="button" onclick="refreshDjState(true)">🔄 更新</button>
+    </div>
+  </header>
+  <main id="dj-app"><div class="card"><div class="muted">読み込み中...</div></div></main>
+</div>
+<script>
+const GUILD_ID = ${jsonGuildId};
+const INITIAL_GUILD_NAME = ${jsonGuildName};
+const TOKEN_STORAGE_KEY = "dj-share-token:" + GUILD_ID;
+
+const djToken = (() => {
+  try {
+    const q = new URLSearchParams(location.search).get("token") || "";
+    if (q) {
+      sessionStorage.setItem(TOKEN_STORAGE_KEY, q);
+      if (typeof history !== "undefined" && typeof history.replaceState === "function") {
+        const clean = new URL(location.href);
+        clean.searchParams.delete("token");
+        history.replaceState(null, "", clean.pathname + clean.search + clean.hash);
+      }
+      return q;
+    }
+    return sessionStorage.getItem(TOKEN_STORAGE_KEY) || "";
+  } catch {
+    return new URLSearchParams(location.search).get("token") || "";
+  }
+})();
+
+let djState = null;
+let djFetchedAt = 0;
+let djPanelSection = "";
+let djSeeking = false;
+let djEndedSyncTrackId = "";
+let djDragIndex = -1;
+let djSearching = false;
+let djSearchResults = [];
+let djUploading = false;
+let djImportingPl = false;
+let djAiDjLoading = false;
+let djAiDjMood = "";
+let djAiDjTracks = [];
+let djTriviaLoading = false;
+let djTriviaData = null;
+
+function esc(s) {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function fmtSec(sec) {
+  const s = Math.max(0, Math.round(sec || 0));
+  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+}
+
+function fmtDb(v) {
+  const n = Number(v || 0);
+  return (n > 0 ? "+" + n : String(n)) + "dB";
+}
+
+function showToast(message, type) {
+  const container = document.getElementById("toast-container");
+  if (!container) return;
+  const text = String(message || "").trim();
+  if (!text) return;
+  const kind = type || (text.includes("エラー") || text.includes("失敗") ? "err" : "ok");
+  const el = document.createElement("div");
+  el.className = "toast " + kind;
+  el.textContent = text;
+  el.onclick = () => el.remove();
+  container.appendChild(el);
+  while (container.children.length > 4) container.children[0].remove();
+  setTimeout(() => { try { el.remove(); } catch {} }, kind === "err" ? 5000 : 3200);
+}
+
+function applyDjTheme(theme) {
+  document.documentElement.setAttribute("data-theme", theme);
+  const btn = document.getElementById("dj-theme-btn");
+  if (btn) btn.textContent = theme === "light" ? "🌙 ダーク" : "☀️ ライト";
+  try { localStorage.setItem("dj-share-theme", theme); } catch {}
+}
+function toggleDjTheme() {
+  const cur = document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
+  applyDjTheme(cur === "light" ? "dark" : "light");
+}
+try {
+  const savedTheme = localStorage.getItem("dj-share-theme");
+  if (savedTheme === "light" || savedTheme === "dark") applyDjTheme(savedTheme);
+} catch {}
+
+async function djApi(subpath, opts) {
+  const headers = Object.assign(
+    { Authorization: "Bearer " + djToken },
+    (opts && opts.headers) || {},
+  );
+  const res = await fetch("/api/dj/" + encodeURIComponent(GUILD_ID) + subpath, Object.assign({}, opts || {}, { headers }));
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || ("HTTP " + res.status));
+  }
+  return data;
+}
+
+function computeLiveElapsedSec(m) {
+  if (!m || !m.current) return 0;
+  const dur = Math.max(1, Number(m.activeDurationSec || m.current.durationSec || 1));
+  const base = Math.max(0, Number(m.elapsedSec || 0));
+  if (m.paused || !djFetchedAt) return Math.min(dur, Math.floor(base));
+  const delta = Math.max(0, (Date.now() - djFetchedAt) / 1000);
+  return Math.min(dur, Math.floor(base + delta));
+}
+
+function isEditingDjInput() {
+  const el = document.activeElement;
+  if (!el) return false;
+  const tag = String(el.tagName || "").toUpperCase();
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+}
+
+async function refreshDjState(forceRender) {
+  try {
+    const data = await djApi("/state");
+    djState = data;
+    djFetchedAt = Date.now();
+    djEndedSyncTrackId = "";
+    const titleEl = document.getElementById("dj-guild-title");
+    if (titleEl && data.guildName) titleEl.textContent = data.guildName + " — Web DJ ブース";
+    const badgeEl = document.getElementById("dj-vc-badge");
+    if (badgeEl) {
+      badgeEl.className = "badge " + (data.connected ? "ok" : "warn");
+      badgeEl.textContent = data.connected
+        ? "🟢 VC接続中" + (data.voiceChannelName ? " (" + data.voiceChannelName + ")" : "")
+        : "⚪ VC未接続";
+    }
+    const statusEl = document.getElementById("dj-status-line");
+    if (statusEl) statusEl.textContent = "最終同期: " + new Date().toLocaleTimeString("ja-JP");
+    if (forceRender || !isEditingDjInput()) {
+      renderDj();
+    }
+  } catch (err) {
+    const statusEl = document.getElementById("dj-status-line");
+    if (statusEl) statusEl.textContent = "同期エラー: " + (err instanceof Error ? err.message : String(err));
+    if (!djState) {
+      document.getElementById("dj-app").innerHTML =
+        '<div class="card"><h2>🔒 アクセスできません</h2><div class="muted">' +
+        esc(err instanceof Error ? err.message : String(err)) +
+        '（共有リンクが無効化されたか、期限切れの可能性があります）</div></div>';
+    }
+  }
+}
+
+async function djControl(action, extra) {
+  try {
+    const data = await djApi("/control", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(Object.assign({ action }, extra || {})),
+    });
+    if (djState && data.music) {
+      djState.music = data.music;
+      djFetchedAt = Date.now();
+      renderDj();
+    } else {
+      await refreshDjState(true);
+    }
+  } catch (err) {
+    showToast("操作失敗: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
+async function djPlayQuery(rawQuery) {
+  const query = String(rawQuery || "").trim();
+  if (!query) return;
+  try {
+    const data = await djApi("/play", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query }),
+    });
+    showToast("🎵 追加しました: " + (data.track?.title || query), "ok");
+    djSearchResults = [];
+    await refreshDjState(true);
+  } catch (err) {
+    showToast("再生エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
+async function djPlayInput() {
+  const input = document.getElementById("dj-query");
+  const q = input ? input.value.trim() : "";
+  if (!q) return;
+  if (input) input.value = "";
+  await djPlayQuery(q);
+}
+
+async function djSearchCandidates() {
+  const q = document.getElementById("dj-query")?.value?.trim() || "";
+  if (!q) { showToast("検索キーワードを入力してください", "err"); return; }
+  djSearching = true;
+  renderDj();
+  try {
+    const data = await djApi("/search", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query: q }),
+    });
+    djSearchResults = data.candidates || [];
+    if (djSearchResults.length === 0) showToast("候補が見つかりませんでした", "err");
+  } catch (err) {
+    showToast("検索失敗: " + (err instanceof Error ? err.message : String(err)), "err");
+  } finally {
+    djSearching = false;
+    renderDj();
+  }
+}
+
+function djAiPreset(mood) {
+  djAiDjMood = mood;
+  const el = document.getElementById("dj-aidj-mood");
+  if (el) el.value = mood;
+}
+
+async function djAiRun(mode, usePreviewTracks) {
+  const mood = (document.getElementById("dj-aidj-mood")?.value || djAiDjMood || "").trim();
+  const count = Number(document.getElementById("dj-aidj-count")?.value || 5);
+  if (!mood && !usePreviewTracks) {
+    showToast("気分・テーマを入力してください", "err");
+    return;
+  }
+  djAiDjMood = mood;
+  djAiDjLoading = true;
+  renderDj();
+  try {
+    const payload = { mood, count, mode };
+    if (usePreviewTracks && djAiDjTracks.length > 0) payload.tracks = djAiDjTracks;
+    const data = await djApi("/ai-dj", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (Array.isArray(data.tracks)) djAiDjTracks = data.tracks;
+    if (mode === "enqueue") {
+      showToast("✨ " + (data.enqueuedCount || 0) + "曲をキューへ投入しました", "ok");
+      await refreshDjState(true);
+    } else if (mode === "save_playlist") {
+      showToast("💾 プレイリストを保存しました", "ok");
+      await refreshDjState(true);
+    } else {
+      showToast("✨ " + djAiDjTracks.length + "曲を選曲しました", "ok");
+    }
+  } catch (err) {
+    showToast("AI オート DJ エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  } finally {
+    djAiDjLoading = false;
+    renderDj();
+  }
+}
+
+async function djFetchTrivia(force) {
+  djTriviaLoading = true;
+  renderDj();
+  try {
+    const data = await djApi("/trivia", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ force: Boolean(force) }),
+    });
+    djTriviaData = data;
+  } catch (err) {
+    showToast("解説取得失敗: " + (err instanceof Error ? err.message : String(err)), "err");
+  } finally {
+    djTriviaLoading = false;
+    renderDj();
+  }
+}
+
+async function djUploadAudio(file) {
+  if (!file) return;
+  if (file.size > 16 * 1024 * 1024) {
+    showToast("16MB 以下の音声ファイルを選択してください", "err");
+    return;
+  }
+  djUploading = true;
+  renderDj();
+  try {
+    const base64 = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const res = String(reader.result || "");
+        const idx = res.indexOf(",");
+        resolve(idx >= 0 ? res.slice(idx + 1) : res);
+      };
+      reader.onerror = () => reject(new Error("ファイル読み込み失敗"));
+      reader.readAsDataURL(file);
+    });
+    const data = await djApi("/upload", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fileName: file.name, base64 }),
+    });
+    showToast("📂 再生キューへ追加: " + (data.track?.title || file.name), "ok");
+    await refreshDjState(true);
+  } catch (err) {
+    showToast("アップロード失敗: " + (err instanceof Error ? err.message : String(err)), "err");
+  } finally {
+    djUploading = false;
+    renderDj();
+  }
+}
+
+async function djImportYtPlaylist(mode) {
+  const urlVal = document.getElementById("dj-ytpl-url")?.value?.trim() || "";
+  const nameVal = document.getElementById("dj-ytpl-name")?.value?.trim() || "";
+  if (!urlVal) { showToast("YouTube 再生リスト URL を入力してください", "err"); return; }
+  djImportingPl = true;
+  renderDj();
+  try {
+    const data = await djApi("/import-playlist", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: urlVal, name: nameVal, mode }),
+    });
+    showToast(mode === "save" ? "💾 プレイリスト保存完了" : "▶️ " + (data.enqueuedCount || 0) + "曲を投入しました", "ok");
+    await refreshDjState(true);
+  } catch (err) {
+    showToast("取り込み失敗: " + (err instanceof Error ? err.message : String(err)), "err");
+  } finally {
+    djImportingPl = false;
+    renderDj();
+  }
+}
+
+async function djToggleFavorite(key) {
+  try {
+    await djApi("/favorite", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ key }),
+    });
+    await refreshDjState(true);
+  } catch (err) {
+    showToast("お気に入り更新失敗: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
+async function djSavePlaylist() {
+  const name = document.getElementById("dj-pl-name")?.value?.trim() || "";
+  const raw = document.getElementById("dj-pl-queries")?.value || "";
+  const queries = raw.split(/\\r?\\n/).map((s) => s.trim()).filter(Boolean);
+  if (!name || queries.length === 0) {
+    showToast("プレイリスト名と曲リストを入力してください", "err");
+    return;
+  }
+  try {
+    await djApi("/playlists", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, queries }),
+    });
+    showToast("💾 プレイリストを保存しました", "ok");
+    await refreshDjState(true);
+  } catch (err) {
+    showToast("保存失敗: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
+async function djLoadPlaylist(playlistId) {
+  try {
+    const data = await djApi("/playlists/load", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ playlistId }),
+    });
+    showToast("▶️ " + (data.enqueuedCount || 0) + "曲をキューへ投入しました", "ok");
+    await refreshDjState(true);
+  } catch (err) {
+    showToast("投入失敗: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
+async function djDeletePlaylist(playlistId) {
+  try {
+    await djApi("/playlists/" + encodeURIComponent(playlistId), { method: "DELETE" });
+    showToast("🗑️ プレイリストを削除しました", "ok");
+    await refreshDjState(true);
+  } catch (err) {
+    showToast("削除失敗: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
+function renderDj() {
+  const root = document.getElementById("dj-app");
+  if (!root || !djState) return;
+  const isConnected = Boolean(djState.connected);
+  const mState = djState.music || {
+    current: null, queue: [], paused: false, loopMode: "off", volumePct: 40,
+    elapsedSec: 0, activeDurationSec: 0, effect: "normal",
+    eq: { bassDb: 0, midDb: 0, trebleDb: 0 },
+    autoDuck: { enabled: false, holdSec: 2, active: false, speakerCount: 0 },
+    history: [], sleepTimer: { mode: "off", endsAtMs: null, leaveVc: false },
+  };
+  const mVol = mState.volumePct ?? 40;
+  const mEffect = mState.effect || "normal";
+  const mSleep = mState.sleepTimer || { mode: "off", endsAtMs: null, leaveVc: false };
+  const mAutoDuck = mState.autoDuck || { enabled: false, holdSec: 2, active: false, speakerCount: 0 };
+  const mDur = Math.max(1, mState.activeDurationSec || mState.current?.durationSec || 1);
+  const mElapsed = computeLiveElapsedSec(mState);
+  const mEqObj = mState.eq || { bassDb: 0, midDb: 0, trebleDb: 0 };
+  const mEqFlat = !mEqObj.bassDb && !mEqObj.midDb && !mEqObj.trebleDb;
+  const mEqBadge = mEqFlat ? "フラット" : (fmtDb(mEqObj.bassDb) + "/" + fmtDb(mEqObj.midDb) + "/" + fmtDb(mEqObj.trebleDb));
+  const mEffectNames = { normal: "標準", nightcore: "Nightcore", lofi: "Lo-Fi", bass: "重低音", normalize: "均一化", vaporwave: "チル", hall: "ライブ会場", "8d": "8Dオーディオ", underwater: "水中", bitcrush: "8bitレトロ", karaoke: "カラオケ", radio: "ラジオ" };
+  const sleepRemainMinTop = mSleep.mode === "duration" && mSleep.endsAtMs
+    ? Math.max(1, Math.ceil((mSleep.endsAtMs - Date.now()) / 60000))
+    : null;
+  const mSleepLabel = mSleep.mode === "off" ? "OFF" : mSleep.mode === "after_track" ? "今の曲で終了" : mSleep.mode === "after_queue" ? "キュー終了後" : "あと" + sleepRemainMinTop + "分";
+  const mAutoDuckLabel = !mAutoDuck.enabled ? "OFF" : mAutoDuck.active ? "減音中 (" + mAutoDuck.holdSec + "秒復帰)" : "ON (" + mAutoDuck.holdSec + "秒復帰)";
+  const mLoopTitle = mState.loopMode === "track" ? "1曲ループ中" : mState.loopMode === "queue" ? "全曲ループ中" : "ループOFF";
+
+  const svgPlay = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7.5 4.8c0-1.1 1.2-1.8 2.2-1.2l10.6 6.7c.9.6.9 1.9 0 2.4L9.7 19.4c-1 .6-2.2-.1-2.2-1.2V4.8z"/></svg>';
+  const svgPause = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4.5" width="4.5" height="15" rx="1.5"/><rect x="13.5" y="4.5" width="4.5" height="15" rx="1.5"/></svg>';
+  const svgPrev = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="4.5" y="5" width="2.5" height="14" rx="1.2"/><path d="M18.5 5.6c0-1-1.1-1.6-2-1.1l-8.4 5.4c-.8.5-.8 1.7 0 2.2l8.4 5.4c.9.5 2-.1 2-1.1V5.6z"/></svg>';
+  const svgSkip = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M5.5 5.6c0-1 1.1-1.6 2-1.1l8.4 5.4c.8.5.8 1.7 0 2.2l-8.4 5.4c-.9.5-2-.1-2-1.1V5.6z"/><rect x="17" y="5" width="2.5" height="14" rx="1.2"/></svg>';
+  const svgShuffle = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>';
+  const svgLoop = mState.loopMode === "track"
+    ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 2 21 6 17 10"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 22 3 18 7 14"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/><text x="12" y="15" text-anchor="middle" font-size="8.5" font-weight="700" fill="currentColor" stroke="none">1</text></svg>'
+    : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 2 21 6 17 10"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 22 3 18 7 14"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>';
+  const svgBack15 = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><polyline points="3 3 3 8 8 8"/></svg>';
+  const svgFwd15 = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><polyline points="21 3 21 8 16 8"/></svg>';
+  const svgFx = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>';
+  const svgEq = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><circle cx="4" cy="12" r="2"/><circle cx="12" cy="10" r="2"/><circle cx="20" cy="14" r="2"/></svg>';
+  const svgSleep = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
+  const svgAutoDuck = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M8 7v10"/><path d="M16 7v10"/><path d="M4 10v4"/><path d="M20 10v4"/></svg>';
+  const svgMic = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5 10.5a7 7 0 0 0 14 0"/><line x1="12" y1="17.5" x2="12" y2="21.5"/><line x1="8.5" y1="21.5" x2="15.5" y2="21.5"/></svg>';
+  const svgStop = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg>';
+
+  const eqSlider = (key, label, val) =>
+    '<label style="display:inline-flex;align-items:center;gap:6px;font-size:0.76rem">' +
+      '<span class="muted" style="min-width:30px">' + label + '</span>' +
+      '<input type="range" min="-12" max="12" step="1" value="' + Number(val || 0) + '" style="width:110px" ' +
+        'oninput="const el=document.getElementById(\\'dj-eq-' + key + '\\');if(el){const n=Number(this.value);el.textContent=(n>0?\\'+\\'+n:String(n))+\\'dB\\';}" ' +
+        'onchange="djControl(\\'eq\\',{' + key + ':Number(this.value)})" />' +
+      '<strong id="dj-eq-' + key + '" style="min-width:36px;font-variant-numeric:tabular-nums">' + fmtDb(val) + '</strong>' +
+    '</label>';
+
+  const fxOpen = djPanelSection === "effect";
+  const eqOpen = djPanelSection === "eq";
+  const slOpen = djPanelSection === "sleep";
+  const adOpen = djPanelSection === "autoduck";
+  const leaveChk = 'document.getElementById(\\'dj-sleep-leave\\')?.checked';
+  const detailHtml = fxOpen
+    ? '<div class="row" style="margin-top:8px;padding-top:8px;border-top:1px dashed rgba(128,128,128,0.22);flex-wrap:wrap;gap:5px;align-items:center">' +
+        [
+          ["normal", "🎵 標準"], ["nightcore", "⚡ Nightcore (1.2x)"], ["lofi", "🌙 Lo-Fi (0.85x)"],
+          ["bass", "🔊 重低音 (Bass)"], ["normalize", "🎚️ 音量均一化"], ["vaporwave", "🌊 チル・リバーブ"],
+          ["hall", "🏟️ ライブ会場"], ["8d", "🌀 8Dオーディオ"], ["underwater", "🌌 水中"],
+          ["bitcrush", "👾 8bitレトロ"], ["karaoke", "🔇 ボーカルカット"], ["radio", "📻 ラジオ / 喫茶店"],
+        ].map(([k, lbl]) => '<button type="button" class="' + (mEffect === k ? 'active' : '') + '" style="padding:3px 9px;font-size:0.76rem" onclick="djControl(\\'effect\\',{effect:\\'' + k + '\\'})">' + lbl + '</button>').join("") +
+      '</div>'
+    : eqOpen
+      ? '<div class="row" style="margin-top:8px;padding-top:8px;border-top:1px dashed rgba(128,128,128,0.22);flex-wrap:wrap;gap:10px;align-items:center">' +
+          eqSlider("bassDb", "低音", mEqObj.bassDb) +
+          eqSlider("midDb", "中音", mEqObj.midDb) +
+          eqSlider("trebleDb", "高音", mEqObj.trebleDb) +
+          '<button type="button" ' + (mEqFlat ? 'disabled ' : '') + 'style="padding:2px 8px;font-size:0.74rem" onclick="djControl(\\'eq\\',{bassDb:0,midDb:0,trebleDb:0})">🔄 フラット</button>' +
+        '</div>'
+      : slOpen
+        ? '<div class="row" style="margin-top:8px;padding-top:8px;border-top:1px dashed rgba(128,128,128,0.22);flex-wrap:wrap;gap:5px;align-items:center">' +
+            '<button type="button" class="' + (mSleep.mode === 'off' ? 'active' : '') + '" style="padding:3px 8px;font-size:0.76rem" onclick="djControl(\\'sleep_timer\\',{mode:\\'off\\'})">OFF</button>' +
+            '<button type="button" class="' + (mSleep.mode === 'after_track' ? 'active' : '') + '" style="padding:3px 8px;font-size:0.76rem" onclick="djControl(\\'sleep_timer\\',{mode:\\'after_track\\',leaveVc:Boolean(' + leaveChk + ')})">今の曲で終了</button>' +
+            '<button type="button" class="' + (mSleep.mode === 'after_queue' ? 'active' : '') + '" style="padding:3px 8px;font-size:0.76rem" onclick="djControl(\\'sleep_timer\\',{mode:\\'after_queue\\',leaveVc:Boolean(' + leaveChk + ')})">キュー終了後</button>' +
+            [15, 30, 60].map((min) => '<button type="button" style="padding:3px 8px;font-size:0.76rem" onclick="djControl(\\'sleep_timer\\',{mode:\\'duration\\',minutes:' + min + ',leaveVc:Boolean(' + leaveChk + ')})">' + min + '分後</button>').join("") +
+            '<label style="font-size:0.76rem;display:inline-flex;align-items:center;gap:4px;margin-left:4px"><input id="dj-sleep-leave" type="checkbox"' + (mSleep.leaveVc ? ' checked' : '') + ' /> 終了時VC退出</label>' +
+          '</div>'
+        : adOpen
+          ? '<div class="row" style="margin-top:8px;padding-top:8px;border-top:1px dashed rgba(128,128,128,0.22);flex-wrap:wrap;gap:6px;align-items:center">' +
+              '<button type="button" class="' + (mAutoDuck.enabled ? 'active' : '') + '" style="padding:3px 10px;font-size:0.76rem" onclick="djControl(\\'auto_duck\\',{enabled:' + (!mAutoDuck.enabled) + '})">' + (mAutoDuck.enabled ? '🟢 VC発話連動 ON' : '⚪ VC発話連動 OFF') + '</button>' +
+              '<span class="muted" style="font-size:0.75rem;margin-left:4px">無音後の自動復帰:</span>' +
+              [1, 2, 3, 5].map((sec) => '<button type="button" class="' + (mAutoDuck.holdSec === sec ? 'active' : '') + '" style="padding:3px 8px;font-size:0.76rem" onclick="djControl(\\'auto_duck\\',{enabled:true,holdSec:' + sec + '})">' + sec + '秒</button>').join("") +
+            '</div>'
+          : '';
+
+  const inlinePanelHtml =
+    '<div style="margin-top:8px;padding-top:8px;border-top:1px dashed rgba(128,128,128,0.2)">' +
+      '<div class="row" style="justify-content:center;align-items:center;gap:6px;flex-wrap:wrap">' +
+        '<button type="button" class="' + (fxOpen || mEffect !== 'normal' ? 'active' : '') + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="djPanelSection=(djPanelSection===\\'effect\\'?\\'\\':\\'effect\\');renderDj()">' + svgFx + '<span>エフェクト: ' + (mEffectNames[mEffect] || mEffect) + '</span></button>' +
+        '<button type="button" class="' + (eqOpen || !mEqFlat ? 'active' : '') + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="djPanelSection=(djPanelSection===\\'eq\\'?\\'\\':\\'eq\\');renderDj()">' + svgEq + '<span>EQ: ' + mEqBadge + '</span></button>' +
+        '<button type="button" class="' + (slOpen || mSleep.mode !== 'off' ? 'active' : '') + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="djPanelSection=(djPanelSection===\\'sleep\\'?\\'\\':\\'sleep\\');renderDj()">' + svgSleep + '<span>スリープ: ' + mSleepLabel + '</span></button>' +
+        '<button type="button" class="' + (adOpen || mAutoDuck.enabled ? 'active' : '') + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="djPanelSection=(djPanelSection===\\'autoduck\\'?\\'\\':\\'autoduck\\');renderDj()">' + svgAutoDuck + '<span>自動減音: ' + mAutoDuckLabel + '</span></button>' +
+        '<button type="button" class="' + (mState.ducking ? 'active' : '') + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="djControl(\\'duck\\')">' + svgMic + '<span>' + (mState.ducking ? 'トークオーバー ON（復帰: ' + (mState.preDuckVolumePct ?? mVol) + '%）' : 'トークオーバー OFF') + '</span></button>' +
+        '<button type="button" class="danger" ' + (!mState.current && (mState.queue || []).length === 0 ? 'disabled ' : '') + 'style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="djControl(\\'stop\\')">' + svgStop + '<span>停止＆キュー消去</span></button>' +
+      '</div>' +
+      detailHtml +
+    '</div>';
+
+  const nowPlayingHtml = mState.current
+    ? '<div style="padding:10px 12px;border-radius:8px;background:var(--bg);border-left:4px solid #1db954;margin-bottom:10px">' +
+        '<div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;margin-bottom:8px;gap:10px">' +
+          '<div style="display:flex;align-items:center;gap:10px;min-width:0">' +
+            (mState.current.thumbnail
+              ? '<img src="' + esc(mState.current.thumbnail) + '" referrerpolicy="no-referrer" alt="" style="width:46px;height:46px;object-fit:cover;border-radius:6px;flex-shrink:0" />'
+              : '<div style="width:46px;height:46px;border-radius:6px;background:linear-gradient(135deg,#1db954,#3b82f6);display:flex;align-items:center;justify-content:center;font-size:1.25rem;flex-shrink:0">🎵</div>') +
+            '<div style="min-width:0">' +
+              '<div><span class="badge ' + (mState.paused ? "warn" : "ok") + '">' + (mState.paused ? "一時停止中" : "再生中") + '</span> <strong>' + esc(mState.current.title) + '</strong></div>' +
+              '<div class="muted" style="font-size:0.8rem">' + esc(mState.current.artist) + '</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="row" style="align-items:center;gap:6px;flex-shrink:0">' +
+            '<span class="muted" style="font-size:0.8rem">' + esc(mState.current.sourceLabel) + '</span>' +
+            '<button type="button" style="padding:3px 9px;font-size:0.76rem" ' + (djTriviaLoading ? 'disabled ' : '') + 'onclick="djFetchTrivia(false)">' + (djTriviaLoading ? '⏳ 生成中...' : '📖 曲の解説') + '</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="row" style="align-items:center;gap:8px;flex-wrap:nowrap;margin-bottom:8px">' +
+          '<span id="dj-seek-cur" class="muted" style="font-size:0.78rem;min-width:38px;text-align:right;font-variant-numeric:tabular-nums">' + fmtSec(mElapsed) + '</span>' +
+          '<input id="dj-seek-bar" type="range" min="0" max="' + mDur + '" step="1" value="' + mElapsed + '" style="flex:1" onpointerdown="djSeeking=true" onpointerup="djSeeking=false" onblur="djSeeking=false" oninput="djSeeking=true;const el=document.getElementById(\\'dj-seek-cur\\');if(el){el.textContent=fmtSec(this.value);}" onchange="djSeeking=false;djControl(\\'seek\\',{seconds:Number(this.value)})" />' +
+          '<span class="muted" style="font-size:0.78rem;min-width:38px;font-variant-numeric:tabular-nums">' + fmtSec(mDur) + '</span>' +
+        '</div>' +
+        '<div class="row" style="justify-content:center;align-items:center;gap:7px;flex-wrap:wrap">' +
+          '<button type="button" ' + ((mState.queue || []).length < 2 ? 'disabled ' : '') + 'style="display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border-radius:999px;font-size:0.76rem" onclick="djControl(\\'shuffle\\')">' + svgShuffle + '<span>シャッフル</span></button>' +
+          '<button type="button" style="display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border-radius:999px;font-size:0.76rem" onclick="djControl(\\'previous\\')">' + svgPrev + '<span>戻る</span></button>' +
+          '<button type="button" style="display:inline-flex;align-items:center;gap:4px;padding:6px 10px;border-radius:999px;font-size:0.76rem" onclick="djControl(\\'seek\\',{deltaSec:-15})">' + svgBack15 + '<span>-15s</span></button>' +
+          '<button type="button" class="primary" style="display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;padding:0;border-radius:50%" onclick="djControl(\\'pause\\')">' + (mState.paused ? svgPlay : svgPause) + '</button>' +
+          '<button type="button" style="display:inline-flex;align-items:center;gap:4px;padding:6px 10px;border-radius:999px;font-size:0.76rem" onclick="djControl(\\'seek\\',{deltaSec:15})"><span>+15s</span>' + svgFwd15 + '</button>' +
+          '<button type="button" style="display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border-radius:999px;font-size:0.76rem" onclick="djControl(\\'skip\\')">' + svgSkip + '<span>スキップ</span></button>' +
+          '<button type="button" class="' + (mState.loopMode !== 'off' ? 'active' : '') + '" title="' + mLoopTitle + '" style="display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border-radius:999px;font-size:0.76rem" onclick="djControl(\\'loop\\')">' + svgLoop + '<span>' + (mState.loopMode === 'track' ? '1曲ループ' : mState.loopMode === 'queue' ? '全曲ループ' : 'ループOFF') + '</span></button>' +
+        '</div>' +
+        inlinePanelHtml +
+        (() => {
+          const curKey = (String(mState.current.title || "").toLowerCase() + "::" + String(mState.current.artist || "").toLowerCase());
+          if (!djTriviaData || djTriviaData.trackKey !== curKey || !djTriviaData.card) return "";
+          const card = djTriviaData.card;
+          const tagsHtml = (card.moodTags || []).map((t) => '<span class="badge">' + esc(t) + '</span>').join(" ");
+          return '<div style="margin-top:10px;padding:10px 12px;border-radius:8px;background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.28);font-size:0.8rem">' +
+            '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px">' +
+              '<div><strong>📖 ミニ解説カード</strong> ' + tagsHtml + '</div>' +
+              '<div class="row" style="gap:4px"><button type="button" style="padding:2px 7px;font-size:0.72rem" onclick="djFetchTrivia(true)">🔄 再生成</button><button type="button" style="padding:2px 7px;font-size:0.72rem" onclick="djTriviaData=null;renderDj()">✕</button></div>' +
+            '</div>' +
+            '<div style="margin-bottom:4px"><strong>🎵 概要:</strong> ' + esc(card.summary) + '</div>' +
+            '<div style="margin-bottom:4px"><strong>🎤 アーティスト:</strong> ' + esc(card.artistNote) + '</div>' +
+            '<div style="margin-bottom:4px"><strong>✨ 聴きどころ:</strong> ' + esc(card.highlight) + '</div>' +
+            '<div><strong>💡 豆知識:</strong> ' + esc(card.trivia) + '</div>' +
+          '</div>';
+        })() +
+      '</div>'
+    : '<div style="padding:10px 12px;border-radius:8px;background:var(--bg);border:1px solid var(--border);margin-bottom:10px">' +
+        '<div class="muted" style="font-size:0.82rem">現在再生中のトラックはありません。下の入力欄から曲名または URL を送信して再生できます。</div>' +
+        inlinePanelHtml +
+      '</div>';
+
+  const queueRowsHtml = (mState.queue || []).length === 0
+    ? '<tr><td colspan="4" class="muted">待機キューは空です</td></tr>'
+    : mState.queue.map((t, idx) =>
+        '<tr draggable="true" style="cursor:grab" ondragstart="djDragIndex=' + idx + ';this.style.opacity=\\'0.45\\'" ondragend="djDragIndex=-1;this.style.opacity=\\'1\\'" ondragover="event.preventDefault();this.style.outline=\\'2px solid var(--accent)\\'" ondragleave="this.style.outline=\\'\\'" ondrop="event.preventDefault();this.style.outline=\\'\\';if(djDragIndex>=0&&djDragIndex!==' + idx + '){const fi=djDragIndex;djDragIndex=-1;djControl(\\'reorder\\',{fromIndex:fi,toIndex:' + idx + '})}">' +
+          '<td style="white-space:nowrap"><span style="opacity:0.6;margin-right:4px">⠿</span>#' + (idx + 1) + '</td>' +
+          '<td><strong>' + esc(t.title) + '</strong> <span class="muted">— ' + esc(t.artist) + '</span></td>' +
+          '<td class="muted">' + fmtSec(t.durationSec) + '</td>' +
+          '<td class="row" style="gap:4px">' +
+            '<button type="button" ' + (idx === 0 ? 'disabled ' : '') + 'onclick="djControl(\\'move\\',{index:' + idx + ',direction:\\'up\\'})">⬆️</button>' +
+            '<button type="button" ' + (idx === mState.queue.length - 1 ? 'disabled ' : '') + 'onclick="djControl(\\'move\\',{index:' + idx + ',direction:\\'down\\'})">⬇️</button>' +
+            '<button type="button" class="danger" onclick="djControl(\\'remove\\',{index:' + idx + '})">🗑️</button>' +
+          '</td>' +
+        '</tr>'
+      ).join("");
+
+  const hist = mState.history || [];
+  const histRowsHtml = hist.length === 0
+    ? '<tr><td colspan="4" class="muted">まだ再生履歴はありません</td></tr>'
+    : hist.slice(0, 10).map((h) =>
+        '<tr>' +
+          '<td class="muted" style="white-space:nowrap;font-size:0.76rem">' + new Date(Number(h.playedAt || 0)).toLocaleTimeString("ja-JP") + '</td>' +
+          '<td><strong>' + esc(h.title) + '</strong> <span class="muted">— ' + esc(h.artist) + '</span></td>' +
+          '<td class="muted">' + fmtSec(h.durationSec) + '</td>' +
+          '<td><button type="button" style="padding:2px 8px;font-size:0.75rem" onclick="djPlayQuery(\\'' + esc(h.query).replace(/\\\\/g, "\\\\\\\\").replace(/\\'/g, "\\\\\\'") + '\\')">🔁 もう1回</button></td>' +
+        '</tr>'
+      ).join("");
+
+  const renderStatRows = (arr, emptyMsg) => arr.length === 0
+    ? '<tr><td colspan="4" class="muted">' + emptyMsg + '</td></tr>'
+    : arr.map((t, i) => {
+        const safeQ = esc(t.query || "").replace(/\\\\/g, "\\\\\\\\").replace(/\\'/g, "\\\\\\'");
+        const safeKey = esc(t.key || "").replace(/\\\\/g, "\\\\\\\\").replace(/\\'/g, "\\\\\\'");
+        return '<tr>' +
+          '<td><strong>#' + (i + 1) + '</strong></td>' +
+          '<td><strong>' + esc(t.title) + '</strong> <span class="muted">— ' + esc(t.artist) + '</span></td>' +
+          '<td class="muted">' + (t.playCount || 0) + '回</td>' +
+          '<td class="row" style="gap:4px">' +
+            '<button type="button" style="padding:2px 7px;font-size:0.76rem" onclick="djToggleFavorite(\\'' + safeKey + '\\')">' + (t.favorite ? '⭐' : '☆') + '</button>' +
+            '<button type="button" style="padding:2px 8px;font-size:0.75rem" onclick="djPlayQuery(\\'' + safeQ + '\\')">▶️ 流す</button>' +
+          '</td>' +
+        '</tr>';
+      }).join("");
+
+  const plList = djState.playlists || [];
+  const plRowsHtml = plList.length === 0
+    ? '<tr><td colspan="3" class="muted">保存済みプレイリストはまだありません</td></tr>'
+    : plList.map((pl) =>
+        '<tr>' +
+          '<td><strong>' + esc(pl.name) + '</strong> <span class="muted">(' + (pl.queries || []).length + '曲)</span></td>' +
+          '<td class="muted" style="font-size:0.78rem">' + esc((pl.queries || []).slice(0, 3).join(" / ")) + ((pl.queries || []).length > 3 ? " …" : "") + '</td>' +
+          '<td class="row" style="gap:4px">' +
+            '<button type="button" ' + (!isConnected ? 'disabled ' : '') + 'onclick="djLoadPlaylist(\\'' + esc(pl.id) + '\\')">▶️ 一括投入</button>' +
+            '<button type="button" class="danger" onclick="djDeletePlaylist(\\'' + esc(pl.id) + '\\')">削除</button>' +
+          '</td>' +
+        '</tr>'
+      ).join("");
+
+  root.innerHTML =
+    '<div class="card">' +
+      (!isConnected ? '<div class="muted" style="margin-bottom:10px">※ 音楽を再生するには、Discord 側で Bot を VC に接続（<code>/music play</code> や <code>/tts join</code>）してください。</div>' : '') +
+      '<div class="row" style="justify-content:flex-end;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px">' +
+        '<span class="muted" style="font-size:0.8rem">音楽音量: <strong id="dj-vol-lbl">' + mVol + '%</strong></span>' +
+        '<input id="dj-vol" type="range" min="1" max="100" step="1" value="' + mVol + '" oninput="document.getElementById(\\'dj-vol-lbl\\').textContent=this.value+\\'%\\'" onchange="djControl(\\'volume\\',{volumePct:Number(this.value)})" style="width:220px;max-width:50vw" />' +
+      '</div>' +
+      nowPlayingHtml +
+      '<div class="row" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">' +
+        '<input id="dj-query" placeholder="曲名・アーティスト名・音声URL・YouTube URL を入力..." style="flex:1;min-width:200px" onkeydown="if(event.key===\\'Enter\\'){djPlayInput()}" />' +
+        '<button type="button" ' + (djSearching ? 'disabled ' : '') + 'onclick="djSearchCandidates()">' + (djSearching ? '⏳ 検索中...' : '🔍 候補検索 (Top 5)') + '</button>' +
+        '<button type="button" class="primary" onclick="djPlayInput()">🎵 再生 / キュー追加</button>' +
+      '</div>' +
+      (djSearchResults.length > 0
+        ? '<div style="margin-bottom:10px;padding:8px 10px;border-radius:8px;background:var(--card2);border:1px solid var(--border)">' +
+            '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px"><strong style="font-size:0.82rem">🔍 検索候補 Top ' + djSearchResults.length + '</strong><button type="button" style="padding:2px 8px;font-size:0.74rem" onclick="djSearchResults=[];renderDj()">✕ 閉じる</button></div>' +
+            djSearchResults.map((c) => {
+              const safeUrl = esc(c.url || "").replace(/\\\\/g, "\\\\\\\\").replace(/\\'/g, "\\\\\\'");
+              return '<div style="display:flex;align-items:center;gap:10px;padding:5px 0;border-top:1px dashed rgba(128,128,128,0.2)">' +
+                (c.thumbnail ? '<img src="' + esc(c.thumbnail) + '" referrerpolicy="no-referrer" alt="" style="width:56px;height:36px;object-fit:cover;border-radius:4px;flex-shrink:0" />' : '') +
+                '<div style="flex:1;min-width:0"><div style="font-weight:700;font-size:0.84rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(c.title) + '</div><div class="muted" style="font-size:0.74rem">' + esc(c.artist) + ' ・ ' + fmtSec(c.durationSec) + ' ・ YouTube</div></div>' +
+                '<button type="button" class="primary" style="padding:3px 9px;font-size:0.76rem;flex-shrink:0" onclick="djPlayQuery(\\'' + safeUrl + '\\')">▶️ 追加</button>' +
+              '</div>';
+            }).join("") +
+          '</div>'
+        : '') +
+      '<div style="margin-bottom:10px;padding:10px 12px;border-radius:8px;background:rgba(99,102,241,0.08);border:1px solid rgba(99,102,241,0.28)">' +
+        '<div style="font-weight:700;font-size:0.84rem;margin-bottom:6px">🤖 AI オート DJ（Gemini ムード選曲＆一括キュー投入）</div>' +
+        '<div class="row" style="margin-bottom:6px;flex-wrap:wrap;gap:6px">' +
+          '<input id="dj-aidj-mood" value="' + esc(djAiDjMood) + '" placeholder="気分・テーマを入力..." style="flex:1;min-width:200px" oninput="djAiDjMood=this.value" onkeydown="if(event.key===\\'Enter\\'){djAiRun(\\'enqueue\\',false)}" />' +
+          '<select id="dj-aidj-count" style="width:76px"><option value="3">3曲</option><option value="5" selected>5曲</option><option value="8">8曲</option><option value="10">10曲</option></select>' +
+          '<button type="button" ' + (djAiDjLoading ? 'disabled ' : '') + 'onclick="djAiRun(\\'preview\\',false)">' + (djAiDjLoading ? '⏳ 選曲中...' : '👀 プレビュー') + '</button>' +
+          '<button type="button" class="primary" ' + (djAiDjLoading ? 'disabled ' : '') + 'onclick="djAiRun(\\'enqueue\\',false)">' + (djAiDjLoading ? '⏳ 処理中...' : '✨ AI選曲投入') + '</button>' +
+        '</div>' +
+        '<div class="row" style="gap:5px;flex-wrap:wrap">' +
+          ["深夜の作業向け Lo-Fi", "盛り上がるアニソン", "雨の日のカフェジャズ", "作業用ボカロ名曲", "ドライブ邦ロック"].map((p) =>
+            '<button type="button" style="padding:2px 8px;font-size:0.74rem" onclick="djAiPreset(\\'' + p + '\\')">' + p + '</button>'
+          ).join("") +
+        '</div>' +
+        (djAiDjTracks.length > 0
+          ? '<div style="margin-top:8px;padding:8px 10px;border-radius:6px;background:var(--card2);border:1px solid var(--border)">' +
+              '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:6px">' +
+                '<strong style="font-size:0.8rem">✨ AI 選曲リスト（' + djAiDjTracks.length + '曲）</strong>' +
+                '<div class="row" style="gap:5px"><button type="button" class="primary" style="padding:3px 9px;font-size:0.75rem" onclick="djAiRun(\\'enqueue\\',true)">📥 全曲投入</button><button type="button" style="padding:3px 9px;font-size:0.75rem" onclick="djAiRun(\\'save_playlist\\',true)">💾 保存</button><button type="button" style="padding:3px 8px;font-size:0.74rem" onclick="djAiDjTracks=[];renderDj()">✕</button></div>' +
+              '</div>' +
+              djAiDjTracks.map((t, i) => {
+                const safeQ = esc(t.query || "").replace(/\\\\/g, "\\\\\\\\").replace(/\\'/g, "\\\\\\'");
+                return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 0;border-top:1px dashed rgba(128,128,128,0.2)">' +
+                  '<div style="min-width:0;flex:1"><div style="font-size:0.82rem;font-weight:700">' + (i + 1) + '. ' + esc(t.title) + ' <span class="muted" style="font-weight:400">— ' + esc(t.artist) + '</span></div><div class="muted" style="font-size:0.74rem">' + esc(t.reason || "") + '</div></div>' +
+                  '<button type="button" style="padding:2px 8px;font-size:0.74rem" onclick="djPlayQuery(\\'' + safeQ + '\\')">▶️ 追加</button>' +
+                '</div>';
+              }).join("") +
+            '</div>'
+          : '') +
+      '</div>' +
+      '<div style="margin-bottom:10px;padding:10px 12px;border:1px dashed var(--border);border-radius:8px;text-align:center;background:rgba(148,163,184,0.05);cursor:pointer" ondragover="event.preventDefault();this.style.borderColor=\\'var(--accent)\\'" ondragleave="this.style.borderColor=\\'var(--border)\\'" ondrop="event.preventDefault();this.style.borderColor=\\'var(--border)\\';if(event.dataTransfer?.files?.[0])djUploadAudio(event.dataTransfer.files[0])" onclick="document.getElementById(\\'dj-file-input\\')?.click()">' +
+        '<input id="dj-file-input" type="file" accept=".mp3,.wav,.m4a,.ogg,.flac,.webm,audio/*" style="display:none" onchange="if(this.files?.[0]){djUploadAudio(this.files[0]);this.value=\\'\\';}" />' +
+        '<div style="font-size:0.8rem">' + (djUploading ? '⏳ 音声ファイルを送信中...' : '📂 ローカル音声ファイル（最大16MB）をドロップ、またはクリックして VC 再生') + '</div>' +
+      '</div>' +
+      '<h3 style="font-size:0.86rem;margin:8px 0 4px">📋 待機キュー（' + (mState.queue || []).length + '曲）</h3>' +
+      '<table><thead><tr><th>順</th><th>トラック</th><th>時間</th><th>操作</th></tr></thead><tbody>' + queueRowsHtml + '</tbody></table>' +
+      '<div style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--border)">' +
+        '<h3 style="font-size:0.86rem;margin:0 0 6px">🕘 再生履歴（直近 ' + hist.length + '曲）</h3>' +
+        '<table><thead><tr><th>時刻</th><th>トラック</th><th>時間</th><th>操作</th></tr></thead><tbody>' + histRowsHtml + '</tbody></table>' +
+      '</div>' +
+      '<div class="grid-2" style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--border)">' +
+        '<div><h3 style="font-size:0.86rem;margin:0 0 6px">🏆 よく聴かれる曲 Top 10</h3><table><thead><tr><th>#</th><th>曲</th><th>回数</th><th>操作</th></tr></thead><tbody>' + renderStatRows(djState.topTracks || [], "まだデータがありません") + '</tbody></table></div>' +
+        '<div><h3 style="font-size:0.86rem;margin:0 0 6px">⭐ お気に入り曲 (' + (djState.favorites || []).length + '曲)</h3><table><thead><tr><th>#</th><th>曲</th><th>回数</th><th>操作</th></tr></thead><tbody>' + renderStatRows(djState.favorites || [], "☆ でお気に入り登録") + '</tbody></table></div>' +
+      '</div>' +
+      '<div style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--border)">' +
+        '<h3 style="font-size:0.86rem;margin:0 0 6px">📥 YouTube 再生リスト一括取り込み（最大20曲）</h3>' +
+        '<div class="row" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">' +
+          '<input id="dj-ytpl-url" placeholder="https://www.youtube.com/playlist?list=..." style="flex:2;min-width:220px" />' +
+          '<input id="dj-ytpl-name" placeholder="保存名 (省略可)" style="flex:1;min-width:140px" />' +
+          '<button type="button" ' + (djImportingPl ? 'disabled ' : '') + 'onclick="djImportYtPlaylist(\\'save\\')">💾 保存</button>' +
+          '<button type="button" class="primary" ' + (djImportingPl ? 'disabled ' : '') + 'onclick="djImportYtPlaylist(\\'queue\\')">▶️ 一括投入</button>' +
+        '</div>' +
+      '</div>' +
+      '<div style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--border)">' +
+        '<h3 style="font-size:0.86rem;margin:0 0 6px">💾 サーバー別プレイリスト（' + plList.length + '件）</h3>' +
+        '<div class="row" style="margin-bottom:6px;flex-wrap:wrap">' +
+          '<input id="dj-pl-name" placeholder="プレイリスト名 (例: 作業用)" style="min-width:180px;flex:1" />' +
+          '<button type="button" onclick="djSavePlaylist()">💾 保存</button>' +
+        '</div>' +
+        '<textarea id="dj-pl-queries" rows="3" placeholder="1行に1曲（曲名・URL）を入力" style="width:100%;font-size:0.8rem;margin-bottom:8px"></textarea>' +
+        '<table><thead><tr><th>プレイリスト</th><th>収録曲</th><th>操作</th></tr></thead><tbody>' + plRowsHtml + '</tbody></table>' +
+      '</div>' +
+    '</div>';
+}
+
+setInterval(() => {
+  if (document.visibilityState === "hidden" || !djState?.music?.current || djState.music.paused) return;
+  const m = djState.music;
+  const dur = Math.max(1, Number(m.activeDurationSec || m.current.durationSec || 1));
+  const elap = computeLiveElapsedSec(m);
+  if (!djSeeking) {
+    const bar = document.getElementById("dj-seek-bar");
+    const cur = document.getElementById("dj-seek-cur");
+    if (bar) bar.value = String(elap);
+    if (cur) cur.textContent = fmtSec(elap);
+  }
+  if (elap >= dur && djEndedSyncTrackId !== m.current.id) {
+    djEndedSyncTrackId = m.current.id;
+    refreshDjState(false);
+  }
+}, 1000);
+
+setInterval(() => {
+  if (document.visibilityState === "visible") refreshDjState(false);
+}, 5000);
+
+refreshDjState(true);
+</script>
+</body>
+</html>`;
+}

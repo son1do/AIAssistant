@@ -20,6 +20,18 @@ export interface ReadOnlyTokenRecord {
   revokedAt?: number;
 }
 
+export interface DjShareTokenRecord {
+  id: string;
+  guildId: string;
+  label: string;
+  tokenHash: string;
+  tokenPrefix: string;
+  createdAt: number;
+  expiresAt?: number;
+  lastUsedAt?: number;
+  revokedAt?: number;
+}
+
 export interface DashboardSessionRecord {
   id: string;
   role: DashboardAuthRole;
@@ -42,11 +54,13 @@ export interface DashboardAuthResult {
 
 interface PersistedAccessFile {
   readOnlyTokens: ReadOnlyTokenRecord[];
+  djShareTokens?: DjShareTokenRecord[];
 }
 
 const sessions = new Map<string, DashboardSessionRecord>();
 const revokedSessionIds = new Set<string>();
 let cachedTokens: ReadOnlyTokenRecord[] | null = null;
+let cachedDjTokens: DjShareTokenRecord[] | null = null;
 let cachedAccessFilePath = "";
 
 function getAccessFilePath(): string {
@@ -64,46 +78,88 @@ function safeEquals(a: string, b: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-function loadTokens(): ReadOnlyTokenRecord[] {
+function loadAccessCaches(): void {
   const filePath = getAccessFilePath();
-  if (cachedTokens !== null && cachedAccessFilePath === filePath) {
-    return cachedTokens;
+  if (
+    cachedTokens !== null &&
+    cachedDjTokens !== null &&
+    cachedAccessFilePath === filePath
+  ) {
+    return;
   }
   cachedAccessFilePath = filePath;
+  let ro: ReadOnlyTokenRecord[] = [];
+  let dj: DjShareTokenRecord[] = [];
   try {
     if (fs.existsSync(filePath)) {
       const parsed = JSON.parse(
         fs.readFileSync(filePath, "utf8"),
       ) as Partial<PersistedAccessFile>;
       if (Array.isArray(parsed.readOnlyTokens)) {
-        cachedTokens = parsed.readOnlyTokens.filter(
+        ro = parsed.readOnlyTokens.filter(
           (t): t is ReadOnlyTokenRecord =>
             Boolean(t && typeof t.id === "string" && typeof t.tokenHash === "string"),
         );
-        return cachedTokens;
+      }
+      if (Array.isArray(parsed.djShareTokens)) {
+        dj = parsed.djShareTokens.filter(
+          (t): t is DjShareTokenRecord =>
+            Boolean(
+              t &&
+                typeof t.id === "string" &&
+                typeof t.guildId === "string" &&
+                typeof t.tokenHash === "string",
+            ),
+        );
       }
     }
   } catch {
     // ignore corrupt access file
   }
-  cachedTokens = [];
-  return cachedTokens;
+  cachedTokens = ro;
+  cachedDjTokens = dj;
 }
 
-function saveTokens(tokens: ReadOnlyTokenRecord[]): void {
+function loadTokens(): ReadOnlyTokenRecord[] {
+  loadAccessCaches();
+  return cachedTokens!;
+}
+
+function loadDjTokens(): DjShareTokenRecord[] {
+  loadAccessCaches();
+  return cachedDjTokens!;
+}
+
+function saveAccessCaches(
+  tokens: ReadOnlyTokenRecord[],
+  djTokens: DjShareTokenRecord[],
+): void {
   const filePath = getAccessFilePath();
   cachedAccessFilePath = filePath;
   cachedTokens = tokens;
+  cachedDjTokens = djTokens;
   try {
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
     fs.writeFileSync(
       filePath,
-      JSON.stringify({ readOnlyTokens: tokens }, null, 2),
+      JSON.stringify(
+        { readOnlyTokens: tokens, djShareTokens: djTokens },
+        null,
+        2,
+      ),
       "utf8",
     );
   } catch {
     // ignore disk errors in read-only environments
   }
+}
+
+function saveTokens(tokens: ReadOnlyTokenRecord[]): void {
+  saveAccessCaches(tokens, loadDjTokens());
+}
+
+function saveDjTokens(djTokens: DjShareTokenRecord[]): void {
+  saveAccessCaches(loadTokens(), djTokens);
 }
 
 export function extractPresentedToken(
@@ -348,6 +404,91 @@ export function revokeSession(id: string): boolean {
   if (!target) return false;
   target.revokedAt = Date.now();
   return true;
+}
+
+export function createGuildDjShareToken(
+  guildId: string,
+  input?: { label?: string; expiresInDays?: number },
+): { record: DjShareTokenRecord; rawToken: string } {
+  const gid = guildId.trim();
+  const rawToken = `dj_${crypto.randomBytes(24).toString("base64url")}`;
+  const now = Date.now();
+  const days =
+    typeof input?.expiresInDays === "number" &&
+    Number.isFinite(input.expiresInDays) &&
+    input.expiresInDays > 0
+      ? Math.min(365, Math.round(input.expiresInDays))
+      : 0;
+  const existing = loadDjTokens().map((t) =>
+    t.guildId === gid && !t.revokedAt ? { ...t, revokedAt: now } : t,
+  );
+  const record: DjShareTokenRecord = {
+    id: `dj_${crypto.randomBytes(6).toString("hex")}`,
+    guildId: gid,
+    label: (input?.label || "サーバー共有 DJ リンク").trim().slice(0, 60),
+    tokenHash: hashToken(rawToken),
+    tokenPrefix: rawToken.slice(0, 10),
+    createdAt: now,
+    expiresAt: days > 0 ? now + days * 86_400_000 : undefined,
+  };
+  saveDjTokens([...existing, record]);
+  return { record, rawToken };
+}
+
+export function findValidGuildDjShareToken(
+  guildId: string,
+  rawToken: string,
+): DjShareTokenRecord | null {
+  const gid = guildId.trim();
+  const token = rawToken.trim();
+  if (!gid || !token) return null;
+  const list = loadDjTokens();
+  const h = hashToken(token);
+  const now = Date.now();
+  for (const t of list) {
+    if (t.guildId !== gid) continue;
+    if (t.revokedAt) continue;
+    if (t.expiresAt && t.expiresAt <= now) continue;
+    if (safeEquals(t.tokenHash, h)) {
+      t.lastUsedAt = now;
+      saveDjTokens(list);
+      return t;
+    }
+  }
+  return null;
+}
+
+export function getActiveGuildDjShareTokenMeta(
+  guildId: string,
+): (Omit<DjShareTokenRecord, "tokenHash"> & { active: true }) | null {
+  const gid = guildId.trim();
+  const now = Date.now();
+  const found = loadDjTokens()
+    .filter(
+      (t) =>
+        t.guildId === gid &&
+        !t.revokedAt &&
+        (!t.expiresAt || t.expiresAt > now),
+    )
+    .sort((a, b) => b.createdAt - a.createdAt)[0];
+  if (!found) return null;
+  const { tokenHash: _omit, ...rest } = found;
+  return { ...rest, active: true };
+}
+
+export function revokeGuildDjShareTokens(guildId: string): number {
+  const gid = guildId.trim();
+  const now = Date.now();
+  let count = 0;
+  const next = loadDjTokens().map((t) => {
+    if (t.guildId === gid && !t.revokedAt) {
+      count += 1;
+      return { ...t, revokedAt: now };
+    }
+    return t;
+  });
+  if (count > 0) saveDjTokens(next);
+  return count;
 }
 
 export function resetAccessControlForTests(): void {

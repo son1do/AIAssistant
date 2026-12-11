@@ -828,6 +828,67 @@ async function vcMixerDeletePlaylist(id) {
   }
 }
 
+async function vcMixerIssueDjShareLink(guildId) {
+  vcMusicShareLoading = true;
+  render();
+  try {
+    const res = await api("/api/guild-admin/vc-mixer/music/share-token", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId }),
+    });
+    const fullUrl = location.origin + res.path;
+    vcMusicShareUrlByGuild[guildId] = fullUrl;
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      try {
+        await navigator.clipboard.writeText(fullUrl);
+        showToast("🔗 共有リンクを発行し、クリップボードにコピーしました", "ok");
+      } catch {
+        showToast("🔗 共有リンクを発行しました（URLをコピーして共有してください）", "ok");
+      }
+    } else {
+      showToast("🔗 共有リンクを発行しました", "ok");
+    }
+    await refreshAll();
+  } catch (err) {
+    showToast("共有リンク発行失敗: " + (err instanceof Error ? err.message : String(err)), "err");
+  } finally {
+    vcMusicShareLoading = false;
+    render();
+  }
+}
+
+async function vcMixerCopyDjShareLink(guildId) {
+  const url = vcMusicShareUrlByGuild[guildId];
+  if (!url) return;
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      await navigator.clipboard.writeText(url);
+      showToast("📋 共有リンクをコピーしました", "ok");
+    }
+  } catch {
+    showToast("コピーに失敗しました。URL欄から手動コピーしてください", "warn");
+  }
+}
+
+async function vcMixerRevokeDjShareLink(guildId) {
+  const ok = await showConfirmDialog(
+    "このサーバーの Web DJ ブース共有リンクを無効化しますか？\\n現在リンクを開いているメンバーは操作できなくなります。",
+    { title: "🚫 共有リンクを停止", okLabel: "無効化する", danger: true },
+  );
+  if (!ok) return;
+  try {
+    await api("/api/guild-admin/vc-mixer/music/share-token/" + encodeURIComponent(guildId), {
+      method: "DELETE",
+    });
+    delete vcMusicShareUrlByGuild[guildId];
+    showToast("🚫 共有リンクを無効化しました", "ok");
+    await refreshAll();
+  } catch (err) {
+    showToast("無効化失敗: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
 async function vcMixerLoadPlaylist(guildId, playlistId) {
   try {
     const res = await api("/api/guild-admin/vc-mixer/music/playlists/load", {

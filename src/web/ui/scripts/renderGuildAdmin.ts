@@ -1684,6 +1684,36 @@ function renderWebDj() {
         '</tr>',
       ).join("");
 
+  const djShareMeta = mg.djShare || null;
+  const djShareUrl = vcMusicShareUrlByGuild[mg.guildId] || "";
+  const djShareBarHtml =
+    '<div style="margin-bottom:10px;padding:9px 12px;border-radius:8px;background:rgba(16,185,129,0.07);border:1px solid rgba(16,185,129,0.28)">' +
+      '<div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">' +
+        '<div style="font-size:0.8rem">' +
+          '<strong>🔗 サーバーメンバー共有リンク</strong> ' +
+          (djShareMeta && djShareMeta.active
+            ? '<span class="badge ok">有効</span>' + (djShareMeta.lastUsedAt ? ' <span class="muted">最終利用: ' + new Date(Number(djShareMeta.lastUsedAt)).toLocaleString("ja-JP") + '</span>' : '')
+            : '<span class="badge">未発行</span> <span class="muted">（このサーバーの DJ ブースだけを共有できます）</span>') +
+        '</div>' +
+        '<div class="row" style="gap:6px;flex-wrap:wrap">' +
+          '<button type="button" class="' + (djShareMeta && djShareMeta.active ? '' : 'primary') + '" style="padding:4px 10px;font-size:0.76rem" ' + (vcMusicShareLoading ? 'disabled ' : '') + 'onclick="vcMixerIssueDjShareLink(\\'' + gidEsc + '\\')">' +
+            (vcMusicShareLoading ? '⏳ 発行中...' : (djShareMeta && djShareMeta.active ? '🔄 リンク再発行' : '🔗 共有リンクを発行')) +
+          '</button>' +
+          (djShareMeta && djShareMeta.active
+            ? '<button type="button" class="danger" style="padding:4px 10px;font-size:0.76rem" onclick="vcMixerRevokeDjShareLink(\\'' + gidEsc + '\\')">🚫 共有停止</button>'
+            : '') +
+        '</div>' +
+      '</div>' +
+      (djShareUrl
+        ? '<div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap;align-items:center">' +
+            '<input type="text" readonly value="' + esc(djShareUrl) + '" onclick="this.select()" style="flex:1;min-width:220px;font-family:monospace;font-size:0.76rem" />' +
+            '<button type="button" style="padding:4px 10px;font-size:0.76rem" onclick="vcMixerCopyDjShareLink(\\'' + gidEsc + '\\')">📋 コピー</button>' +
+            '<a href="' + esc(djShareUrl) + '" target="_blank" rel="noopener noreferrer" style="font-size:0.76rem;padding:4px 10px;border-radius:6px;border:1px solid var(--border);text-decoration:none;color:inherit">🌐 開く</a>' +
+          '</div>' +
+          '<div class="muted" style="font-size:0.72rem;margin-top:4px">※ セキュリティのため URL は発行直後のみ表示されます。Discord チャンネルへ貼って共有してください（他サーバーや管理画面にはアクセスできません）。</div>'
+        : '') +
+    '</div>';
+
   return '<div class="card">' +
     '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px">' +
       '<h2>🎵 Web DJ ブース（/music 音楽プレイヤー＆キュー管理）</h2>' +
@@ -1694,6 +1724,7 @@ function renderWebDj() {
         '<button type="button" onclick="openGuildAdminSubTab(\\'vcmixer\\')">🎙️ VCミキサーへ</button>' +
       '</div>' +
     '</div>' +
+    djShareBarHtml +
     (!isConnected ? '<div class="muted" style="margin-bottom:10px">※ 音楽の遠隔再生は、Discord 側で Bot を VC に接続（<code>/music play</code> や <code>/tts join</code>）すると有効になります。</div>' : '') +
     '<div class="row" style="justify-content:flex-end;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px">' +
       '<span class="muted" style="font-size:0.8rem">音楽音量: <strong id="vcm-music-vol-lbl">' + mVol + '%</strong></span>' +

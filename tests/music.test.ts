@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import vm from "node:vm";
 import { MessageFlags } from "discord.js";
 import { musicCommand } from "../src/commands/music.js";
 import {
@@ -691,6 +692,110 @@ describe("VC 音楽プレイヤー (/music)", () => {
       const adOff = setMusicAutoDuck(gid, { enabled: false });
       assert.equal(adOff.enabled, false);
       assert.equal(adOff.active, false);
+    } finally {
+      await running.close();
+    }
+  });
+
+  it("ギルド別共有 Web DJ ブース: 共有リンク発行・専用HTML/API動作・他ギルド/管理API遮断・無効化が機能する", async () => {
+    resetMusicStatesForTests();
+    resetCommunityExtrasForTests();
+    const gidA = "g-share-alpha";
+    const gidB = "g-share-beta";
+    const running = await startDashboardServer({
+      port: 0,
+      token: "admin-secret-token",
+      getClientStats: () => ({
+        guilds: 2,
+        pingMs: 30,
+        guildNames: { [gidA]: "Alpha Server", [gidB]: "Beta Server" },
+      }),
+    });
+    try {
+      // 1. 管理者が gidA の共有トークンを発行
+      const issueRes = await fetch(
+        `${running.url}/api/guild-admin/vc-mixer/music/share-token`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer admin-secret-token",
+          },
+          body: JSON.stringify({ guildId: gidA, label: "Alpha メンバー共有" }),
+        },
+      );
+      assert.equal(issueRes.status, 200);
+      const issued = (await issueRes.json()) as {
+        ok: boolean;
+        token: string;
+        path: string;
+      };
+      assert.equal(issued.ok, true);
+      assert.ok(issued.token.startsWith("dj_"));
+      assert.ok(issued.path.startsWith(`/dj/${gidA}?token=`));
+
+      // 2. 共有 HTML ページが 200 で返り、インライン JS に構文エラーがない
+      const htmlRes = await fetch(`${running.url}${issued.path}`);
+      assert.equal(htmlRes.status, 200);
+      const html = await htmlRes.text();
+      assert.ok(html.includes("Alpha Server — Web DJ ブース"));
+      const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
+      assert.ok(scriptMatch && scriptMatch[1], "inline script should exist");
+      new vm.Script(scriptMatch[1], { filename: "dj-share-inline.js" });
+
+      // 3. gidA 専用 API で状態取得＆音量変更できる
+      const stateRes = await fetch(`${running.url}/api/dj/${gidA}/state`, {
+        headers: { Authorization: `Bearer ${issued.token}` },
+      });
+      assert.equal(stateRes.status, 200);
+      const stateData = (await stateRes.json()) as {
+        guildId: string;
+        guildName: string;
+      };
+      assert.equal(stateData.guildId, gidA);
+      assert.equal(stateData.guildName, "Alpha Server");
+
+      const volRes = await fetch(`${running.url}/api/dj/${gidA}/control`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${issued.token}`,
+        },
+        body: JSON.stringify({ action: "volume", volumePct: 55 }),
+      });
+      assert.equal(volRes.status, 200);
+      assert.equal(getMusicSnapshot(gidA).volumePct, 55);
+
+      // 4. 別ギルド gidB や管理 API へは越境できない (401)
+      const crossState = await fetch(`${running.url}/api/dj/${gidB}/state`, {
+        headers: { Authorization: `Bearer ${issued.token}` },
+      });
+      assert.equal(crossState.status, 401);
+
+      const crossHtml = await fetch(
+        `${running.url}/dj/${gidB}?token=${encodeURIComponent(issued.token)}`,
+      );
+      assert.equal(crossHtml.status, 401);
+
+      const adminApi = await fetch(`${running.url}/api/overview`, {
+        headers: { Authorization: `Bearer ${issued.token}` },
+      });
+      assert.equal(adminApi.status, 401);
+
+      // 5. 管理者が共有リンクを停止すると即座に 401 になる
+      const revokeRes = await fetch(
+        `${running.url}/api/guild-admin/vc-mixer/music/share-token/${gidA}`,
+        {
+          method: "DELETE",
+          headers: { Authorization: "Bearer admin-secret-token" },
+        },
+      );
+      assert.equal(revokeRes.status, 200);
+
+      const afterRevoke = await fetch(`${running.url}/api/dj/${gidA}/state`, {
+        headers: { Authorization: `Bearer ${issued.token}` },
+      });
+      assert.equal(afterRevoke.status, 401);
     } finally {
       await running.close();
     }

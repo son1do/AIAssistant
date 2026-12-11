@@ -6,6 +6,8 @@ import { musicCommand } from "../src/commands/music.js";
 import {
   buildMusicPanelV2Payload,
   buildMusicQueueText,
+  buildYtDlpAttemptProfiles,
+  buildYtDlpCookieArgs,
   createTrackFromUploadedBuffer,
   cycleMusicLoopMode,
   enqueueMusicTrack,
@@ -23,6 +25,7 @@ import {
   setMusicAutoDuck,
   setMusicLoopMode,
   setMusicVolume,
+  shouldRetryYtDlpError,
   skipMusicTrack,
   stopMusicPlayer,
   type MusicTrack,
@@ -73,6 +76,27 @@ describe("VC 音楽プレイヤー (/music)", () => {
 
     assert.equal(formatTrackDuration(0), "0:00");
     assert.equal(formatTrackDuration(125), "2:05");
+
+    // yt-dlp 403 フォールバックプロファイル＆Cookie 引数検証
+    const profiles = buildYtDlpAttemptProfiles();
+    assert.equal(profiles.length, 3);
+    assert.ok(profiles[1].extraArgs.includes("--force-ipv4"));
+    assert.ok(
+      profiles[1].extraArgs.some((a) => a.includes("player_client=android")),
+    );
+    assert.equal(
+      shouldRetryYtDlpError("ERROR: unable to download video data: HTTP Error 403: Forbidden"),
+      true,
+    );
+    assert.equal(
+      shouldRetryYtDlpError("ERROR: Private video. Sign in if you've been granted access"),
+      false,
+    );
+    assert.deepEqual(
+      buildYtDlpCookieArgs({ YT_DLP_COOKIES_FROM_BROWSER: "edge" }),
+      ["--cookies-from-browser", "edge"],
+    );
+    assert.deepEqual(buildYtDlpCookieArgs({}), []);
   });
 
   it("キュー追加・ループ切替・音量調整・スキップ・停止・Components V2パネルが一貫動作する", () => {

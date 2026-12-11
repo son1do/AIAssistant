@@ -158,7 +158,7 @@ npm install
 npm run start
 ```
 
-> ※ `npm install` 実行時の `postinstall` で、`/music` 等で使用する `ffmpeg`（`ffmpeg-static`）と `yt-dlp`（`tools/bin/yt-dlp.exe`）も自動でダウンロード・配置されます（手動再実行は `npm run setup:media`、スキップは `SKIP_MEDIA_TOOLS_INSTALL=1`）。
+> ※ `npm install` 実行時の `postinstall` で、`/music` 等で使用する `ffmpeg`（`ffmpeg-static`）と `yt-dlp`（`tools/bin/yt-dlp.exe`）も自動でダウンロード・配置されます（手動再実行は `npm run setup:media`、スキップは `SKIP_MEDIA_TOOLS_INSTALL=1`）。YouTube 側で HTTP 403 が返った場合は自動で別クライアント（`android,tv_embedded` / `ios,mweb`＋`--force-ipv4`）へフォールバック再試行し、任意の `YT_DLP_COOKIES_FILE` / `YT_DLP_COOKIES_FROM_BROWSER` にも対応します。
 
 開発時にファイル変更を自動反映したい場合:
 

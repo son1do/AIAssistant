@@ -488,6 +488,72 @@ type YtDlpResolveResult =
   | { ok: true; track: MusicTrack }
   | { ok: false; notInstalled?: boolean; error: string };
 
+export function buildYtDlpCookieArgs(env: NodeJS.ProcessEnv = process.env): string[] {
+  const cookieFile = env.YT_DLP_COOKIES_FILE?.trim();
+  if (cookieFile && fs.existsSync(cookieFile)) {
+    return ["--cookies", cookieFile];
+  }
+  const browser = env.YT_DLP_COOKIES_FROM_BROWSER?.trim();
+  if (browser) {
+    return ["--cookies-from-browser", browser];
+  }
+  return [];
+}
+
+export interface YtDlpAttemptProfile {
+  name: string;
+  format: string;
+  extraArgs: string[];
+}
+
+export function buildYtDlpAttemptProfiles(): YtDlpAttemptProfile[] {
+  return [
+    {
+      name: "default",
+      format: "bestaudio[ext=m4a]/bestaudio[ext=mp4]/18/bestaudio",
+      extraArgs: [],
+    },
+    {
+      name: "android-tv-ipv4",
+      format: "bestaudio/best",
+      extraArgs: [
+        "--force-ipv4",
+        "--extractor-args",
+        "youtube:player_client=android,tv_embedded",
+      ],
+    },
+    {
+      name: "ios-mweb-ipv4",
+      format: "bestaudio/best",
+      extraArgs: [
+        "--force-ipv4",
+        "--extractor-args",
+        "youtube:player_client=ios,mweb",
+      ],
+    },
+  ];
+}
+
+export function shouldRetryYtDlpError(stderrOrMsg: string): boolean {
+  const s = stderrOrMsg.toLowerCase();
+  if (
+    s.includes("larger than max-filesize") ||
+    s.includes("private video") ||
+    s.includes("video unavailable")
+  ) {
+    return false;
+  }
+  return (
+    s.includes("403") ||
+    s.includes("forbidden") ||
+    s.includes("unable to download") ||
+    s.includes("requested format is not available") ||
+    s.includes("sabr") ||
+    s.includes("sign in") ||
+    s.includes("timed out")
+  );
+}
+
 async function resolveWithYtDlp(
   target: string,
   requestedBy: string,
@@ -497,25 +563,90 @@ async function resolveWithYtDlp(
   const outTpl = path.join(tmpDir, "track.%(ext)s");
   try {
     const ffmpegBin = resolveFfmpegBinary();
-    const ytArgs = [
-      "--no-playlist",
-      "--no-simulate",
-      "--no-warnings",
-      ...(ffmpegBin !== "ffmpeg" ? ["--ffmpeg-location", ffmpegBin] : []),
-      "-f",
-      "bestaudio[ext=m4a]/bestaudio[ext=mp4]/18/bestaudio",
-      "--max-filesize",
-      "25M",
-      "-o",
-      outTpl,
-      "--print-json",
-      target,
-    ];
-    const { stdout } = await execFileAsync(
-      ytDlpBin,
-      ytArgs,
-      { timeout: 60_000, maxBuffer: 8 * 1024 * 1024, windowsHide: true },
-    );
+    const cookieArgs = buildYtDlpCookieArgs();
+    const profiles = buildYtDlpAttemptProfiles();
+    let stdout = "";
+    let lastErr: { code?: string; stderr?: string; message?: string } | null = null;
+    let lastStderrLine = "";
+
+    for (let i = 0; i < profiles.length; i++) {
+      const profile = profiles[i];
+      if (i > 0) {
+        // 前回試行の途中ファイルを掃除してから別クライアントで再試行
+        const leftovers = await fsp.readdir(tmpDir).catch(() => []);
+        for (const f of leftovers) {
+          await fsp.rm(path.join(tmpDir, f), { force: true }).catch(() => {});
+        }
+      }
+      const ytArgs = [
+        "--no-playlist",
+        "--no-simulate",
+        "--no-warnings",
+        ...(ffmpegBin !== "ffmpeg" ? ["--ffmpeg-location", ffmpegBin] : []),
+        ...cookieArgs,
+        ...profile.extraArgs,
+        "-f",
+        profile.format,
+        "--max-filesize",
+        "25M",
+        "-o",
+        outTpl,
+        "--print-json",
+        target,
+      ];
+      try {
+        const res = await execFileAsync(ytDlpBin, ytArgs, {
+          timeout: 60_000,
+          maxBuffer: 8 * 1024 * 1024,
+          windowsHide: true,
+        });
+        stdout = res.stdout;
+        lastErr = null;
+        if (i > 0) {
+          console.log(`[Music] yt-dlp フォールバック (${profile.name}) で取得成功`);
+        }
+        break;
+      } catch (err) {
+        const e = err as { code?: string; stderr?: string; message?: string };
+        lastErr = e;
+        if (e?.code === "ENOENT") {
+          return {
+            ok: false,
+            notInstalled: true,
+            error:
+              "YouTube URL の直接再生には `yt-dlp` のインストールが必要です（PowerShell で `winget install yt-dlp.yt-dlp` 実行後、Bot を再起動してください）。",
+          };
+        }
+        const combined = String(e?.stderr || e?.message || "");
+        lastStderrLine =
+          combined
+            .split(/\r?\n/)
+            .map((l) => l.trim())
+            .filter(Boolean)
+            .pop() || "";
+        const canRetry =
+          i < profiles.length - 1 && shouldRetryYtDlpError(combined);
+        if (canRetry) {
+          console.warn(
+            `[Music] yt-dlp (${profile.name}) 失敗のため別クライアントで再試行します: ${lastStderrLine}`,
+          );
+          continue;
+        }
+        break;
+      }
+    }
+
+    if (lastErr) {
+      console.warn(
+        `[Music] yt-dlp 実行エラー (${ytDlpBin}):`,
+        lastStderrLine || lastErr,
+      );
+      return {
+        ok: false,
+        error: `yt-dlp での取得に失敗しました${lastStderrLine ? `: ${lastStderrLine.slice(0, 180)}` : ""}`,
+      };
+    }
+
     const jsonLine = stdout
       .trim()
       .split(/\r?\n/)
@@ -570,26 +701,6 @@ async function resolveWithYtDlp(
           meta.thumbnail ||
           (meta.id ? `https://i.ytimg.com/vi/${meta.id}/mqdefault.jpg` : undefined),
       },
-    };
-  } catch (err) {
-    const e = err as { code?: string; stderr?: string; message?: string };
-    if (e?.code === "ENOENT") {
-      return {
-        ok: false,
-        notInstalled: true,
-        error:
-          "YouTube URL の直接再生には `yt-dlp` のインストールが必要です（PowerShell で `winget install yt-dlp.yt-dlp` 実行後、Bot を再起動してください）。",
-      };
-    }
-    const stderrLine = String(e?.stderr || e?.message || "")
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter(Boolean)
-      .pop();
-    console.warn(`[Music] yt-dlp 実行エラー (${ytDlpBin}):`, stderrLine || err);
-    return {
-      ok: false,
-      error: `yt-dlp での取得に失敗しました${stderrLine ? `: ${stderrLine.slice(0, 180)}` : ""}`,
     };
   } finally {
     await fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {});

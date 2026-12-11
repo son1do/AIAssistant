@@ -30,14 +30,79 @@ interface ActiveVcRoom {
 // key = `${guildId}:${channelId}`
 const activeVcRooms = new Map<string, ActiveVcRoom>();
 
+const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const MAX_VC_CHUNK_MS = 12 * HOUR_MS;
+
+export interface VcHourlySlice {
+  month: string;
+  hourKey: string;
+  seconds: number;
+}
+
 export function formatVcMonthKey(date = new Date()): string {
-  const jst = new Date(date.getTime() + 9 * 60 * 60 * 1000);
+  const jst = new Date(date.getTime() + JST_OFFSET_MS);
   return `${jst.getUTCFullYear()}-${String(jst.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
 export function formatVcHourKey(date = new Date()): string {
-  const jst = new Date(date.getTime() + 9 * 60 * 60 * 1000);
+  const jst = new Date(date.getTime() + JST_OFFSET_MS);
   return String(jst.getUTCHours());
+}
+
+/**
+ * [startMs, endMs] の通話区間を JST の 1 時間スロット（0〜23時）および月境界ごとに分割し、
+ * 各時間帯の滞在秒数を返す（合計は Math.floor((clampedEnd - start) / 1000) と一致）。
+ */
+export function splitVcIntervalByJstHour(
+  startMs: number,
+  endMs: number,
+): VcHourlySlice[] {
+  if (endMs <= startMs) return [];
+  const effectiveEndMs = Math.min(endMs, startMs + MAX_VC_CHUNK_MS);
+  const totalSec = Math.floor((effectiveEndMs - startMs) / 1000);
+  if (totalSec <= 0) return [];
+
+  const alignedEndMs = startMs + totalSec * 1000;
+  const rawSlices: Array<{ month: string; hourKey: string; ms: number }> = [];
+
+  let cursor = startMs;
+  while (cursor < alignedEndMs) {
+    const jstCursor = cursor + JST_OFFSET_MS;
+    const nextHourJst = (Math.floor(jstCursor / HOUR_MS) + 1) * HOUR_MS;
+    const nextBoundaryMs = nextHourJst - JST_OFFSET_MS;
+    const segEnd = Math.min(alignedEndMs, nextBoundaryMs);
+    const segMs = segEnd - cursor;
+    if (segMs > 0) {
+      const d = new Date(cursor);
+      rawSlices.push({
+        month: formatVcMonthKey(d),
+        hourKey: formatVcHourKey(d),
+        ms: segMs,
+      });
+    }
+    cursor = segEnd;
+  }
+
+  const result: VcHourlySlice[] = rawSlices.map((s) => ({
+    month: s.month,
+    hourKey: s.hourKey,
+    seconds: Math.floor(s.ms / 1000),
+  }));
+  let remainder =
+    totalSec - result.reduce((sum, s) => sum + s.seconds, 0);
+  if (remainder > 0) {
+    const order = rawSlices
+      .map((s, idx) => ({ idx, frac: s.ms % 1000 }))
+      .sort((a, b) => b.frac - a.frac);
+    for (const item of order) {
+      if (remainder <= 0) break;
+      result[item.idx].seconds += 1;
+      remainder -= 1;
+    }
+  }
+
+  return result.filter((s) => s.seconds > 0);
 }
 
 export function formatVcDurationJp(totalSeconds: number): string {
@@ -64,23 +129,25 @@ function leaveActiveRoom(
 
   const nowDate = new Date(nowMs);
   const month = formatVcMonthKey(nowDate);
-  const hourKey = formatVcHourKey(nowDate);
 
-  // ルームが空になったら、重複なしの実通話時間（roomSeconds）を確定して削除
+  // ルームが空になったら、重複なしの実通話時間（roomSeconds）を時間帯ごとに振り分けて確定・削除
   if (room.members.size === 0) {
     const roomElapsedSec = Math.min(
       12 * 3600,
       Math.max(0, Math.floor((nowMs - room.roomLastFlushedAt) / 1000)),
     );
     if (roomElapsedSec >= 5 || (room.roomFlushedOnce && roomElapsedSec > 0)) {
-      recordVcRoomDuration({
-        guildId,
-        month,
-        seconds: roomElapsedSec,
-        hourKey,
-        incrementSession: !room.roomSessionCounted,
-      });
-      room.roomSessionCounted = true;
+      const slices = splitVcIntervalByJstHour(room.roomLastFlushedAt, nowMs);
+      for (const slice of slices) {
+        recordVcRoomDuration({
+          guildId,
+          month: slice.month,
+          seconds: slice.seconds,
+          hourKey: slice.hourKey,
+          incrementSession: !room.roomSessionCounted,
+        });
+        room.roomSessionCounted = true;
+      }
     }
     activeVcRooms.delete(roomKey);
   }
@@ -192,29 +259,31 @@ export function syncActiveVcRoomsFromClient(
 export function flushAllActiveVcSessions(nowMs = Date.now()): void {
   const nowDate = new Date(nowMs);
   const month = formatVcMonthKey(nowDate);
-  const hourKey = formatVcHourKey(nowDate);
 
   for (const room of activeVcRooms.values()) {
     const guildId = room.guildId;
     const members = [...room.members.values()];
     if (members.length === 0) continue;
 
-    // 0. ルーム単位の実通話時間（複数人同時でも 1 倍で加算）
+    // 0. ルーム単位の実通話時間（複数人同時でも 1 倍・JST 時間帯ごとに分割加算）
     const roomElapsedSec = Math.min(
       12 * 3600,
       Math.max(0, Math.floor((nowMs - room.roomLastFlushedAt) / 1000)),
     );
     if (roomElapsedSec >= 5) {
-      recordVcRoomDuration({
-        guildId,
-        month,
-        seconds: roomElapsedSec,
-        hourKey,
-        incrementSession: !room.roomSessionCounted,
-      });
+      const slices = splitVcIntervalByJstHour(room.roomLastFlushedAt, nowMs);
+      for (const slice of slices) {
+        recordVcRoomDuration({
+          guildId,
+          month: slice.month,
+          seconds: slice.seconds,
+          hourKey: slice.hourKey,
+          incrementSession: !room.roomSessionCounted,
+        });
+        room.roomSessionCounted = true;
+      }
       room.roomLastFlushedAt = nowMs;
       room.roomFlushedOnce = true;
-      room.roomSessionCounted = true;
     }
 
     // 1. 各メンバーの未フラッシュ個人時間を記録
@@ -375,67 +444,70 @@ function buildMergedMonthlySnapshot(
 
   let activeMemberCount = 0;
   const curMonth = formatVcMonthKey(new Date(nowMs));
-  if (month === curMonth) {
-    const curHour = formatVcHourKey(new Date(nowMs));
-    for (const room of activeVcRooms.values()) {
-      if (room.guildId !== guildId) continue;
-      const members = [...room.members.values()];
-      if (members.length === 0) continue;
-      activeMemberCount += members.length;
+  for (const room of activeVcRooms.values()) {
+    if (room.guildId !== guildId) continue;
+    const members = [...room.members.values()];
+    if (members.length === 0) continue;
 
-      // ルーム単位の実通話時間を加算（複数人いても 1 倍）
-      const roomElapsedSec = Math.min(
-        12 * 3600,
-        Math.max(0, Math.floor((nowMs - room.roomLastFlushedAt) / 1000)),
-      );
-      if (roomElapsedSec >= 5) {
-        totalRoomSeconds += roomElapsedSec;
+    // ルーム単位の実通話時間を JST 時間帯ごとに分割して対象月分のみ加算（複数人いても 1 倍）
+    const roomElapsedSec = Math.min(
+      12 * 3600,
+      Math.max(0, Math.floor((nowMs - room.roomLastFlushedAt) / 1000)),
+    );
+    if (roomElapsedSec >= 5) {
+      const slices = splitVcIntervalByJstHour(room.roomLastFlushedAt, nowMs);
+      for (const slice of slices) {
+        if (slice.month !== month) continue;
+        totalRoomSeconds += slice.seconds;
         hasRoomSeconds = true;
-        byHour[curHour] = (byHour[curHour] ?? 0) + roomElapsedSec;
-        if (!room.roomSessionCounted) {
-          totalRoomSessions += 1;
-          hasRoomSessions = true;
-        }
+        byHour[slice.hourKey] = (byHour[slice.hourKey] ?? 0) + slice.seconds;
       }
+      if (!room.roomSessionCounted && slices.length > 0 && slices[0].month === month) {
+        totalRoomSessions += 1;
+        hasRoomSessions = true;
+      }
+    }
 
-      for (const m of members) {
-        const elapsedSec = Math.min(
+    if (month !== curMonth) continue;
+    activeMemberCount += members.length;
+
+    for (const m of members) {
+      const elapsedSec = Math.min(
+        12 * 3600,
+        Math.max(0, Math.floor((nowMs - m.lastFlushedAt) / 1000)),
+      );
+      if (elapsedSec < 5) continue;
+      const prev = users[m.userId] ?? { name: m.name, seconds: 0, sessions: 0 };
+      prev.name = m.name || prev.name;
+      prev.seconds += elapsedSec;
+      if (!m.sessionCounted) prev.sessions += 1;
+      users[m.userId] = prev;
+    }
+
+    for (let i = 0; i < members.length; i++) {
+      for (let j = i + 1; j < members.length; j++) {
+        const a = members[i];
+        const b = members[j];
+        const overlapStart = Math.max(a.lastFlushedAt, b.lastFlushedAt);
+        const overlapSec = Math.min(
           12 * 3600,
-          Math.max(0, Math.floor((nowMs - m.lastFlushedAt) / 1000)),
+          Math.max(0, Math.floor((nowMs - overlapStart) / 1000)),
         );
-        if (elapsedSec < 5) continue;
-        const prev = users[m.userId] ?? { name: m.name, seconds: 0, sessions: 0 };
-        prev.name = m.name || prev.name;
-        prev.seconds += elapsedSec;
-        if (!m.sessionCounted) prev.sessions += 1;
-        users[m.userId] = prev;
-      }
-
-      for (let i = 0; i < members.length; i++) {
-        for (let j = i + 1; j < members.length; j++) {
-          const a = members[i];
-          const b = members[j];
-          const overlapStart = Math.max(a.lastFlushedAt, b.lastFlushedAt);
-          const overlapSec = Math.min(
-            12 * 3600,
-            Math.max(0, Math.floor((nowMs - overlapStart) / 1000)),
-          );
-          if (overlapSec < 5) continue;
-          const [firstId, firstName, secondId, secondName] =
-            a.userId < b.userId
-              ? [a.userId, a.name, b.userId, b.name]
-              : [b.userId, b.name, a.userId, a.name];
-          const pairKey = `${firstId}:${secondId}`;
-          const prev = pairs[pairKey] ?? {
-            nameA: firstName,
-            nameB: secondName,
-            seconds: 0,
-          };
-          prev.nameA = firstName || prev.nameA;
-          prev.nameB = secondName || prev.nameB;
-          prev.seconds += overlapSec;
-          pairs[pairKey] = prev;
-        }
+        if (overlapSec < 5) continue;
+        const [firstId, firstName, secondId, secondName] =
+          a.userId < b.userId
+            ? [a.userId, a.name, b.userId, b.name]
+            : [b.userId, b.name, a.userId, a.name];
+        const pairKey = `${firstId}:${secondId}`;
+        const prev = pairs[pairKey] ?? {
+          nameA: firstName,
+          nameB: secondName,
+          seconds: 0,
+        };
+        prev.nameA = firstName || prev.nameA;
+        prev.nameB = secondName || prev.nameB;
+        prev.seconds += overlapSec;
+        pairs[pairKey] = prev;
       }
     }
   }

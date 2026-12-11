@@ -18,8 +18,10 @@ import {
   formatVcDurationJp,
   formatVcMonthKey,
   formatVcStatsReportText,
+  getGuildVcHourlySeconds,
   handleVcStatsVoiceStateUpdate,
   resetActiveVcRoomsForTests,
+  splitVcIntervalByJstHour,
   syncActiveVcRoomsFromClient,
 } from "../src/discord/vcStatsManager.js";
 import {
@@ -276,6 +278,63 @@ describe("community & utility features (recruit VC/templates, VC stats, event ca
     } finally {
       await running.close();
     }
+  });
+
+  it("時間帯・日・月をまたぐ VC 通話が各 JST 時間帯（0〜23時）へ正確に振り分けられる", () => {
+    resetCommunityExtrasForTests();
+    resetActiveVcRoomsForTests();
+
+    // 1. 2026-12-10 22:30:00 JST 〜 2026-12-11 00:15:00 JST（1時間45分 = 6300秒）
+    const startMs = Date.parse("2026-12-10T22:30:00+09:00");
+    const midMs = Date.parse("2026-12-10T23:40:00+09:00");
+    const endMs = Date.parse("2026-12-11T00:15:00+09:00");
+
+    const slices = splitVcIntervalByJstHour(startMs, endMs);
+    assert.deepEqual(slices, [
+      { month: "2026-12", hourKey: "22", seconds: 1800 },
+      { month: "2026-12", hourKey: "23", seconds: 3600 },
+      { month: "2026-12", hourKey: "0", seconds: 900 },
+    ]);
+
+    const makeState = (channelId: string | null): VoiceState =>
+      ({
+        guild: { id: "g-vc-split" },
+        channelId,
+        member: {
+          displayName: "Alice",
+          user: { id: "u-a", bot: false, username: "Alice", displayName: "Alice" },
+        },
+      }) as unknown as VoiceState;
+
+    handleVcStatsVoiceStateUpdate(makeState(null), makeState("vc-1"), startMs);
+
+    // 通話中（23:40 JST 時点）のライブ集計でも 22時台 30分 / 23時台 40分 に正しく分割される
+    const liveHourly = getGuildVcHourlySeconds("g-vc-split", "2026-12", midMs);
+    assert.equal(liveHourly[22], 1800);
+    assert.equal(liveHourly[23], 2400);
+    assert.equal(liveHourly[0], 0);
+
+    // 00:15 JST に退出しても 0時台に丸ごと入らず、22/23/0時台に振り分けられる & セッション数は 1 回
+    handleVcStatsVoiceStateUpdate(makeState("vc-1"), makeState(null), endMs);
+    const finalHourly = getGuildVcHourlySeconds("g-vc-split", "2026-12", endMs);
+    assert.equal(finalHourly[22], 1800);
+    assert.equal(finalHourly[23], 3600);
+    assert.equal(finalHourly[0], 900);
+    const summary = buildGuildVcStatsSummary("g-vc-split", "2026-12", endMs);
+    assert.equal(summary.totalSeconds, 6300);
+    assert.equal(summary.totalSessions, 1);
+
+    // 2. 月またぎ（2026-11-30 23:50:00 JST 〜 2026-12-01 00:20:00 JST）
+    resetCommunityExtrasForTests();
+    resetActiveVcRoomsForTests();
+    const mStart = Date.parse("2026-11-30T23:50:00+09:00");
+    const mEnd = Date.parse("2026-12-01T00:20:00+09:00");
+    handleVcStatsVoiceStateUpdate(makeState(null), makeState("vc-1"), mStart);
+    handleVcStatsVoiceStateUpdate(makeState("vc-1"), makeState(null), mEnd);
+    const novHourly = getGuildVcHourlySeconds("g-vc-split", "2026-11", mEnd);
+    const decHourly = getGuildVcHourlySeconds("g-vc-split", "2026-12", mEnd);
+    assert.equal(novHourly[23], 600);
+    assert.equal(decHourly[0], 1200);
   });
 
   it("オンボーディング V2 カード・スレッド保護設定・翻訳ブリッジ Webhook 設定が正しく動作する", () => {

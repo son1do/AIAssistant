@@ -384,6 +384,14 @@ export function describeDashboardAuditAction(
             : "タスク / 予約投稿を登録・編集",
     };
   }
+  if (pathname.startsWith("/api/ai/memory-suggestions")) {
+    return {
+      category: "記憶メモ",
+      label: pathname.endsWith("/scan")
+        ? "記憶メモ候補を会話から AI 抽出"
+        : "記憶メモ提案を承認・却下",
+    };
+  }
   if (pathname.startsWith("/api/memories")) {
     return {
       category: "記憶メモ",

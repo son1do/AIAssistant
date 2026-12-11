@@ -641,6 +641,7 @@ export async function startDashboardServer(
     onSendRemoteBackup: options.onSendRemoteBackup,
     onGenerateOgiriPreview: options.onGenerateOgiriPreview,
     onPublishOgiri: options.onPublishOgiri,
+    onScanChannelMemorySuggestions: options.onScanChannelMemorySuggestions,
   });
 
   await new Promise<void>((resolve, reject) => {

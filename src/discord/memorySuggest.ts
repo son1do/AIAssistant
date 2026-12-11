@@ -16,10 +16,16 @@ import { addChannelMemory, getChannelModel } from "../state.js";
 
 export const MEMSUG_BUTTON_PREFIX = "memsug:";
 
-interface PendingMemorySuggestion {
+export interface PendingMemorySuggestionItem {
+  text: string;
+  saved: boolean;
+  dismissed: boolean;
+}
+
+export interface PendingMemorySuggestion {
   id: string;
   channelId: string;
-  items: Array<{ text: string; saved: boolean; dismissed: boolean }>;
+  items: PendingMemorySuggestionItem[];
   createdAt: number;
 }
 
@@ -190,4 +196,121 @@ export async function handleMemorySuggestButton(
   }
 
   return false;
+}
+
+export function listPendingMemorySuggestions(options?: {
+  channelId?: string;
+  includeResolved?: boolean;
+}): PendingMemorySuggestion[] {
+  const channelId = options?.channelId?.trim() || "";
+  const includeResolved = options?.includeResolved !== false;
+  return [...pendingSuggestions.values()]
+    .filter((entry) => {
+      if (channelId && entry.channelId !== channelId) return false;
+      if (
+        !includeResolved &&
+        !entry.items.some((item) => !item.saved && !item.dismissed)
+      ) {
+        return false;
+      }
+      return true;
+    })
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .map((entry) => ({
+      ...entry,
+      items: entry.items.map((item) => ({ ...item })),
+    }));
+}
+
+export function approvePendingMemorySuggestionItem(
+  sugId: string,
+  idx: number,
+  options?: { addedBy?: string; editedText?: string },
+): {
+  ok: boolean;
+  alreadyResolved?: boolean;
+  memoryId?: string;
+  text?: string;
+  channelId?: string;
+} {
+  const entry = pendingSuggestions.get(sugId);
+  if (!entry || !Number.isInteger(idx) || !entry.items[idx]) {
+    return { ok: false };
+  }
+  const target = entry.items[idx];
+  if (target.saved || target.dismissed) {
+    return {
+      ok: true,
+      alreadyResolved: true,
+      text: target.text,
+      channelId: entry.channelId,
+    };
+  }
+  const finalText = (options?.editedText?.trim() || target.text).slice(0, 240);
+  if (!finalText) {
+    return { ok: false };
+  }
+  const memoryId = crypto.randomBytes(3).toString("hex");
+  addChannelMemory(entry.channelId, {
+    id: memoryId,
+    text: finalText,
+    addedBy: options?.addedBy?.trim() || "Dashboard",
+    createdAt: Date.now(),
+  });
+  target.text = finalText;
+  target.saved = true;
+  target.dismissed = false;
+  return {
+    ok: true,
+    memoryId,
+    text: finalText,
+    channelId: entry.channelId,
+  };
+}
+
+export function dismissPendingMemorySuggestionItem(
+  sugId: string,
+  idx: number,
+): { ok: boolean; alreadyResolved?: boolean; channelId?: string } {
+  const entry = pendingSuggestions.get(sugId);
+  if (!entry || !Number.isInteger(idx) || !entry.items[idx]) {
+    return { ok: false };
+  }
+  const target = entry.items[idx];
+  if (target.saved || target.dismissed) {
+    return { ok: true, alreadyResolved: true, channelId: entry.channelId };
+  }
+  target.dismissed = true;
+  return { ok: true, channelId: entry.channelId };
+}
+
+export function resolveAllPendingMemorySuggestionItems(
+  sugId: string,
+  action: "approve" | "dismiss",
+  addedBy = "Dashboard",
+): { ok: boolean; count: number; channelId?: string } {
+  const entry = pendingSuggestions.get(sugId);
+  if (!entry) return { ok: false, count: 0 };
+  let count = 0;
+  for (const item of entry.items) {
+    if (item.saved || item.dismissed) continue;
+    if (action === "approve") {
+      addChannelMemory(entry.channelId, {
+        id: crypto.randomBytes(3).toString("hex"),
+        text: item.text,
+        addedBy,
+        createdAt: Date.now(),
+      });
+      item.saved = true;
+      item.dismissed = false;
+    } else {
+      item.dismissed = true;
+    }
+    count++;
+  }
+  return { ok: true, count, channelId: entry.channelId };
+}
+
+export function resetPendingMemorySuggestionsForTests(): void {
+  pendingSuggestions.clear();
 }

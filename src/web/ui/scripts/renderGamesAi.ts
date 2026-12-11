@@ -468,6 +468,90 @@ function renderGames() {
   );
 }
 
+async function scanMemorySuggestionsDirect() {
+  if (memSugScanning) return;
+  const chEl = document.getElementById("memsug-scan-ch");
+  const channelId = (chEl && chEl.value) ? chEl.value.trim() : memSugScanChannelId;
+  if (!channelId) {
+    showToast("スキャンするテキストチャンネルを選択してください", "err");
+    return;
+  }
+  memSugScanChannelId = channelId;
+  memSugScanning = true;
+  render();
+  try {
+    const res = await api("/api/ai/memory-suggestions/scan", {
+      method: "POST",
+      body: JSON.stringify({ channelId, limit: 35 }),
+    });
+    const count = (res.candidates || []).length;
+    if (count === 0) {
+      showToast("直近の会話から記憶すべき重要事項は見つかりませんでした", "ok");
+    } else {
+      showToast("🧠 " + count + "件の記憶メモ候補をインボックスへ追加しました！", "ok");
+    }
+    await refreshAll();
+  } catch (err) {
+    showToast("AI抽出エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  } finally {
+    memSugScanning = false;
+    render();
+  }
+}
+
+async function approveMemorySuggestionDirect(sugId, idx) {
+  const draftKey = sugId + ":" + idx;
+  const editedText = typeof memSugDraftTexts[draftKey] === "string"
+    ? memSugDraftTexts[draftKey].trim()
+    : undefined;
+  try {
+    await api(
+      "/api/ai/memory-suggestions/" + encodeURIComponent(sugId) + "/" + idx + "/approve",
+      {
+        method: "POST",
+        body: JSON.stringify(editedText ? { text: editedText } : {}),
+      },
+    );
+    delete memSugDraftTexts[draftKey];
+    showToast("💾 記憶メモへ承認・保存しました", "ok");
+    await refreshAll();
+  } catch (err) {
+    showToast("承認エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
+async function dismissMemorySuggestionDirect(sugId, idx) {
+  try {
+    await api(
+      "/api/ai/memory-suggestions/" + encodeURIComponent(sugId) + "/" + idx + "/dismiss",
+      { method: "POST", body: JSON.stringify({}) },
+    );
+    delete memSugDraftTexts[sugId + ":" + idx];
+    showToast("⏭️ 候補を却下しました", "ok");
+    await refreshAll();
+  } catch (err) {
+    showToast("却下エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
+async function bulkResolveMemorySuggestionDirect(sugId, action) {
+  try {
+    const res = await api(
+      "/api/ai/memory-suggestions/" + encodeURIComponent(sugId) + "/bulk",
+      { method: "POST", body: JSON.stringify({ action }) },
+    );
+    showToast(
+      action === "approve"
+        ? "💾 " + (res.count || 0) + "件を一括承認して保存しました"
+        : "⏭️ " + (res.count || 0) + "件を一括却下しました",
+      "ok",
+    );
+    await refreshAll();
+  } catch (err) {
+    showToast("一括処理エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
 function renderAiSettings() {
   const rawAi = state.ai;
   const a = globalGuildFilter
@@ -475,6 +559,7 @@ function renderAiSettings() {
         ...rawAi,
         channels: (rawAi.channels || []).filter((x) => isChannelInGlobalGuild(x.channelId)),
         memories: (rawAi.memories || []).filter((x) => isChannelInGlobalGuild(x.channelId)),
+        memorySuggestions: (rawAi.memorySuggestions || []).filter((x) => isChannelInGlobalGuild(x.channelId)),
       }
     : rawAi;
   const chRows = a.channels.length === 0
@@ -533,6 +618,78 @@ function renderAiSettings() {
     'id="persona-ch"',
     'id="persona-ch" onchange="loadPersonaForChannel()"',
   );
+  const memSugList = a.memorySuggestions || [];
+  const pendingSugCount = memSugList.reduce(
+    (sum, s) => sum + (s.items || []).filter((i) => !i.saved && !i.dismissed).length,
+    0,
+  );
+  const visibleMemSugs = memSugShowResolved
+    ? memSugList
+    : memSugList.filter((s) => (s.items || []).some((i) => !i.saved && !i.dismissed));
+  const memSugScanChs = (state.overview?.textChannels || []).filter((c) => !globalGuildFilter || c.guildId === globalGuildFilter);
+  if (!memSugScanChannelId && memSugScanChs.length > 0) {
+    memSugScanChannelId = memSugScanChs[0].id;
+  }
+  const memSugScanOpts = memSugScanChs.length === 0
+    ? '<option value="">（テキストチャンネルなし）</option>'
+    : memSugScanChs.map((c) => '<option value="' + esc(c.id) + '"' + (c.id === memSugScanChannelId ? ' selected' : '') + '>' + esc(c.guildName + " / #" + c.name) + '</option>').join("");
+  const memSugCardsHtml = visibleMemSugs.length === 0
+    ? '<div class="muted" style="padding:10px 0">' + (memSugList.length === 0 ? '未処理の記憶メモ提案はありません。上の「🔍 直近会話から AI 抽出」または Discord の <code>/memory suggest</code> で候補を抽出できます。' : '未処理の候補はすべて処理済みです（「すべて表示」で履歴を確認できます）。') + '</div>'
+    : visibleMemSugs.map((sug) => {
+        const pendingInBatch = (sug.items || []).filter((i) => !i.saved && !i.dismissed).length;
+        const itemRows = (sug.items || []).map((item, idx) => {
+          const isPending = !item.saved && !item.dismissed;
+          if (!memSugShowResolved && !isPending) return "";
+          const draftKey = sug.id + ":" + idx;
+          const currentVal = typeof memSugDraftTexts[draftKey] === "string" ? memSugDraftTexts[draftKey] : item.text;
+          const badge = item.saved
+            ? '<span class="badge ok">✅ 承認保存済</span>'
+            : item.dismissed
+              ? '<span class="badge">⏭️ 却下済</span>'
+              : '<span class="badge warn">📝 未処理</span>';
+          return '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 0;border-top:1px dashed rgba(128,128,128,0.2)">' +
+            badge +
+            (isPending
+              ? '<input value="' + esc(currentVal) + '" maxlength="240" style="flex:1;min-width:220px" oninput="memSugDraftTexts[\\'' + esc(draftKey) + '\\']=this.value" />' +
+                '<button type="button" class="primary" style="padding:4px 10px" onclick="approveMemorySuggestionDirect(\\'' + esc(sug.id) + '\\',' + idx + ')">✅ 承認保存</button>' +
+                '<button type="button" class="danger" style="padding:4px 10px" onclick="dismissMemorySuggestionDirect(\\'' + esc(sug.id) + '\\',' + idx + ')">🗑️ 却下</button>'
+              : '<span style="flex:1;' + (item.dismissed ? 'text-decoration:line-through;opacity:0.65' : '') + '">' + esc(item.text) + '</span>'
+            ) +
+          '</div>';
+        }).join("");
+        return '<div style="background:var(--card2);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:8px">' +
+          '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:4px;flex-wrap:wrap">' +
+            '<div class="row" style="gap:6px">' +
+              '<strong>' + esc(getChannelLabel(sug.channelId)) + '</strong>' +
+              '<span class="muted" style="font-size:0.76rem">' + new Date(sug.createdAt).toLocaleString("ja-JP") + '</span>' +
+              '<span class="badge ' + (pendingInBatch > 0 ? 'warn' : 'ok') + '">未処理 ' + pendingInBatch + ' / ' + (sug.items || []).length + '件</span>' +
+            '</div>' +
+            (pendingInBatch > 0
+              ? '<div class="row" style="gap:6px">' +
+                  '<button type="button" class="primary" style="padding:3px 9px;font-size:0.78rem" onclick="bulkResolveMemorySuggestionDirect(\\'' + esc(sug.id) + '\\',\\'approve\\')">✅ まとめて承認</button>' +
+                  '<button type="button" style="padding:3px 9px;font-size:0.78rem" onclick="bulkResolveMemorySuggestionDirect(\\'' + esc(sug.id) + '\\',\\'dismiss\\')">⏭️ まとめて却下</button>' +
+                '</div>'
+              : '') +
+          '</div>' +
+          itemRows +
+        '</div>';
+      }).join("");
+  const memSugInboxHtml =
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap">' +
+        '<div><h2 style="margin:0">📥 チャンネル別 /memory 提案 承認インボックス <span class="badge ' + (pendingSugCount > 0 ? 'warn' : 'ok') + '">未処理 ' + pendingSugCount + '件</span></h2><div class="muted" style="font-size:0.8rem">AI が会話から抽出した決定事項・予定候補を確認・微修正して、ワンクリックで記憶メモへ承認保存または却下できます。</div></div>' +
+        '<div class="row" style="gap:6px">' +
+          '<button type="button" class="' + (!memSugShowResolved ? "active" : "") + '" onclick="memSugShowResolved=false;render()">未処理のみ</button>' +
+          '<button type="button" class="' + (memSugShowResolved ? "active" : "") + '" onclick="memSugShowResolved=true;render()">すべて表示 (' + memSugList.length + ')</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:10px;flex-wrap:wrap">' +
+        '<select id="memsug-scan-ch" style="min-width:220px;flex:1" onchange="memSugScanChannelId=this.value">' + memSugScanOpts + '</select>' +
+        '<button type="button" class="primary" ' + (memSugScanning ? 'disabled ' : '') + 'onclick="scanMemorySuggestionsDirect()">' + (memSugScanning ? "⏳ AI 抽出中..." : "🔍 直近会話から AI 抽出") + '</button>' +
+      '</div>' +
+      memSugCardsHtml +
+    '</div>';
+
   return (
     '<div class="card"><h2>⚙️ チャンネル別 AI・固定設定 (' + a.channels.length + '件)</h2>' +
       '<div class="row" style="margin-bottom:10px">' +
@@ -578,6 +735,7 @@ function renderAiSettings() {
         '<div class="embed-preview-desc">チャンネルを選択すると既存の固定メッセージを読み込み、入力内容がリアルタイムでプレビューされます。</div>' +
       '</div>' +
     '</div>' +
+    memSugInboxHtml +
     '<div class="card">' +
       '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
         '<h2>🧠 記憶メモ管理 (' + filteredMems.length + ' / ' + a.memories.length + '件)</h2>' +

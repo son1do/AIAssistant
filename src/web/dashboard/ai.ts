@@ -1,5 +1,11 @@
 import crypto from "node:crypto";
 import { config } from "../../config.js";
+import {
+  approvePendingMemorySuggestionItem,
+  dismissPendingMemorySuggestionItem,
+  listPendingMemorySuggestions,
+  resolveAllPendingMemorySuggestionItems,
+} from "../../discord/memorySuggest.js";
 import type {
   ThinkingLevelKey,
   TranslateBridgePair,
@@ -85,9 +91,19 @@ export function buildAiSettingsResponse() {
     (a, b) => b.messageCount - a.messageCount,
   );
 
+  const memorySuggestions = listPendingMemorySuggestions({
+    includeResolved: true,
+  });
+  const pendingMemorySuggestionCount = memorySuggestions.reduce(
+    (sum, s) => sum + s.items.filter((i) => !i.saved && !i.dismissed).length,
+    0,
+  );
+
   return {
     channels,
     memories,
+    memorySuggestions,
+    pendingMemorySuggestionCount,
     conversations,
     personaPresets,
     defaultModel: config.geminiModel,
@@ -608,6 +624,131 @@ export async function handleAiRoutes(
     }
     sendJson(res, 200, { ok: true, channelId, enabled: true, postedNow });
     return true;
+  }
+
+  if (method === "GET" && url.pathname === "/api/ai/memory-suggestions") {
+    const channelId = url.searchParams.get("channelId")?.trim() || undefined;
+    const includeResolved = url.searchParams.get("includeResolved") !== "false";
+    const suggestions = listPendingMemorySuggestions({
+      channelId,
+      includeResolved,
+    });
+    const pendingCount = suggestions.reduce(
+      (sum, s) => sum + s.items.filter((i) => !i.saved && !i.dismissed).length,
+      0,
+    );
+    sendJson(res, 200, { ok: true, pendingCount, suggestions });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/ai/memory-suggestions/scan") {
+    if (!options.onScanChannelMemorySuggestions) {
+      sendJson(res, 501, {
+        error: "Discord クライアント未接続のため会話スキャンを実行できません",
+      });
+      return true;
+    }
+    const body = (await readJsonBody(req)) as {
+      channelId?: string;
+      limit?: number;
+    };
+    const channelId = body.channelId?.trim() || "";
+    if (!channelId) {
+      sendJson(res, 400, { error: "スキャン対象チャンネルを選択してください" });
+      return true;
+    }
+    const limit = Math.min(60, Math.max(10, Number(body.limit) || 35));
+    try {
+      const result = await options.onScanChannelMemorySuggestions({
+        channelId,
+        limit,
+      });
+      sendJson(res, 200, { ok: true, ...result });
+      return true;
+    } catch (error) {
+      sendJson(res, 500, {
+        error:
+          error instanceof Error
+            ? error.message
+            : "会話からの記憶メモ候補抽出に失敗しました",
+      });
+      return true;
+    }
+  }
+
+  if (
+    method === "POST" &&
+    url.pathname.startsWith("/api/ai/memory-suggestions/")
+  ) {
+    const parts = url.pathname
+      .slice("/api/ai/memory-suggestions/".length)
+      .split("/")
+      .map((p) => decodeURIComponent(p));
+
+    // POST /api/ai/memory-suggestions/:id/bulk
+    if (parts.length === 2 && parts[1] === "bulk") {
+      const sugId = parts[0];
+      const body = (await readJsonBody(req)) as {
+        action?: string;
+        addedBy?: string;
+      };
+      const action = body.action === "dismiss" ? "dismiss" : "approve";
+      const result = resolveAllPendingMemorySuggestionItems(
+        sugId,
+        action,
+        body.addedBy?.trim() || "Dashboard",
+      );
+      if (!result.ok) {
+        sendJson(res, 404, { error: "指定された記憶メモ提案が見つかりません" });
+        return true;
+      }
+      sendJson(res, 200, { ok: true, id: sugId, action, count: result.count });
+      return true;
+    }
+
+    // POST /api/ai/memory-suggestions/:id/:idx/(approve|dismiss)
+    if (parts.length === 3 && (parts[2] === "approve" || parts[2] === "dismiss")) {
+      const sugId = parts[0];
+      const idx = Number(parts[1]);
+      const action = parts[2];
+      if (!sugId || !Number.isInteger(idx) || idx < 0) {
+        sendJson(res, 400, { error: "Invalid memory suggestion item target" });
+        return true;
+      }
+      if (action === "approve") {
+        const body = (await readJsonBody(req)) as {
+          text?: string;
+          addedBy?: string;
+        };
+        const result = approvePendingMemorySuggestionItem(sugId, idx, {
+          editedText: body.text,
+          addedBy: body.addedBy?.trim() || "Dashboard",
+        });
+        if (!result.ok) {
+          sendJson(res, 404, { error: "指定された記憶メモ候補が見つかりません" });
+          return true;
+        }
+        sendJson(res, 200, {
+          ...result,
+          id: sugId,
+          idx,
+          action: "approve",
+        });
+        return true;
+      }
+      const result = dismissPendingMemorySuggestionItem(sugId, idx);
+      if (!result.ok) {
+        sendJson(res, 404, { error: "指定された記憶メモ候補が見つかりません" });
+        return true;
+      }
+      sendJson(res, 200, {
+        ...result,
+        id: sugId,
+        idx,
+        action: "dismiss",
+      });
+      return true;
+    }
   }
 
   return false;

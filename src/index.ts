@@ -41,6 +41,10 @@ import {
   notifyBotStartupIfEnabled,
 } from "./discord/anomalyNotifier.js";
 import {
+  extractMemoryCandidatesFromConversation,
+  registerPendingMemorySuggestion,
+} from "./discord/memorySuggest.js";
+import {
   attachSessionPhoto,
   buildOgiriBoardEmbed,
   buildOgiriButtons,
@@ -809,6 +813,51 @@ client.once(Events.ClientReady, async (readyClient) => {
           endUnix,
           topic,
           mode,
+        };
+      },
+      onScanChannelMemorySuggestions: async ({ channelId, limit = 35 }) => {
+        const ch = await readyClient.channels.fetch(channelId);
+        if (!ch || !ch.isTextBased() || !("messages" in ch)) {
+          throw new Error("対象テキストチャンネルのメッセージ履歴を取得できません");
+        }
+        const fetched = await ch.messages.fetch({
+          limit: Math.min(60, Math.max(10, limit)),
+        });
+        const lines = [...fetched.values()]
+          .reverse()
+          .filter((m) => !m.author.bot && m.content.trim().length > 0)
+          .map((m) => {
+            const name =
+              m.member?.displayName || m.author.displayName || m.author.username;
+            return `${name}: ${m.content.trim().slice(0, 300)}`;
+          });
+        if (lines.length === 0) {
+          return { channelId, candidates: [] };
+        }
+        const guildId =
+          "guildId" in ch && typeof ch.guildId === "string"
+            ? ch.guildId
+            : undefined;
+        const guildName =
+          guildId ? readyClient.guilds.cache.get(guildId)?.name : undefined;
+        const candidates = await runWithUsageUser(
+          {
+            userId: "dashboard",
+            userName: "Dashboard",
+            feature: "/memory",
+            guildId,
+            guildName,
+          },
+          () => extractMemoryCandidatesFromConversation(channelId, lines),
+        );
+        if (candidates.length === 0) {
+          return { channelId, candidates: [] };
+        }
+        const entry = registerPendingMemorySuggestion(channelId, candidates);
+        return {
+          channelId,
+          suggestionId: entry.id,
+          candidates: entry.items.map((i) => i.text),
         };
       },
     })

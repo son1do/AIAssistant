@@ -9,6 +9,10 @@ import {
   recordActivityEvent,
 } from "../src/discord/activityFeed.js";
 import { externalApiBreaker } from "../src/discord/circuitBreaker.js";
+import {
+  registerPendingMemorySuggestion,
+  resetPendingMemorySuggestionsForTests,
+} from "../src/discord/memorySuggest.js";
 import { createInitialGuildPet } from "../src/discord/petManager.js";
 import { calculatePriceAlertProgress } from "../src/discord/priceAlert.js";
 import {
@@ -3919,6 +3923,112 @@ describe("local web dashboard", () => {
       assert.equal(published.length, 1);
       assert.equal(published[0].channelId, "ch-1");
     } finally {
+      await running.close();
+    }
+  });
+
+  it("チャンネル別 /memory 提案の承認インボックス（スキャン・個別承認/編集・却下・一括処理）が動作する", async () => {
+    resetPendingMemorySuggestionsForTests();
+    const running = await startDashboardServer({
+      port: 0,
+      onScanChannelMemorySuggestions: async ({ channelId }) => {
+        const entry = registerPendingMemorySuggestion(channelId, [
+          "毎週金曜21時に定例通話を行う",
+          "雑談チャンネルのルールを更新する",
+          "次回イベントは土曜日開催",
+        ]);
+        return {
+          channelId,
+          suggestionId: entry.id,
+          candidates: entry.items.map((i) => i.text),
+        };
+      },
+    });
+    try {
+      // 1. 会話スキャン API で候補をインボックスへ登録
+      const scanRes = await fetch(
+        `${running.url}/api/ai/memory-suggestions/scan`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ channelId: "ch-memsug-1" }),
+        },
+      );
+      assert.equal(scanRes.status, 200);
+      const scanJson = (await scanRes.json()) as {
+        ok: boolean;
+        suggestionId: string;
+        candidates: string[];
+      };
+      assert.equal(scanJson.ok, true);
+      assert.equal(scanJson.candidates.length, 3);
+      const sugId = scanJson.suggestionId;
+
+      // 2. GET /api/ai/memory-suggestions で未処理 3 件を確認
+      const listRes = await fetch(`${running.url}/api/ai/memory-suggestions`);
+      assert.equal(listRes.status, 200);
+      const listJson = (await listRes.json()) as {
+        pendingCount: number;
+        suggestions: Array<{ id: string; items: Array<{ text: string; saved: boolean; dismissed: boolean }> }>;
+      };
+      assert.equal(listJson.pendingCount, 3);
+
+      // 3. 1 件目を編集付きで承認保存
+      const appRes = await fetch(
+        `${running.url}/api/ai/memory-suggestions/${encodeURIComponent(sugId)}/0/approve`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: "毎週金曜21:30に定例通話を行う" }),
+        },
+      );
+      assert.equal(appRes.status, 200);
+      const appJson = (await appRes.json()) as { ok: boolean; text: string };
+      assert.equal(appJson.ok, true);
+      assert.equal(appJson.text, "毎週金曜21:30に定例通話を行う");
+
+      // 4. 2 件目を却下
+      const disRes = await fetch(
+        `${running.url}/api/ai/memory-suggestions/${encodeURIComponent(sugId)}/1/dismiss`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        },
+      );
+      assert.equal(disRes.status, 200);
+
+      // 5. 残りの未処理 1 件をバッチ一括承認
+      const bulkRes = await fetch(
+        `${running.url}/api/ai/memory-suggestions/${encodeURIComponent(sugId)}/bulk`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "approve" }),
+        },
+      );
+      assert.equal(bulkRes.status, 200);
+      const bulkJson = (await bulkRes.json()) as { ok: boolean; count: number };
+      assert.equal(bulkJson.ok, true);
+      assert.equal(bulkJson.count, 1);
+
+      // 6. GET /api/ai-settings で記憶メモに 2 件保存され未処理が 0 件になっていること
+      const aiRes = await fetch(`${running.url}/api/ai-settings`);
+      assert.equal(aiRes.status, 200);
+      const aiJson = (await aiRes.json()) as {
+        pendingMemorySuggestionCount: number;
+        memories: Array<{ channelId: string; text: string }>;
+      };
+      assert.equal(aiJson.pendingMemorySuggestionCount, 0);
+      const chMems = aiJson.memories.filter((m) => m.channelId === "ch-memsug-1");
+      assert.ok(chMems.some((m) => m.text === "毎週金曜21:30に定例通話を行う"));
+      assert.ok(chMems.some((m) => m.text === "次回イベントは土曜日開催"));
+      assert.equal(
+        chMems.some((m) => m.text === "雑談チャンネルのルールを更新する"),
+        false,
+      );
+    } finally {
+      resetPendingMemorySuggestionsForTests();
       await running.close();
     }
   });

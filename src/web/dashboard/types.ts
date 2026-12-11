@@ -163,6 +163,14 @@ export interface DashboardOptions {
     topic: string;
     mode: "text" | "photo";
   }>;
+  onScanChannelMemorySuggestions?: (input: {
+    channelId: string;
+    limit?: number;
+  }) => Promise<{
+    channelId: string;
+    suggestionId?: string;
+    candidates: string[];
+  }>;
 }
 
 export interface RunningDashboardServer {

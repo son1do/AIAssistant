@@ -158,6 +158,8 @@ npm install
 npm run start
 ```
 
+> ※ `npm install` 実行時の `postinstall` で、`/music` 等で使用する `ffmpeg`（`ffmpeg-static`）と `yt-dlp`（`tools/bin/yt-dlp.exe`）も自動でダウンロード・配置されます（手動再実行は `npm run setup:media`、スキップは `SKIP_MEDIA_TOOLS_INSTALL=1`）。
+
 開発時にファイル変更を自動反映したい場合:
 
 ```powershell

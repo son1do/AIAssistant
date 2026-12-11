@@ -20,7 +20,10 @@ import {
   type GuildMember,
 } from "discord.js";
 import { scalePcmVolume } from "./ambientSynth.js";
-import { decodeAudioBufferToDiscordPcm } from "./audioDecoder.js";
+import {
+  decodeAudioBufferToDiscordPcm,
+  resolveFfmpegBinary,
+} from "./audioDecoder.js";
 import {
   getTtsSessionInfo,
   isTtsActiveInGuild,
@@ -259,6 +262,14 @@ async function downloadAudioUrlBuffer(
 function resolveYtDlpBinary(): string {
   const custom = process.env.YT_DLP_PATH?.trim();
   if (custom) return custom;
+  const localBinName = process.platform === "win32" ? "yt-dlp.exe" : "yt-dlp";
+  const projectLocalBin = path.resolve(
+    process.cwd(),
+    "tools",
+    "bin",
+    localBinName,
+  );
+  if (fs.existsSync(projectLocalBin)) return projectLocalBin;
   if (process.platform === "win32") {
     const localAppData = process.env.LOCALAPPDATA || "";
     const userProfile = process.env.USERPROFILE || "";
@@ -302,21 +313,24 @@ async function resolveWithYtDlp(
   const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), "music-ytdlp-"));
   const outTpl = path.join(tmpDir, "track.%(ext)s");
   try {
+    const ffmpegBin = resolveFfmpegBinary();
+    const ytArgs = [
+      "--no-playlist",
+      "--no-simulate",
+      "--no-warnings",
+      ...(ffmpegBin !== "ffmpeg" ? ["--ffmpeg-location", ffmpegBin] : []),
+      "-f",
+      "bestaudio[ext=m4a]/bestaudio[ext=mp4]/18/bestaudio",
+      "--max-filesize",
+      "25M",
+      "-o",
+      outTpl,
+      "--print-json",
+      target,
+    ];
     const { stdout } = await execFileAsync(
       ytDlpBin,
-      [
-        "--no-playlist",
-        "--no-simulate",
-        "--no-warnings",
-        "-f",
-        "bestaudio[ext=m4a]/bestaudio[ext=mp4]/18/bestaudio",
-        "--max-filesize",
-        "25M",
-        "-o",
-        outTpl,
-        "--print-json",
-        target,
-      ],
+      ytArgs,
       { timeout: 60_000, maxBuffer: 8 * 1024 * 1024, windowsHide: true },
     );
     const jsonLine = stdout

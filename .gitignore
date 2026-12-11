@@ -2,6 +2,7 @@ node_modules/
 dist/
 data/
 logs/
+tools/bin/
 .env
 *.log
 .DS_Store

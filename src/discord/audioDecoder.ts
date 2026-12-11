@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -18,6 +19,21 @@ import {
 } from "./ttsManager.js";
 
 const execFileAsync = promisify(execFile);
+const requireFromHere = createRequire(import.meta.url);
+
+export function resolveFfmpegBinary(): string {
+  const custom = process.env.FFMPEG_PATH?.trim();
+  if (custom) return custom;
+  try {
+    const staticPath = requireFromHere("ffmpeg-static") as string | null;
+    if (typeof staticPath === "string" && staticPath && fs.existsSync(staticPath)) {
+      return staticPath;
+    }
+  } catch {
+    // ffmpeg-static 未導入時はシステム PATH の ffmpeg へフォールバック
+  }
+  return "ffmpeg";
+}
 
 /** 48kHz / 2ch / 16bit = 192,000 bytes/sec。既定 35 秒（音楽は最大 600 秒） */
 const DEFAULT_MAX_SECONDS = 35;
@@ -340,7 +356,7 @@ export async function decodeAudioBufferToDiscordPcm(
 
   try {
     await fsp.writeFile(inPath, audioBuffer);
-    const ffmpegBin = process.env.FFMPEG_PATH?.trim() || "ffmpeg";
+    const ffmpegBin = resolveFfmpegBinary();
     const fromFfmpeg = await decodeWithFfmpeg(inPath, ffmpegBin, clampedSec);
     if (fromFfmpeg) return fromFfmpeg;
 

@@ -1501,6 +1501,9 @@ function renderWebDj() {
   const svgFx = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>';
   const svgEq = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><circle cx="4" cy="12" r="2"/><circle cx="12" cy="10" r="2"/><circle cx="20" cy="14" r="2"/></svg>';
   const svgSleep = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
+  const svgMic = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5 10.5a7 7 0 0 0 14 0"/><line x1="12" y1="17.5" x2="12" y2="21.5"/><line x1="8.5" y1="21.5" x2="15.5" y2="21.5"/></svg>';
+  const svgFade = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18h18"/><path d="M4 14l5-6 4 4 3-2 4 4"/></svg>';
+  const svgStop = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg>';
   const mLoopTitle = mState.loopMode === "track" ? "1曲ループ中（クリックで全曲ループ）" : mState.loopMode === "queue" ? "全曲ループ中（クリックでOFF）" : "ループOFF（クリックで1曲ループ）";
   const mEffectNames = { normal: "標準", nightcore: "Nightcore", lofi: "Lo-Fi", bass: "重低音", normalize: "均一化", vaporwave: "チル" };
   const mEqObj = mState.eq || { bassDb: 0, midDb: 0, trebleDb: 0 };
@@ -1562,6 +1565,9 @@ function renderWebDj() {
         '<button type="button" class="' + (fxOpen || mEffect !== 'normal' ? 'active' : '') + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="vcMusicPanelSection=(vcMusicPanelSection===\\'effect\\'?\\'\\':\\'effect\\');render()">' + svgFx + '<span>エフェクト: ' + (mEffectNames[mEffect] || mEffect) + '</span></button>' +
         '<button type="button" class="' + (eqOpen || !mEqFlat ? 'active' : '') + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="vcMusicPanelSection=(vcMusicPanelSection===\\'eq\\'?\\'\\':\\'eq\\');render()">' + svgEq + '<span>EQ: ' + mEqBadge + '</span></button>' +
         '<button type="button" class="' + (slOpen || mSleep.mode !== 'off' ? 'active' : '') + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="vcMusicPanelSection=(vcMusicPanelSection===\\'sleep\\'?\\'\\':\\'sleep\\');render()">' + svgSleep + '<span>スリープ: ' + mSleepLabel + '</span></button>' +
+        '<button type="button" class="' + (mState.ducking ? 'active' : '') + '" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'duck\\')" title="通話中に音量を一時的に10%へ落とし、もう一度押すと元の音量へ戻します">' + svgMic + '<span>' + (mState.ducking ? 'トークオーバー ON（復帰: ' + (mState.preDuckVolumePct ?? mVol) + '%）' : 'トークオーバー OFF') + '</span></button>' +
+        '<button type="button" ' + (!mState.current ? 'disabled ' : '') + 'style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'fade_stop\\',{leaveVc:false})">' + svgFade + '<span>フェード停止</span></button>' +
+        '<button type="button" class="danger" ' + (!mState.current && (mState.queue || []).length === 0 ? 'disabled ' : '') + 'style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:0.75rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'stop\\')">' + svgStop + '<span>停止＆キュー消去</span></button>' +
       '</div>' +
       detailHtml +
     '</div>';
@@ -1747,11 +1753,6 @@ function renderWebDj() {
       'onclick="document.getElementById(\\'vcm-audio-file-input\\')?.click()">' +
       '<input id="vcm-audio-file-input" type="file" accept=".mp3,.wav,.m4a,.ogg,.flac,.webm,audio/*" style="display:none" onchange="if(this.files?.[0]){vcMixerUploadAudioFile(\\'' + gidEsc + '\\',this.files[0]);this.value=\\'\\';}" />' +
       '<div style="font-size:0.8rem">' + (vcMusicUploading ? '⏳ 音声ファイルをデコード＆VC 送信中...' : '📂 ローカル音声ファイル（.mp3 / .wav / .m4a / .ogg / .flac・最大16MB）をここにドロップ、またはクリックして即 VC 再生') + '</div>' +
-    '</div>' +
-    '<div class="row" style="margin-bottom:10px;flex-wrap:wrap;gap:6px">' +
-      '<button type="button" class="' + (mState.ducking ? 'active' : '') + '" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'duck\\')" title="通話中に音量を一時的に10%へ落とし、もう一度押すと元の音量へ戻します">' + (mState.ducking ? '🎙️ トークオーバー ON（復帰: ' + (mState.preDuckVolumePct ?? mVol) + '%）' : '🎙️ トークオーバー OFF') + '</button>' +
-      '<button type="button" ' + (!mState.current ? 'disabled ' : '') + 'onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'fade_stop\\',{leaveVc:false})">🌅 フェード停止</button>' +
-      '<button type="button" class="danger" ' + (!mState.current && (mState.queue || []).length === 0 ? 'disabled ' : '') + 'onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'stop\\')">⏹️ 停止＆キュー消去</button>' +
     '</div>' +
     '<h3 style="font-size:0.86rem;margin:8px 0 4px">📋 待機キュー（' + (mState.queue || []).length + '曲）</h3>' +
     '<table><thead><tr><th>順</th><th>トラック</th><th>時間</th><th>操作</th></tr></thead><tbody>' + mQueueRowsHtml + '</tbody></table>' +

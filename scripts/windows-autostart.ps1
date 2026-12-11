@@ -61,9 +61,15 @@ if ($Install) {
     throw "Build output not found: $DistEntry"
   }
 
+  $wscriptExe = Join-Path $env:SystemRoot "System32\wscript.exe"
+  $hiddenLauncher = Join-Path $ProjectRoot "scripts\run-hidden.vbs"
+  if (-not (Test-Path $hiddenLauncher)) {
+    throw "Hidden launcher script not found: $hiddenLauncher"
+  }
+
   $action = New-ScheduledTaskAction `
-    -Execute $nodePath `
-    -Argument "`"$DistEntry`"" `
+    -Execute $wscriptExe `
+    -Argument "//B //Nologo `"$hiddenLauncher`" --wait `"$nodePath`" `"$DistEntry`"" `
     -WorkingDirectory $ProjectRoot
 
   $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME

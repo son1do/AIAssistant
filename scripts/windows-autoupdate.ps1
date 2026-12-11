@@ -67,7 +67,13 @@ function Start-BotProcess {
   if (-not $nodeCmd) {
     throw "node command not found."
   }
-  Start-Process -FilePath $nodeCmd.Source -ArgumentList "`"$DistEntry`"" -WorkingDirectory $ProjectRoot -WindowStyle Hidden
+  $wscriptExe = Join-Path $env:SystemRoot "System32\wscript.exe"
+  $hiddenLauncher = Join-Path $ProjectRoot "scripts\run-hidden.vbs"
+  if (Test-Path $hiddenLauncher) {
+    Start-Process -FilePath $wscriptExe -ArgumentList "//B //Nologo `"$hiddenLauncher`" --nowait `"$($nodeCmd.Source)`" `"$DistEntry`"" -WorkingDirectory $ProjectRoot
+  } else {
+    Start-Process -FilePath $nodeCmd.Source -ArgumentList "`"$DistEntry`"" -WorkingDirectory $ProjectRoot -WindowStyle Hidden
+  }
   Write-UpdateLog "INFO" "Restarted Bot process in background."
 }
 
@@ -109,10 +115,15 @@ if ($Install) {
   }
 
   $psExe = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
-  $args = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$ScriptPath`" -RunOnce -Branch `"$Branch`""
+  $wscriptExe = Join-Path $env:SystemRoot "System32\wscript.exe"
+  $hiddenLauncher = Join-Path $ProjectRoot "scripts\run-hidden.vbs"
+  if (-not (Test-Path $hiddenLauncher)) {
+    throw "Hidden launcher script not found: $hiddenLauncher"
+  }
+  $args = "//B //Nologo `"$hiddenLauncher`" --wait `"$psExe`" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$ScriptPath`" -RunOnce -Branch `"$Branch`""
 
   $action = New-ScheduledTaskAction `
-    -Execute $psExe `
+    -Execute $wscriptExe `
     -Argument $args `
     -WorkingDirectory $ProjectRoot
 

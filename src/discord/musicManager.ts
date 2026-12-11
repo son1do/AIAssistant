@@ -71,7 +71,8 @@ export type MusicAudioEffect =
   | "vaporwave"
   | "hall"
   | "8d"
-  | "underwater";
+  | "underwater"
+  | "bitcrush";
 
 export interface MusicEqSettings {
   bassDb: number;
@@ -814,6 +815,9 @@ function getFfmpegAudioFilterForEffect(
     case "underwater":
       parts.push("lowpass=f=500");
       break;
+    case "bitcrush":
+      parts.push("acrusher=bits=6:mode=log:aa=1");
+      break;
     default:
       break;
   }
@@ -1319,6 +1323,7 @@ export async function setMusicAudioEffect(
     "hall",
     "8d",
     "underwater",
+    "bitcrush",
   ];
   const next: MusicAudioEffect = valid.includes(effect) ? effect : "normal";
   const prevEffect = st.effect;

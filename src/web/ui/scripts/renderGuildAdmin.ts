@@ -1505,7 +1505,7 @@ function renderWebDj() {
   const svgAutoDuck = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18"/><path d="M8 7v10"/><path d="M16 7v10"/><path d="M4 10v4"/><path d="M20 10v4"/></svg>';
   const svgStop = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg>';
   const mLoopTitle = mState.loopMode === "track" ? "1曲ループ中（クリックで全曲ループ）" : mState.loopMode === "queue" ? "全曲ループ中（クリックでOFF）" : "ループOFF（クリックで1曲ループ）";
-  const mEffectNames = { normal: "標準", nightcore: "Nightcore", lofi: "Lo-Fi", bass: "重低音", normalize: "均一化", vaporwave: "チル", hall: "ライブ会場", "8d": "8Dオーディオ", underwater: "水中" };
+  const mEffectNames = { normal: "標準", nightcore: "Nightcore", lofi: "Lo-Fi", bass: "重低音", normalize: "均一化", vaporwave: "チル", hall: "ライブ会場", "8d": "8Dオーディオ", underwater: "水中", bitcrush: "8bitレトロ" };
   const mEqObj = mState.eq || { bassDb: 0, midDb: 0, trebleDb: 0 };
   const mEqFlat = !mEqObj.bassDb && !mEqObj.midDb && !mEqObj.trebleDb;
   const fmtDb = (v) => (Number(v || 0) > 0 ? "+" + Number(v) : String(Number(v || 0))) + "dB";
@@ -1552,6 +1552,7 @@ function renderWebDj() {
             ["hall", "🏟️ ライブ会場"],
             ["8d", "🌀 8Dオーディオ"],
             ["underwater", "🌌 水中"],
+            ["bitcrush", "👾 8bitレトロ"],
           ].map(([k, lbl]) => '<button type="button" class="' + (mEffect === k ? 'active' : '') + '" style="padding:3px 9px;font-size:0.76rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'effect\\',{effect:\\'' + k + '\\'})">' + lbl + '</button>').join("") +
         '</div>'
       : eqOpen

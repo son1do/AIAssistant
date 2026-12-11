@@ -689,8 +689,12 @@ function renderDj() {
       detailHtml +
     '</div>';
 
+  const dynColorStyle =
+    mState.current && mState.current.themeColor && mState.current.themeColorRgb
+      ? ' style="--dj-dyn:' + esc(mState.current.themeColor) + ';--dj-dyn-rgb:' + esc(mState.current.themeColorRgb) + '"'
+      : "";
   const nowPlayingHtml = mState.current
-    ? '<div class="dj-glass-player is-playing">' +
+    ? '<div class="dj-glass-player is-playing"' + dynColorStyle + '>' +
         (mState.current.thumbnail
           ? '<div class="dj-glass-bg" style="background-image:url(\\'' + esc(mState.current.thumbnail) + '\\')"></div>'
           : '<div class="dj-glass-bg is-ambient"></div>') +

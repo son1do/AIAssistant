@@ -457,31 +457,46 @@ export const DASHBOARD_STYLES = `<style>
   .dc-v2-sep { height: 1px; background: #3f4147; margin: 9px 0; }
   .dc-v2-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   .dc-v2-btn { display: inline-flex; align-items: center; gap: 5px; padding: 5px 12px; border-radius: 5px; background: #4e5058; color: #f2f3f5; font-size: 0.78rem; font-weight: 600; text-decoration: none; }
-  /* Web DJ プレーヤー：グラスモーフィズム（ガラスデザイン） */
+  /* Web DJ プレーヤー：グラスモーフィズム（ガラスデザイン＋ジャケット連動ダイナミックカラー） */
   .dj-glass-player {
+    --dj-dyn: #1db954;
+    --dj-dyn-rgb: 29, 185, 84;
     position: relative;
     overflow: hidden;
     padding: 14px 16px;
     border-radius: 16px;
     margin-bottom: 12px;
-    background: linear-gradient(135deg, rgba(255, 255, 255, .10) 0%, rgba(255, 255, 255, .04) 55%, rgba(29, 185, 84, .09) 100%);
+    background: linear-gradient(135deg, rgba(255, 255, 255, .10) 0%, rgba(255, 255, 255, .04) 55%, rgba(var(--dj-dyn-rgb), .12) 100%);
     border: 1px solid rgba(255, 255, 255, .18);
     box-shadow: 0 12px 32px rgba(0, 0, 0, .28), inset 0 1px 0 rgba(255, 255, 255, .24);
     backdrop-filter: blur(18px) saturate(150%);
     -webkit-backdrop-filter: blur(18px) saturate(150%);
+    transition: border-color .55s ease, box-shadow .55s ease, background .55s ease;
   }
   .dj-glass-player::before {
     content: "";
     position: absolute;
     inset: 0 0 auto 0;
     height: 1px;
-    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .42), transparent);
+    background: linear-gradient(90deg, transparent, rgba(var(--dj-dyn-rgb), .65), rgba(255, 255, 255, .45), transparent);
     pointer-events: none;
     z-index: 2;
   }
   .dj-glass-player.is-playing {
-    border-color: rgba(29, 185, 84, .34);
-    box-shadow: 0 14px 36px rgba(0, 0, 0, .32), 0 0 0 1px rgba(29, 185, 84, .12), inset 0 1px 0 rgba(255, 255, 255, .26);
+    border-color: rgba(var(--dj-dyn-rgb), .42);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, .32), 0 0 28px rgba(var(--dj-dyn-rgb), .22), inset 0 1px 0 rgba(255, 255, 255, .28);
+  }
+  .dj-glass-player.is-playing input[type="range"] {
+    accent-color: var(--dj-dyn);
+  }
+  .dj-glass-player.is-playing button.primary {
+    background: linear-gradient(135deg, var(--dj-dyn), rgba(var(--dj-dyn-rgb), .78));
+    border-color: rgba(var(--dj-dyn-rgb), .75);
+    box-shadow: 0 4px 18px rgba(var(--dj-dyn-rgb), .48), inset 0 1px 0 rgba(255, 255, 255, .38);
+  }
+  .dj-glass-player.is-playing button.active:not(.primary):not(.danger) {
+    background: rgba(var(--dj-dyn-rgb), .24);
+    border-color: rgba(var(--dj-dyn-rgb), .58);
   }
   .dj-glass-bg {
     position: absolute;

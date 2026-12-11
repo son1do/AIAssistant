@@ -26,6 +26,7 @@ import {
   moveMusicQueueItem,
   parseAppleMusicHtml,
   parseSpotifyEmbedHtml,
+  pickVibrantAccentFromRgb24,
   removeMusicQueueItem,
   resetMusicStatesForTests,
   setMusicAutoDuck,
@@ -184,6 +185,32 @@ describe("VC 音楽プレイヤー (/music)", () => {
     assert.equal(amParsed.entries[0].url, "アイドル YOASOBI");
     assert.equal(amParsed.entries[0].durationSec, 213);
     assert.equal(amParsed.entries[1].url, "怪獣の花唄 Vaundy");
+
+    // ジャケット連動ダイナミックカラー抽出テスト
+    const redPixels = Buffer.alloc(16 * 16 * 3);
+    for (let i = 0; i < redPixels.length; i += 3) {
+      redPixels[i] = 230;
+      redPixels[i + 1] = 40;
+      redPixels[i + 2] = 60;
+    }
+    const redCol = pickVibrantAccentFromRgb24(redPixels);
+    assert.ok(redCol && /^#[0-9a-f]{6}$/.test(redCol.hex));
+    const [rr, rg, rb] = redCol.rgb.split(",").map((n) => Number(n.trim()));
+    assert.ok(rr > rg && rr > rb, "red artwork should yield red-dominant color");
+
+    const bluePixels = Buffer.alloc(16 * 16 * 3);
+    for (let i = 0; i < bluePixels.length; i += 3) {
+      bluePixels[i] = 30;
+      bluePixels[i + 1] = 95;
+      bluePixels[i + 2] = 235;
+    }
+    const blueCol = pickVibrantAccentFromRgb24(bluePixels);
+    assert.ok(blueCol && /^#[0-9a-f]{6}$/.test(blueCol.hex));
+    const [br, bg, bb] = blueCol.rgb.split(",").map((n) => Number(n.trim()));
+    assert.ok(bb > br && bb > bg, "blue artwork should yield blue-dominant color");
+
+    const blackPixels = Buffer.alloc(16 * 16 * 3, 5);
+    assert.equal(pickVibrantAccentFromRgb24(blackPixels), null);
   });
 
   it("キュー追加・ループ切替・音量調整・スキップ・停止・Components V2パネルが一貫動作する", () => {

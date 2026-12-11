@@ -64,6 +64,8 @@ export interface MusicTrack {
   pcm: Buffer;
   url?: string;
   thumbnail?: string;
+  themeColor?: string;
+  themeColorRgb?: string;
 }
 
 export type MusicAudioEffect =
@@ -235,6 +237,8 @@ export interface MusicTrackSummary {
   durationSec: number;
   url?: string;
   thumbnail?: string;
+  themeColor?: string;
+  themeColorRgb?: string;
 }
 
 export interface MusicGuildSnapshot {
@@ -273,7 +277,211 @@ function summarizeTrack(t: MusicTrack): MusicTrackSummary {
     durationSec: t.durationSec,
     url: t.url,
     thumbnail: t.thumbnail,
+    themeColor: t.themeColor,
+    themeColorRgb: t.themeColorRgb,
   };
+}
+
+export interface ArtworkThemeColor {
+  hex: string;
+  rgb: string;
+}
+
+function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h = 0;
+  if (max === rn) h = ((gn - bn) / d + (gn < bn ? 6 : 0)) / 6;
+  else if (max === gn) h = ((bn - rn) / d + 2) / 6;
+  else h = ((rn - gn) / d + 4) / 6;
+  return [h, s, l];
+}
+
+function hslToRgb(h: number, s: number, l: number): [number, number, number] {
+  if (s === 0) {
+    const v = Math.round(l * 255);
+    return [v, v, v];
+  }
+  const hue2rgb = (p: number, q: number, tIn: number) => {
+    let t = tIn;
+    if (t < 0) t += 1;
+    if (t > 1) t -= 1;
+    if (t < 1 / 6) return p + (q - p) * 6 * t;
+    if (t < 1 / 2) return q;
+    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+    return p;
+  };
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  return [
+    Math.round(hue2rgb(p, q, h + 1 / 3) * 255),
+    Math.round(hue2rgb(p, q, h) * 255),
+    Math.round(hue2rgb(p, q, h - 1 / 3) * 255),
+  ];
+}
+
+/**
+ * RGB24 ピクセル配列からガラス UI で映える鮮やかな代表色（HEX + "r, g, b"）を抽出する。
+ */
+export function pickVibrantAccentFromRgb24(
+  rgb: Buffer,
+): ArtworkThemeColor | null {
+  if (rgb.length < 3) return null;
+  const buckets = Array.from({ length: 24 }, () => ({
+    weight: 0,
+    r: 0,
+    g: 0,
+    b: 0,
+  }));
+  let totalR = 0;
+  let totalG = 0;
+  let totalB = 0;
+  let count = 0;
+
+  for (let i = 0; i + 2 < rgb.length; i += 3) {
+    const r = rgb[i];
+    const g = rgb[i + 1];
+    const b = rgb[i + 2];
+    totalR += r;
+    totalG += g;
+    totalB += b;
+    count += 1;
+    const [h, s, l] = rgbToHsl(r, g, b);
+    if (s < 0.16 || l < 0.12 || l > 0.88) continue;
+    const w = s * s * Math.max(0.15, 1 - Math.abs(l - 0.52) * 1.4);
+    const idx = Math.min(23, Math.floor(h * 24));
+    const bk = buckets[idx];
+    bk.weight += w;
+    bk.r += r * w;
+    bk.g += g * w;
+    bk.b += b * w;
+  }
+
+  let best = buckets[0];
+  for (const bk of buckets) {
+    if (bk.weight > best.weight) best = bk;
+  }
+
+  let r: number;
+  let g: number;
+  let b: number;
+  if (best.weight > 0.05) {
+    r = best.r / best.weight;
+    g = best.g / best.weight;
+    b = best.b / best.weight;
+    const [h, s, l] = rgbToHsl(r, g, b);
+    const tunedS = Math.max(0.55, Math.min(0.92, s));
+    const tunedL = Math.max(0.46, Math.min(0.64, l));
+    [r, g, b] = hslToRgb(h, tunedS, tunedL);
+  } else if (count > 0) {
+    // 無彩色ジャケット向けフォールバック（上品なスレートブルー寄り）
+    const avg = Math.round((totalR + totalG + totalB) / (count * 3));
+    if (avg < 40 || avg > 220) return null;
+    r = Math.min(220, Math.max(90, Math.round(totalR / count)));
+    g = Math.min(220, Math.max(90, Math.round(totalG / count)));
+    b = Math.min(235, Math.max(110, Math.round(totalB / count)));
+  } else {
+    return null;
+  }
+
+  const clampByte = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+  const cr = clampByte(r);
+  const cg = clampByte(g);
+  const cb = clampByte(b);
+  const hex = `#${cr.toString(16).padStart(2, "0")}${cg.toString(16).padStart(2, "0")}${cb.toString(16).padStart(2, "0")}`;
+  return { hex, rgb: `${cr}, ${cg}, ${cb}` };
+}
+
+const artworkColorCache = new Map<string, ArtworkThemeColor | null>();
+const artworkColorInFlight = new Map<string, Promise<ArtworkThemeColor | null>>();
+
+export async function extractArtworkThemeColor(
+  imageUrl: string,
+): Promise<ArtworkThemeColor | null> {
+  const key = imageUrl.trim();
+  if (!key || !isSafePublicAudioUrl(key)) return null;
+  if (artworkColorCache.has(key)) return artworkColorCache.get(key) ?? null;
+  const existing = artworkColorInFlight.get(key);
+  if (existing) return existing;
+
+  const task = (async (): Promise<ArtworkThemeColor | null> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4_000);
+    try {
+      const res = await fetch(key, { signal: controller.signal });
+      if (!res.ok) return null;
+      const arr = await res.arrayBuffer();
+      if (arr.byteLength === 0 || arr.byteLength > 2 * 1024 * 1024) return null;
+      const imgBuf = Buffer.from(arr);
+      const ffmpegBin = resolveFfmpegBinary();
+      const rgb24 = await new Promise<Buffer | null>((resolve) => {
+        try {
+          const child = spawn(
+            ffmpegBin,
+            [
+              "-hide_banner",
+              "-loglevel",
+              "error",
+              "-i",
+              "pipe:0",
+              "-frames:v",
+              "1",
+              "-vf",
+              "scale=16:16",
+              "-f",
+              "rawvideo",
+              "-pix_fmt",
+              "rgb24",
+              "pipe:1",
+            ],
+            { windowsHide: true },
+          );
+          const chunks: Buffer[] = [];
+          const killTimer = setTimeout(() => {
+            try {
+              child.kill("SIGKILL");
+            } catch {}
+            resolve(null);
+          }, 3_000);
+          child.stdout.on("data", (d: Buffer) => chunks.push(d));
+          child.on("error", () => {
+            clearTimeout(killTimer);
+            resolve(null);
+          });
+          child.on("close", (code) => {
+            clearTimeout(killTimer);
+            resolve(code === 0 && chunks.length > 0 ? Buffer.concat(chunks) : null);
+          });
+          child.stdin.on("error", () => {});
+          child.stdin.end(imgBuf);
+        } catch {
+          resolve(null);
+        }
+      });
+      const color = rgb24 ? pickVibrantAccentFromRgb24(rgb24) : null;
+      if (artworkColorCache.size >= 200) {
+        const firstKey = artworkColorCache.keys().next().value;
+        if (firstKey) artworkColorCache.delete(firstKey);
+      }
+      artworkColorCache.set(key, color);
+      return color;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+      artworkColorInFlight.delete(key);
+    }
+  })();
+
+  artworkColorInFlight.set(key, task);
+  return task;
 }
 
 export function getMusicElapsedSeconds(
@@ -1189,6 +1397,15 @@ function startPlayingCurrentTrack(
 ): boolean {
   const st = ensureGuildMusicState(guildId);
   if (!st.current) return false;
+  if (st.current.thumbnail && !st.current.themeColor) {
+    const trackRef = st.current;
+    void extractArtworkThemeColor(st.current.thumbnail).then((col) => {
+      if (col) {
+        trackRef.themeColor = col.hex;
+        trackRef.themeColorRgb = col.rgb;
+      }
+    });
+  }
   if (recordHistory) {
     recordHistoryEntry(st, st.current);
   }

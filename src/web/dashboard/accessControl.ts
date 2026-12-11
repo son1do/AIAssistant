@@ -26,6 +26,7 @@ export interface DjShareTokenRecord {
   label: string;
   tokenHash: string;
   tokenPrefix: string;
+  rawToken?: string;
   createdAt: number;
   expiresAt?: number;
   lastUsedAt?: number;
@@ -428,6 +429,7 @@ export function createGuildDjShareToken(
     label: (input?.label || "サーバー共有 DJ リンク").trim().slice(0, 60),
     tokenHash: hashToken(rawToken),
     tokenPrefix: rawToken.slice(0, 10),
+    rawToken,
     createdAt: now,
     expiresAt: days > 0 ? now + days * 86_400_000 : undefined,
   };

@@ -769,7 +769,29 @@ function buildGuildAdminResponse(
           },
           jingles,
           music: getMusicSnapshot(gid),
-          djShare: getActiveGuildDjShareTokenMeta(gid),
+          djShare: (() => {
+            const meta = getActiveGuildDjShareTokenMeta(gid);
+            if (!meta) return null;
+            const sharePath = meta.rawToken
+              ? `/dj/${encodeURIComponent(gid)}?token=${encodeURIComponent(meta.rawToken)}`
+              : null;
+            const envPublicUrl = (
+              process.env.DASHBOARD_PUBLIC_URL?.trim() ||
+              config.dashboardPublicUrl ||
+              ""
+            ).replace(/\/+$/, "");
+            const publicBaseUrl =
+              envPublicUrl ||
+              (detectTailscaleHttpsInfo().httpsUrl || "").replace(/\/+$/, "") ||
+              null;
+            const shareUrl =
+              sharePath && publicBaseUrl ? `${publicBaseUrl}${sharePath}` : null;
+            return {
+              ...meta,
+              sharePath,
+              shareUrl,
+            };
+          })(),
           playlists: getGuildMusicPlaylists(gid),
           topTracks: getGuildMusicTopTracks(gid, 10),
           favorites: getGuildMusicFavorites(gid),

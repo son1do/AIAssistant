@@ -1858,14 +1858,22 @@ function renderWebDj() {
       ).join("");
 
   const djShareMeta = mg.djShare || null;
-  const djShareUrl = vcMusicShareUrlByGuild[mg.guildId] || "";
+  const djShareUrl =
+    vcMusicShareUrlByGuild[mg.guildId] ||
+    (djShareMeta && djShareMeta.shareUrl) ||
+    (djShareMeta && djShareMeta.sharePath
+      ? location.origin + djShareMeta.sharePath
+      : "");
+  if (djShareUrl) {
+    vcMusicShareUrlByGuild[mg.guildId] = djShareUrl;
+  }
   const djShareBarHtml =
     '<div style="margin-bottom:10px;padding:9px 12px;border-radius:8px;background:rgba(16,185,129,0.07);border:1px solid rgba(16,185,129,0.28)">' +
       '<div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">' +
         '<div style="font-size:0.8rem">' +
           '<strong>🔗 サーバーメンバー共有リンク</strong> ' +
           (djShareMeta && djShareMeta.active
-            ? '<span class="badge ok">有効</span>' + (djShareMeta.lastUsedAt ? ' <span class="muted">最終利用: ' + new Date(Number(djShareMeta.lastUsedAt)).toLocaleString("ja-JP") + '</span>' : '')
+            ? '<span class="badge ok">有効（無期限）</span>' + (djShareMeta.lastUsedAt ? ' <span class="muted">最終利用: ' + new Date(Number(djShareMeta.lastUsedAt)).toLocaleString("ja-JP") + '</span>' : '')
             : '<span class="badge">未発行</span> <span class="muted">（このサーバーの DJ ブースだけを共有できます）</span>') +
         '</div>' +
         '<div class="row" style="gap:6px;flex-wrap:wrap">' +
@@ -1883,8 +1891,10 @@ function renderWebDj() {
             '<button type="button" style="padding:4px 10px;font-size:0.76rem" onclick="vcMixerCopyDjShareLink(\\'' + gidEsc + '\\')">📋 コピー</button>' +
             '<a href="' + esc(djShareUrl) + '" target="_blank" rel="noopener noreferrer" style="font-size:0.76rem;padding:4px 10px;border-radius:6px;border:1px solid var(--border);text-decoration:none;color:inherit">🌐 開く</a>' +
           '</div>' +
-          '<div class="muted" style="font-size:0.72rem;margin-top:4px">※ セキュリティのため URL は発行直後のみ表示されます。Discord チャンネルへ貼って共有してください（他サーバーや管理画面にはアクセスできません）。</div>'
-        : '') +
+          '<div class="muted" style="font-size:0.72rem;margin-top:4px">無期限の固定共有リンクです（再発行・共有停止するまで Bot 再起動後もそのまま使えます。他サーバーや管理画面にはアクセスできません）。</div>'
+        : (djShareMeta && djShareMeta.active
+            ? '<div class="muted" style="font-size:0.72rem;margin-top:6px">※ 旧バージョンで発行したリンクのため URL が保存されていません。一度「🔄 リンク再発行」を押すと常時表示されます。</div>'
+            : '')) +
     '</div>';
 
   return '<div class="card">' +

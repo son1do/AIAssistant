@@ -1014,7 +1014,12 @@ async function vcMixerIssueDjShareLink(guildId) {
 }
 
 async function vcMixerCopyDjShareLink(guildId) {
-  const url = vcMusicShareUrlByGuild[guildId];
+  const guilds = state.guildadmin?.vcMixer?.guilds || [];
+  const mg = guilds.find((g) => g.guildId === guildId);
+  const url =
+    vcMusicShareUrlByGuild[guildId] ||
+    mg?.djShare?.shareUrl ||
+    (mg?.djShare?.sharePath ? location.origin + mg.djShare.sharePath : "");
   if (!url) return;
   const copied = await copyTextToClipboardSafe(url);
   if (copied) {

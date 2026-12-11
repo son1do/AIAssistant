@@ -1,6 +1,10 @@
 import crypto from "node:crypto";
 import { getCommandCatalogForDashboard } from "../../commands/index.js";
-import { generateAiDjPlaylist } from "../../gemini.js";
+import {
+  generateAiDjPlaylist,
+  generateTrackTrivia,
+  type TrackTriviaCard,
+} from "../../gemini.js";
 import {
   AMBIENT_PRESETS,
   isAmbientPresetId,
@@ -1048,6 +1052,11 @@ export function buildUnifiedMonthlyCalendar(input: {
     scheduledMonths,
   };
 }
+
+const TRACK_TRIVIA_CACHE = new Map<
+  string,
+  { card: TrackTriviaCard; usedModel: string; cachedAt: number }
+>();
 
 export async function handleGuildAdminRoutes(
   ctx: DashboardRouteContext,
@@ -2901,6 +2910,75 @@ export async function handleGuildAdminRoutes(
       position: enq.position,
       music: getMusicSnapshot(guildId),
     });
+    return true;
+  }
+
+  if (
+    method === "POST" &&
+    url.pathname === "/api/guild-admin/vc-mixer/music/trivia"
+  ) {
+    const body = (await readJsonBody(req)) as {
+      guildId?: string;
+      title?: string;
+      artist?: string;
+      force?: boolean;
+    };
+    const guildId = body.guildId?.trim() ?? "";
+    if (!guildId) {
+      sendJson(res, 400, { error: "guildId is required" });
+      return true;
+    }
+    const snap = getMusicSnapshot(guildId);
+    const title = (body.title?.trim() || snap.current?.title || "").slice(0, 140);
+    const artist = (body.artist?.trim() || snap.current?.artist || "").slice(0, 100);
+    if (!title) {
+      sendJson(res, 400, {
+        error: "現在再生中のトラックがありません",
+      });
+      return true;
+    }
+    const cacheKey = `${title.toLowerCase()}::${artist.toLowerCase()}`;
+    const existing = !body.force ? TRACK_TRIVIA_CACHE.get(cacheKey) : undefined;
+    if (existing) {
+      sendJson(res, 200, {
+        ok: true,
+        trackKey: cacheKey,
+        title,
+        artist,
+        card: existing.card,
+        usedModel: existing.usedModel,
+        cached: true,
+      });
+      return true;
+    }
+    try {
+      const { card, usedModel } = await generateTrackTrivia({
+        title,
+        artist,
+        guildId,
+      });
+      if (TRACK_TRIVIA_CACHE.size >= 50) {
+        const oldestKey = TRACK_TRIVIA_CACHE.keys().next().value;
+        if (oldestKey) TRACK_TRIVIA_CACHE.delete(oldestKey);
+      }
+      TRACK_TRIVIA_CACHE.set(cacheKey, {
+        card,
+        usedModel,
+        cachedAt: Date.now(),
+      });
+      sendJson(res, 200, {
+        ok: true,
+        trackKey: cacheKey,
+        title,
+        artist,
+        card,
+        usedModel,
+        cached: false,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      sendJson(res, 503, { error: `解説カードの生成に失敗しました: ${msg}` });
+    }
     return true;
   }
 

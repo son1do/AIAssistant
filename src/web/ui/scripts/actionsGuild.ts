@@ -727,6 +727,26 @@ async function vcMixerAiDjRun(guildId, mode, usePreviewTracks) {
   }
 }
 
+async function vcMixerFetchTrackTrivia(guildId, force) {
+  if (vcMusicTriviaLoading) return;
+  vcMusicTriviaLoading = true;
+  render();
+  try {
+    const res = await api("/api/guild-admin/vc-mixer/music/trivia", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId, force: Boolean(force) }),
+    });
+    vcMusicTriviaData = res;
+    showToast(res.cached ? "📖 解説カードを表示しました" : "📖 Gemini が曲のミニ解説カードを作成しました", "ok");
+  } catch (err) {
+    showToast("解説カード取得エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  } finally {
+    vcMusicTriviaLoading = false;
+    render();
+  }
+}
+
 async function vcMixerMusicPlayQuery(guildId, rawQuery) {
   const query = String(rawQuery || "").trim();
   if (!query) return;

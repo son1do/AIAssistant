@@ -1003,4 +1003,96 @@ export async function generateAiDjPlaylist(input: {
   };
 }
 
+export interface TrackTriviaCard {
+  summary: string;
+  artistNote: string;
+  highlight: string;
+  trivia: string;
+  moodTags: string[];
+}
+
+export function parseTrackTriviaJson(rawText: string): TrackTriviaCard | null {
+  const cleaned = String(rawText || "")
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "");
+  if (!cleaned) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return null;
+  }
+  const obj = parsed as Record<string, unknown>;
+  const summary = String(obj.summary ?? "").trim().slice(0, 180);
+  const artistNote = String(obj.artistNote ?? "").trim().slice(0, 180);
+  const highlight = String(obj.highlight ?? "").trim().slice(0, 180);
+  const trivia = String(obj.trivia ?? "").trim().slice(0, 180);
+  const moodTags = Array.isArray(obj.moodTags)
+    ? obj.moodTags
+        .map((t) => String(t ?? "").trim().slice(0, 24))
+        .filter(Boolean)
+        .slice(0, 4)
+    : [];
+  if (!summary && !highlight && !trivia) return null;
+  return {
+    summary: summary || "この曲の雰囲気やテーマを楽しむトラックです。",
+    artistNote: artistNote || "幅広いリスナーに親しまれているアーティストです。",
+    highlight: highlight || "メロディとリズムの心地よいバランスが聴きどころです。",
+    trivia: trivia || "作業通話やリラックスタイムの BGM にもぴったりです。",
+    moodTags,
+  };
+}
+
+export async function generateTrackTrivia(input: {
+  title: string;
+  artist: string;
+  guildId?: string;
+}): Promise<{ card: TrackTriviaCard; usedModel: string }> {
+  assertGeminiBillingEnabled(input.guildId);
+  const title = input.title.trim().slice(0, 140);
+  const artist = input.artist.trim().slice(0, 100) || "Unknown";
+
+  const prompt = [
+    `現在 Discord VC で再生中の楽曲について、リスナーが楽しめるコンパクトなミニ解説カードを作成してください。`,
+    `曲名: ${title}`,
+    `アーティスト / 投稿者: ${artist}`,
+    "注意:",
+    "- 確かな知識がない無名曲やローカルファイル名の場合は、架空の発売年や嘘のタイアップを捏造せず、タイトルやジャンル感から楽しめるコメントに留めること。",
+    "- すべて日本語・簡潔に記述すること。",
+    "- 出力は JSON のみ（マークダウン装飾不要）。",
+    "JSON スキーマ:",
+    "{",
+    '  "summary": "この曲の背景・特徴（80文字以内）",',
+    '  "artistNote": "アーティストや制作者の特徴（80文字以内）",',
+    '  "highlight": "ここを聴いてほしい！聴きどころ（80文字以内）",',
+    '  "trivia": "ちょっとした豆知識・トリビア（80文字以内）",',
+    '  "moodTags": ["雰囲気タグ1", "雰囲気タグ2", "雰囲気タグ3"]',
+    "}",
+  ].join("\n");
+
+  const { text, usedModel } = await generateWithRetry(
+    [{ role: "user", parts: [{ text: prompt }] }],
+    {
+      label: "Gemini Track Trivia",
+      systemInstruction:
+        "あなたは音楽に詳しいラジオDJです。再生中の楽曲について分かりやすく楽しいミニ解説カードをJSONで作成します。不確かな事実は捏造しません。",
+      thinkingLevel: ThinkingLevel.LOW,
+      responseMimeType: "application/json",
+    },
+  );
+
+  const card = parseTrackTriviaJson(text) ?? {
+    summary: `「${title}」（${artist}）の楽曲です。`,
+    artistNote: `${artist} のサウンドスタイルが感じられる一曲です。`,
+    highlight: "サビの展開や音の重なりに注目して聴いてみてください。",
+    trivia: "通話メンバー同士で感想を話しながら聴くのもおすすめです。",
+    moodTags: ["BGM", "音楽"],
+  };
+  return { card, usedModel };
+}
+
 

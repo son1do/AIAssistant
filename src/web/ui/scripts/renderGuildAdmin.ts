@@ -1222,7 +1222,10 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
                 '<div class="muted" style="font-size:0.8rem">' + esc(mState.current.artist) + '</div>' +
               '</div>' +
             '</div>' +
-            '<div class="muted" style="font-size:0.8rem">' + esc(mState.current.sourceLabel) + '</div>' +
+            '<div class="row" style="align-items:center;gap:6px;flex-shrink:0">' +
+              '<span class="muted" style="font-size:0.8rem">' + esc(mState.current.sourceLabel) + '</span>' +
+              '<button type="button" style="padding:3px 9px;font-size:0.76rem" ' + (vcMusicTriviaLoading ? 'disabled ' : '') + 'onclick="vcMixerFetchTrackTrivia(\\'' + gidEsc + '\\',false)">' + (vcMusicTriviaLoading ? '⏳ 生成中...' : '📖 曲の解説') + '</button>' +
+            '</div>' +
           '</div>' +
           '<div class="row" style="align-items:center;gap:8px;flex-wrap:nowrap">' +
             '<button type="button" style="padding:2px 7px;font-size:0.74rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'seek\\',{deltaSec:-15})">⏪ -15s</button>' +
@@ -1231,6 +1234,25 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
             '<span class="muted" style="font-size:0.78rem;min-width:38px;font-variant-numeric:tabular-nums">' + fmtSec(mDur) + '</span>' +
             '<button type="button" style="padding:2px 7px;font-size:0.74rem" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'seek\\',{deltaSec:15})">⏩ +15s</button>' +
           '</div>' +
+          (() => {
+            const curKey = (String(mState.current.title || "").toLowerCase() + "::" + String(mState.current.artist || "").toLowerCase());
+            if (!vcMusicTriviaData || vcMusicTriviaData.trackKey !== curKey || !vcMusicTriviaData.card) return "";
+            const card = vcMusicTriviaData.card;
+            const tagsHtml = (card.moodTags || []).map((t) => '<span class="badge">' + esc(t) + '</span>').join(" ");
+            return '<div style="margin-top:10px;padding:10px 12px;border-radius:8px;background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.28);font-size:0.8rem">' +
+              '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:6px">' +
+                '<div><strong>📖 ミニ解説カード</strong> ' + tagsHtml + (vcMusicTriviaData.cached ? ' <span class="muted" style="font-size:0.72rem">(キャッシュ)</span>' : '') + '</div>' +
+                '<div class="row" style="gap:4px">' +
+                  '<button type="button" style="padding:2px 7px;font-size:0.72rem" ' + (vcMusicTriviaLoading ? 'disabled ' : '') + 'onclick="vcMixerFetchTrackTrivia(\\'' + gidEsc + '\\',true)">🔄 再生成</button>' +
+                  '<button type="button" style="padding:2px 7px;font-size:0.72rem" onclick="vcMusicTriviaData=null;render()">✕ 閉じる</button>' +
+                '</div>' +
+              '</div>' +
+              '<div style="margin-bottom:4px"><strong>🎵 概要:</strong> ' + esc(card.summary) + '</div>' +
+              '<div style="margin-bottom:4px"><strong>🎤 アーティスト:</strong> ' + esc(card.artistNote) + '</div>' +
+              '<div style="margin-bottom:4px"><strong>✨ 聴きどころ:</strong> ' + esc(card.highlight) + '</div>' +
+              '<div><strong>💡 豆知識:</strong> ' + esc(card.trivia) + '</div>' +
+            '</div>';
+          })() +
         '</div>'
       : '<div class="muted" style="margin-bottom:10px">現在再生中のトラックはありません。下の入力欄から曲名または URL を送信して再生できます。</div>';
 

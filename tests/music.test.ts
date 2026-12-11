@@ -27,7 +27,10 @@ import {
   getGuildMusicPlaylists,
   resetCommunityExtrasForTests,
 } from "../src/state.js";
-import { parseAiDjResponseJson } from "../src/gemini/features.js";
+import {
+  parseAiDjResponseJson,
+  parseTrackTriviaJson,
+} from "../src/gemini/features.js";
 import { startDashboardServer } from "../src/web/dashboard.js";
 
 function makeTrack(id: string, title: string, sec = 30): MusicTrack {
@@ -482,6 +485,25 @@ describe("VC 音楽プレイヤー (/music)", () => {
       };
       assert.equal(aiDjSaveJson.ok, true);
       assert.equal(aiDjSaveJson.playlist.queries.length, 2);
+
+      // 9. 再生中トラックのミニ解説カード: JSON パーサー＆未再生時 400
+      const triviaParsed = parseTrackTriviaJson(
+        '```json\n{"summary":"爽やかなギターロック","artistNote":"日本のロックバンド","highlight":"サビの転調が爽快","trivia":"ライブ定番曲","moodTags":["爽快","ロック","ドライブ","作業用","余剰"]}\n```',
+      );
+      assert.ok(triviaParsed);
+      assert.equal(triviaParsed.summary, "爽やかなギターロック");
+      assert.equal(triviaParsed.moodTags.length, 4);
+
+      resetMusicStatesForTests();
+      const triviaEmptyRes = await fetch(
+        `${running.url}/api/guild-admin/vc-mixer/music/trivia`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ guildId: gid }),
+        },
+      );
+      assert.equal(triviaEmptyRes.status, 400);
     } finally {
       await running.close();
     }

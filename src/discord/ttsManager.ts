@@ -70,6 +70,55 @@ interface TtsSession {
 }
 
 const sessions = new Map<string, TtsSession>();
+const sessionCleanupHooks = new Set<(guildId: string) => void>();
+
+export function registerVoiceSessionCleanupHook(
+  hook: (guildId: string) => void,
+): () => void {
+  sessionCleanupHooks.add(hook);
+  return () => {
+    sessionCleanupHooks.delete(hook);
+  };
+}
+
+export function getTtsAudioPlayerStatus(
+  guildId: string,
+): AudioPlayerStatus | null {
+  const s = sessions.get(guildId);
+  if (!s || s.destroyed) return null;
+  return s.player.state.status;
+}
+
+/**
+ * AudioPlayer がエラーやスタック状態になった際に安全に再初期化する。
+ */
+export function recreateTtsAudioPlayer(guildId: string): boolean {
+  const s = sessions.get(guildId);
+  if (!s || s.destroyed) return false;
+  detachMusicListeners(s);
+  s.activeMusicResource = undefined;
+  try {
+    s.player.removeAllListeners();
+    s.player.stop(true);
+  } catch {}
+  const nextPlayer = createAudioPlayer({
+    behaviors: {
+      noSubscriber: NoSubscriberBehavior.Stop,
+    },
+  });
+  s.player = nextPlayer;
+  try {
+    s.connection.subscribe(nextPlayer);
+  } catch (err) {
+    console.warn(
+      `[VoiceSelfHeal] AudioPlayer 再購読に失敗 (guild=${guildId}):`,
+      err instanceof Error ? err.message : String(err),
+    );
+    return false;
+  }
+  console.warn(`[VoiceSelfHeal] AudioPlayer を再初期化しました (guild=${guildId})`);
+  return true;
+}
 
 export function getTtsSessionInfo(guildId: string): TtsSessionInfo | null {
   const s = sessions.get(guildId);
@@ -208,6 +257,11 @@ function cleanupSession(guildId: string, destroyConn = true): void {
     } catch {}
   }
   sessions.delete(guildId);
+  for (const hook of sessionCleanupHooks) {
+    try {
+      hook(guildId);
+    } catch {}
+  }
 }
 
 async function processQueue(session: TtsSession): Promise<void> {
@@ -457,12 +511,31 @@ export async function joinTtsChannel(input: {
   } catch {}
 
   connection.on(VoiceConnectionStatus.Disconnected, async () => {
+    if (session.destroyed) return;
     try {
       await Promise.race([
         entersState(connection, VoiceConnectionStatus.Signalling, 5_000),
         entersState(connection, VoiceConnectionStatus.Connecting, 5_000),
       ]);
+      // 再接続シーケンスに入ったので Ready 復帰を待つ
+      await entersState(connection, VoiceConnectionStatus.Ready, 10_000);
     } catch {
+      // 1 回だけ rejoin を試みて復帰できなければ安全にクリーンアップ
+      if (!session.destroyed) {
+        try {
+          console.warn(
+            `[VoiceSelfHeal] VC 切断を検知したため再接続を試行します (guild=${guildId})`,
+          );
+          connection.rejoin();
+          await entersState(connection, VoiceConnectionStatus.Ready, 8_000);
+          console.info(`[VoiceSelfHeal] VC 再接続に成功しました (guild=${guildId})`);
+          return;
+        } catch {
+          console.warn(
+            `[VoiceSelfHeal] VC 再接続に失敗したためセッションをクリーンアップします (guild=${guildId})`,
+          );
+        }
+      }
       cleanupSession(guildId, true);
     }
   });
@@ -565,13 +638,13 @@ export function playMusicPcmOnTtsPlayer(
   let done = false;
   const detach = () => {
     done = true;
-    s.player.off(AudioPlayerStatus.Idle, finish);
-    s.player.off("error", finish);
+    s.player.off(AudioPlayerStatus.Idle, onIdle);
+    s.player.off("error", onError);
     if (s.cleanupMusicListeners === detach) {
       s.cleanupMusicListeners = undefined;
     }
   };
-  const finish = () => {
+  const onIdle = () => {
     if (done) return;
     detach();
     if (s.activeMusicResource === resource) {
@@ -579,9 +652,22 @@ export function playMusicPcmOnTtsPlayer(
     }
     onFinished?.();
   };
+  const onError = (err: Error) => {
+    if (done) return;
+    detach();
+    if (s.activeMusicResource === resource) {
+      s.activeMusicResource = undefined;
+    }
+    console.warn(
+      `[VoiceSelfHeal] 音楽再生エラーを検知したため AudioPlayer を再初期化して次曲へ進めます (guild=${guildId}):`,
+      err?.message || String(err),
+    );
+    recreateTtsAudioPlayer(guildId);
+    onFinished?.();
+  };
   s.cleanupMusicListeners = detach;
-  s.player.once(AudioPlayerStatus.Idle, finish);
-  s.player.once("error", finish);
+  s.player.once(AudioPlayerStatus.Idle, onIdle);
+  s.player.once("error", onError);
   s.player.play(resource);
   return true;
 }

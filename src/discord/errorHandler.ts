@@ -1,4 +1,77 @@
+import fs from "node:fs";
+import path from "node:path";
 import { EmbedBuilder, Events, Team, type Client } from "discord.js";
+
+const DEFAULT_CRASH_LOG_PATH = path.resolve(
+  process.cwd(),
+  "data",
+  "crash-reports.jsonl",
+);
+const MAX_CRASH_LOG_BYTES = 1024 * 1024; // 1MB
+
+export interface CrashLogEntry {
+  timestamp: string;
+  pid: number;
+  source: string;
+  name: string;
+  message: string;
+  stack?: string;
+}
+
+/**
+ * 未捕捉エラーを data/crash-reports.jsonl へ追記保存する（1MB 超過時は自動ローテート）。
+ */
+export function appendCrashLog(
+  source: string,
+  details: FormattedError,
+  logPath = DEFAULT_CRASH_LOG_PATH,
+): boolean {
+  try {
+    const dir = path.dirname(logPath);
+    fs.mkdirSync(dir, { recursive: true });
+    try {
+      const st = fs.statSync(logPath);
+      if (st.size >= MAX_CRASH_LOG_BYTES) {
+        fs.renameSync(logPath, `${logPath}.prev`);
+      }
+    } catch {}
+    const entry: CrashLogEntry = {
+      timestamp: new Date().toISOString(),
+      pid: process.pid,
+      source,
+      name: details.name,
+      message: details.message.slice(0, 2000),
+      ...(details.stack ? { stack: details.stack.slice(0, 4000) } : {}),
+    };
+    fs.appendFileSync(logPath, `${JSON.stringify(entry)}\n`, "utf8");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 短時間に致命的エラーが連続発生したか判定し、再起動ラッパーへ委ねるタイミングを検知する。
+ */
+export class FatalErrorStormGuard {
+  private readonly timestamps: number[] = [];
+
+  constructor(
+    private readonly threshold = 5,
+    private readonly windowMs = 60_000,
+  ) {}
+
+  recordAndShouldExit(now = Date.now()): boolean {
+    while (
+      this.timestamps.length > 0 &&
+      now - this.timestamps[0] >= this.windowMs
+    ) {
+      this.timestamps.shift();
+    }
+    this.timestamps.push(now);
+    return this.timestamps.length >= this.threshold;
+  }
+}
 
 export interface FormattedError {
   name: string;
@@ -133,6 +206,9 @@ export function buildErrorNotifyEmbed(
 export interface GlobalErrorHandlerOptions {
   ownerId?: string;
   secrets?: string[];
+  crashLogPath?: string;
+  exitOnFatalStorm?: boolean;
+  onFatalStorm?: () => void;
 }
 
 export function installGlobalErrorHandlers(
@@ -140,7 +216,10 @@ export function installGlobalErrorHandlers(
   options: GlobalErrorHandlerOptions = {},
 ): void {
   const rateLimiter = new ErrorNotifyRateLimiter();
+  const stormGuard = new FatalErrorStormGuard();
   const secrets = (options.secrets ?? []).filter((s) => s.length >= 6);
+  const crashLogPath = options.crashLogPath ?? DEFAULT_CRASH_LOG_PATH;
+  const exitOnFatalStorm = options.exitOnFatalStorm !== false;
   let resolvedOwnerId: string | undefined = options.ownerId;
   let ownerFetched = Boolean(resolvedOwnerId);
 
@@ -187,22 +266,39 @@ export function installGlobalErrorHandlers(
     }
   }
 
+  function recordAndCheckStorm(source: string, details: FormattedError): void {
+    appendCrashLog(source, details, crashLogPath);
+    if (stormGuard.recordAndShouldExit()) {
+      console.error(
+        `[GlobalError][SelfHeal] 短時間に未捕捉エラーが連続発生したため安全終了し、ウォッチドッグによる自動再起動へ移行します (source=${source})`,
+      );
+      if (options.onFatalStorm) {
+        options.onFatalStorm();
+      } else if (exitOnFatalStorm) {
+        setTimeout(() => process.exit(1), 500).unref?.();
+      }
+    }
+  }
+
   process.on("unhandledRejection", (reason) => {
     const details = formatErrorDetails(reason, secrets);
     console.error(
       `[GlobalError][unhandledRejection] ${details.name}: ${details.message}`,
       details.stack ?? "",
     );
+    recordAndCheckStorm("unhandledRejection", details);
     void notifyOwner("unhandledRejection", reason);
   });
 
   process.on("uncaughtException", (error, origin) => {
     const details = formatErrorDetails(error, secrets);
+    const source = origin || "uncaughtException";
     console.error(
-      `[GlobalError][${origin || "uncaughtException"}] ${details.name}: ${details.message}`,
+      `[GlobalError][${source}] ${details.name}: ${details.message}`,
       details.stack ?? "",
     );
-    void notifyOwner(origin || "uncaughtException", error);
+    recordAndCheckStorm(source, details);
+    void notifyOwner(source, error);
   });
 
   client.on(Events.Error, (error) => {
@@ -211,6 +307,7 @@ export function installGlobalErrorHandlers(
       `[GlobalError][DiscordClientError] ${details.name}: ${details.message}`,
       details.stack ?? "",
     );
+    appendCrashLog("DiscordClientError", details, crashLogPath);
     void notifyOwner("DiscordClientError", error);
   });
 
@@ -220,6 +317,7 @@ export function installGlobalErrorHandlers(
       `[GlobalError][ShardError#${shardId}] ${details.name}: ${details.message}`,
       details.stack ?? "",
     );
+    appendCrashLog(`ShardError#${shardId}`, details, crashLogPath);
     void notifyOwner(`ShardError#${shardId}`, error);
   });
 }

@@ -158,7 +158,15 @@ npm install
 npm run start
 ```
 
-> ※ `npm install` 実行時の `postinstall` で、`/music` 等で使用する `ffmpeg`（`ffmpeg-static`）と `yt-dlp`（`tools/bin/yt-dlp.exe`）も自動でダウンロード・配置されます（手動再実行は `npm run setup:media`、スキップは `SKIP_MEDIA_TOOLS_INSTALL=1`）。YouTube 側で HTTP 403 が返った場合は自動で別クライアント（`android,tv_embedded` / `ios,mweb`＋`--force-ipv4`）へフォールバック再試行し、任意の `YT_DLP_COOKIES_FILE` / `YT_DLP_COOKIES_FROM_BROWSER` にも対応します。
+> ※ `npm install` 実行時の `postinstall` で、`/music` 等で使用する `ffmpeg`（`ffmpeg-static`）と `yt-dlp`（`tools/bin/yt-dlp.exe`）も自動でダウンロード・配置されます（手動再実行は `npm run setup:media`、スキップは `SKIP_MEDIA_TOOLS_INSTALL=1`）。YouTube 側で HTTP 403 が返った場合は自動で別クライアント（`android,tv_embedded` / `ios,mweb`＋`--force-ipv4`）へフォールバック再試行し、連続失敗時は `yt-dlp -U` で自動アップデート後に再試行します（任意の `YT_DLP_COOKIES_FILE` / `YT_DLP_COOKIES_FROM_BROWSER` にも対応）。
+
+クラッシュ時の自動再起動ラッパー（指数バックオフ付き監視）で起動したい場合:
+
+```powershell
+npm run start:watchdog
+```
+
+> ランタイム自動復旧機能として、① 音楽再生エラー／スタック時の `AudioPlayer` 自動再初期化＆次曲スキップ、② VC 切断時の自動再接続／セッション整合クリーンアップ、③ `yt-dlp` 連続失敗時の自動アップデート再試行、④ 未捕捉エラーの `data/crash-reports.jsonl` 保存＆連続異常時の安全終了→ウォッチドッグ自動再起動を備えています。
 
 開発時にファイル変更を自動反映したい場合:
 

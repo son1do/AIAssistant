@@ -4,6 +4,7 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import { AudioPlayerStatus } from "@discordjs/voice";
 import {
   ActionRowBuilder,
   ButtonBuilder,
@@ -26,6 +27,7 @@ import {
 } from "./audioDecoder.js";
 import {
   fadeOutActiveMusicPlayer,
+  getTtsAudioPlayerStatus,
   getTtsSessionInfo,
   isTtsActiveInGuild,
   joinTtsChannel,
@@ -33,6 +35,8 @@ import {
   onVoiceSpeakingChange,
   pauseTtsPlayer,
   playMusicPcmOnTtsPlayer,
+  recreateTtsAudioPlayer,
+  registerVoiceSessionCleanupHook,
   setActiveMusicPlayerVolume,
   skipTtsCurrent,
   unpauseTtsPlayer,
@@ -150,6 +154,7 @@ export interface MusicGuildState {
   seekBaseSec: number;
   pausedAtSec: number;
   activeDurationSec: number;
+  wasPlayingInVc: boolean;
   effect: MusicAudioEffect;
   eq: MusicEqSettings;
   normalizeVolume: boolean;
@@ -187,6 +192,7 @@ function ensureGuildMusicState(guildId: string): MusicGuildState {
       seekBaseSec: 0,
       pausedAtSec: 0,
       activeDurationSec: 0,
+      wasPlayingInVc: false,
       effect: "normal",
       eq: { ...DEFAULT_MUSIC_EQ },
       normalizeVolume: false,
@@ -554,13 +560,66 @@ export function shouldRetryYtDlpError(stderrOrMsg: string): boolean {
   );
 }
 
+const YT_DLP_SELF_UPDATE_COOLDOWN_MS = 6 * 60 * 60 * 1000; // 6時間
+const YT_DLP_SELF_UPDATE_THRESHOLD = 2;
+let ytDlpConsecutiveFailures = 0;
+let lastYtDlpSelfUpdateAtMs = 0;
+let ytDlpSelfUpdateInFlight: Promise<boolean> | null = null;
+
+export function shouldTriggerYtDlpSelfUpdate(
+  consecutiveFailures: number,
+  lastAttemptMs: number,
+  nowMs = Date.now(),
+  cooldownMs = YT_DLP_SELF_UPDATE_COOLDOWN_MS,
+): boolean {
+  if (consecutiveFailures < YT_DLP_SELF_UPDATE_THRESHOLD) return false;
+  if (lastAttemptMs > 0 && nowMs - lastAttemptMs < cooldownMs) return false;
+  return true;
+}
+
+async function trySelfUpdateYtDlp(ytDlpBin: string): Promise<boolean> {
+  if (ytDlpSelfUpdateInFlight) return ytDlpSelfUpdateInFlight;
+  lastYtDlpSelfUpdateAtMs = Date.now();
+  ytDlpSelfUpdateInFlight = (async () => {
+    try {
+      console.warn(
+        `[MusicSelfHeal] yt-dlp 連続失敗 (${ytDlpConsecutiveFailures}回) のため自動アップデート (-U) を実行します: ${ytDlpBin}`,
+      );
+      const { stdout, stderr } = await execFileAsync(ytDlpBin, ["-U"], {
+        timeout: 30_000,
+        maxBuffer: 2 * 1024 * 1024,
+        windowsHide: true,
+      });
+      const summary = String(stdout || stderr || "")
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .slice(-2)
+        .join(" | ");
+      console.info(
+        `[MusicSelfHeal] yt-dlp 自動アップデート完了: ${summary || "OK"}`,
+      );
+      return true;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn(`[MusicSelfHeal] yt-dlp 自動アップデート失敗: ${msg.slice(0, 200)}`);
+      return false;
+    } finally {
+      ytDlpSelfUpdateInFlight = null;
+    }
+  })();
+  return ytDlpSelfUpdateInFlight;
+}
+
 async function resolveWithYtDlp(
   target: string,
   requestedBy: string,
+  allowAutoUpdate = true,
 ): Promise<YtDlpResolveResult> {
   const ytDlpBin = resolveYtDlpBinary();
   const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), "music-ytdlp-"));
   const outTpl = path.join(tmpDir, "track.%(ext)s");
+  let shouldRetryAfterSelfUpdate = false;
   try {
     const ffmpegBin = resolveFfmpegBinary();
     const cookieArgs = buildYtDlpCookieArgs();
@@ -568,6 +627,7 @@ async function resolveWithYtDlp(
     let stdout = "";
     let lastErr: { code?: string; stderr?: string; message?: string } | null = null;
     let lastStderrLine = "";
+    let lastCombinedErr = "";
 
     for (let i = 0; i < profiles.length; i++) {
       const profile = profiles[i];
@@ -602,6 +662,7 @@ async function resolveWithYtDlp(
         });
         stdout = res.stdout;
         lastErr = null;
+        ytDlpConsecutiveFailures = 0;
         if (i > 0) {
           console.log(`[Music] yt-dlp フォールバック (${profile.name}) で取得成功`);
         }
@@ -618,6 +679,7 @@ async function resolveWithYtDlp(
           };
         }
         const combined = String(e?.stderr || e?.message || "");
+        lastCombinedErr = combined;
         lastStderrLine =
           combined
             .split(/\r?\n/)
@@ -637,74 +699,94 @@ async function resolveWithYtDlp(
     }
 
     if (lastErr) {
-      console.warn(
-        `[Music] yt-dlp 実行エラー (${ytDlpBin}):`,
-        lastStderrLine || lastErr,
-      );
-      return {
-        ok: false,
-        error: `yt-dlp での取得に失敗しました${lastStderrLine ? `: ${lastStderrLine.slice(0, 180)}` : ""}`,
-      };
+      if (shouldRetryYtDlpError(lastCombinedErr)) {
+        ytDlpConsecutiveFailures += 1;
+        if (
+          allowAutoUpdate &&
+          shouldTriggerYtDlpSelfUpdate(
+            ytDlpConsecutiveFailures,
+            lastYtDlpSelfUpdateAtMs,
+          )
+        ) {
+          const updated = await trySelfUpdateYtDlp(ytDlpBin);
+          if (updated) {
+            shouldRetryAfterSelfUpdate = true;
+          }
+        }
+      }
+      if (!shouldRetryAfterSelfUpdate) {
+        console.warn(
+          `[Music] yt-dlp 実行エラー (${ytDlpBin}):`,
+          lastStderrLine || lastErr,
+        );
+        return {
+          ok: false,
+          error: `yt-dlp での取得に失敗しました${lastStderrLine ? `: ${lastStderrLine.slice(0, 180)}` : ""}`,
+        };
+      }
     }
 
-    const jsonLine = stdout
-      .trim()
-      .split(/\r?\n/)
-      .reverse()
-      .find((l) => l.trim().startsWith("{"));
-    const meta = JSON.parse(jsonLine || "{}") as {
-      id?: string;
-      title?: string;
-      uploader?: string;
-      channel?: string;
-      webpage_url?: string;
-      thumbnail?: string;
-      ext?: string;
-    };
-    const files = await fsp.readdir(tmpDir);
-    const audioFile = files.find(
-      (f) => f.startsWith("track.") && !f.endsWith(".part") && !f.endsWith(".ytdl"),
-    );
-    if (!audioFile) {
+    if (!shouldRetryAfterSelfUpdate) {
+      const jsonLine = stdout
+        .trim()
+        .split(/\r?\n/)
+        .reverse()
+        .find((l) => l.trim().startsWith("{"));
+      const meta = JSON.parse(jsonLine || "{}") as {
+        id?: string;
+        title?: string;
+        uploader?: string;
+        channel?: string;
+        webpage_url?: string;
+        thumbnail?: string;
+        ext?: string;
+      };
+      const files = await fsp.readdir(tmpDir);
+      const audioFile = files.find(
+        (f) => f.startsWith("track.") && !f.endsWith(".part") && !f.endsWith(".ytdl"),
+      );
+      if (!audioFile) {
+        return {
+          ok: false,
+          error: "yt-dlp で音声ファイルをダウンロードできませんでした（25MB上限超過や非公開動画の可能性があります）。",
+        };
+      }
+      const filePath = path.join(tmpDir, audioFile);
+      const rawBuf = await fsp.readFile(filePath);
+      const ext = path.extname(audioFile).replace(".", "") || meta.ext || "m4a";
+      const pcm = await decodeAudioBufferToDiscordPcm(
+        rawBuf,
+        ext,
+        MAX_MUSIC_DECODE_SECONDS,
+      );
+      if (!pcm) {
+        console.warn(`[Music] yt-dlp デコード失敗 (ext=${ext}, size=${rawBuf.length})`);
+        return {
+          ok: false,
+          error: `音声ファイル (.${ext}) のデコードに失敗しました。\`ffmpeg\` をインストールすると全形式（webm/opus 等）が再生できるようになります（PowerShell: \`winget install Gyan.FFmpeg\`）。`,
+        };
+      }
       return {
-        ok: false,
-        error: "yt-dlp で音声ファイルをダウンロードできませんでした（25MB上限超過や非公開動画の可能性があります）。",
+        ok: true,
+        track: {
+          id: `yt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          title: meta.title?.trim() || "YouTube トラック",
+          artist: meta.uploader?.trim() || meta.channel?.trim() || "YouTube",
+          sourceLabel: "YouTube",
+          requestedBy,
+          durationSec: estimatePcmDurationSec(pcm),
+          pcm,
+          url: meta.webpage_url || (isYouTubeUrl(target) ? target : undefined),
+          thumbnail:
+            meta.thumbnail ||
+            (meta.id ? `https://i.ytimg.com/vi/${meta.id}/mqdefault.jpg` : undefined),
+        },
       };
     }
-    const filePath = path.join(tmpDir, audioFile);
-    const rawBuf = await fsp.readFile(filePath);
-    const ext = path.extname(audioFile).replace(".", "") || meta.ext || "m4a";
-    const pcm = await decodeAudioBufferToDiscordPcm(
-      rawBuf,
-      ext,
-      MAX_MUSIC_DECODE_SECONDS,
-    );
-    if (!pcm) {
-      console.warn(`[Music] yt-dlp デコード失敗 (ext=${ext}, size=${rawBuf.length})`);
-      return {
-        ok: false,
-        error: `音声ファイル (.${ext}) のデコードに失敗しました。\`ffmpeg\` をインストールすると全形式（webm/opus 等）が再生できるようになります（PowerShell: \`winget install Gyan.FFmpeg\`）。`,
-      };
-    }
-    return {
-      ok: true,
-      track: {
-        id: `yt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        title: meta.title?.trim() || "YouTube トラック",
-        artist: meta.uploader?.trim() || meta.channel?.trim() || "YouTube",
-        sourceLabel: "YouTube",
-        requestedBy,
-        durationSec: estimatePcmDurationSec(pcm),
-        pcm,
-        url: meta.webpage_url || (isYouTubeUrl(target) ? target : undefined),
-        thumbnail:
-          meta.thumbnail ||
-          (meta.id ? `https://i.ytimg.com/vi/${meta.id}/mqdefault.jpg` : undefined),
-      },
-    };
   } finally {
     await fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
   }
+  return resolveWithYtDlp(target, requestedBy, false);
 }
 
 async function searchItunesTrack(
@@ -1131,7 +1213,7 @@ function startPlayingCurrentTrack(
 
   const gen = ++st.playGeneration;
   const startByteOffset = Math.floor(clampedSeek * PCM_BYTES_PER_SEC);
-  return playMusicPcmOnTtsPlayer(
+  const started = playMusicPcmOnTtsPlayer(
     guildId,
     playable.pcm,
     () => {
@@ -1142,6 +1224,97 @@ function startPlayingCurrentTrack(
     getEffectiveMusicVolumePct(st),
     startByteOffset,
   );
+  if (started) {
+    st.wasPlayingInVc = true;
+    ensureMusicWatchdogStarted();
+  }
+  return started;
+}
+
+const MUSIC_HEALTH_CHECK_INTERVAL_MS = 15_000;
+const MUSIC_STALL_GRACE_SEC = 15;
+let musicWatchdogTimer: ReturnType<typeof setInterval> | null = null;
+
+/**
+ * VC 切断・セッション破棄時に音楽プレイヤー側の状態不整合を自動クリーンアップする。
+ */
+registerVoiceSessionCleanupHook((guildId) => {
+  const st = guildMusicStates.get(guildId);
+  if (!st || (!st.current && st.queue.length === 0 && !st.wasPlayingInVc)) return;
+  console.warn(
+    `[MusicSelfHeal] VC セッション終了に伴い音楽状態をクリーンアップします (guild=${guildId})`,
+  );
+  st.playGeneration += 1;
+  st.current = null;
+  st.queue.length = 0;
+  st.paused = false;
+  st.startedAtMs = 0;
+  st.seekBaseSec = 0;
+  st.pausedAtSec = 0;
+  st.activeDurationSec = 0;
+  st.wasPlayingInVc = false;
+  st.effectPcmCache = undefined;
+  clearSleepTimerInternal(st);
+  clearAutoDuckTimerInternal(st);
+  st.autoDuckActive = false;
+});
+
+/**
+ * 音楽再生のスタック・VC セッション不整合を検知して自動復旧する。
+ */
+export function runMusicHealthCheckOnce(nowMs = Date.now()): number {
+  let recovered = 0;
+  for (const [guildId, st] of guildMusicStates) {
+    if (!st.current) continue;
+    const vcActive = isTtsActiveInGuild(guildId);
+    if (!vcActive) {
+      if (st.wasPlayingInVc) {
+        console.warn(
+          `[MusicSelfHeal] VC 未接続のまま再生中状態が残っていたため自動クリーンアップします (guild=${guildId})`,
+        );
+        stopMusicPlayer(guildId, false);
+        recovered += 1;
+      }
+      continue;
+    }
+    if (st.paused) continue;
+
+    const elapsedSec =
+      st.seekBaseSec + Math.max(0, (nowMs - st.startedAtMs) / 1000);
+    const durationSec = st.activeDurationSec || st.current.durationSec || 0;
+    const playerStatus = getTtsAudioPlayerStatus(guildId);
+    const overranDuration =
+      durationSec > 0 && elapsedSec > durationSec + MUSIC_STALL_GRACE_SEC;
+    const idleStuck =
+      nowMs - st.startedAtMs > 10_000 &&
+      playerStatus === AudioPlayerStatus.Idle;
+
+    if (overranDuration || idleStuck) {
+      console.warn(
+        `[MusicSelfHeal] 再生スタックを検知したため AudioPlayer を再初期化し次曲へ進めます (guild=${guildId}, reason=${overranDuration ? "duration_overrun" : "idle_stuck"})`,
+      );
+      recreateTtsAudioPlayer(guildId);
+      st.playGeneration += 1;
+      handleTrackFinished(guildId);
+      recovered += 1;
+    }
+  }
+  return recovered;
+}
+
+function ensureMusicWatchdogStarted(): void {
+  if (musicWatchdogTimer) return;
+  musicWatchdogTimer = setInterval(() => {
+    try {
+      runMusicHealthCheckOnce();
+    } catch (err) {
+      console.warn(
+        "[MusicSelfHeal] ヘルスチェック実行エラー:",
+        err instanceof Error ? err.message : String(err),
+      );
+    }
+  }, MUSIC_HEALTH_CHECK_INTERVAL_MS);
+  musicWatchdogTimer.unref?.();
 }
 
 function clearSleepTimerInternal(st: MusicGuildState): void {
@@ -1656,6 +1829,7 @@ export function stopMusicPlayer(guildId: string, disconnectVc = false): boolean 
     st.seekBaseSec = 0;
     st.pausedAtSec = 0;
     st.activeDurationSec = 0;
+    st.wasPlayingInVc = false;
     st.effectPcmCache = undefined;
     clearSleepTimerInternal(st);
     clearAutoDuckTimerInternal(st);

@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, it } from "node:test";
 import {
+  appendCrashLog,
   ErrorNotifyRateLimiter,
+  FatalErrorStormGuard,
   formatErrorDetails,
   sanitizeErrorText,
 } from "../src/discord/errorHandler.js";
@@ -48,5 +53,32 @@ describe("errorHandler helpers", () => {
 
     // 60秒経過後は再び許可
     assert.equal(limiter.shouldNotify("errA", t0 + 61_000), true);
+  });
+
+  it("クラッシュログを JSONL 形式で追記保存し、致命的エラーストームを検知できる", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "crash-log-test-"));
+    try {
+      const logPath = path.join(tmpDir, "crash-reports.jsonl");
+      const details = formatErrorDetails(
+        new Error("boom with SECRET_XYZ_999"),
+        ["SECRET_XYZ_999"],
+      );
+      assert.equal(appendCrashLog("uncaughtException", details, logPath), true);
+      const raw = fs.readFileSync(logPath, "utf8").trim();
+      const parsed = JSON.parse(raw);
+      assert.equal(parsed.source, "uncaughtException");
+      assert.equal(parsed.message, "boom with [REDACTED]");
+      assert.ok(!raw.includes("SECRET_XYZ_999"));
+
+      const guard = new FatalErrorStormGuard(3, 60_000);
+      const t0 = 5_000_000;
+      assert.equal(guard.recordAndShouldExit(t0), false);
+      assert.equal(guard.recordAndShouldExit(t0 + 1_000), false);
+      assert.equal(guard.recordAndShouldExit(t0 + 2_000), true);
+      // ウィンドウ外になればリセット
+      assert.equal(guard.recordAndShouldExit(t0 + 70_000), false);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

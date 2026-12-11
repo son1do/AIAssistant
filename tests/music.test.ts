@@ -26,6 +26,7 @@ import {
   setMusicLoopMode,
   setMusicVolume,
   shouldRetryYtDlpError,
+  shouldTriggerYtDlpSelfUpdate,
   skipMusicTrack,
   stopMusicPlayer,
   type MusicTrack,
@@ -97,6 +98,16 @@ describe("VC 音楽プレイヤー (/music)", () => {
       ["--cookies-from-browser", "edge"],
     );
     assert.deepEqual(buildYtDlpCookieArgs({}), []);
+
+    // yt-dlp 連続失敗時の自動アップデート発動・クールダウン判定
+    const t0 = 10_000_000;
+    assert.equal(shouldTriggerYtDlpSelfUpdate(1, 0, t0), false);
+    assert.equal(shouldTriggerYtDlpSelfUpdate(2, 0, t0), true);
+    assert.equal(shouldTriggerYtDlpSelfUpdate(3, t0, t0 + 60_000), false);
+    assert.equal(
+      shouldTriggerYtDlpSelfUpdate(2, t0, t0 + 6 * 60 * 60 * 1000 + 1),
+      true,
+    );
   });
 
   it("キュー追加・ループ切替・音量調整・スキップ・停止・Components V2パネルが一貫動作する", () => {

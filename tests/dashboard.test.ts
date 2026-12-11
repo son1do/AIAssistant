@@ -13,6 +13,8 @@ import {
   registerPendingMemorySuggestion,
   resetPendingMemorySuggestionsForTests,
 } from "../src/discord/memorySuggest.js";
+import { evaluateChannelPermissions } from "../src/discord/permissionCheck.js";
+import { PermissionFlagsBits } from "discord.js";
 import { createInitialGuildPet } from "../src/discord/petManager.js";
 import { calculatePriceAlertProgress } from "../src/discord/priceAlert.js";
 import {
@@ -4029,6 +4031,81 @@ describe("local web dashboard", () => {
       );
     } finally {
       resetPendingMemorySuggestionsForTests();
+      await running.close();
+    }
+  });
+
+  it("Bot 権限マトリクス診断（チャンネル別チェッカー）がテキスト・VC の権限不足と影響機能を検出し /api/overview へ返す", async () => {
+    const textEval = evaluateChannelPermissions("text", {
+      has: (flag) =>
+        flag === PermissionFlagsBits.ViewChannel ||
+        flag === PermissionFlagsBits.SendMessages,
+    });
+    assert.equal(textEval.checks.view, true);
+    assert.equal(textEval.checks.send, true);
+    assert.equal(textEval.checks.embed, false);
+    assert.equal(textEval.checks.attach, false);
+    assert.equal(textEval.checks.thread, false);
+    assert.equal(textEval.checks.connect, null);
+    assert.deepEqual(textEval.missing, ["Embed", "ファイル添付", "スレッド作成"]);
+
+    const voiceEval = evaluateChannelPermissions("voice", {
+      has: (flag) =>
+        flag === PermissionFlagsBits.ViewChannel ||
+        flag === PermissionFlagsBits.Connect ||
+        flag === PermissionFlagsBits.Speak ||
+        flag === PermissionFlagsBits.SendMessages,
+    });
+    assert.equal(voiceEval.checks.connect, true);
+    assert.equal(voiceEval.checks.speak, true);
+    assert.equal(voiceEval.checks.move, false);
+    assert.equal(voiceEval.checks.embed, null);
+    assert.deepEqual(voiceEval.missing, ["メンバー移動"]);
+
+    const running = await startDashboardServer({
+      port: 0,
+      getClientStats: () => ({
+        guilds: 1,
+        pingMs: 12,
+        guildNames: { "g-perm": "権限テスト鯖" },
+        channelPermissionChecks: [
+          {
+            guildId: "g-perm",
+            guildName: "権限テスト鯖",
+            channelId: "ch-t1",
+            channelName: "general",
+            channelKind: "text",
+            ...textEval,
+          },
+          {
+            guildId: "g-perm",
+            guildName: "権限テスト鯖",
+            channelId: "ch-v1",
+            channelName: "通話1",
+            channelKind: "voice",
+            ...voiceEval,
+          },
+        ],
+      }),
+    });
+    try {
+      const res = await fetch(`${running.url}/api/overview`);
+      assert.equal(res.status, 200);
+      const json = (await res.json()) as {
+        channelPermissionChecks: Array<{
+          channelId: string;
+          channelKind: string;
+          missing: string[];
+        }>;
+      };
+      assert.equal(json.channelPermissionChecks.length, 2);
+      assert.deepEqual(json.channelPermissionChecks[0].missing, [
+        "Embed",
+        "ファイル添付",
+        "スレッド作成",
+      ]);
+      assert.deepEqual(json.channelPermissionChecks[1].missing, ["メンバー移動"]);
+    } finally {
       await running.close();
     }
   });

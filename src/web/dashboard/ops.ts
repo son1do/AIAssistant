@@ -1014,6 +1014,7 @@ export async function handleOpsRoutes(
         sessionId: ctx.sessionId ?? null,
       },
       permissionChecks: clientStats.permissionChecks ?? [],
+      channelPermissionChecks: clientStats.channelPermissionChecks ?? [],
       textChannels: clientStats.textChannels ?? [],
       voiceChannels: clientStats.voiceChannels ?? [],
       roles: clientStats.roles ?? [],

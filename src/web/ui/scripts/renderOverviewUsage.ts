@@ -338,6 +338,67 @@ function renderOverview() {
   const permRows = (o.permissionChecks || []).length === 0
     ? '<tr><td colspan="2" class="muted">参加サーバーなし / 未取得</td></tr>'
     : o.permissionChecks.map((p) => '<tr><td>' + esc(p.guildName) + '</td><td>' + (p.missing.length === 0 ? '<span class="badge ok">✅ すべて OK</span>' : '<span class="badge open">⚠️ 不足: ' + esc(p.missing.join("・")) + '</span>') + '</td></tr>').join("");
+  const allChPerms = (o.channelPermissionChecks || []).filter((c) => !globalGuildFilter || c.guildId === globalGuildFilter);
+  const chPermMissingCount = allChPerms.filter((c) => (c.missing || []).length > 0).length;
+  const chPermOkCount = allChPerms.length - chPermMissingCount;
+  const pmq = (permMatrixQuery || "").trim().toLowerCase();
+  const filteredChPerms = allChPerms.filter((c) => {
+    if (permMatrixOnlyMissing && (c.missing || []).length === 0) return false;
+    if (permMatrixKind !== "all" && c.channelKind !== permMatrixKind) return false;
+    if (pmq && !(c.guildName + " " + c.channelName + " " + (c.missing || []).join(" ")).toLowerCase().includes(pmq)) return false;
+    return true;
+  });
+  const renderPermCell = (v) =>
+    v === null || v === undefined
+      ? '<td style="text-align:center;opacity:0.35">—</td>'
+      : v
+        ? '<td style="text-align:center;color:var(--ok)">✅</td>'
+        : '<td style="text-align:center;color:#ff6b6b;background:rgba(239,68,68,0.14);font-weight:700">❌</td>';
+  const chPermRows = filteredChPerms.length === 0
+    ? '<tr><td colspan="11" class="muted">' + (allChPerms.length === 0 ? 'チャンネル権限データ未取得（Bot 接続後に自動診断されます）' : '条件に一致するチャンネルはありません') + '</td></tr>'
+    : filteredChPerms.slice(0, 120).map((c) => {
+        const ck = c.checks || {};
+        const hasMissing = (c.missing || []).length > 0;
+        const kindBadge = c.channelKind === "voice" ? '🎙️' : '💬';
+        const impactText = hasMissing
+          ? '<span class="badge open">⚠️ ' + esc((c.missing || []).join("・")) + '</span><div class="muted" style="font-size:0.74rem;margin-top:2px">' + esc((c.affectedFeatures || []).join(" / ")) + '</div>'
+          : '<span class="badge ok">✅ OK</span>';
+        return '<tr>' +
+          '<td><strong>' + esc(c.guildName) + '</strong></td>' +
+          '<td>' + kindBadge + ' ' + esc(c.channelName) + '</td>' +
+          renderPermCell(ck.view) +
+          renderPermCell(ck.send) +
+          renderPermCell(ck.embed) +
+          renderPermCell(ck.attach) +
+          renderPermCell(ck.thread) +
+          renderPermCell(ck.connect) +
+          renderPermCell(ck.speak) +
+          renderPermCell(ck.move) +
+          '<td>' + impactText + '</td>' +
+        '</tr>';
+      }).join("");
+  const chPermMatrixHtml =
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap">' +
+        '<div><h2 style="margin:0">🔬 Bot 権限マトリクス診断（チャンネル別チェッカー）</h2><div class="muted" style="font-size:0.8rem">全テキスト／ボイスチャンネルの権限オーバーライドを含めて診断し、動かない原因を即特定します。</div></div>' +
+        '<div class="row" style="gap:6px;flex-wrap:wrap">' +
+          '<span class="badge">対象 ' + allChPerms.length + 'ch</span>' +
+          '<span class="badge ok">✅ OK ' + chPermOkCount + 'ch</span>' +
+          '<span class="badge ' + (chPermMissingCount > 0 ? 'open' : 'ok') + '">⚠️ 不足あり ' + chPermMissingCount + 'ch</span>' +
+        '</div>' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:8px;gap:6px;flex-wrap:wrap">' +
+        '<button type="button" class="' + (permMatrixOnlyMissing ? 'active' : '') + '" onclick="permMatrixOnlyMissing=!permMatrixOnlyMissing;render()">⚠️ 不足ありのみ (' + chPermMissingCount + ')</button>' +
+        '<button type="button" class="' + (permMatrixKind === 'all' ? 'active' : '') + '" onclick="permMatrixKind=\\'all\\';render()">すべて</button>' +
+        '<button type="button" class="' + (permMatrixKind === 'text' ? 'active' : '') + '" onclick="permMatrixKind=\\'text\\';render()">💬 テキスト</button>' +
+        '<button type="button" class="' + (permMatrixKind === 'voice' ? 'active' : '') + '" onclick="permMatrixKind=\\'voice\\';render()">🎙️ ボイス</button>' +
+        '<input value="' + esc(permMatrixQuery) + '" placeholder="サーバー名・チャンネル名・不足権限で絞り込み..." style="flex:1;min-width:200px" oninput="permMatrixQuery=this.value;render()" />' +
+      '</div>' +
+      '<div style="overflow-x:auto"><table><thead><tr>' +
+        '<th>サーバー</th><th>チャンネル</th><th style="text-align:center">閲覧</th><th style="text-align:center">送信</th><th style="text-align:center">Embed</th><th style="text-align:center">添付</th><th style="text-align:center">スレッド</th><th style="text-align:center">VC接続</th><th style="text-align:center">発言</th><th style="text-align:center">移動</th><th>診断結果 / 影響機能</th>' +
+      '</tr></thead><tbody>' + chPermRows + '</tbody></table></div>' +
+      (filteredChPerms.length > 120 ? '<div class="muted" style="font-size:0.76rem;margin-top:6px">※ 表示上限 120 件（全 ' + filteredChPerms.length + ' 件中・検索や「不足ありのみ」で絞り込めます）</div>' : '') +
+    '</div>';
   const env = o.environment || {};
   const envChecklist = env.checklist || [];
   const envConfiguredCount = envChecklist.filter((c) => c.configured).length;
@@ -711,6 +772,7 @@ function renderHealthScoreCard(o) {
     (showOvEnv ? (
       '<div class="grid-2">' +
         '<div class="card"><h2>🔍 サーバー権限セルフチェック</h2><table><thead><tr><th>サーバー</th><th>権限状態</th></tr></thead><tbody>' + permRows + '</tbody></table></div>' +
+        chPermMatrixHtml +
         '<div class="card"><h2>⚙️ モデル・永続化環境</h2>' +
           '<div><strong>メインモデル:</strong> <code>' + esc(env.geminiModel || "-") + '</code></div>' +
           '<div style="margin-top:6px"><strong>フォールバック:</strong> <code>' + esc((env.fallbackModels || []).join(", ") || "なし") + '</code></div>' +

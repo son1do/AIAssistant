@@ -1,5 +1,6 @@
 import type http from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { ChannelPermissionCheckEntry } from "../../discord/permissionCheck.js";
 import type { ActiveTempVcSnapshot } from "../../discord/tempVc.js";
 import type { resolveWatchTarget } from "../../discord/watchNotifier.js";
 import type {
@@ -24,6 +25,7 @@ export interface DashboardOptions {
       guildName: string;
       missing: string[];
     }>;
+    channelPermissionChecks?: ChannelPermissionCheckEntry[];
     textChannels?: Array<{
       id: string;
       name: string;
@@ -196,6 +198,7 @@ export interface DashboardClientStats {
     guildName: string;
     missing: string[];
   }>;
+  channelPermissionChecks?: ChannelPermissionCheckEntry[];
   textChannels?: Array<{
     id: string;
     name: string;

@@ -1,4 +1,5 @@
 import {
+  ChannelType,
   PermissionFlagsBits,
   type Client,
   type Guild,
@@ -128,6 +129,161 @@ export function logGuildPermissionSelfCheck(
     );
   }
   return results;
+}
+
+export interface ChannelPermissionCheckEntry {
+  guildId: string;
+  guildName: string;
+  channelId: string;
+  channelName: string;
+  channelKind: "text" | "voice";
+  checks: {
+    view: boolean;
+    send: boolean;
+    embed: boolean | null;
+    attach: boolean | null;
+    thread: boolean | null;
+    connect: boolean | null;
+    speak: boolean | null;
+    move: boolean | null;
+  };
+  missing: string[];
+  affectedFeatures: string[];
+}
+
+export function evaluateChannelPermissions(
+  channelKind: "text" | "voice",
+  permissions: Pick<Readonly<PermissionsBitField>, "has">,
+): Pick<ChannelPermissionCheckEntry, "checks" | "missing" | "affectedFeatures"> {
+  const view = permissions.has(PermissionFlagsBits.ViewChannel);
+  const send = permissions.has(PermissionFlagsBits.SendMessages);
+
+  if (channelKind === "text") {
+    const embed = permissions.has(PermissionFlagsBits.EmbedLinks);
+    const attach = permissions.has(PermissionFlagsBits.AttachFiles);
+    const thread =
+      permissions.has(PermissionFlagsBits.CreatePublicThreads) &&
+      permissions.has(PermissionFlagsBits.SendMessagesInThreads);
+    const missing: string[] = [];
+    const affectedFeatures: string[] = [];
+    if (!view) {
+      missing.push("閲覧");
+      affectedFeatures.push("チャンネル認識・全機能");
+    }
+    if (!send) {
+      missing.push("送信");
+      affectedFeatures.push("返信・通知・コマンド出力");
+    }
+    if (!embed) {
+      missing.push("Embed");
+      affectedFeatures.push("レポート・ゲーム盤面・通知カード");
+    }
+    if (!attach) {
+      missing.push("ファイル添付");
+      affectedFeatures.push("写真大喜利・PNG新聞・音声添付");
+    }
+    if (!thread) {
+      missing.push("スレッド作成");
+      affectedFeatures.push("/thread・TRPG・自動スレッド");
+    }
+    return {
+      checks: {
+        view,
+        send,
+        embed,
+        attach,
+        thread,
+        connect: null,
+        speak: null,
+        move: null,
+      },
+      missing,
+      affectedFeatures,
+    };
+  }
+
+  const connect = permissions.has(PermissionFlagsBits.Connect);
+  const speak = permissions.has(PermissionFlagsBits.Speak);
+  const move = permissions.has(PermissionFlagsBits.MoveMembers);
+  const missing: string[] = [];
+  const affectedFeatures: string[] = [];
+  if (!view) {
+    missing.push("閲覧");
+    affectedFeatures.push("VC 認識・通話統計");
+  }
+  if (!connect) {
+    missing.push("VC接続");
+    affectedFeatures.push("/tts・/music・/sfx・/ambient・/pomodoro");
+  }
+  if (!speak) {
+    missing.push("発言");
+    affectedFeatures.push("VC 音声再生（TTS/音楽/効果音）");
+  }
+  if (!move) {
+    missing.push("メンバー移動");
+    affectedFeatures.push("TempVC・チーム自動移動");
+  }
+  if (!send) {
+    missing.push("送信");
+    affectedFeatures.push("VC 内チャット通知");
+  }
+  return {
+    checks: {
+      view,
+      send,
+      embed: null,
+      attach: null,
+      thread: null,
+      connect,
+      speak,
+      move,
+    },
+    missing,
+    affectedFeatures,
+  };
+}
+
+export function checkAllChannelPermissions(
+  client: Client,
+): ChannelPermissionCheckEntry[] {
+  const entries: ChannelPermissionCheckEntry[] = [];
+  for (const guild of client.guilds.cache.values()) {
+    const me = guild.members.me;
+    if (!me) continue;
+    for (const ch of guild.channels.cache.values()) {
+      const isText =
+        ch.type === ChannelType.GuildText ||
+        ch.type === ChannelType.GuildAnnouncement ||
+        ch.type === ChannelType.GuildForum;
+      const isVoice =
+        ch.type === ChannelType.GuildVoice ||
+        ch.type === ChannelType.GuildStageVoice;
+      if (!isText && !isVoice) continue;
+      if (!("permissionsFor" in ch) || typeof ch.permissionsFor !== "function") {
+        continue;
+      }
+      const perms = ch.permissionsFor(me);
+      if (!perms) continue;
+      const channelKind: "text" | "voice" = isVoice ? "voice" : "text";
+      const evaluated = evaluateChannelPermissions(channelKind, perms);
+      entries.push({
+        guildId: guild.id,
+        guildName: guild.name,
+        channelId: ch.id,
+        channelName: ch.name,
+        channelKind,
+        ...evaluated,
+      });
+    }
+  }
+  return entries.sort((a, b) => {
+    if (b.missing.length !== a.missing.length) {
+      return b.missing.length - a.missing.length;
+    }
+    return `${a.guildName}/${a.channelKind}/${a.channelName}`.localeCompare(
+      `${b.guildName}/${b.channelKind}/${b.channelName}`,
+    );
+  });
 }
 
 export function logSingleGuildPermissionCheck(guild: Guild): void {

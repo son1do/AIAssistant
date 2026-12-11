@@ -83,6 +83,7 @@ import { handleKeywordTriggerMessage } from "./discord/keywordTrigger.js";
 import { startMemoryCleanupScheduler } from "./discord/memoryCleanup.js";
 import { handleMessageLinkExpansion } from "./discord/messageLinkExpander.js";
 import {
+  checkAllChannelPermissions,
   checkAllGuildPermissions,
   logGuildPermissionSelfCheck,
   logSingleGuildPermissionCheck,
@@ -288,6 +289,7 @@ client.once(Events.ClientReady, async (readyClient) => {
           guildName: r.guildName,
           missing: r.missing.map((m) => m.label),
         })),
+        channelPermissionChecks: checkAllChannelPermissions(readyClient),
         textChannels: [...readyClient.guilds.cache.values()]
           .flatMap((g) =>
             [...g.channels.cache.values()]

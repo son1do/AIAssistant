@@ -1153,6 +1153,8 @@ function updateSidebarBadges() {
   setNavBadge("badge-audit", state.audit?.total ? String(state.audit.total) : "");
   const playingDjCount = (state.guildadmin?.vcMixer?.guilds || []).filter((g) => g.music?.current).length;
   setNavBadge("badge-webdj", playingDjCount > 0 ? "▶ " + playingDjCount : "");
+  const activeVcMembers = Number(state.community?.vcStats?.activeMemberCount || 0);
+  setNavBadge("badge-vcstats", activeVcMembers > 0 ? "🟢 " + activeVcMembers : "");
 }
 
 function withToken(path) {

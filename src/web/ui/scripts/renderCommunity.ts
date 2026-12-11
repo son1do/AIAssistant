@@ -425,150 +425,12 @@ function renderCommunity() {
       '</div>' +
     '</div>';
 
-  const fmtVcDur = (sec) => {
-    const s = Math.max(0, Math.round(Number(sec) || 0));
-    const h = Math.floor(s / 3600);
-    const m = Math.floor((s % 3600) / 60);
-    if (h > 0) return h + "時間" + m + "分";
-    if (m > 0) return m + "分";
-    return s + "秒";
-  };
-  const vc = c.vcStats || {
-    month: "",
-    availableMonths: [],
-    totalSeconds: 0,
-    totalSessions: 0,
-    topUsers: [],
-    topPairs: [],
-    peakHours: [],
-    hourlySeconds: Array(24).fill(0),
-  };
-  const vcMedals = ["🥇", "🥈", "🥉", "4️⃣", "5️⃣"];
-  const vcMonthOpts = (vc.availableMonths || [vc.month].filter(Boolean))
-    .map((m) => '<option value="' + esc(m) + '"' + (m === vc.month ? " selected" : "") + '>' + esc(m) + '</option>')
-    .join("");
-  const vcMaxUserSec = Math.max(1, ...(vc.topUsers || []).map((u) => u.seconds || 0));
-  const vcUsersHtml = !(vc.topUsers || []).length
-    ? '<div class="muted" style="font-size:0.84rem">まだこの月の通話記録はありません</div>'
-    : '<div class="hbar-list">' + vc.topUsers.map((u, i) => {
-        const pct = Math.max(6, Math.round(((u.seconds || 0) / vcMaxUserSec) * 100));
-        const tip = u.name + "\\n累計: " + fmtVcDur(u.seconds) + " (" + (u.sessions || 0) + "回)";
-        return '<div class="hbar-row" data-tip="' + esc(tip) + '">' +
-          '<div class="hbar-lbl">' + (vcMedals[i] || "#" + (i + 1)) + ' ' + renderUserLink(u.userId, u.name) + '</div>' +
-          '<div class="hbar-track"><div class="bar-fill" style="width:' + pct + '%;height:100%"></div></div>' +
-          '<div class="hbar-val" style="white-space:nowrap">' + esc(fmtVcDur(u.seconds)) + '</div>' +
-        '</div>';
-      }).join("") + '</div>';
-  const vcMaxPairSec = Math.max(1, ...(vc.topPairs || []).map((p) => p.seconds || 0));
-  const vcPairsHtml = !(vc.topPairs || []).length
-    ? '<div class="muted" style="font-size:0.84rem">まだ2人以上の同席記録はありません</div>'
-    : '<div class="hbar-list">' + vc.topPairs.map((p, i) => {
-        const pct = Math.max(6, Math.round(((p.seconds || 0) / vcMaxPairSec) * 100));
-        const label = p.nameA + " × " + p.nameB;
-        const tip = label + "\\n同席通話: " + fmtVcDur(p.seconds);
-        return '<div class="hbar-row" data-tip="' + esc(tip) + '">' +
-          '<div class="hbar-lbl">' + (vcMedals[i] || "#" + (i + 1)) + ' ' + esc(label) + '</div>' +
-          '<div class="hbar-track"><div class="bar-fill ok" style="width:' + pct + '%;height:100%"></div></div>' +
-          '<div class="hbar-val" style="white-space:nowrap">' + esc(fmtVcDur(p.seconds)) + '</div>' +
-        '</div>';
-      }).join("") + '</div>';
-  const vcHourly = Array.isArray(vc.hourlySeconds) && vc.hourlySeconds.length === 24 ? vc.hourlySeconds : Array(24).fill(0);
-  const vcMaxHourSec = Math.max(1, ...vcHourly);
-  const vcHourBarsHtml = vcHourly.map((sec, hr) => {
-    const h = sec > 0 ? Math.max(6, Math.round((sec / vcMaxHourSec) * 76)) : 3;
-    const tip = hr + "時台\\n通話合計: " + fmtVcDur(sec);
-    return '<div class="mini-bar-col" data-tip="' + esc(tip) + '" title="' + esc(hr + "時台: " + fmtVcDur(sec)) + '"><div class="mini-bar" style="height:' + h + 'px;opacity:' + (sec > 0 ? "1" : "0.22") + '"></div><div class="mini-bar-lbl">' + (hr % 3 === 0 ? hr : "&nbsp;") + '</div></div>';
-  }).join("");
-  const vcPeakLabel = (vc.peakHours || []).length > 0
-    ? vc.peakHours[0].hour + "時台 (" + fmtVcDur(vc.peakHours[0].seconds) + ")"
-    : "-";
-  const vcAccessLogs = Array.isArray(vc.accessLogs) ? vc.accessLogs : [];
-  const filteredVcLogs = vcAccessLogFilter === "all"
-    ? vcAccessLogs
-    : vcAccessLogs.filter((log) => log.action === vcAccessLogFilter);
-  const visibleVcLogs = filteredVcLogs.slice(0, vcAccessLogLimit || 10);
-  const vcAccessRowsHtml = visibleVcLogs.length === 0
-    ? '<tr><td colspan="5" class="muted">' + (vcAccessLogs.length === 0 ? 'このサーバーの VC 入退室ログはまだありません（VC に参加・退出すると自動記録されます）' : '該当する操作のログはありません') + '</td></tr>'
-    : visibleVcLogs.map((log) => {
-        const actionBadge = log.action === "join"
-          ? '<span class="badge ok">🟢 入室</span>'
-          : log.action === "move"
-            ? '<span class="badge warn">🔀 移動</span>'
-            : '<span class="badge open">🔴 退出</span>';
-        const chText = log.action === "move" && log.fromChannelName
-          ? '#' + esc(log.fromChannelName) + ' → #' + esc(log.channelName || log.channelId)
-          : '#' + esc(log.channelName || log.channelId);
-        const durText = typeof log.durationSec === "number" && log.durationSec > 0
-          ? fmtVcDur(log.durationSec)
-          : "-";
-        return '<tr>' +
-          '<td class="muted" style="white-space:nowrap">' + new Date(Number(log.ts || 0)).toLocaleString("ja-JP") + '</td>' +
-          '<td>' + actionBadge + '</td>' +
-          '<td><strong>' + renderUserLink(log.userId, log.userName) + '</strong></td>' +
-          '<td>' + chText + '</td>' +
-          '<td class="muted" style="white-space:nowrap">' + esc(durText) + '</td>' +
-        '</tr>';
-      }).join("");
-  const vcLogRemain = Math.max(0, filteredVcLogs.length - visibleVcLogs.length);
-  const vcLogPagerHtml = filteredVcLogs.length > 10
-    ? '<div class="row" style="justify-content:center;gap:8px;margin-top:8px">' +
-        (vcLogRemain > 0
-          ? '<button type="button" onclick="vcAccessLogLimit+=15;render()">▼ さらに表示（残り ' + vcLogRemain + '件）</button>' +
-            '<button type="button" onclick="vcAccessLogLimit=' + filteredVcLogs.length + ';render()">すべて表示 (' + filteredVcLogs.length + '件)</button>'
-          : '') +
-        (visibleVcLogs.length > 10
-          ? '<button type="button" onclick="vcAccessLogLimit=10;render()">▲ 10件に折りたたむ</button>'
-          : '') +
-      '</div>'
-    : '';
-  const vcStatsCardHtml =
-    '<div class="card">' +
-      '<div class="row" style="justify-content:space-between;margin-bottom:10px">' +
-        '<h2 style="margin:0">🎙️ 通話（VC）統計＆月間 MVP レポート' +
-          ((vc.activeMemberCount || 0) > 0 ? ' <span class="badge ok" style="margin-left:6px">🟢 現在 ' + vc.activeMemberCount + '名通話中</span>' : '') +
-        '</h2>' +
-        '<div class="row">' +
-          (vcMonthOpts ? '<select onchange="selectedVcMonth=this.value;refreshAll()">' + vcMonthOpts + '</select>' : '') +
-        '</div>' +
-      '</div>' +
-      '<div class="grid" style="margin-bottom:12px">' +
-        '<div class="card" style="margin:0;padding:10px"><div class="kpi-label">合計通話時間</div><div class="kpi" style="font-size:1.3rem">' + esc(fmtVcDur(vc.totalSeconds)) + '</div><div class="muted" style="font-size:0.76rem">対象月: ' + esc(vc.month || "-") + '</div></div>' +
-        '<div class="card" style="margin:0;padding:10px"><div class="kpi-label">VC アクティブ回数</div><div class="kpi" style="font-size:1.3rem">' + (vc.totalSessions || 0).toLocaleString() + ' 回</div><div class="muted" style="font-size:0.76rem">VCに誰かが入室した回数</div></div>' +
-        '<div class="card" style="margin:0;padding:10px"><div class="kpi-label">ピーク時間帯</div><div class="kpi" style="font-size:1.25rem;color:var(--accent)">' + esc(vcPeakLabel) + '</div><div class="muted" style="font-size:0.76rem">JST 0〜23時</div></div>' +
-      '</div>' +
-      '<div class="grid-2" style="margin-bottom:12px">' +
-        '<div><div style="font-weight:700;font-size:0.86rem;margin-bottom:6px">🏆 通話時間 MVP Top 5</div>' + vcUsersHtml + '</div>' +
-        '<div><div style="font-weight:700;font-size:0.86rem;margin-bottom:6px">🤝 よく一緒に話す仲良しペア Top 5</div>' + vcPairsHtml + '</div>' +
-      '</div>' +
-      '<div>' +
-        '<div style="font-weight:700;font-size:0.84rem;margin-bottom:6px">🕒 時間帯別（0〜23時 JST）通話アクティビティ</div>' +
-        '<div class="mini-bars">' + vcHourBarsHtml + '</div>' +
-      '</div>' +
-      '<div style="margin-top:14px">' +
-        '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:6px">' +
-          '<div style="font-weight:700;font-size:0.86rem">🚪 VC 入退室ログ（' + visibleVcLogs.length + ' / ' + filteredVcLogs.length + '件）</div>' +
-          '<div class="row" style="gap:4px;flex-wrap:wrap">' +
-            [
-              ["all", "すべて"],
-              ["join", "🟢 入室"],
-              ["leave", "🔴 退出"],
-              ["move", "🔀 移動"],
-            ].map(([k, lbl]) => '<button type="button" class="' + (vcAccessLogFilter === k ? 'active' : '') + '" style="padding:2px 8px;font-size:0.75rem" onclick="vcAccessLogFilter=\\'' + k + '\\';vcAccessLogLimit=10;render()">' + lbl + '</button>').join("") +
-          '</div>' +
-        '</div>' +
-        '<table><thead><tr><th>日時</th><th>操作</th><th>メンバー</th><th>チャンネル</th><th>滞在時間</th></tr></thead><tbody>' + vcAccessRowsHtml + '</tbody></table>' +
-        vcLogPagerHtml +
-      '</div>' +
-    '</div>';
-
-  const cmSub = communitySubTab || "rankings";
+  const cmSub = communitySubTab === "manage" || communitySubTab === "all" ? communitySubTab : "rankings";
   const showCmRankings = cmSub === "rankings" || cmSub === "all";
-  const showCmVc = cmSub === "vc" || cmSub === "all";
   const showCmManage = cmSub === "manage" || cmSub === "all";
   const cmSubtabsHtml =
     '<div id="community-subtabs" class="subtabs" role="tablist" aria-label="ランキング＆統計セクション切替">' +
       '<button type="button" role="tab" aria-selected="' + (cmSub === "rankings") + '" class="subtab-btn' + (cmSub === "rankings" ? " active" : "") + '" onclick="setCommunitySubTab(\\'rankings\\')">🏆 ランキング＆活動</button>' +
-      '<button type="button" role="tab" aria-selected="' + (cmSub === "vc") + '" class="subtab-btn' + (cmSub === "vc" ? " active" : "") + '" onclick="setCommunitySubTab(\\'vc\\')">🎙️ 通話（VC）統計' + ((vc.activeMemberCount || 0) > 0 ? '<span class="subtab-badge">🟢' + vc.activeMemberCount + '</span>' : '') + '</button>' +
       '<button type="button" role="tab" aria-selected="' + (cmSub === "manage") + '" class="subtab-btn' + (cmSub === "manage" ? " active" : "") + '" onclick="setCommunitySubTab(\\'manage\\')">🔎 メンバー検索・調整<span class="subtab-badge">' + adjLogs.length + '</span></button>' +
       '<button type="button" role="tab" aria-selected="' + (cmSub === "all") + '" class="subtab-btn' + (cmSub === "all" ? " active" : "") + '" onclick="setCommunitySubTab(\\'all\\')">📋 すべて表示</button>' +
     '</div>';
@@ -683,7 +545,6 @@ function renderCommunity() {
         rankSimHtml +
       '</div>'
     ) : "") +
-    (showCmVc ? vcStatsCardHtml : "") +
     (showCmManage ? (
       memberSearchHtml +
       '<div class="card"><h2>🎁 コイン・XP・レベル手動付与／調整（イベント景品配布）</h2>' +
@@ -708,6 +569,153 @@ function renderCommunity() {
       '</div>' +
       '<div class="card"><h2>📜 手動調整の監査履歴 (' + adjLogs.length + '件)</h2><table><thead><tr><th>時刻</th><th>サーバー</th><th>対象ユーザー</th><th>変更内容</th><th>監査メモ</th></tr></thead><tbody>' + adjRows + '</tbody></table></div>'
     ) : "")
+  );
+}
+
+function renderVcStats() {
+  const c = state.community;
+  if (!c) return '<div class="card muted">通話（VC）統計を読み込み中...</div>';
+  const guilds = (c.guilds || []).filter((g) => isInGlobalGuild(g.guildId));
+  const curGuildId = selectedGuildId || c.selectedGuildId || (guilds[0] ? guilds[0].guildId : "");
+  const guildOpts = guilds
+    .map((g) => '<option value="' + esc(g.guildId) + '"' + (g.guildId === curGuildId ? " selected" : "") + '>' + esc(g.guildName) + '</option>')
+    .join("");
+  const fmtVcDur = (sec) => {
+    const s = Math.max(0, Math.round(Number(sec) || 0));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    if (h > 0) return h + "時間" + m + "分";
+    if (m > 0) return m + "分";
+    return s + "秒";
+  };
+  const vc = c.vcStats || {
+    month: "",
+    availableMonths: [],
+    totalSeconds: 0,
+    totalSessions: 0,
+    topUsers: [],
+    topPairs: [],
+    peakHours: [],
+    hourlySeconds: Array(24).fill(0),
+  };
+  const vcMedals = ["🥇", "🥈", "🥉", "4️⃣", "5️⃣"];
+  const vcMonthOpts = (vc.availableMonths || [vc.month].filter(Boolean))
+    .map((m) => '<option value="' + esc(m) + '"' + (m === vc.month ? " selected" : "") + '>' + esc(m) + '</option>')
+    .join("");
+  const vcMaxUserSec = Math.max(1, ...(vc.topUsers || []).map((u) => u.seconds || 0));
+  const vcUsersHtml = !(vc.topUsers || []).length
+    ? '<div class="muted" style="font-size:0.84rem">まだこの月の通話記録はありません</div>'
+    : '<div class="hbar-list">' + vc.topUsers.map((u, i) => {
+        const pct = Math.max(6, Math.round(((u.seconds || 0) / vcMaxUserSec) * 100));
+        const tip = u.name + "\\n累計: " + fmtVcDur(u.seconds) + " (" + (u.sessions || 0) + "回)";
+        return '<div class="hbar-row" data-tip="' + esc(tip) + '">' +
+          '<div class="hbar-lbl">' + (vcMedals[i] || "#" + (i + 1)) + ' ' + renderUserLink(u.userId, u.name) + '</div>' +
+          '<div class="hbar-track"><div class="bar-fill" style="width:' + pct + '%;height:100%"></div></div>' +
+          '<div class="hbar-val" style="white-space:nowrap">' + esc(fmtVcDur(u.seconds)) + '</div>' +
+        '</div>';
+      }).join("") + '</div>';
+  const vcMaxPairSec = Math.max(1, ...(vc.topPairs || []).map((p) => p.seconds || 0));
+  const vcPairsHtml = !(vc.topPairs || []).length
+    ? '<div class="muted" style="font-size:0.84rem">まだ2人以上の同席記録はありません</div>'
+    : '<div class="hbar-list">' + vc.topPairs.map((p, i) => {
+        const pct = Math.max(6, Math.round(((p.seconds || 0) / vcMaxPairSec) * 100));
+        const label = p.nameA + " × " + p.nameB;
+        const tip = label + "\\n同席通話: " + fmtVcDur(p.seconds);
+        return '<div class="hbar-row" data-tip="' + esc(tip) + '">' +
+          '<div class="hbar-lbl">' + (vcMedals[i] || "#" + (i + 1)) + ' ' + esc(label) + '</div>' +
+          '<div class="hbar-track"><div class="bar-fill ok" style="width:' + pct + '%;height:100%"></div></div>' +
+          '<div class="hbar-val" style="white-space:nowrap">' + esc(fmtVcDur(p.seconds)) + '</div>' +
+        '</div>';
+      }).join("") + '</div>';
+  const vcHourly = Array.isArray(vc.hourlySeconds) && vc.hourlySeconds.length === 24 ? vc.hourlySeconds : Array(24).fill(0);
+  const vcMaxHourSec = Math.max(1, ...vcHourly);
+  const vcHourBarsHtml = vcHourly.map((sec, hr) => {
+    const h = sec > 0 ? Math.max(6, Math.round((sec / vcMaxHourSec) * 76)) : 3;
+    const tip = hr + "時台\\n通話合計: " + fmtVcDur(sec);
+    return '<div class="mini-bar-col" data-tip="' + esc(tip) + '" title="' + esc(hr + "時台: " + fmtVcDur(sec)) + '"><div class="mini-bar" style="height:' + h + 'px;opacity:' + (sec > 0 ? "1" : "0.22") + '"></div><div class="mini-bar-lbl">' + (hr % 3 === 0 ? hr : "&nbsp;") + '</div></div>';
+  }).join("");
+  const vcPeakLabel = (vc.peakHours || []).length > 0
+    ? vc.peakHours[0].hour + "時台 (" + fmtVcDur(vc.peakHours[0].seconds) + ")"
+    : "-";
+  const vcAccessLogs = Array.isArray(vc.accessLogs) ? vc.accessLogs : [];
+  const filteredVcLogs = vcAccessLogFilter === "all"
+    ? vcAccessLogs
+    : vcAccessLogs.filter((log) => log.action === vcAccessLogFilter);
+  const visibleVcLogs = filteredVcLogs.slice(0, vcAccessLogLimit || 10);
+  const vcAccessRowsHtml = visibleVcLogs.length === 0
+    ? '<tr><td colspan="5" class="muted">' + (vcAccessLogs.length === 0 ? 'このサーバーの VC 入退室ログはまだありません（VC に参加・退出すると自動記録されます）' : '該当する操作のログはありません') + '</td></tr>'
+    : visibleVcLogs.map((log) => {
+        const actionBadge = log.action === "join"
+          ? '<span class="badge ok">🟢 入室</span>'
+          : log.action === "move"
+            ? '<span class="badge warn">🔀 移動</span>'
+            : '<span class="badge open">🔴 退出</span>';
+        const chText = log.action === "move" && log.fromChannelName
+          ? '#' + esc(log.fromChannelName) + ' → #' + esc(log.channelName || log.channelId)
+          : '#' + esc(log.channelName || log.channelId);
+        const durText = typeof log.durationSec === "number" && log.durationSec > 0
+          ? fmtVcDur(log.durationSec)
+          : "-";
+        return '<tr>' +
+          '<td class="muted" style="white-space:nowrap">' + new Date(Number(log.ts || 0)).toLocaleString("ja-JP") + '</td>' +
+          '<td>' + actionBadge + '</td>' +
+          '<td><strong>' + renderUserLink(log.userId, log.userName) + '</strong></td>' +
+          '<td>' + chText + '</td>' +
+          '<td class="muted" style="white-space:nowrap">' + esc(durText) + '</td>' +
+        '</tr>';
+      }).join("");
+  const vcLogRemain = Math.max(0, filteredVcLogs.length - visibleVcLogs.length);
+  const vcLogPagerHtml = filteredVcLogs.length > 10
+    ? '<div class="row" style="justify-content:center;gap:8px;margin-top:8px">' +
+        (vcLogRemain > 0
+          ? '<button type="button" onclick="vcAccessLogLimit+=15;render()">▼ さらに表示（残り ' + vcLogRemain + '件）</button>' +
+            '<button type="button" onclick="vcAccessLogLimit=' + filteredVcLogs.length + ';render()">すべて表示 (' + filteredVcLogs.length + '件)</button>'
+          : '') +
+        (visibleVcLogs.length > 10
+          ? '<button type="button" onclick="vcAccessLogLimit=10;render()">▲ 10件に折りたたむ</button>'
+          : '') +
+      '</div>'
+    : '';
+  return (
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px">' +
+        '<h2 style="margin:0">🎙️ 通話（VC）統計＆月間 MVP レポート' +
+          ((vc.activeMemberCount || 0) > 0 ? ' <span class="badge ok" style="margin-left:6px">🟢 現在 ' + vc.activeMemberCount + '名通話中</span>' : '') +
+        '</h2>' +
+        '<div class="row" style="gap:6px;flex-wrap:wrap">' +
+          (guildOpts ? '<select onchange="selectedGuildId=this.value;refreshAll()">' + guildOpts + '</select>' : '') +
+          (vcMonthOpts ? '<select onchange="selectedVcMonth=this.value;refreshAll()">' + vcMonthOpts + '</select>' : '') +
+        '</div>' +
+      '</div>' +
+      '<div class="grid" style="margin-bottom:12px">' +
+        '<div class="card" style="margin:0;padding:10px"><div class="kpi-label">合計通話時間</div><div class="kpi" style="font-size:1.3rem">' + esc(fmtVcDur(vc.totalSeconds)) + '</div><div class="muted" style="font-size:0.76rem">対象月: ' + esc(vc.month || "-") + '</div></div>' +
+        '<div class="card" style="margin:0;padding:10px"><div class="kpi-label">VC アクティブ回数</div><div class="kpi" style="font-size:1.3rem">' + (vc.totalSessions || 0).toLocaleString() + ' 回</div><div class="muted" style="font-size:0.76rem">VCに誰かが入室した回数</div></div>' +
+        '<div class="card" style="margin:0;padding:10px"><div class="kpi-label">ピーク時間帯</div><div class="kpi" style="font-size:1.25rem;color:var(--accent)">' + esc(vcPeakLabel) + '</div><div class="muted" style="font-size:0.76rem">JST 0〜23時</div></div>' +
+      '</div>' +
+      '<div class="grid-2" style="margin-bottom:12px">' +
+        '<div><div style="font-weight:700;font-size:0.86rem;margin-bottom:6px">🏆 通話時間 MVP Top 5</div>' + vcUsersHtml + '</div>' +
+        '<div><div style="font-weight:700;font-size:0.86rem;margin-bottom:6px">🤝 よく一緒に話す仲良しペア Top 5</div>' + vcPairsHtml + '</div>' +
+      '</div>' +
+      '<div>' +
+        '<div style="font-weight:700;font-size:0.84rem;margin-bottom:6px">🕒 時間帯別（0〜23時 JST）通話アクティビティ</div>' +
+        '<div class="mini-bars">' + vcHourBarsHtml + '</div>' +
+      '</div>' +
+      '<div style="margin-top:14px">' +
+        '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:6px">' +
+          '<div style="font-weight:700;font-size:0.86rem">🚪 VC 入退室ログ（' + visibleVcLogs.length + ' / ' + filteredVcLogs.length + '件）</div>' +
+          '<div class="row" style="gap:4px;flex-wrap:wrap">' +
+            [
+              ["all", "すべて"],
+              ["join", "🟢 入室"],
+              ["leave", "🔴 退出"],
+              ["move", "🔀 移動"],
+            ].map(([k, lbl]) => '<button type="button" class="' + (vcAccessLogFilter === k ? 'active' : '') + '" style="padding:2px 8px;font-size:0.75rem" onclick="vcAccessLogFilter=\\'' + k + '\\';vcAccessLogLimit=10;render()">' + lbl + '</button>').join("") +
+          '</div>' +
+        '</div>' +
+        '<table><thead><tr><th>日時</th><th>操作</th><th>メンバー</th><th>チャンネル</th><th>滞在時間</th></tr></thead><tbody>' + vcAccessRowsHtml + '</tbody></table>' +
+        vcLogPagerHtml +
+      '</div>' +
+    '</div>'
   );
 }
 `;

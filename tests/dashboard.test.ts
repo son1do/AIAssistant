@@ -3744,6 +3744,7 @@ describe("local web dashboard", () => {
         "audit",
         "pets",
         "community",
+        "vcstats",
         "games",
         "webdj",
         "monitors",
@@ -3761,6 +3762,11 @@ describe("local web dashboard", () => {
           `tab ${tab} should render non-empty HTML`,
         );
       }
+      vm.runInContext(`activeTab = "vcstats"; render();`, ctx);
+      assert.ok(
+        getEl("app").innerHTML.includes("通話（VC）統計＆月間 MVP レポート"),
+        "vcstats tab should render VC stats report",
+      );
       vm.runInContext(`activeTab = "webdj"; render();`, ctx);
       assert.ok(
         getEl("app").innerHTML.includes("Web DJ ブース"),

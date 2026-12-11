@@ -575,6 +575,7 @@ function render() {
   else if (activeTab === "usage") el.innerHTML = renderGlobalGuildBanner() + renderUsage();
   else if (activeTab === "pets") el.innerHTML = renderGlobalGuildBanner() + renderPets();
   else if (activeTab === "community") el.innerHTML = renderGlobalGuildBanner() + renderCommunity();
+  else if (activeTab === "vcstats") el.innerHTML = renderGlobalGuildBanner() + renderVcStats();
   else if (activeTab === "games") el.innerHTML = renderGlobalGuildBanner() + renderGames();
   else if (activeTab === "webdj") el.innerHTML = renderGlobalGuildBanner() + renderWebDj();
   else if (activeTab === "monitors") el.innerHTML = renderGlobalGuildBanner() + renderMonitors();
@@ -1002,6 +1003,7 @@ const CP_TAB_MAP = {
   community: { title: "🏆 ランキング＆統計", keywords: "community coin xp level rank ランキング コイン 経験値" },
   games: { title: "🎮 ゲーム・ガチャ・おみくじ", keywords: "games gacha fortune ogiri synchro ゲーム ガチャ" },
   webdj: { title: "🎵 Web DJ ブース", keywords: "webdj dj music player queue playlist ai dj eq 音楽 再生 キュー プレイリスト イコライザー" },
+  vcstats: { title: "🎙️ 通話（VC）統計", keywords: "vc voice stats mvp 通話 統計 入退室 ペア" },
   monitors: { title: "📡 /monitor 一覧", keywords: "monitors youtube twitch github rss steam weather price quake 監視" },
   tasks: { title: "⏰ タスク・ミュート", keywords: "tasks remind digest announce mute リマインダー ダイジェスト 予約 アナウンス" },
   ai: { title: "⚙️ AI設定・記憶メモ", keywords: "ai model persona thinking memory sticky bridge モデル キャラ 記憶 固定" },

@@ -457,4 +457,124 @@ export const DASHBOARD_STYLES = `<style>
   .dc-v2-sep { height: 1px; background: #3f4147; margin: 9px 0; }
   .dc-v2-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   .dc-v2-btn { display: inline-flex; align-items: center; gap: 5px; padding: 5px 12px; border-radius: 5px; background: #4e5058; color: #f2f3f5; font-size: 0.78rem; font-weight: 600; text-decoration: none; }
+  /* Web DJ プレーヤー：グラスモーフィズム（ガラスデザイン） */
+  .dj-glass-player {
+    position: relative;
+    overflow: hidden;
+    padding: 14px 16px;
+    border-radius: 16px;
+    margin-bottom: 12px;
+    background: linear-gradient(135deg, rgba(255, 255, 255, .10) 0%, rgba(255, 255, 255, .04) 55%, rgba(29, 185, 84, .09) 100%);
+    border: 1px solid rgba(255, 255, 255, .18);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, .28), inset 0 1px 0 rgba(255, 255, 255, .24);
+    backdrop-filter: blur(18px) saturate(150%);
+    -webkit-backdrop-filter: blur(18px) saturate(150%);
+  }
+  .dj-glass-player::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .42), transparent);
+    pointer-events: none;
+    z-index: 2;
+  }
+  .dj-glass-player.is-playing {
+    border-color: rgba(29, 185, 84, .34);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, .32), 0 0 0 1px rgba(29, 185, 84, .12), inset 0 1px 0 rgba(255, 255, 255, .26);
+  }
+  .dj-glass-bg {
+    position: absolute;
+    inset: -24px;
+    background-size: cover;
+    background-position: center;
+    filter: blur(28px) saturate(1.55);
+    opacity: .34;
+    transform: scale(1.12);
+    pointer-events: none;
+    z-index: 0;
+  }
+  .dj-glass-bg.is-ambient {
+    background:
+      radial-gradient(circle at 14% 20%, rgba(29, 185, 84, .38), transparent 48%),
+      radial-gradient(circle at 86% 24%, rgba(59, 130, 246, .34), transparent 50%),
+      radial-gradient(circle at 52% 95%, rgba(168, 85, 247, .26), transparent 52%);
+    opacity: .55;
+  }
+  .dj-glass-content {
+    position: relative;
+    z-index: 1;
+  }
+  .dj-glass-art {
+    width: 52px;
+    height: 52px;
+    object-fit: cover;
+    border-radius: 10px;
+    flex-shrink: 0;
+    border: 1px solid rgba(255, 255, 255, .22);
+    box-shadow: 0 6px 16px rgba(0, 0, 0, .35);
+  }
+  .dj-glass-art-fallback {
+    width: 52px;
+    height: 52px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #1db954, #3b82f6);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.35rem;
+    flex-shrink: 0;
+    border: 1px solid rgba(255, 255, 255, .25);
+    box-shadow: 0 6px 16px rgba(0, 0, 0, .32);
+  }
+  .dj-glass-player button:not(.primary):not(.danger) {
+    background: rgba(255, 255, 255, .08);
+    border-color: rgba(255, 255, 255, .16);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+  .dj-glass-player button:not(.primary):not(.danger):hover:not(:disabled) {
+    background: rgba(255, 255, 255, .16);
+    border-color: rgba(255, 255, 255, .30);
+  }
+  .dj-glass-player button.active:not(.primary):not(.danger) {
+    background: rgba(59, 130, 246, .28);
+    border-color: rgba(96, 165, 250, .55);
+  }
+  .dj-glass-player button.primary {
+    box-shadow: 0 4px 16px rgba(59, 130, 246, .42), inset 0 1px 0 rgba(255, 255, 255, .35);
+  }
+  .dj-glass-subcard {
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: rgba(15, 23, 42, .42);
+    border: 1px solid rgba(255, 255, 255, .14);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    font-size: 0.8rem;
+  }
+  html[data-theme="light"] .dj-glass-player {
+    background: linear-gradient(135deg, rgba(255, 255, 255, .74) 0%, rgba(255, 255, 255, .52) 60%, rgba(16, 185, 129, .10) 100%);
+    border-color: rgba(15, 23, 42, .12);
+    box-shadow: 0 10px 28px rgba(15, 23, 42, .10), inset 0 1px 0 rgba(255, 255, 255, .85);
+  }
+  html[data-theme="light"] .dj-glass-bg { opacity: .20; }
+  html[data-theme="light"] .dj-glass-bg.is-ambient { opacity: .28; }
+  html[data-theme="light"] .dj-glass-player button:not(.primary):not(.danger) {
+    background: rgba(255, 255, 255, .65);
+    border-color: rgba(15, 23, 42, .14);
+  }
+  html[data-theme="light"] .dj-glass-player button:not(.primary):not(.danger):hover:not(:disabled) {
+    background: rgba(255, 255, 255, .90);
+    border-color: rgba(15, 23, 42, .24);
+  }
+  html[data-theme="light"] .dj-glass-subcard {
+    background: rgba(255, 255, 255, .68);
+    border-color: rgba(15, 23, 42, .12);
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    .dj-glass-player, .dj-glass-subcard { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--card); }
+    .dj-glass-bg { display: none; }
+  }
 </style>`;

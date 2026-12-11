@@ -14,9 +14,9 @@
 
 「質問に答えてくれるだけでなく、**友達とゲームで遊べて、VC で音楽や作業 BGM を流せて、みんなでペットを育てて、天気や電車遅延・推しの配信も教えてくれて、スマホの PWA 管理画面からサーバー運営まで 1 台で完結する Discord Bot** が欲しい」
 
-そんな思いから、**TypeScript + `discord.js` + Google Gemini API (`@google/genai`)** で個人開発を続けた結果、**80 個のスラッシュコマンド（監視系 `/monitor` 10 統合・管理系 `/mod` 5 統合済み）・5 つの右クリックメニュー・90 テストスイート / 301 件の自動テスト** を備えたオールインワン Bot になりました。
+そんな思いから、**TypeScript + `discord.js` + Google Gemini API (`@google/genai`)** で個人開発を続けた結果、**80 個のスラッシュコマンド（監視系 `/monitor` 10 統合・管理系 `/mod` 5 統合済み）・5 つの右クリックメニュー・88 テストスイート / 312 件の自動テスト** を備えたオールインワン Bot になりました。
 
-Web 管理ダッシュボード（14 タブ＋PWA＋SSE＋Web Push）も、ドット絵アニメーション GIF の生成も、月間新聞の PNG 画像書き出しも、JSON / SQLite (`node:sqlite`) の安全な永続化＆自動バックアップも、サーキットブレーカー付きの外部サービス監視も、**フレームワークを増やさず Node.js 標準機能中心**で軽量に動くように設計しています（VC 再生用に `@discordjs/voice`・`ffmpeg-static`・`yt-dlp` 自動配置のみ追加）。
+Web 管理ダッシュボード（15 タブ＋PWA＋SSE＋Web Push＋ギルド別 Web DJ 共有ページ）も、ドット絵アニメーション GIF の生成も、月間新聞の PNG 画像書き出しも、JSON / SQLite (`node:sqlite`) の安全な永続化＆自動バックアップも、サーキットブレーカー＆ランタイム自動復旧も、**フレームワークを増やさず Node.js 標準機能中心**で軽量に動くように設計しています（VC 再生用に `@discordjs/voice`・`ffmpeg-static`・`yt-dlp` 自動配置のみ追加）。
 
 この記事では、この Bot の **技術構成・図解アーキテクチャ・主な機能・開発上のこだわり** をまとめて紹介します。
 
@@ -31,7 +31,7 @@ Web 管理ダッシュボード（14 タブ＋PWA＋SSE＋Web Push）も、ド�
 | 言語 / ランタイム | TypeScript 5.8 / Node.js 22+（ESM） |
 | Discord / VC ライブラリ | `discord.js` v14 / `@discordjs/voice` / `ffmpeg-static` / `yt-dlp`（`npm install` 時自動配置） |
 | 生成 AI | `@google/genai`（Google Gemini API / Google Search Grounding / URL Context） |
-| 実行・テスト・Lint | `tsx` / `node:test`（カバレッジ計測付き・90 スイート / 301 件） / Biome |
+| 実行・テスト・Lint | `tsx` / `node:test`（カバレッジ計測付き・88 スイート / 312 件） / Biome |
 | CI | GitHub Actions（Biome Lint・型チェック・テストカバレッジ・ビルド自動検証・失敗時 Discord 通知） |
 | Web 管理画面 / PWA | Node.js 標準 `node:http`・`node:zlib`・SSE・Web Push（外部 Web フレームワーク不要） |
 | データベース | 外部 DB 不要の軽量 JSON ストア（デバウンス非同期アトミック保存・ギルド別ファイル分離・日次 7 世代バックアップ）＋ **`node:sqlite` (WAL) バックエンド対応** |
@@ -60,8 +60,9 @@ Web 管理ダッシュボード（14 タブ＋PWA＋SSE＋Web Push）も、ド�
               ▼                         ▼                      ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
 │                    ドメインロジック層 (src/discord/)                     │
-│  ・VC オーディオ: musicManager (Web DJ/EQ/FX) / ttsManager / sfx /      │
-│    ambientSynth / pomodoroManager / audioDecoder (ffmpeg)               │
+│  ・VC オーディオ: musicManager (Web DJ/EQ/FX/自己復旧) / lyricsManager / │
+│    ttsManager (再接続・AudioPlayer自動再初期化) / sfx / ambientSynth /  │
+│    pomodoroManager / audioDecoder (ffmpeg)                              │
 │  ・pet/ (育成・冒険・ミニゲーム・ゼロ依存GIF描画)                        │
 │  ・coinManager / betManager / rankSystem / *Game (パーティゲーム群)      │
 │  ・usage (コスト・JPY予算・健全性) / ifttt / externalWebhook / recapPNG  │
@@ -72,9 +73,9 @@ Web 管理ダッシュボード（14 タブ＋PWA＋SSE＋Web Push）も、ド�
         ▼                                 ▼                    ▼
 ┌───────────────────┐          ┌─────────────────────┐  ┌─────────────────┐
 │  src/gemini/      │          │  src/web/ (PWA管理) │  │  src/state/     │
-│  ・自動リトライ    │          │  ・14タブ / SSE     │  │  ・デバウンス   │
-│  ・429/503時       │          │  ・Web DJ ブース    │  │    非同期保存   │
-│    予備モデル切替  │          │  ・閲覧専用トークン │  │  ・ギルド別分離 │
+│  ・自動リトライ    │          │  ・15タブ / SSE     │  │  ・デバウンス   │
+│  ・429/503時       │          │  ・Web DJ 独立タブ  │  │    非同期保存   │
+│    予備モデル切替  │          │  ・ギルド共有DJ+OGP │  │  ・ギルド別分離 │
 │  ・AI DJ / 曲解説  │          │  ・Live Tail / Push │  │  ・SQLite (WAL) │
 └─────────┬─────────┘          └──────────┬──────────┘  └────────┬────────┘
           ▼                               ▼                      ▼
@@ -100,11 +101,13 @@ src/
 │   └── mod.ts                    # /mod (5種統合: audit/automod/purge/mute/guard)
 ├── web/                          # ゼロ依存 Web 管理ダッシュボード＆PWA (node:http + zlib)
 │   ├── dashboard.ts              # サーバー起動・SSE 配信・認証・PWA アセット配信
-│   ├── dashboard/                # ドメイン別 API ハンドラ 12 モジュール (guildAdmin/overview/games/ops/pwa等)
-│   └── ui/                       # styles.ts / layout.ts / scripts/ 12 モジュールに分割
+│   ├── dashboard/                # ドメイン別 API ハンドラ (guildAdmin/djShare/overview/games/ops/pwa等)
+│   └── ui/                       # styles.ts / layout.ts / djSharePage.ts / scripts/ 12 モジュールに分割
 ├── discord/
-│   ├── musicManager.ts           # /music・Web DJ ブース・EQ・6種エフェクト・戻る/シーク・トークオーバー
-│   ├── ttsManager.ts             # VC 読み上げ・リアルタイム音量制御・sfx/ambient/pomodoro 再生基盤
+│   ├── musicManager.ts           # /music・Web DJ ブース・EQ(8プリセット)・8種FX・音量均一化・オートダッキング・自己復旧
+│   ├── lyricsManager.ts          # LRCLIB 歌詞取得＆外部歌詞検索リンクフォールバック
+│   ├── ttsManager.ts             # VC 読み上げ(既定OFF)・リアルタイム音量・AudioPlayer自動再初期化・再接続
+│   ├── errorHandler.ts           # グローバル例外捕捉・クラッシュログ(JSONL)保存・連続異常ストーム検知
 │   ├── audioDecoder.ts           # ffmpeg / Windows Media Foundation PCM デコーダ
 │   ├── interactionRouter.ts      # プレフィックス Map ルーター（重複検出＆最長一致）
 │   ├── circuitBreaker.ts         # 外部 API 監視向けサーキットブレーカー＆指数バックオフ
@@ -115,8 +118,9 @@ src/
     ├── sqliteStorage.ts          # node:sqlite (WAL) バックエンド＆マイグレーション
     └── guild/                    # community.ts / moderation.ts / progression.ts
 scripts/
-└── postinstall-media-tools.mjs   # npm install 時に ffmpeg-static / yt-dlp を自動配置
-tests/                            # 90 テストスイート / 301 件の自動テスト
+├── postinstall-media-tools.mjs   # npm install 時に ffmpeg-static / yt-dlp を自動配置
+└── watchdog.mjs                  # 指数バックオフ付きクラッシュ自動再起動ラッパー (npm run start:watchdog)
+tests/                            # 88 テストスイート / 312 件の自動テスト
 ```
 
 ---
@@ -228,12 +232,13 @@ Gemini をゲームマスターや審査員・出題者として活用し、Disc
 
 ボイスチャンネル（VC）での作業通話や雑談を盛り上げるオーディオ基盤を 1 本の再生エンジンで統合しています。`npm install` 時の `postinstall` で `ffmpeg-static` と `yt-dlp` を自動配置するため、追加の手動構築も不要です。
 
-- **🎵 `/music` ＆ ブラウザ操作「Web DJ ブース」**:
-  - **YouTube フル尺再生＆検索候補 Top 5 プレビュー**: 曲名や URL を入力してサムネイル付き候補から選んでキュー投入。YouTube 再生リスト（`list=...` 最大 20 曲）の一括取り込みや、PC/スマホのローカル音声ファイル（`.mp3` / `.wav` / `.m4a` 等）のドラッグ＆ドロップ即再生にも対応。
-  - **🤖 AI オート DJ ＆ 📖 再生中トラックの AI ミニ解説カード**: 「深夜の作業向け Lo-Fi」「盛り上がるアニソン」などムードを入力すると Gemini が選曲してそのままキューへ一括投入（プレビュー・プレイリスト保存対応）。再生中の曲はワンクリックで背景・聴きどころ・豆知識をミニ解説カード表示。
-  - **直感的なプレイヤー UI**: オリジナル SVG トランスポートバー（シャッフル・戻る／頭出し・±15秒・再生／一時停止・スキップ・ループ）、1 秒リアルタイム追従シークバー、ドラッグ＆ドロップによる待機キュー並び替え、別タブ閲覧中も操作できる **ジャケット付き常駐ミニプレイヤーバー**。
-  - **高機能オーディオ制御**: リアルタイム音量スライダー（旧 50% = 新 100% の扱いやすいスケーリング）、通話中に 1 クリックで音量を落とす **トークオーバー（一時減音 ON/OFF）**、フェードアウト停止、**ffmpeg 6 種エフェクト（標準 / Nightcore / Lo-Fi / 重低音 / 音量均一化 / チル・リバーブ）＆ 3 バンド簡易イコライザー（低音・中音・高音）**、スリープタイマー、再生履歴・よく聴かれる曲 Top 10・⭐お気に入り・サーバー別プレイリスト保存。
-- **🗣️ `/tts`（テキスト読み上げ）＆ 🔊 `/sfx`（サウンドボード）**: 指定テキストチャンネルや VC チャットを自動読み上げ（サーバー別読み上げ辞書・CSV インポート対応）。拍手・ファンファーレ等の効果音再生や、VC 入室時に自分だけの効果音を 1 秒鳴らせる **個人専用入室ジングル** に対応。
+- **🎵 `/music` ＆ 独立タブ「Web DJ ブース」＋ ギルド別メンバー共有ページ**:
+  - **ワンコマンド接続＆YouTube フル尺再生**: `/music join` で自分のいる VC へ Web DJ ブースを即接続・移動。曲名検索候補 Top 5 プレビュー選択、YouTube 再生リスト（`list=...` 最大 20 曲）の一括取り込み、PC/スマホのローカル音声ファイル（`.mp3` / `.wav` / `.m4a` 等）のドラッグ＆ドロップ即再生、キュー追加中のローディングバナー＆トースト通知に対応。
+  - **🤖 AI オート DJ・📖 AI ミニ解説カード・📝 LRCLIB 歌詞表示**: 「深夜の作業向け Lo-Fi」「盛り上がるアニソン」などムードを入力すると Gemini が選曲してそのままキューへ一括投入。再生中の曲はワンクリックで AI ミニ解説カード・⭐お気に入り登録・**LRCLIB API による歌詞表示**（自動更新時もスクロール位置維持・未ヒット時は外部歌詞検索リンクへフォールバック）が利用可能。
+  - **直感的なプレイヤー UI**: アイコン専用丸型 SVG トランスポートバー（シャッフル・戻る／頭出し・再生／一時停止・スキップ・ループ）、1 秒リアルタイム追従シークバー、ドラッグ＆ドロップによる待機キュー並び替え、別タブ閲覧中も操作できる **ジャケット付き常駐ミニプレイヤーバー**。
+  - **高機能オーディオ制御（再生カード内インライン設定）**: リアルタイム音量スライダー（旧 50% = 新 100% スケーリング）、**独立トグル「音量均一化」（デフォルト ON・`dynaudnorm`）**、通話中に誰かが喋ると自動で減音し無音 1〜5 秒後に自動復帰する **VC 発話連動オートダッキング**、**ffmpeg 8 種エフェクト（Nightcore / Lo-Fi / 重低音 / チル・リバーブ / ライブ会場〔アリーナ強化〕 / 水中 / ボーカルカット / ラジオ）＆ 3 バンド簡易イコライザー（低音・中音・高音＋8 種プリセット）**、スリープタイマー、再生履歴・よく聴かれる曲 Top 10・⭐お気に入り・サーバー別プレイリスト保存。
+  - **🔗 ギルド別メンバー共有リンク（`/dj/<guildId>?token=...`）**: `DASHBOARD_PUBLIC_URL` または Tailscale Funnel の HTTPS URL を自動採用し、他サーバーや管理画面へ越境できない専用 Web DJ ページをワンクリック発行・再発行・停止可能。Discord チャンネルへ貼ると **動的 OGP プレビュー** で現在再生中の曲情報を自動表示します。
+- **🗣️ `/tts`（テキスト読み上げ）＆ 🔊 `/sfx`（サウンドボード）**: VC 接続時は自動読み上げデフォルト OFF（`/tts on` または VC ミキサーから有効化）。サーバー別読み上げ辞書・CSV インポートに対応し、拍手・ファンファーレ等の効果音再生や、VC 入室時に自分だけの効果音を 1 秒鳴らせる **個人専用入室ジングル** を搭載。
 - **🎧 `/ambient`（作業用環境音）＆ 🍅 `/pomodoro`（自動ポモドーロ）**: 雨音・焚き火・カフェ雑音等をループ再生。「25 分作業 → 5 分休憩」を環境音とチャイムで自動進行し、ダッシュボードから残り時間確認・遠隔操作も可能。
 
 ---
@@ -282,7 +287,7 @@ AI Bot を安心して運用し続けるために、かなり作り込んだ監�
 
 ### 🖥️ ⑨ ゼロ依存 Web 管理ダッシュボード ＆ PWA アプリ化（Tailscale 対応）
 
-Node.js 標準の `node:http` と `node:zlib` だけで構築した **14 タブ構成の Web 管理ダッシュボード** を内蔵しています（外部 Web フレームワーク不要）。肥大化を防ぐため、サーバー側は `src/web/dashboard/`（12 ドメインモジュール）、UI 側は `src/web/ui/`（12 モジュール）へ整理しました。
+Node.js 標準の `node:http` と `node:zlib` だけで構築した **15 タブ構成の Web 管理ダッシュボード** を内蔵しています（外部 Web フレームワーク不要）。肥大化を防ぐため、サーバー側は `src/web/dashboard/`（ドメイン別モジュール）、UI 側は `src/web/ui/`（12 モジュール＋共有 DJ 専用ページ）へ整理しました。
 
 - **スマホ・PWA ネイティブ風 UI ＆ セッション管理・Tailscale 外部アクセス**:
   - サーバーの Tailscale IP（`100.64.0.0/10`）および Funnel 公開 HTTPS URL を自動検出して管理画面へ表示。
@@ -290,7 +295,7 @@ Node.js 標準の `node:http` と `node:zlib` だけで構築した **14 タブ�
   - `manifest.webmanifest`・ゼロ依存生成の PNG＆SVG アイコン・Service Worker による **PWA Web Push 通知（予算アラート・Bot エラー・`/monitor` 検知・ブレーカー発動）** を配信。
   - スマホ画面では 2 段コンパクトヘッダー（現在タブ名連動・Safe Area 対応）、KPI 2 列グリッド、横スワイプ型サブタブ＆目次バー、ボトムシート型モーダル、iOS 自動ズーム防止、ボトムタブバーを搭載。
 - **ブラウザから直接管理・可視化できる主な新機能**:
-  - **🎙️ VC ミキサー＆Web DJ ブース**: 音楽プレイヤー・AI オート DJ・曲ミニ解説カード・効果音・環境音・ポモドーロ遠隔操作・TTS 辞書 CSV 管理・入室ジングル一覧。
+  - **🎵 独立タブ「Web DJ ブース」＆ 🎙️ VC ミキサー**: 音楽プレイヤー・AI オート DJ・曲ミニ解説カード・LRCLIB 歌詞表示・ギルド別メンバー共有リンク発行・効果音・環境音・ポモドーロ遠隔操作・TTS ON/OFF＆辞書 CSV 管理・入室ジングル一覧。
   - **📅 統合イベントカレンダー**: `/event`・`/birthday`・`/countdown`・予約投稿・定時 IFTTT を 1 つの月間カレンダーへ集約し、日付クリックで詳細確認＆クイック登録。
   - **🧩 ノーコード自動化ルール（簡易 IFTTT）**: ロール付与・VC 人数到達・画像投稿・キーワード・リアクション件数・定時（JST）× 通知・スレッド作成・リアクション・ロール剥奪・DM・コイン付与を GUI で構築。
   - **🏆 通算アリーナボード ＆ 🎙️ 通話統計**: ゲーム・感謝 MVP の横断ランキング、通話（VC）MVP・時間帯別アクティビティ・サーバー別 VC 入退室ログ。
@@ -351,10 +356,19 @@ RSS はホスト名ごと（`rss:<hostname>`）、配信監視はプラットフ
 - **コマンド統合 (`groupedCommand.ts`)**: 個別コマンドの `execute` / `autocomplete` 実装を一切書き換えずにサブコマンドグループへ自動ラップし、機能追加を続けながらも **80 コマンド** に抑えて Discord 上限（100 件）に対して十分な拡張余地を確保。
 - **プレフィックス Map ルーター (`interactionRouter.ts`)**: 30 個以上あったボタン・モーダルの直列 `if` 分岐を 1 つのレジストリへ集約し、重複プレフィックス検出と最長一致ルーティングを実現。
 
-### 4. テスト環境での完全データ隔離と 301 件の自動テスト ＋ Biome CI
+### 4. ランタイム自動復旧（Self-Healing）とウォッチドッグ監視
+
+24 時間稼働や VC での長時間音楽再生でも止まりにくいよう、代表的な障害をコード書き換えなしで自動回復する仕組みを組み込んでいます。
+
+- **音楽再生エラー／スタック自動復旧**: `AudioPlayer` のエラー発火や 15 秒ごとのヘルスチェックで曲長超過・`Idle` スタックを検知すると、プレイヤーを自動再初期化して次曲へスキップ（連続上書き再生時の `MaxListenersExceededWarning` 防止リスナー解除も実装）。
+- **`yt-dlp` 403 クライアント切替＆自動アップデート再試行**: YouTube で HTTP 403 等が出た場合、`android,tv_embedded` / `ios,mweb`＋`--force-ipv4` へ自動フォールバック。連続失敗時は 6 時間クールダウン付きで `yt-dlp -U` を自動実行してから再試行（任意の `YT_DLP_COOKIES_FILE` / `YT_DLP_COOKIES_FROM_BROWSER` にも対応）。
+- **VC 切断・セッション不整合の自動リカバリ**: `Disconnected` 時に `rejoin()` による再接続を試行し、復帰不能時は VC・音楽双方のセッション状態を連動クリーンアップ。
+- **クラッシュログ永続化＆自動再起動ラッパー (`npm run start:watchdog`)**: 未捕捉例外を `data/crash-reports.jsonl`（秘密情報マスク・1MB ローテート）へ保存し、短時間の連続例外ストーム検知時は安全終了 → `scripts/watchdog.mjs` が指数バックオフ（3〜60 秒・無限ループ停止ガード付き）で自動再起動。
+
+### 5. テスト環境での完全データ隔離と 312 件の自動テスト ＋ Biome CI
 
 - `npm test` 実行時は本番の `data/state.json` に一切触れず、プロセス固有の一時ディレクトリへ自動で切り替え。
-- ダッシュボードのインラインスクリプトも `node:vm` 上で全 14 タブ＋全サブタブの実描画テストまで自動検証。
+- ダッシュボードのインラインスクリプトも `node:vm` 上で全 15 タブ＋全サブタブの実描画テストまで自動検証。
 - GitHub Actions CI で **Biome Lint・TypeScript 型チェック・`node --test --experimental-test-coverage` によるテスト＆カバレッジ計測・本番ビルド** を毎回自動実行。
 
 ---

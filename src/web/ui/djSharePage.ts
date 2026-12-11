@@ -672,12 +672,16 @@ function renderDj() {
     '</div>';
 
   const nowPlayingHtml = mState.current
-    ? '<div style="padding:10px 12px;border-radius:8px;background:var(--bg);border-left:4px solid #1db954;margin-bottom:10px">' +
+    ? '<div class="dj-glass-player is-playing">' +
+        (mState.current.thumbnail
+          ? '<div class="dj-glass-bg" style="background-image:url(\\'' + esc(mState.current.thumbnail) + '\\')"></div>'
+          : '<div class="dj-glass-bg is-ambient"></div>') +
+        '<div class="dj-glass-content">' +
         '<div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;margin-bottom:8px;gap:10px">' +
           '<div style="display:flex;align-items:center;gap:10px;min-width:0">' +
             (mState.current.thumbnail
-              ? '<img src="' + esc(mState.current.thumbnail) + '" referrerpolicy="no-referrer" alt="" style="width:46px;height:46px;object-fit:cover;border-radius:6px;flex-shrink:0" />'
-              : '<div style="width:46px;height:46px;border-radius:6px;background:linear-gradient(135deg,#1db954,#3b82f6);display:flex;align-items:center;justify-content:center;font-size:1.25rem;flex-shrink:0">🎵</div>') +
+              ? '<img class="dj-glass-art" src="' + esc(mState.current.thumbnail) + '" referrerpolicy="no-referrer" alt="" />'
+              : '<div class="dj-glass-art-fallback">🎵</div>') +
             '<div style="min-width:0">' +
               '<div><span class="badge ' + (mState.paused ? "warn" : "ok") + '">' + (mState.paused ? "一時停止中" : "再生中") + '</span> <strong>' + esc(mState.current.title) + '</strong></div>' +
               '<div class="muted" style="font-size:0.8rem">' + esc(mState.current.artist) + '</div>' +
@@ -715,7 +719,7 @@ function renderDj() {
           if (!djTriviaData || djTriviaData.trackKey !== curKey || !djTriviaData.card) return "";
           const card = djTriviaData.card;
           const tagsHtml = (card.moodTags || []).map((t) => '<span class="badge">' + esc(t) + '</span>').join(" ");
-          return '<div style="margin-top:10px;padding:10px 12px;border-radius:8px;background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.28);font-size:0.8rem">' +
+          return '<div class="dj-glass-subcard" style="border-color:rgba(16,185,129,0.32)">' +
             '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px">' +
               '<div><strong>📖 ミニ解説カード</strong> ' + tagsHtml + '</div>' +
               '<div class="row" style="gap:4px"><button type="button" style="padding:2px 7px;font-size:0.72rem" onclick="djFetchTrivia(true)">🔄 再生成</button><button type="button" style="padding:2px 7px;font-size:0.72rem" onclick="djTriviaData=null;renderDj()">✕</button></div>' +
@@ -745,7 +749,7 @@ function renderDj() {
           } else {
             bodyHtml = '<div class="muted" style="font-size:0.8rem">LRCLIB で歌詞が見つかりませんでした。外部歌詞サイトから検索できます：</div>' + searchLinksHtml;
           }
-          return '<div style="margin-top:10px;padding:10px 12px;border-radius:8px;background:rgba(59,130,246,0.08);border:1px solid rgba(59,130,246,0.28);font-size:0.8rem">' +
+          return '<div class="dj-glass-subcard" style="border-color:rgba(59,130,246,0.32)">' +
             '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:6px">' +
               '<div><strong>📝 歌詞</strong> ' +
                 (lyr.plain ? '<span class="badge ok">LRCLIB</span>' : '<span class="badge warn">未ヒット</span>') +
@@ -755,10 +759,14 @@ function renderDj() {
             bodyHtml +
           '</div>';
         })() +
+        '</div>' +
       '</div>'
-    : '<div style="padding:10px 12px;border-radius:8px;background:var(--bg);border:1px solid var(--border);margin-bottom:10px">' +
-        '<div class="muted" style="font-size:0.82rem">現在再生中のトラックはありません。下の入力欄から曲名または URL を送信して再生できます。</div>' +
-        inlinePanelHtml +
+    : '<div class="dj-glass-player">' +
+        '<div class="dj-glass-bg is-ambient"></div>' +
+        '<div class="dj-glass-content">' +
+          '<div class="muted" style="font-size:0.82rem">現在再生中のトラックはありません。下の入力欄から曲名または URL を送信して再生できます。</div>' +
+          inlinePanelHtml +
+        '</div>' +
       '</div>';
 
   const queueRowsHtml = (mState.queue || []).length === 0

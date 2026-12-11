@@ -87,11 +87,8 @@ export const DASHBOARD_STYLES = `<style>
     .card:hover, .grid > .card:hover { transform: none; }
     .kpi { font-size: 1.22rem; }
     .subtabs { top: 90px; flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; padding: 6px 8px; border-radius: 12px; }
-    .subtabs::-webkit-scrollbar, .toc-links::-webkit-scrollbar { display: none; }
+    .subtabs::-webkit-scrollbar { display: none; }
     .subtab-btn { flex-shrink: 0; white-space: nowrap; padding: 7px 12px; font-size: 0.82rem; border-radius: 999px; }
-    .toc-bar { position: static; box-shadow: none; padding: 6px 8px; gap: 6px; border-radius: 10px; }
-    .toc-links { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; padding-bottom: 1px; }
-    .toc-chip { flex-shrink: 0; padding: 5px 10px; font-size: 0.76rem; }
     .hero-banner { padding: 14px; gap: 12px; border-radius: 14px; }
     .hero-left { min-width: 0; width: 100%; }
     .hero-title { font-size: 1rem; }
@@ -237,14 +234,6 @@ export const DASHBOARD_STYLES = `<style>
   .card.card-collapsed { padding-bottom: 10px; }
   .card.card-collapsed > :not(.card-head-keep) { display: none !important; }
   .card.card-collapsed .card-head-keep { margin-bottom: 0 !important; }
-  .toc-bar { position: sticky; top: 53px; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 7px 10px; margin-bottom: 12px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 3px 10px rgba(0, 0, 0, .14); }
-  .toc-bar.toc-below-subtabs { position: static; box-shadow: none; }
-  .toc-links { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; flex: 1; }
-  .toc-chip { padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--card2); color: var(--text); font-size: 0.76rem; cursor: pointer; white-space: nowrap; max-width: 210px; overflow: hidden; text-overflow: ellipsis; }
-  .toc-chip:hover { border-color: var(--accent); background: var(--hover-bg); }
-  .toc-chip.is-collapsed { opacity: .62; border-style: dashed; }
-  .toc-actions { display: flex; gap: 4px; flex-shrink: 0; }
-  .toc-actions button { padding: 3px 8px; font-size: 0.74rem; }
   .form-drawer { margin-bottom: 10px; }
   .form-drawer-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .form-drawer-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 7px; border: 1px dashed var(--accent); background: rgba(88, 166, 255, .08); color: var(--accent); font-size: 0.8rem; font-weight: 600; cursor: pointer; }

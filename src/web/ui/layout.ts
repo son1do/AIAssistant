@@ -22,7 +22,7 @@ export const DASHBOARD_LAYOUT = `</head>
       <span id="status-line" class="muted">読み込み中...</span>
       <button id="theme-btn" class="hdr-theme-btn" onclick="toggleTheme()">☀️ ライト</button>
       <button id="settings-btn" class="hdr-icon-btn" type="button" onclick="openSettingsModal()" title="ダッシュボード環境設定">⚙️</button>
-      <button id="refresh-btn" class="hdr-refresh-btn" onclick="refreshAll()" title="最新データに更新"><span>🔄</span><span class="hdr-btn-lbl"> 更新</span></button>
+      <button id="refresh-btn" class="hdr-refresh-btn" onclick="refreshAll(true)" title="最新データに更新"><span>🔄</span><span class="hdr-btn-lbl"> 更新</span></button>
     </div>
   </div>
 </header>

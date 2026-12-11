@@ -6,6 +6,7 @@ import { DASHBOARD_SCRIPT_CORE } from "./ui/scripts/core.js";
 import { DASHBOARD_SCRIPT_RENDER_COMMUNITY } from "./ui/scripts/renderCommunity.js";
 import { DASHBOARD_SCRIPT_RENDER_GAMES_AI } from "./ui/scripts/renderGamesAi.js";
 import { DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN } from "./ui/scripts/renderGuildAdmin.js";
+import { DASHBOARD_SCRIPT_RENDER_WEB_DJ } from "./ui/scripts/renderWebDj.js";
 import { DASHBOARD_SCRIPT_RENDER_MONITORS_TASKS } from "./ui/scripts/renderMonitorsTasks.js";
 import { DASHBOARD_SCRIPT_RENDER_OPS_AUDIT } from "./ui/scripts/renderOpsAudit.js";
 import { DASHBOARD_SCRIPT_RENDER_OVERVIEW_USAGE } from "./ui/scripts/renderOverviewUsage.js";
@@ -21,6 +22,7 @@ const DASHBOARD_SCRIPT = [
   DASHBOARD_SCRIPT_RENDER_MONITORS_TASKS,
   DASHBOARD_SCRIPT_RENDER_GAMES_AI,
   DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN,
+  DASHBOARD_SCRIPT_RENDER_WEB_DJ,
   DASHBOARD_SCRIPT_RENDER_OPS_AUDIT,
 ].join("\n");
 

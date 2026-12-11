@@ -259,19 +259,6 @@ function setUsageSubTab(sub) {
   try { localStorage.setItem("dashboard-usage-subtab", sub); } catch {}
   render();
 }
-let communitySubTab = (() => {
-  try {
-    const v = localStorage.getItem("dashboard-community-subtab");
-    if (v === "rankings" || v === "vc" || v === "manage" || v === "all") return v;
-  } catch {}
-  return "rankings";
-})();
-function setCommunitySubTab(sub) {
-  if (sub !== "rankings" && sub !== "vc" && sub !== "manage" && sub !== "all") return;
-  communitySubTab = sub;
-  try { localStorage.setItem("dashboard-community-subtab", sub); } catch {}
-  render();
-}
 let opsSubTab = (() => {
   try {
     const v = localStorage.getItem("dashboard-ops-subtab");
@@ -321,8 +308,6 @@ function toggleCardCollapse(cardKey, cardId) {
       btn.setAttribute("aria-expanded", next ? "false" : "true");
     }
   }
-  const chip = document.querySelector('.toc-chip[data-toc-target="' + cardId + '"]');
-  if (chip) chip.classList.toggle("is-collapsed", next);
 }
 function jumpToSectionCard(cardKey, cardId) {
   if (collapsedCardsMap[cardKey]) {
@@ -347,18 +332,13 @@ function setAllVisibleCardsCollapsed(collapse) {
       btn.textContent = collapse ? "▶" : "▼";
       btn.setAttribute("aria-expanded", collapse ? "false" : "true");
     }
-    const chip = document.querySelector('.toc-chip[data-toc-target="' + id + '"]');
-    if (chip) chip.classList.toggle("is-collapsed", collapse);
   }
   persistCollapsedCards();
 }
 function enhanceCardsAndToc() {
   const appEl = document.getElementById("app");
   if (!appEl) return;
-  const existingToc = document.getElementById("section-toc-bar");
-  if (existingToc) existingToc.remove();
   const allCards = Array.from(appEl.querySelectorAll(".card"));
-  const sections = [];
   let idx = 0;
   for (const card of allCards) {
     if (card.parentElement && card.parentElement.closest(".card")) continue;
@@ -383,8 +363,6 @@ function enhanceCardsAndToc() {
     btn.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
     btn.onclick = () => toggleCardCollapse(cardKey, cardId);
     h2.insertBefore(btn, h2.firstChild);
-    const shortLabel = rawTitle.replace(/[（(][^）)]*[）)]/g, "").trim() || rawTitle;
-    sections.push({ cardKey, cardId, label: shortLabel, isCollapsed });
   }
 }
 const openFormDrawers = new Set();
@@ -1784,7 +1762,28 @@ async function refreshLogs() {
   if (activeTab === "logs") render();
 }
 
-async function refreshAll() {
+const TAB_REFRESH_KEYS = {
+  overview: ["overview", "usage", "ops", "reliability"],
+  usage: ["overview", "usage"],
+  pets: ["overview", "pets"],
+  community: ["overview", "community"],
+  members: ["overview", "community", "members"],
+  vcstats: ["overview", "community"],
+  games: ["overview", "games"],
+  webdj: ["overview", "guildadmin"],
+  monitors: ["overview", "monitors"],
+  tasks: ["overview", "tasks"],
+  ai: ["overview", "ai"],
+  playground: ["overview", "ai"],
+  guildsettings: ["overview", "guildadmin"],
+  guildadmin: ["overview", "guildadmin"],
+  commands: ["overview", "commands", "commandAnalytics"],
+  ops: ["overview", "ops", "access", "pushConfig", "reliability"],
+  audit: ["overview", "audit"],
+  logs: ["overview", "logs"],
+};
+
+async function refreshAll(forceFull) {
   try {
     const qMonth = selectedMonth ? "?month=" + encodeURIComponent(selectedMonth) : "";
     const commParams = new URLSearchParams();
@@ -1799,25 +1798,31 @@ async function refreshAll() {
     if (selectedGuildId) memberParams.set("guildId", selectedGuildId);
     const qMember = memberParams.toString() ? "?" + memberParams.toString() : "";
 
+    const isInitialLoad = !state.overview;
+    const needKeys = isInitialLoad || forceFull === true
+      ? null
+      : new Set(TAB_REFRESH_KEYS[activeTab] || ["overview"]);
+    const need = (k) => !needKeys || needKeys.has(k);
+
     const [overview, usage, pets, community, members, games, monitors, tasks, ai, guildadmin, commands, commandAnalytics, ops, logs, audit, access, pushConfig, reliability] = await Promise.all([
-      api("/api/overview"),
-      api("/api/usage" + qMonth),
-      api("/api/pets"),
-      api("/api/community" + qGuild),
-      api("/api/community/members" + qMember),
-      api("/api/games"),
-      api("/api/monitors"),
-      api("/api/tasks"),
-      api("/api/ai-settings"),
-      api("/api/guild-admin"),
-      api("/api/commands"),
-      api("/api/commands/analytics"),
-      api("/api/ops"),
-      api("/api/logs?" + logParams.toString()),
-      api("/api/audit-log"),
-      api("/api/auth/access").catch(() => null),
-      api("/api/push/config").catch(() => null),
-      api("/api/ops/reliability").catch(() => null),
+      need("overview") ? api("/api/overview") : Promise.resolve(state.overview),
+      need("usage") ? api("/api/usage" + qMonth) : Promise.resolve(state.usage),
+      need("pets") ? api("/api/pets") : Promise.resolve(state.pets),
+      need("community") ? api("/api/community" + qGuild) : Promise.resolve(state.community),
+      need("members") ? api("/api/community/members" + qMember) : Promise.resolve(state.members),
+      need("games") ? api("/api/games") : Promise.resolve(state.games),
+      need("monitors") ? api("/api/monitors") : Promise.resolve(state.monitors),
+      need("tasks") ? api("/api/tasks") : Promise.resolve(state.tasks),
+      need("ai") ? api("/api/ai-settings") : Promise.resolve(state.ai),
+      need("guildadmin") ? api("/api/guild-admin") : Promise.resolve(state.guildadmin),
+      need("commands") ? api("/api/commands") : Promise.resolve(state.commands),
+      need("commandAnalytics") ? api("/api/commands/analytics") : Promise.resolve(state.commandAnalytics),
+      need("ops") ? api("/api/ops") : Promise.resolve(state.ops),
+      need("logs") ? api("/api/logs?" + logParams.toString()) : Promise.resolve(state.logs),
+      need("audit") ? api("/api/audit-log") : Promise.resolve(state.audit),
+      need("access") ? api("/api/auth/access").catch(() => null) : Promise.resolve(state.access),
+      need("pushConfig") ? api("/api/push/config").catch(() => null) : Promise.resolve(state.pushConfig),
+      need("reliability") ? api("/api/ops/reliability").catch(() => null) : Promise.resolve(state.reliability),
     ]);
     state.overview = overview;
     state.usage = usage;
@@ -1839,19 +1844,21 @@ async function refreshAll() {
     state.tasks = tasks;
     state.ai = ai;
     state.guildadmin = guildadmin;
-    guildAdminFetchedAt = Date.now();
-    vcMusicEndedSyncTrackId = "";
-    if (unifiedCalMonth && guildadmin?.unifiedCalendar?.month !== unifiedCalMonth) {
-      const uqs = "month=" + encodeURIComponent(unifiedCalMonth) +
-        (globalGuildFilter ? "&guildId=" + encodeURIComponent(globalGuildFilter) : "");
-      api("/api/guild-admin/unified-calendar?" + uqs)
-        .then((uc) => {
-          unifiedCalData = uc;
-          if (activeTab === "guildadmin") render();
-        })
-        .catch(() => {});
-    } else if (guildadmin?.unifiedCalendar) {
-      unifiedCalData = guildadmin.unifiedCalendar;
+    if (need("guildadmin")) {
+      guildAdminFetchedAt = Date.now();
+      vcMusicEndedSyncTrackId = "";
+      if (unifiedCalMonth && guildadmin?.unifiedCalendar?.month !== unifiedCalMonth) {
+        const uqs = "month=" + encodeURIComponent(unifiedCalMonth) +
+          (globalGuildFilter ? "&guildId=" + encodeURIComponent(globalGuildFilter) : "");
+        api("/api/guild-admin/unified-calendar?" + uqs)
+          .then((uc) => {
+            unifiedCalData = uc;
+            if (activeTab === "guildadmin") render();
+          })
+          .catch(() => {});
+      } else if (guildadmin?.unifiedCalendar) {
+        unifiedCalData = guildadmin.unifiedCalendar;
+      }
     }
     state.commands = commands;
     state.commandAnalytics = commandAnalytics;

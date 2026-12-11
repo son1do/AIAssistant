@@ -340,6 +340,68 @@ describe("VC 音楽プレイヤー (/music)", () => {
         requestedBy: "DJ",
       });
       assert.equal(badExt.ok, false);
+
+      // 7. ドラッグ＆ドロップ並び替え (action: "reorder") と thumbnail フィールド返却
+      resetMusicStatesForTests();
+      enqueueMusicTrack(gid, {
+        id: "t-dnd-0",
+        title: "Now Playing",
+        artist: "Artist 0",
+        sourceLabel: "YouTube",
+        requestedBy: "DJ",
+        durationSec: 120,
+        thumbnail: "https://i.ytimg.com/vi/test0/mqdefault.jpg",
+        pcm: Buffer.alloc(192_000),
+      });
+      enqueueMusicTrack(gid, {
+        id: "t-dnd-1",
+        title: "Queue First",
+        artist: "Artist 1",
+        sourceLabel: "YouTube",
+        requestedBy: "DJ",
+        durationSec: 100,
+        pcm: Buffer.alloc(192_000),
+      });
+      enqueueMusicTrack(gid, {
+        id: "t-dnd-2",
+        title: "Queue Second",
+        artist: "Artist 2",
+        sourceLabel: "YouTube",
+        requestedBy: "DJ",
+        durationSec: 110,
+        pcm: Buffer.alloc(192_000),
+      });
+      enqueueMusicTrack(gid, {
+        id: "t-dnd-3",
+        title: "Queue Third",
+        artist: "Artist 3",
+        sourceLabel: "YouTube",
+        requestedBy: "DJ",
+        durationSec: 90,
+        pcm: Buffer.alloc(192_000),
+      });
+      assert.equal(
+        getMusicSnapshot(gid).current?.thumbnail,
+        "https://i.ytimg.com/vi/test0/mqdefault.jpg",
+      );
+      const reorderRes = await fetch(
+        `${running.url}/api/guild-admin/vc-mixer/music/control`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            guildId: gid,
+            action: "reorder",
+            fromIndex: 2,
+            toIndex: 0,
+          }),
+        },
+      );
+      assert.equal(reorderRes.status, 200);
+      assert.deepEqual(
+        getMusicSnapshot(gid).queue.map((t) => t.id),
+        ["t-dnd-3", "t-dnd-1", "t-dnd-2"],
+      );
     } finally {
       await running.close();
     }

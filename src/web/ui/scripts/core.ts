@@ -871,6 +871,7 @@ let vcMusicSearchResults = [];
 let vcMusicSearching = false;
 let vcMusicUploading = false;
 let vcMusicImportingPl = false;
+let vcMusicDragIndex = -1;
 let matrixOnlyIncomplete = false;
 let schedulePollOnlyOpen = false;
 let expandedEventId = "";

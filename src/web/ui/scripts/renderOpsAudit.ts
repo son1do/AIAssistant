@@ -592,6 +592,7 @@ function render() {
   highlightChangedKpis();
   animateKpiCountups();
   applyReadOnlyUiGuard();
+  updateMusicMiniPlayerBar();
   if (prevFocusId && (prevFocusId === "log-search" || prevFocusId === "livetail-search" || prevFocusId === "cmd-search" || prevFocusId === "mem-search" || prevFocusId === "audit-search")) {
     const restored = document.getElementById(prevFocusId);
     if (restored) {
@@ -613,6 +614,61 @@ function render() {
     if (Math.abs(window.scrollY - prevScrollY) > 2 || Math.abs(window.scrollX - prevScrollX) > 2) {
       window.scrollTo(prevScrollX, prevScrollY);
     }
+  }
+}
+
+function updateMusicMiniPlayerBar() {
+  const bar = document.getElementById("music-mini-bar");
+  if (!bar) return;
+  const guilds = state.guildadmin?.vcMixer?.guilds || [];
+  const activeGuild =
+    (globalGuildFilter
+      ? guilds.find((g) => g.guildId === globalGuildFilter && g.music?.current)
+      : null) || guilds.find((g) => g.music?.current);
+  if (!activeGuild || !activeGuild.music?.current) {
+    bar.style.display = "none";
+    bar.innerHTML = "";
+    if (typeof document !== "undefined" && document.body) {
+      document.body.style.paddingBottom = "";
+    }
+    return;
+  }
+  const m = activeGuild.music;
+  const cur = m.current;
+  const gidEsc = esc(activeGuild.guildId);
+  const fmtS = (sec) => {
+    const s = Math.max(0, Math.round(sec || 0));
+    return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+  };
+  const dur = Math.max(1, m.activeDurationSec || cur.durationSec || 1);
+  const elap = Math.min(dur, Math.max(0, Number(m.elapsedSec || 0)));
+  const vol = m.volumePct ?? 20;
+  const thumbHtml = cur.thumbnail
+    ? '<img src="' + esc(cur.thumbnail) + '" referrerpolicy="no-referrer" alt="" style="width:42px;height:42px;object-fit:cover;border-radius:6px;flex-shrink:0" />'
+    : '<div style="width:42px;height:42px;border-radius:6px;background:linear-gradient(135deg,#1db954,#3b82f6);display:flex;align-items:center;justify-content:center;font-size:1.15rem;flex-shrink:0">🎵</div>';
+  bar.innerHTML =
+    '<div style="max-width:1360px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">' +
+      '<div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1">' +
+        thumbHtml +
+        '<div style="min-width:0">' +
+          '<div style="font-weight:700;font-size:0.86rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(cur.title) + '</div>' +
+          '<div class="muted" style="font-size:0.75rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' +
+            esc(cur.artist) + ' ・ ' + fmtS(elap) + ' / ' + fmtS(dur) +
+            ' <span class="badge" style="margin-left:4px">' + esc(activeGuild.guildName || activeGuild.guildId) + '</span>' +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="row" style="align-items:center;gap:6px;flex-wrap:wrap">' +
+        '<button type="button" style="padding:4px 10px" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'pause\\')">' + (m.paused ? '▶️' : '⏸️') + '</button>' +
+        '<button type="button" style="padding:4px 10px" onclick="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'skip\\')">⏭️</button>' +
+        '<span class="muted" style="font-size:0.76rem">🔊 <strong id="mini-vol-lbl">' + vol + '%</strong></span>' +
+        '<input type="range" min="1" max="100" step="1" value="' + vol + '" style="width:92px" oninput="const el=document.getElementById(\\'mini-vol-lbl\\');if(el)el.textContent=this.value+\\'%\\'" onchange="vcMixerMusicControl(\\'' + gidEsc + '\\',\\'volume\\',{volumePct:Number(this.value)})" />' +
+        '<button type="button" style="padding:4px 10px;font-size:0.78rem" onclick="openGuildAdminSubTab(\\'vcmixer\\')">🎛️ DJブース</button>' +
+      '</div>' +
+    '</div>';
+  bar.style.display = "block";
+  if (typeof document !== "undefined" && document.body) {
+    document.body.style.paddingBottom = "74px";
   }
 }
 

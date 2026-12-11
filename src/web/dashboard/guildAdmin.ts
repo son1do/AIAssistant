@@ -2996,6 +2996,8 @@ export async function handleGuildAdminRoutes(
       volumePct?: number;
       index?: number;
       direction?: "up" | "down";
+      fromIndex?: number;
+      toIndex?: number;
       seconds?: number;
       deltaSec?: number;
       leaveVc?: boolean;
@@ -3045,6 +3047,17 @@ export async function handleGuildAdminRoutes(
         durationSec: resSeek.durationSec,
         music: getMusicSnapshot(guildId),
       });
+      return true;
+    }
+    if (action === "reorder") {
+      const fromIndex = Number(body.fromIndex);
+      const toIndex = Number(body.toIndex);
+      if (!Number.isInteger(fromIndex) || !Number.isInteger(toIndex)) {
+        sendJson(res, 400, { error: "fromIndex and toIndex must be integers" });
+        return true;
+      }
+      const moved = moveMusicQueueItem(guildId, fromIndex, toIndex);
+      sendJson(res, 200, { ok: moved, music: getMusicSnapshot(guildId) });
       return true;
     }
     if (action === "shuffle") {

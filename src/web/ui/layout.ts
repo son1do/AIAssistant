@@ -192,6 +192,7 @@ export const DASHBOARD_LAYOUT = `</head>
     </div>
   </div>
 </div>
+<div id="music-mini-bar" style="display:none;position:fixed;left:0;right:0;bottom:0;z-index:850;background:rgba(15,23,42,0.96);backdrop-filter:blur(10px);border-top:1px solid var(--border);padding:8px 16px;box-shadow:0 -4px 20px rgba(0,0,0,0.35)"></div>
 <nav id="mobile-tabbar" class="mobile-tabbar" aria-label="モバイルナビゲーション">
   <button type="button" data-mtab="overview" class="active" onclick="showTab('overview')"><span class="mtab-ic">🩺</span><span>概要</span></button>
   <button type="button" data-mtab="usage" onclick="showTab('usage')"><span class="mtab-ic">📊</span><span>使用量</span></button>

@@ -1211,10 +1211,16 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
     };
     const nowPlayingHtml = mState.current
       ? '<div style="padding:10px 12px;border-radius:8px;background:var(--bg);border-left:4px solid #1db954;margin-bottom:10px">' +
-          '<div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;margin-bottom:6px">' +
-            '<div>' +
-              '<span class="badge ' + (mState.paused ? "warn" : "ok") + '">' + (mState.paused ? "⏸️ 一時停止中" : "▶️ 再生中") + '</span> ' +
-              '<strong>' + esc(mState.current.title) + '</strong> <span class="muted">— ' + esc(mState.current.artist) + '</span>' +
+          '<div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;margin-bottom:6px;gap:10px">' +
+            '<div style="display:flex;align-items:center;gap:10px;min-width:0">' +
+              (mState.current.thumbnail
+                ? '<img src="' + esc(mState.current.thumbnail) + '" referrerpolicy="no-referrer" alt="" style="width:46px;height:46px;object-fit:cover;border-radius:6px;flex-shrink:0" />'
+                : '<div style="width:46px;height:46px;border-radius:6px;background:linear-gradient(135deg,#1db954,#3b82f6);display:flex;align-items:center;justify-content:center;font-size:1.25rem;flex-shrink:0">🎵</div>') +
+              '<div style="min-width:0">' +
+                '<div><span class="badge ' + (mState.paused ? "warn" : "ok") + '">' + (mState.paused ? "⏸️ 一時停止中" : "▶️ 再生中") + '</span> ' +
+                '<strong>' + esc(mState.current.title) + '</strong></div>' +
+                '<div class="muted" style="font-size:0.8rem">' + esc(mState.current.artist) + '</div>' +
+              '</div>' +
             '</div>' +
             '<div class="muted" style="font-size:0.8rem">' + esc(mState.current.sourceLabel) + '</div>' +
           '</div>' +
@@ -1231,8 +1237,13 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin() 
     const mQueueRowsHtml = (mState.queue || []).length === 0
       ? '<tr><td colspan="4" class="muted">待機キューは空です</td></tr>'
       : mState.queue.map((t, idx) =>
-          '<tr>' +
-            '<td>#' + (idx + 1) + '</td>' +
+          '<tr draggable="true" style="cursor:grab" ' +
+            'ondragstart="vcMusicDragIndex=' + idx + ';this.style.opacity=\\'0.45\\'" ' +
+            'ondragend="vcMusicDragIndex=-1;this.style.opacity=\\'1\\'" ' +
+            'ondragover="event.preventDefault();this.style.outline=\\'2px solid var(--accent)\\'" ' +
+            'ondragleave="this.style.outline=\\'\\'" ' +
+            'ondrop="event.preventDefault();this.style.outline=\\'\\';if(vcMusicDragIndex>=0&&vcMusicDragIndex!==' + idx + '){const fi=vcMusicDragIndex;vcMusicDragIndex=-1;vcMixerMusicControl(\\'' + gidEsc + '\\',\\'reorder\\',{fromIndex:fi,toIndex:' + idx + '})}">' +
+            '<td style="white-space:nowrap"><span title="ドラッグして順番入れ替え" style="opacity:0.6;margin-right:4px">⠿</span>#' + (idx + 1) + '</td>' +
             '<td><strong>' + esc(t.title) + '</strong> <span class="muted">— ' + esc(t.artist) + '</span></td>' +
             '<td class="muted">' + fmtSec(t.durationSec) + '</td>' +
             '<td class="row" style="gap:4px">' +

@@ -56,6 +56,7 @@ export interface MusicTrack {
   durationSec: number;
   pcm: Buffer;
   url?: string;
+  thumbnail?: string;
 }
 
 export type MusicAudioEffect = "normal" | "nightcore" | "lofi" | "bass";
@@ -143,6 +144,7 @@ export interface MusicTrackSummary {
   requestedBy: string;
   durationSec: number;
   url?: string;
+  thumbnail?: string;
 }
 
 export interface MusicGuildSnapshot {
@@ -171,6 +173,7 @@ function summarizeTrack(t: MusicTrack): MusicTrackSummary {
     requestedBy: t.requestedBy,
     durationSec: t.durationSec,
     url: t.url,
+    thumbnail: t.thumbnail,
   };
 }
 
@@ -428,10 +431,12 @@ async function resolveWithYtDlp(
       .reverse()
       .find((l) => l.trim().startsWith("{"));
     const meta = JSON.parse(jsonLine || "{}") as {
+      id?: string;
       title?: string;
       uploader?: string;
       channel?: string;
       webpage_url?: string;
+      thumbnail?: string;
       ext?: string;
     };
     const files = await fsp.readdir(tmpDir);
@@ -470,6 +475,9 @@ async function resolveWithYtDlp(
         durationSec: estimatePcmDurationSec(pcm),
         pcm,
         url: meta.webpage_url || (isYouTubeUrl(target) ? target : undefined),
+        thumbnail:
+          meta.thumbnail ||
+          (meta.id ? `https://i.ytimg.com/vi/${meta.id}/mqdefault.jpg` : undefined),
       },
     };
   } catch (err) {
@@ -513,6 +521,7 @@ async function searchItunesTrack(
         artistName?: string;
         previewUrl?: string;
         trackViewUrl?: string;
+        artworkUrl100?: string;
       }>;
     };
     const hit = (json.results ?? []).find((r) => Boolean(r.previewUrl));
@@ -531,6 +540,7 @@ async function searchItunesTrack(
       durationSec: estimatePcmDurationSec(pcm),
       pcm,
       url: hit.trackViewUrl,
+      thumbnail: hit.artworkUrl100,
     };
   } catch {
     return null;

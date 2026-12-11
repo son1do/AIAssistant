@@ -837,7 +837,10 @@ async function vcMixerIssueDjShareLink(guildId) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ guildId }),
     });
-    const fullUrl = location.origin + res.path;
+    const fallbackOrigin = (
+      state.ops?.remoteAccess?.tailscaleHttpsUrl || location.origin
+    ).replace(/\\/+$/, "");
+    const fullUrl = res.shareUrl || (fallbackOrigin + res.path);
     vcMusicShareUrlByGuild[guildId] = fullUrl;
     if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
       try {

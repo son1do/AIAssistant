@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { getCommandCatalogForDashboard } from "../../commands/index.js";
+import { config } from "../../config.js";
 import {
   generateAiDjPlaylist,
   generateTrackTrivia,
@@ -171,7 +172,7 @@ import {
   getActiveGuildDjShareTokenMeta,
   revokeGuildDjShareTokens,
 } from "./accessControl.js";
-import { readJsonBody, sendJson } from "./http.js";
+import { detectTailscaleHttpsInfo, readJsonBody, sendJson } from "./http.js";
 import type { DashboardRouteContext } from "./types.js";
 
 export interface DashboardSuggestionSummaryItem {
@@ -3589,10 +3590,23 @@ export async function handleGuildAdminRoutes(
       expiresInDays: body.expiresInDays,
     });
     const { tokenHash: _omit, ...safeRecord } = record;
+    const sharePath = `/dj/${encodeURIComponent(guildId)}?token=${encodeURIComponent(rawToken)}`;
+    const envPublicUrl = (
+      process.env.DASHBOARD_PUBLIC_URL?.trim() ||
+      config.dashboardPublicUrl ||
+      ""
+    ).replace(/\/+$/, "");
+    const publicBaseUrl =
+      envPublicUrl ||
+      (detectTailscaleHttpsInfo().httpsUrl || "").replace(/\/+$/, "") ||
+      null;
+    const shareUrl = publicBaseUrl ? `${publicBaseUrl}${sharePath}` : null;
     sendJson(res, 200, {
       ok: true,
       token: rawToken,
-      path: `/dj/${encodeURIComponent(guildId)}?token=${encodeURIComponent(rawToken)}`,
+      path: sharePath,
+      publicBaseUrl,
+      shareUrl,
       record: { ...safeRecord, active: true },
     });
     return true;

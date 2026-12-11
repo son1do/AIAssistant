@@ -712,27 +712,42 @@ describe("VC 音楽プレイヤー (/music)", () => {
       }),
     });
     try {
-      // 1. 管理者が gidA の共有トークンを発行
-      const issueRes = await fetch(
-        `${running.url}/api/guild-admin/vc-mixer/music/share-token`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: "Bearer admin-secret-token",
-          },
-          body: JSON.stringify({ guildId: gidA, label: "Alpha メンバー共有" }),
-        },
-      );
-      assert.equal(issueRes.status, 200);
-      const issued = (await issueRes.json()) as {
+      // 1. 管理者が gidA の共有トークンを発行（DASHBOARD_PUBLIC_URL が反映されることも検証）
+      const prevPub = process.env.DASHBOARD_PUBLIC_URL;
+      process.env.DASHBOARD_PUBLIC_URL = "https://sonido-sv.tailed5295.ts.net/";
+      let issued: {
         ok: boolean;
         token: string;
         path: string;
+        publicBaseUrl: string | null;
+        shareUrl: string | null;
       };
+      try {
+        const issueRes = await fetch(
+          `${running.url}/api/guild-admin/vc-mixer/music/share-token`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: "Bearer admin-secret-token",
+            },
+            body: JSON.stringify({ guildId: gidA, label: "Alpha メンバー共有" }),
+          },
+        );
+        assert.equal(issueRes.status, 200);
+        issued = (await issueRes.json()) as typeof issued;
+      } finally {
+        if (prevPub === undefined) delete process.env.DASHBOARD_PUBLIC_URL;
+        else process.env.DASHBOARD_PUBLIC_URL = prevPub;
+      }
       assert.equal(issued.ok, true);
       assert.ok(issued.token.startsWith("dj_"));
       assert.ok(issued.path.startsWith(`/dj/${gidA}?token=`));
+      assert.equal(issued.publicBaseUrl, "https://sonido-sv.tailed5295.ts.net");
+      assert.equal(
+        issued.shareUrl,
+        `https://sonido-sv.tailed5295.ts.net${issued.path}`,
+      );
 
       // 2. 共有 HTML ページが 200 で返り、インライン JS に構文エラーがない
       const htmlRes = await fetch(`${running.url}${issued.path}`);

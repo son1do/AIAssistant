@@ -36,6 +36,8 @@ const dashboardPort =
     : undefined;
 const dashboardHost = process.env.DASHBOARD_HOST?.trim() || "127.0.0.1";
 const dashboardToken = process.env.DASHBOARD_TOKEN?.trim() || undefined;
+const dashboardPublicUrl =
+  process.env.DASHBOARD_PUBLIC_URL?.trim().replace(/\/+$/, "") || undefined;
 
 export const config = {
   discordToken: requireEnv("DISCORD_TOKEN"),
@@ -52,5 +54,6 @@ export const config = {
   dashboardPort,
   dashboardHost,
   dashboardToken,
+  dashboardPublicUrl,
   maxHistoryMessages: 20,
 } as const;

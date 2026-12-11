@@ -813,7 +813,9 @@ function getFfmpegAudioFilterForEffect(
       parts.push("asetrate=48000*0.92,aresample=48000,aecho=0.8:0.88:60:0.4");
       break;
     case "hall":
-      parts.push("aecho=0.8:0.85:40|80:0.35|0.25,bass=g=3");
+      parts.push(
+        "extrastereo=m=1.45,bass=g=5:f=95:w=0.7,treble=g=2.5:f=7000:w=0.6,aecho=0.8:0.88:35|75|135:0.38|0.28|0.18,aecho=0.85:0.82:55|110:0.25|0.15",
+      );
       break;
     case "underwater":
       parts.push("lowpass=f=500");

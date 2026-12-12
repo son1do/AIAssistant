@@ -47,6 +47,11 @@ import {
   setMaintenanceModeState,
 } from "../../discord/maintenanceMode.js";
 import {
+  getSpeedTestSnapshot,
+  runSpeedTestNow,
+  updateSpeedTestConfig,
+} from "../../discord/speedTestMonitor.js";
+import {
   getMaintenanceState,
   isValidMaintenanceAction,
   runMaintenanceAction,
@@ -1425,6 +1430,7 @@ export async function handleOpsRoutes(
       gameServers: getGameServerSnapshot(),
       antiRaid: getAntiRaidDashboardSnapshot(),
       maintenanceMode: getMaintenanceModeState(),
+      speedTest: getSpeedTestSnapshot(),
     });
     return true;
   }
@@ -1693,6 +1699,32 @@ export async function handleOpsRoutes(
       sendJson(res, 200, { ok: true });
       return true;
     }
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/speed-test/config") {
+    const body = (await readJsonBody(req)) as {
+      enabled?: boolean;
+      intervalMinutes?: number;
+      minDownloadMbps?: number;
+      maxLatencyMs?: number;
+      channelId?: string | null;
+    };
+    const next = updateSpeedTestConfig(body);
+    sendJson(res, 200, { ok: true, config: next });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/speed-test/run") {
+    try {
+      const sample = await runSpeedTestNow(null);
+      sendJson(res, 200, { ok: true, sample });
+    } catch (error) {
+      sendJson(res, 500, {
+        error:
+          error instanceof Error ? error.message : "スピードテスト計測エラー",
+      });
+    }
+    return true;
   }
 
   if (method === "POST" && url.pathname === "/api/ops/maintenance-mode") {

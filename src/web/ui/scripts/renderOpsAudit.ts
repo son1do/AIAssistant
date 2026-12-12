@@ -622,6 +622,38 @@ function renderOps() {
       '</div>' +
       '<table><thead><tr><th>時刻</th><th>対象</th><th>検知理由</th><th>対処</th></tr></thead><tbody>' + arEventRows + '</tbody></table>' +
     '</div>';
+  const spd = rel.speedTest || { running: false, config: { enabled: true, intervalMinutes: 60, minDownloadMbps: 20, maxLatencyMs: 150, channelId: null }, latest: null, history: [] };
+  const spdCfg = spd.config || {};
+  const spdHist = Array.isArray(spd.history) ? spd.history : [];
+  const spdLatest = spd.latest;
+  const spdDlSvg = typeof buildSparklineSvg === "function"
+    ? buildSparklineSvg(spdHist.map((p) => ({ v: p.downloadMbps, ts: p.ts })), "var(--ok)", " Mbps")
+    : "";
+  const spdLatSvg = typeof buildSparklineSvg === "function"
+    ? buildSparklineSvg(spdHist.map((p) => ({ v: p.latencyMs, ts: p.ts })), "var(--warn)", " ms")
+    : "";
+  const speedTestCardHtml =
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap">' +
+        '<div><h2 style="margin:0">🚀 定期スピードテスト＆回線品質ログ</h2><div class="muted" style="font-size:0.8rem">サブ PC の下り速度 (Mbps)・遅延 (ms)・ジッターを定期計測し、回線低下時に Discord へ自動通知します。</div></div>' +
+        '<div class="row" style="gap:6px">' +
+          (spdLatest ? '<span class="badge ' + (spdLatest.degraded ? 'open' : 'ok') + '">' + (spdLatest.degraded ? '📉 低下検知' : '🟢 良好') + ' ' + spdLatest.downloadMbps + ' Mbps / ' + spdLatest.latencyMs + ' ms</span>' : '<span class="badge">未計測</span>') +
+          '<button type="button" onclick="saveSpeedTestConfigDirect()">💾 設定保存</button>' +
+          '<button type="button" class="primary" onclick="runSpeedTestNowDirect()">⚡ 今すぐ計測</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:8px;gap:8px;flex-wrap:wrap">' +
+        '<label><input id="spd-enabled" type="checkbox" ' + (spdCfg.enabled !== false ? "checked" : "") + ' /> 自動計測有効</label>' +
+        '<span class="muted">間隔:</span><input id="spd-interval" type="number" min="15" max="720" value="' + (spdCfg.intervalMinutes ?? 60) + '" style="width:68px" /><span class="muted">分</span>' +
+        '<span class="muted">下限速度:</span><input id="spd-min-mbps" type="number" min="1" max="1000" value="' + (spdCfg.minDownloadMbps ?? 20) + '" style="width:68px" /><span class="muted">Mbps</span>' +
+        '<span class="muted">上限遅延:</span><input id="spd-max-ms" type="number" min="10" max="2000" value="' + (spdCfg.maxLatencyMs ?? 150) + '" style="width:72px" /><span class="muted">ms</span>' +
+        buildChannelPicker("spd-ch", "通知CH (任意)", spdCfg.channelId || "") +
+      '</div>' +
+      '<div class="grid">' +
+        '<div><div class="muted">ダウンロード速度推移 (Mbps / 直近 ' + spdHist.length + '回)</div>' + spdDlSvg + '</div>' +
+        '<div><div class="muted">レイテンシ推移 (ms)</div>' + spdLatSvg + '</div>' +
+      '</div>' +
+    '</div>';
   const netMon = rel.networkMonitors || { targets: [] };
   const netTargets = netMon.targets || [];
   const netRows = netTargets.length === 0
@@ -764,7 +796,7 @@ function renderOps() {
   return (
     opSubtabsHtml +
     (showOpBackup ? storageBackupHtml + remoteAndDbHtml : "") +
-    (showOpAccess ? tsCardHtml + accessSessionHtml + anomalyCardHtml + antiRaidCardHtml + hostResourceAlertCardHtml + netMonitorCardHtml : "") +
+    (showOpAccess ? tsCardHtml + accessSessionHtml + anomalyCardHtml + antiRaidCardHtml + hostResourceAlertCardHtml + netMonitorCardHtml + speedTestCardHtml : "") +
     (showOpBot ? botOpsHtml : "")
   );
 }

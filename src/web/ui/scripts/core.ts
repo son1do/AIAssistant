@@ -2614,6 +2614,35 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
   window.addEventListener("DOMContentLoaded", initDashboardPwaInstall);
 }
 
+async function saveSpeedTestConfigDirect() {
+  const payload = {
+    enabled: Boolean(document.getElementById("spd-enabled")?.checked),
+    intervalMinutes: Number(document.getElementById("spd-interval")?.value || "60"),
+    minDownloadMbps: Number(document.getElementById("spd-min-mbps")?.value || "20"),
+    maxLatencyMs: Number(document.getElementById("spd-max-ms")?.value || "150"),
+    channelId: document.getElementById("spd-ch")?.value?.trim() || null,
+  };
+  await api("/api/ops/speed-test/config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  showToast("🚀 スピードテスト設定を保存しました", "ok");
+  await refreshAll();
+}
+
+async function runSpeedTestNowDirect() {
+  showToast("⚡ 回線スピードテストを計測中...", "ok");
+  try {
+    const res = await api("/api/ops/speed-test/run", { method: "POST" });
+    const s = res.sample || {};
+    showToast("🚀 計測完了: " + s.downloadMbps + " Mbps / 遅延 " + s.latencyMs + " ms", s.degraded ? "warn" : "ok");
+    await refreshAll();
+  } catch (err) {
+    showToast("計測エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
 async function toggleMaintenanceModeDirect(nextEnabled) {
   const message = document.getElementById("mm-message")?.value?.trim() || undefined;
   const allowAdmins = Boolean(document.getElementById("mm-allow-admins")?.checked);

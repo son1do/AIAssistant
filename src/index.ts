@@ -66,6 +66,7 @@ import {
   startHostResourceMonitor,
 } from "./discord/hostResourceMonitor.js";
 import { startNetworkMonitorScheduler } from "./discord/networkMonitor.js";
+import { startSpeedTestScheduler } from "./discord/speedTestMonitor.js";
 import { startBirthdayScheduler } from "./discord/birthdayManager.js";
 import { awardCommandCoins, awardMessageCoins } from "./discord/coinManager.js";
 import { startCountdownScheduler } from "./discord/countdownManager.js";
@@ -283,6 +284,7 @@ client.once(Events.ClientReady, async (readyClient) => {
   startRemoteBackupScheduler(readyClient);
   startHostResourceMonitor(readyClient);
   startNetworkMonitorScheduler(readyClient);
+  startSpeedTestScheduler(readyClient);
   attachAnomalyNotifier(readyClient);
   void notifyBotStartupIfEnabled(readyClient);
   if (config.dashboardPort) {

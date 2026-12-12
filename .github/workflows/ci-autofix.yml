@@ -1,0 +1,105 @@
+name: CI Auto-Fix (Gemini)
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: ci-autofix-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  autofix:
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'failure' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       !startsWith(github.event.workflow_run.head_branch, 'autofix/'))
+    steps:
+      - name: Check GEMINI_API_KEY secret
+        id: check_secret
+        env:
+          HAS_KEY: ${{ secrets.GEMINI_API_KEY != '' }}
+        run: |
+          if [ "$HAS_KEY" != "true" ]; then
+            echo "::notice::GEMINI_API_KEY secret is not configured; skipping CI Auto-Fix."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout repository
+        if: steps.check_secret.outputs.enabled == 'true'
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        if: steps.check_secret.outputs.enabled == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        if: steps.check_secret.outputs.enabled == 'true'
+        run: npm ci
+
+      - name: Run Gemini CI Auto-Fix & full verification
+        id: autofix
+        if: steps.check_secret.outputs.enabled == 'true'
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_AUTOFIX_MODEL || 'gemini-2.5-flash' }}
+          DISCORD_TOKEN: ci-dummy-discord-token
+        run: node scripts/ci-autofix.mjs
+
+      - name: Create autofix branch and Pull Request
+        id: pr
+        if: steps.autofix.outputs.fixed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COMMIT_MSG: ${{ steps.autofix.outputs.commit_message }}
+          FIX_REASON: ${{ steps.autofix.outputs.reason }}
+        run: |
+          BRANCH="autofix/ci-${GITHUB_RUN_ID}"
+          git config user.name "sonido-bot-autofix[bot]"
+          git config user.email "sonido-bot-autofix@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git add -A
+          git commit -m "$COMMIT_MSG"
+          git push -u origin "$BRANCH"
+          PR_URL="$(gh pr create \
+            --base main \
+            --head "$BRANCH" \
+            --title "🩹 CI Auto-Fix: ${COMMIT_MSG}" \
+            --body "### 🩹 Gemini CI 自動修復 PR\n\n- **修正概要**: ${FIX_REASON}\n- **検証**: \`npm run typecheck\`, \`npm run lint\`, \`npm run test\`, \`npm run build\` すべて通過済み\n- **実行ログ**: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}")"
+          echo "url=$PR_URL" >> "$GITHUB_OUTPUT"
+
+      - name: Notify Discord on Auto-Fix PR created
+        if: steps.pr.outputs.url != ''
+        env:
+          DISCORD_CI_WEBHOOK_URL: ${{ secrets.DISCORD_CI_WEBHOOK_URL }}
+          PR_URL: ${{ steps.pr.outputs.url }}
+          COMMIT_MSG: ${{ steps.autofix.outputs.commit_message }}
+          FIX_REASON: ${{ steps.autofix.outputs.reason }}
+        run: |
+          if [ -z "$DISCORD_CI_WEBHOOK_URL" ]; then
+            exit 0
+          fi
+          PAYLOAD="$(jq -n \
+            --arg title "🩹 CI 自動修復 PR を作成しました" \
+            --arg desc "${FIX_REASON}\n\n**コミット**: \`${COMMIT_MSG}\`\n[Pull Request を開く](${PR_URL})" \
+            '{ embeds: [{ title: $title, description: $desc, color: 2278750 }] }')"
+          curl -sS --fail-with-body -X POST \
+            -H "Content-Type: application/json" \
+            -d "$PAYLOAD" \
+            "$DISCORD_CI_WEBHOOK_URL" > /dev/null

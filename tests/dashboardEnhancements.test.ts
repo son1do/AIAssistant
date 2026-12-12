@@ -591,4 +591,72 @@ describe("dashboard enhancements (modals, undo, readonly tokens, compare, v2 bui
       await running.close();
     }
   });
+
+  it("共有 Web DJ ページがギルド別 PWA マニフェスト・SW・アイコンを配信する", async () => {
+    resetAccessControlForTests();
+    const gid = "g-pwa-dj";
+    const running = await startDashboardServer({
+      port: 0,
+      host: "127.0.0.1",
+      token: "admin-secret",
+      getClientStats: () => ({
+        guilds: 1,
+        pingMs: 10,
+        guildNames: { [gid]: "音楽鯖" },
+      }),
+    });
+    try {
+      const headers = {
+        Authorization: "Bearer admin-secret",
+        "Content-Type": "application/json",
+      };
+      const issueRes = await fetch(
+        `${running.url}/api/guild-admin/vc-mixer/music/share-token`,
+        {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ guildId: gid }),
+        },
+      );
+      assert.equal(issueRes.status, 200);
+      const issued = (await issueRes.json()) as { token: string };
+
+      const pageRes = await fetch(
+        `${running.url}/dj/${gid}?token=${encodeURIComponent(issued.token)}`,
+      );
+      assert.equal(pageRes.status, 200);
+      const html = await pageRes.text();
+      assert.ok(html.includes('rel="manifest"'));
+      assert.ok(html.includes("apple-mobile-web-app-capable"));
+      assert.ok(html.includes("triggerDjPwaInstall()"));
+
+      const manRes = await fetch(
+        `${running.url}/dj/${gid}/manifest.webmanifest?token=${encodeURIComponent(issued.token)}`,
+      );
+      assert.equal(manRes.status, 200);
+      const manifest = (await manRes.json()) as {
+        display: string;
+        start_url: string;
+        name: string;
+      };
+      assert.equal(manifest.display, "standalone");
+      assert.ok(manifest.start_url.includes(`/dj/${gid}?token=`));
+      assert.ok(manifest.name.includes("音楽鯖"));
+
+      const unauthManRes = await fetch(
+        `${running.url}/dj/${gid}/manifest.webmanifest`,
+      );
+      assert.equal(unauthManRes.status, 401);
+
+      const swRes = await fetch(`${running.url}/dj-sw.js`);
+      assert.equal(swRes.status, 200);
+      assert.ok((await swRes.text()).includes('addEventListener("fetch"'));
+
+      const iconRes = await fetch(`${running.url}/dj-icon.svg`);
+      assert.equal(iconRes.status, 200);
+      assert.ok((await iconRes.text()).includes("<svg"));
+    } finally {
+      await running.close();
+    }
+  });
 });

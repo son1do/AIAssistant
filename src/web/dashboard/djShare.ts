@@ -123,6 +123,56 @@ function buildDjOgpInfo(
   };
 }
 
+const DJ_PWA_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="djbg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="55%" stop-color="#1e1b4b"/>
+      <stop offset="100%" stop-color="#064e3b"/>
+    </linearGradient>
+    <linearGradient id="djring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#1db954"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#djbg)"/>
+  <circle cx="256" cy="256" r="168" fill="none" stroke="url(#djring)" stroke-width="24"/>
+  <circle cx="256" cy="256" r="118" fill="none" stroke="#94a3b8" stroke-opacity="0.28" stroke-width="8"/>
+  <circle cx="256" cy="256" r="54" fill="url(#djring)"/>
+  <circle cx="256" cy="256" r="16" fill="#0f172a"/>
+</svg>`;
+
+const DJ_PWA_SW_JS = `self.addEventListener("install", () => {
+  self.skipWaiting();
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(self.clients.claim());
+});
+
+self.addEventListener("fetch", (event) => {
+  const req = event.request;
+  if (req.method !== "GET") return;
+  const url = new URL(req.url);
+  // API / SSE / トークン付き URL は常にネットワーク直通（キャッシュしない）
+  if (url.pathname.startsWith("/api/dj/") || url.searchParams.has("token")) {
+    return;
+  }
+  if (url.pathname === "/dj-icon.svg" || url.pathname === "/icon-192.png" || url.pathname === "/icon-512.png") {
+    event.respondWith(
+      caches.open("webdj-assets-v1").then((cache) =>
+        cache.match(req).then((hit) =>
+          hit || fetch(req).then((res) => {
+            if (res.ok) cache.put(req, res.clone());
+            return res;
+          })
+        )
+      )
+    );
+  }
+});
+`;
+
 /**
  * ギルド別共有 Web DJ ブース（`/dj/:guildId` および `/api/dj/:guildId/*`）を処理する。
  * 対象ギルドに紐づく有効な共有トークン（または管理者トークン）のみを許可し、他ギルド・管理 API へは一切越境させない。
@@ -137,6 +187,97 @@ export async function handleDjShareRequest(
   >,
 ): Promise<boolean> {
   const method = req.method ?? "GET";
+
+  // 0. 共有 Web DJ 専用 PWA アセット（Service Worker / アイコン）
+  if (method === "GET" && url.pathname === "/dj-sw.js") {
+    res.writeHead(200, {
+      "Content-Type": "application/javascript; charset=utf-8",
+      "Cache-Control": "no-cache",
+      "Service-Worker-Allowed": "/",
+    });
+    res.end(DJ_PWA_SW_JS);
+    return true;
+  }
+  if (method === "GET" && url.pathname === "/dj-icon.svg") {
+    res.writeHead(200, {
+      "Content-Type": "image/svg+xml; charset=utf-8",
+      "Cache-Control": "public, max-age=86400",
+    });
+    res.end(DJ_PWA_ICON_SVG);
+    return true;
+  }
+
+  // 1a. ギルド別 PWA マニフェスト: GET /dj/:guildId/manifest.webmanifest
+  if (
+    method === "GET" &&
+    url.pathname.startsWith("/dj/") &&
+    url.pathname.endsWith("/manifest.webmanifest")
+  ) {
+    const guildId = decodeURIComponent(
+      url.pathname.slice("/dj/".length, -"/manifest.webmanifest".length),
+    ).replace(/\/+$/, "");
+    if (!guildId || guildId.includes("/")) {
+      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("Not Found");
+      return true;
+    }
+    const auth = authorizeGuildDjRequest(req, url, guildId, options.token);
+    if (!auth.ok) {
+      res.writeHead(401, {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+      });
+      res.end(JSON.stringify({ error: "Unauthorized" }));
+      return true;
+    }
+    const presented = extractPresentedToken(req, url) ?? "";
+    const { guildName } = resolveGuildMeta(guildId, options);
+    const encGid = encodeURIComponent(guildId);
+    const startUrl = presented
+      ? `/dj/${encGid}?token=${encodeURIComponent(presented)}`
+      : `/dj/${encGid}`;
+    const shortName = `${guildName}`.slice(0, 10).trim()
+      ? `${`${guildName}`.slice(0, 10).trim()} DJ`
+      : "Web DJ";
+    const manifest = {
+      id: `/dj/${encGid}`,
+      name: `${guildName} — Web DJ ブース`,
+      short_name: shortName,
+      description: `${guildName} の共有 Web DJ ブース`,
+      start_url: startUrl,
+      scope: `/dj/${encGid}`,
+      display: "standalone",
+      orientation: "portrait-primary",
+      background_color: "#0b1120",
+      theme_color: "#0b1120",
+      icons: [
+        {
+          src: "/dj-icon.svg",
+          sizes: "any",
+          type: "image/svg+xml",
+          purpose: "any maskable",
+        },
+        {
+          src: "/icon-192.png",
+          sizes: "192x192",
+          type: "image/png",
+          purpose: "any maskable",
+        },
+        {
+          src: "/icon-512.png",
+          sizes: "512x512",
+          type: "image/png",
+          purpose: "any maskable",
+        },
+      ],
+    };
+    res.writeHead(200, {
+      "Content-Type": "application/manifest+json; charset=utf-8",
+      "Cache-Control": "no-store",
+    });
+    res.end(JSON.stringify(manifest, null, 2));
+    return true;
+  }
 
   // 1. 共有 HTML ページ: GET /dj/:guildId
   if (method === "GET" && url.pathname.startsWith("/dj/")) {
@@ -175,7 +316,8 @@ export async function handleDjShareRequest(
     }
     const { guildName } = resolveGuildMeta(guildId, options);
     const ogp = buildDjOgpInfo(req, guildId, options);
-    const html = buildGuildDjShareHtml(guildId, guildName, ogp);
+    const presented = extractPresentedToken(req, url) ?? "";
+    const html = buildGuildDjShareHtml(guildId, guildName, ogp, presented);
     res.writeHead(200, {
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": "no-store",

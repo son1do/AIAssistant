@@ -292,8 +292,13 @@ export function createDashboardServer(
       const method = req.method ?? "GET";
       const url = new URL(req.url ?? "/", "http://127.0.0.1");
 
-      // ギルド別共有 Web DJ ブース（/dj/:guildId および /api/dj/:guildId/*）
-      if (url.pathname.startsWith("/dj/") || url.pathname.startsWith("/api/dj/")) {
+      // ギルド別共有 Web DJ ブース（/dj/:guildId, /api/dj/:guildId/*, /dj-sw.js, /dj-icon.svg）
+      if (
+        url.pathname.startsWith("/dj/") ||
+        url.pathname.startsWith("/api/dj/") ||
+        url.pathname === "/dj-sw.js" ||
+        url.pathname === "/dj-icon.svg"
+      ) {
         const handledDj = await handleDjShareRequest(req, res, url, options);
         if (handledDj) return;
       }

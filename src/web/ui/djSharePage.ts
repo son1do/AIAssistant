@@ -63,27 +63,44 @@ export function buildGuildDjShareHtml(
   guildId: string,
   guildName: string,
   ogp?: DjShareOgpInfo,
+  manifestToken?: string,
 ): string {
   const safeGuildName = escapeHtml(guildName || guildId);
   const jsonGuildId = JSON.stringify(guildId);
   const jsonGuildName = JSON.stringify(guildName || guildId);
-  const themeColor = escapeHtml(ogp?.themeColor || "#1db954");
+  const themeColor = escapeHtml(ogp?.themeColor || "#0b1120");
+  const manifestHref = manifestToken
+    ? `/dj/${encodeURIComponent(guildId)}/manifest.webmanifest?token=${encodeURIComponent(manifestToken)}`
+    : `/dj/${encodeURIComponent(guildId)}/manifest.webmanifest`;
+  const appleTitle = escapeHtml(
+    `${guildName || "Web DJ"}`.slice(0, 12).trim() + " DJ",
+  );
 
   return `<!DOCTYPE html>
 <html lang="ja">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="theme-color" content="${themeColor}" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="${appleTitle}" />
+<link rel="manifest" href="${escapeHtml(manifestHref)}" />
+<link rel="icon" type="image/svg+xml" href="/dj-icon.svg" />
+<link rel="apple-touch-icon" href="/icon-192.png" />
 <title>🎵 ${safeGuildName} — Web DJ ブース</title>
 ${buildOgpMetaTags(ogp)}
 ${DASHBOARD_STYLES}
 <style>
   body { margin: 0; background: var(--bg); color: var(--fg); }
-  .dj-share-wrap { max-width: 1040px; margin: 0 auto; padding: 14px 14px 48px; }
+  .dj-share-wrap { max-width: 1040px; margin: 0 auto; padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(48px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); }
   .dj-share-header { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-bottom:12px; padding:10px 14px; border-radius:12px; background:var(--card); border:1px solid var(--border); }
   .dj-share-brand { display:flex; align-items:center; gap:10px; min-width:0; }
   .dj-share-title { font-size:1.05rem; font-weight:800; margin:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  @media (display-mode: standalone) {
+    #dj-install-btn { display: none !important; }
+  }
 </style>
 </head>
 <body>
@@ -100,6 +117,7 @@ ${DASHBOARD_STYLES}
     <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">
       <input id="dj-nickname-input" type="text" maxlength="24" placeholder="👤 あなたの名前" title="設定するとリクエストした曲に名前が表示されます" style="width:130px;padding:4px 9px;font-size:0.78rem;border-radius:999px" onchange="saveDjNickname(this.value)" />
       <span id="dj-vc-badge" class="badge warn">⚪ 確認中...</span>
+      <button type="button" id="dj-install-btn" onclick="triggerDjPwaInstall()" title="スマホのホーム画面にアプリとして追加">📲 アプリ化</button>
       <button type="button" id="dj-theme-btn" onclick="toggleDjTheme()">☀️ ライト</button>
       <button type="button" onclick="refreshDjState(true)">🔄 更新</button>
     </div>
@@ -117,6 +135,7 @@ const djToken = (() => {
     const q = new URLSearchParams(location.search).get("token") || "";
     if (q) {
       sessionStorage.setItem(TOKEN_STORAGE_KEY, q);
+      try { localStorage.setItem(TOKEN_STORAGE_KEY, q); } catch {}
       if (typeof history !== "undefined" && typeof history.replaceState === "function") {
         const clean = new URL(location.href);
         clean.searchParams.delete("token");
@@ -124,11 +143,42 @@ const djToken = (() => {
       }
       return q;
     }
-    return sessionStorage.getItem(TOKEN_STORAGE_KEY) || "";
+    return sessionStorage.getItem(TOKEN_STORAGE_KEY) || localStorage.getItem(TOKEN_STORAGE_KEY) || "";
   } catch {
     return new URLSearchParams(location.search).get("token") || "";
   }
 })();
+
+let djDeferredInstallPrompt = null;
+window.addEventListener("beforeinstallprompt", (ev) => {
+  ev.preventDefault();
+  djDeferredInstallPrompt = ev;
+});
+window.addEventListener("appinstalled", () => {
+  djDeferredInstallPrompt = null;
+  const btn = document.getElementById("dj-install-btn");
+  if (btn) btn.style.display = "none";
+  showToast("📲 ホーム画面へ Web DJ アプリを追加しました", "ok");
+});
+if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/dj-sw.js").catch(() => {});
+}
+async function triggerDjPwaInstall() {
+  if (djDeferredInstallPrompt) {
+    try {
+      djDeferredInstallPrompt.prompt();
+      await djDeferredInstallPrompt.userChoice;
+    } catch {}
+    djDeferredInstallPrompt = null;
+    return;
+  }
+  const isIos = /iPhone|iPad|iPod/i.test(navigator.userAgent || "");
+  if (isIos) {
+    showToast("📲 Safari の共有ボタン →「ホーム画面に追加」でアプリのように起動できます", "ok");
+  } else {
+    showToast("📲 ブラウザのメニュー →「ホーム画面に追加 / アプリをインストール」から追加できます", "ok");
+  }
+}
 
 let djState = null;
 let djFetchedAt = 0;

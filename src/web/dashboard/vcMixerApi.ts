@@ -275,8 +275,21 @@ export async function handleVcMixerRoutes(
       });
       return true;
     }
-    const ok =
-      action === "skip" ? skipTtsCurrent(guildId) : leaveTtsChannel(guildId);
+    if (action === "leave") {
+      const leftSession = leaveTtsChannel(guildId);
+      const forced = options.onLeaveVoiceChannel
+        ? await options.onLeaveVoiceChannel(guildId)
+        : { disconnectedGuildIds: [] };
+      const ok = leftSession || forced.disconnectedGuildIds.length > 0;
+      sendJson(res, 200, {
+        ok,
+        guildId,
+        action,
+        disconnectedGuildIds: forced.disconnectedGuildIds,
+      });
+      return true;
+    }
+    const ok = skipTtsCurrent(guildId);
     sendJson(res, 200, { ok, guildId, action });
     return true;
   }

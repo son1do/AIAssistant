@@ -218,6 +218,7 @@ function renderOps() {
         '<button type="button" onclick="runMaintenanceActionDirect(\\'cleanup_temp\\')">🧹 一時ファイル＆メモリ掃除</button>' +
         '<button type="button" onclick="runMaintenanceActionDirect(\\'update_ytdlp\\')">⬆️ yt-dlp 最新化</button>' +
         '<button type="button" onclick="runMaintenanceActionDirect(\\'git_pull_build\\')">🔄 Git Pull & ビルド更新</button>' +
+        '<button type="button" class="danger" onclick="disconnectAllVcDirect()">👋 VC 強制切断（全サーバー）</button>' +
         '<button type="button" class="danger" onclick="runMaintenanceActionDirect(\\'restart_bot\\')">🔁 Bot 再起動</button>' +
       '</div>' +
       '<table><thead><tr><th>操作</th><th>結果</th><th>所要時間</th><th>概要 / ログ</th></tr></thead><tbody>' + mntRows + '</tbody></table>' +

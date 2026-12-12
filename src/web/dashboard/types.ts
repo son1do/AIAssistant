@@ -133,6 +133,9 @@ export interface DashboardOptions {
     guildId: string;
     channelId: string;
   }) => Promise<{ voiceChannelId: string; voiceChannelName: string }>;
+  onLeaveVoiceChannel?: (
+    guildId?: string,
+  ) => Promise<{ disconnectedGuildIds: string[] }>;
   onTestAnomalyAlert?: () => Promise<{ sentChannel: boolean; sentDm: boolean }>;
   onTestHostResourceAlert?: () => Promise<{
     sentChannel: boolean;

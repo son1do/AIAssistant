@@ -1,4 +1,5 @@
 import { ThinkingLevel } from "@google/genai";
+import { getVoiceConnection } from "@discordjs/voice";
 import {
   ChannelType,
   Client,
@@ -177,6 +178,7 @@ import {
   handleTtsMessage,
   handleTtsVoiceStateUpdate,
   joinTtsChannel,
+  leaveTtsChannel,
 } from "./discord/ttsManager.js";
 import { handleVcJingleVoiceStateUpdate } from "./discord/vcJingleManager.js";
 import {
@@ -788,6 +790,42 @@ client.once(Events.ClientReady, async (readyClient) => {
           enableTts: false,
         });
         return { voiceChannelId: ch.id, voiceChannelName: ch.name };
+      },
+      onLeaveVoiceChannel: async (guildId?: string) => {
+        const targetIds = new Set<string>();
+        if (guildId) {
+          targetIds.add(guildId);
+        } else {
+          for (const g of readyClient.guilds.cache.values()) {
+            targetIds.add(g.id);
+          }
+        }
+        const disconnectedGuildIds: string[] = [];
+        for (const gid of targetIds) {
+          let touched = false;
+          if (leaveTtsChannel(gid)) touched = true;
+          const conn = getVoiceConnection(gid);
+          if (conn) {
+            try {
+              conn.destroy();
+              touched = true;
+            } catch {
+              // ignore
+            }
+          }
+          const guild = readyClient.guilds.cache.get(gid);
+          const meVoice = guild?.members.me?.voice;
+          if (meVoice?.channelId) {
+            try {
+              await meVoice.disconnect("Dashboard VC disconnect");
+              touched = true;
+            } catch {
+              // ignore
+            }
+          }
+          if (touched) disconnectedGuildIds.push(gid);
+        }
+        return { disconnectedGuildIds };
       },
       onTestAnomalyAlert: async () =>
         dispatchAdminAnomalyAlert(readyClient, {

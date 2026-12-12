@@ -75,6 +75,7 @@ export const DASHBOARD_SCRIPT_RENDER_WEB_DJ = `function renderVcMixerSection(vcM
       '<h2>🎙️ VC・オーディオ Web ミキサー＆リモコン</h2>' +
       '<div class="row" style="flex-wrap:wrap">' +
         (isConnected ? '<button type="button" class="' + (mg.ttsSession.ttsEnabled ? 'active' : '') + '" onclick="vcMixerControl(\\'' + gidEsc + '\\',\\'toggle_tts\\')">' + (mg.ttsSession.ttsEnabled ? '🗣️ 自動読み上げ: ON' : '🔇 自動読み上げ: OFF') + '</button><button type="button" onclick="vcMixerControl(\\'' + gidEsc + '\\',\\'skip\\')">⏭️ 再生スキップ</button>' : '') +
+        '<button type="button" class="danger" onclick="vcMixerControl(\\'' + gidEsc + '\\',\\'leave\\')" title="このサーバーの VC から Bot を切断します">👋 VC切断</button>' +
       '</div>' +
     '</div>' +
     (!isConnected ? '<div class="muted" style="margin-bottom:10px">※ 効果音・環境音・読み上げの遠隔再生は、上の Web DJ ブースから Bot を VC に接続すると有効になります。</div>' : '') +
@@ -578,7 +579,7 @@ function renderWebDj() {
         guildSelectHtml +
         '<span class="badge ' + (isConnected ? "ok" : "warn") + '">' + (isConnected ? "🟢 VC接続中 (" + esc(getChannelLabel(mg.ttsSession.voiceChannelId)) + ")" : "⚪ VC未接続") + '</span>' +
         vcJoinControlHtml +
-        (isConnected ? '<button type="button" class="danger" onclick="vcMixerControl(\\'' + gidEsc + '\\',\\'leave\\')">👋 VC切断</button>' : '') +
+        '<button type="button" class="danger" onclick="vcMixerControl(\\'' + gidEsc + '\\',\\'leave\\')" title="このサーバーの VC から Bot を切断（ゾンビ接続も強制切断）">👋 VC切断</button>' +
       '</div>' +
     '</div>' +
     djShareBarHtml +

@@ -1740,6 +1740,20 @@ export async function handleOpsRoutes(
     }
   }
 
+  if (method === "POST" && url.pathname === "/api/ops/vc/disconnect") {
+    const body = (await readJsonBody(req).catch(() => ({}))) as {
+      guildId?: string;
+    };
+    const guildId = body.guildId?.trim() || undefined;
+    if (!options.onLeaveVoiceChannel) {
+      sendJson(res, 501, { error: "VC disconnect handler not configured" });
+      return true;
+    }
+    const result = await options.onLeaveVoiceChannel(guildId);
+    sendJson(res, 200, { ok: true, ...result });
+    return true;
+  }
+
   if (method === "POST" && url.pathname === "/api/ops/auto-heal/config") {
     const body = (await readJsonBody(req)) as {
       enabled?: boolean;

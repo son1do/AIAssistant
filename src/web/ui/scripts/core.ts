@@ -2614,6 +2614,23 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
   window.addEventListener("DOMContentLoaded", initDashboardPwaInstall);
 }
 
+async function disconnectAllVcDirect(guildId) {
+  const targetLabel = guildId ? "選択中のサーバー" : "接続中の全サーバー";
+  if (!(await showConfirmDialog(targetLabel + "のボイスチャンネルから Bot を切断しますか？", { title: "👋 VC 強制切断", okLabel: "切断する" }))) return;
+  try {
+    const res = await api("/api/ops/vc/disconnect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(guildId ? { guildId } : {}),
+    });
+    const cnt = Array.isArray(res.disconnectedGuildIds) ? res.disconnectedGuildIds.length : 0;
+    showToast(cnt > 0 ? "👋 " + cnt + " サーバーの VC から切断しました" : "⚪ 現在接続中の VC はありませんでした", "ok");
+    await refreshAll();
+  } catch (err) {
+    showToast("VC 切断エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
 async function saveAutoHealConfigDirect() {
   const payload = {
     enabled: Boolean(document.getElementById("ah-enabled")?.checked),

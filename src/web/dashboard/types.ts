@@ -138,6 +138,10 @@ export interface DashboardOptions {
     sentChannel: boolean;
     sentDm: boolean;
   }>;
+  onSendCameraSnapshot?: (input: {
+    channelId: string;
+    sourceId: string;
+  }) => Promise<{ fileName: string; sizeKb: number }>;
   onSendRemoteBackup?: (
     channelId: string,
   ) => Promise<{ fileName: string; sizeKb: number }>;

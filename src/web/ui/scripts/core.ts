@@ -2614,6 +2614,73 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
   window.addEventListener("DOMContentLoaded", initDashboardPwaInstall);
 }
 
+async function addCameraSourceDirect() {
+  const name = document.getElementById("cam-name")?.value?.trim() || "";
+  const kind = document.getElementById("cam-kind")?.value || "desktop";
+  const url = document.getElementById("cam-url")?.value?.trim() || undefined;
+  if (!name) {
+    showToast("カメラ／ソース名を入力してください", "warn");
+    return;
+  }
+  try {
+    await api("/api/ops/cameras", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, kind, url }),
+    });
+    const nameEl = document.getElementById("cam-name");
+    const urlEl = document.getElementById("cam-url");
+    if (nameEl) nameEl.value = "";
+    if (urlEl) urlEl.value = "";
+    showToast("📷 カメラソース「" + name + "」を登録しました", "ok");
+    await refreshAll();
+  } catch (err) {
+    showToast("登録エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
+function previewCameraSnapshotDirect(id, name) {
+  const box = document.getElementById("cam-preview-box");
+  const img = document.getElementById("cam-preview-img");
+  const title = document.getElementById("cam-preview-title");
+  if (!box || !img) return;
+  box.style.display = "block";
+  if (title) title.textContent = "📸 " + name + " を撮影中... (" + new Date().toLocaleTimeString() + ")";
+  img.onload = () => {
+    if (title) title.textContent = "📷 " + name + " — 撮影時刻: " + new Date().toLocaleString();
+  };
+  img.onerror = () => {
+    if (title) title.textContent = "❌ " + name + " のスナップショット取得に失敗しました";
+  };
+  img.src = withToken("/api/ops/cameras/" + encodeURIComponent(id) + "/snapshot?t=" + Date.now());
+}
+
+async function sendCameraSnapshotDiscordDirect(id) {
+  const channelId = document.getElementById("cam-send-ch")?.value?.trim() || "";
+  if (!channelId) {
+    showToast("右上の Discord 送信先チャンネルを選択してください", "warn");
+    return;
+  }
+  showToast("📸 撮影して Discord へ送信中...", "ok");
+  try {
+    const res = await api("/api/ops/cameras/" + encodeURIComponent(id) + "/send-discord", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ channelId }),
+    });
+    showToast("📤 スナップショットを送信しました (" + res.fileName + " / " + res.sizeKb + " KB)", "ok");
+  } catch (err) {
+    showToast("送信エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
+async function removeCameraSourceDirect(id, name) {
+  if (!(await showConfirmDialog("カメラソース「" + name + "」を削除しますか？", { title: "🗑️ カメラソース削除", okLabel: "削除する" }))) return;
+  await api("/api/ops/cameras/" + encodeURIComponent(id), { method: "DELETE" });
+  showToast("🗑️ 削除しました", "ok");
+  await refreshAll();
+}
+
 async function saveSpeedTestConfigDirect() {
   const payload = {
     enabled: Boolean(document.getElementById("spd-enabled")?.checked),

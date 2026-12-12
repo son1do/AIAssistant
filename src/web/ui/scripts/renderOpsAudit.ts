@@ -622,6 +622,39 @@ function renderOps() {
       '</div>' +
       '<table><thead><tr><th>時刻</th><th>対象</th><th>検知理由</th><th>対処</th></tr></thead><tbody>' + arEventRows + '</tbody></table>' +
     '</div>';
+  const cams = Array.isArray(rel.cameras) ? rel.cameras : [];
+  const camRows = cams.length === 0
+    ? '<tr><td colspan="4" class="muted">カメラ／画面ソースがまだ登録されていません（サブ PC デスクトップ画面や RTSP/HTTP カメラを登録できます）</td></tr>'
+    : cams.map((c) =>
+        '<tr>' +
+          '<td><strong>' + esc(c.name) + '</strong></td>' +
+          '<td><span class="badge">' + esc(c.kind) + '</span></td>' +
+          '<td class="muted"><code>' + esc(c.maskedUrl) + '</code></td>' +
+          '<td><div class="row" style="gap:4px;flex-wrap:wrap">' +
+            '<button type="button" class="primary" style="padding:3px 8px;font-size:0.75rem" onclick="previewCameraSnapshotDirect(\\'' + esc(c.id) + '\\',\\'' + esc(c.name) + '\\')">📸 撮影表示</button>' +
+            '<button type="button" style="padding:3px 8px;font-size:0.75rem" onclick="sendCameraSnapshotDiscordDirect(\\'' + esc(c.id) + '\\')">📤 Discord送信</button>' +
+            '<button type="button" class="danger" style="padding:3px 8px;font-size:0.75rem" onclick="removeCameraSourceDirect(\\'' + esc(c.id) + '\\',\\'' + esc(c.name) + '\\')">削除</button>' +
+          '</div></td>' +
+        '</tr>'
+      ).join("");
+  const cameraSnapshotCardHtml =
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap">' +
+        '<div><h2 style="margin:0">📷 自宅カメラ／サブ PC 画面スナップショット (' + cams.length + '件)</h2><div class="muted" style="font-size:0.8rem">ローカル RTSP カメラ・HTTP スナップショット・サブ PC デスクトップ画面をオンデマンドで 1 枚取得して確認・Discord 送信できます。</div></div>' +
+        buildChannelPicker("cam-send-ch", "Discord 送信先 CH", "") +
+      '</div>' +
+      '<div class="row" style="margin-bottom:8px;gap:6px;flex-wrap:wrap">' +
+        '<input id="cam-name" placeholder="ソース名 (例: サブPC画面 / 玄関カメラ)" style="min-width:160px;flex:1" />' +
+        '<select id="cam-kind"><option value="desktop">🖥️ サブ PC デスクトップ画面</option><option value="rtsp">📹 RTSP カメラ (rtsp://...)</option><option value="http_image">🌐 HTTP スナップショット URL</option></select>' +
+        '<input id="cam-url" placeholder="URL (デスクトップ画面の場合は空欄でOK)" style="min-width:220px;flex:2" />' +
+        '<button type="button" class="primary" onclick="addCameraSourceDirect()">＋ 追加</button>' +
+      '</div>' +
+      '<table><thead><tr><th>ソース名</th><th>種別</th><th>接続先 (マスク済)</th><th>操作</th></tr></thead><tbody>' + camRows + '</tbody></table>' +
+      '<div id="cam-preview-box" style="margin-top:10px;display:none">' +
+        '<div id="cam-preview-title" class="muted" style="font-size:0.8rem;margin-bottom:4px"></div>' +
+        '<img id="cam-preview-img" alt="スナップショット" style="max-width:100%;max-height:420px;border-radius:8px;border:1px solid var(--border)" />' +
+      '</div>' +
+    '</div>';
   const spd = rel.speedTest || { running: false, config: { enabled: true, intervalMinutes: 60, minDownloadMbps: 20, maxLatencyMs: 150, channelId: null }, latest: null, history: [] };
   const spdCfg = spd.config || {};
   const spdHist = Array.isArray(spd.history) ? spd.history : [];
@@ -796,7 +829,7 @@ function renderOps() {
   return (
     opSubtabsHtml +
     (showOpBackup ? storageBackupHtml + remoteAndDbHtml : "") +
-    (showOpAccess ? tsCardHtml + accessSessionHtml + anomalyCardHtml + antiRaidCardHtml + hostResourceAlertCardHtml + netMonitorCardHtml + speedTestCardHtml : "") +
+    (showOpAccess ? tsCardHtml + accessSessionHtml + anomalyCardHtml + antiRaidCardHtml + hostResourceAlertCardHtml + netMonitorCardHtml + speedTestCardHtml + cameraSnapshotCardHtml : "") +
     (showOpBot ? botOpsHtml : "")
   );
 }

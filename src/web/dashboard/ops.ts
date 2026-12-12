@@ -47,6 +47,14 @@ import {
   setMaintenanceModeState,
 } from "../../discord/maintenanceMode.js";
 import {
+  addCameraSource,
+  type CameraSourceKind,
+  captureCameraSnapshot,
+  getCameraSourceById,
+  listCameraSourcesPublic,
+  removeCameraSource,
+} from "../../discord/cameraSnapshot.js";
+import {
   getSpeedTestSnapshot,
   runSpeedTestNow,
   updateSpeedTestConfig,
@@ -1431,6 +1439,7 @@ export async function handleOpsRoutes(
       antiRaid: getAntiRaidDashboardSnapshot(),
       maintenanceMode: getMaintenanceModeState(),
       speedTest: getSpeedTestSnapshot(),
+      cameras: listCameraSourcesPublic(),
     });
     return true;
   }
@@ -1697,6 +1706,84 @@ export async function handleOpsRoutes(
         return true;
       }
       sendJson(res, 200, { ok: true });
+      return true;
+    }
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/cameras") {
+    const body = (await readJsonBody(req)) as {
+      name?: string;
+      kind?: CameraSourceKind;
+      url?: string;
+    };
+    try {
+      const created = addCameraSource({
+        name: body.name || "",
+        kind: (body.kind || "desktop") as CameraSourceKind,
+        url: body.url,
+      });
+      sendJson(res, 200, { ok: true, id: created.id });
+    } catch (error) {
+      sendJson(res, 400, {
+        error: error instanceof Error ? error.message : "登録エラー",
+      });
+    }
+    return true;
+  }
+
+  const camMatch = url.pathname.match(
+    /^\/api\/ops\/cameras\/([^/]+)(?:\/(snapshot|send-discord))?$/,
+  );
+  if (camMatch) {
+    const camId = decodeURIComponent(camMatch[1]);
+    const act = camMatch[2];
+    if (method === "DELETE" && !act) {
+      const ok = removeCameraSource(camId);
+      sendJson(res, ok ? 200 : 404, ok ? { ok: true } : { error: "Not found" });
+      return true;
+    }
+    if (method === "GET" && act === "snapshot") {
+      const src = getCameraSourceById(camId);
+      if (!src) {
+        sendJson(res, 404, { error: "Not found" });
+        return true;
+      }
+      try {
+        const snap = await captureCameraSnapshot(src);
+        res.writeHead(200, {
+          "Content-Type": snap.contentType,
+          "Cache-Control": "no-store",
+        });
+        res.end(snap.buffer);
+      } catch (error) {
+        sendJson(res, 500, {
+          error: error instanceof Error ? error.message : "撮影エラー",
+        });
+      }
+      return true;
+    }
+    if (method === "POST" && act === "send-discord") {
+      if (!options.onSendCameraSnapshot) {
+        sendJson(res, 501, { error: "Camera snapshot sender not configured" });
+        return true;
+      }
+      const body = (await readJsonBody(req)) as { channelId?: string };
+      const channelId = body.channelId?.trim() || "";
+      if (!channelId) {
+        sendJson(res, 400, { error: "channelId is required" });
+        return true;
+      }
+      try {
+        const r = await options.onSendCameraSnapshot({
+          channelId,
+          sourceId: camId,
+        });
+        sendJson(res, 200, { ok: true, ...r });
+      } catch (error) {
+        sendJson(res, 500, {
+          error: error instanceof Error ? error.message : "送信エラー",
+        });
+      }
       return true;
     }
   }

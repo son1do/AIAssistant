@@ -61,6 +61,7 @@ import {
   sendBackupZipToChannel,
   startRemoteBackupScheduler,
 } from "./discord/backupExporter.js";
+import { sendCameraSnapshotToChannel } from "./discord/cameraSnapshot.js";
 import {
   sendHostResourceTestAlert,
   startHostResourceMonitor,
@@ -787,6 +788,8 @@ client.once(Events.ClientReady, async (readyClient) => {
         }),
       onTestHostResourceAlert: async () =>
         sendHostResourceTestAlert(readyClient),
+      onSendCameraSnapshot: async ({ channelId, sourceId }) =>
+        sendCameraSnapshotToChannel(readyClient, channelId, sourceId),
       onSendRemoteBackup: async (channelId: string) =>
         sendBackupZipToChannel(readyClient, channelId, "手動外部バックアップ"),
       onPublishOgiri: async ({

@@ -2376,6 +2376,56 @@ async function saveHostResourceConfigDirect() {
   await refreshAll();
 }
 
+function onAntiRaidGuildSelect() {
+  const gid = document.getElementById("ar-guild")?.value || "";
+  const cfg = (state.reliability?.antiRaid?.configs || {})[gid] || {
+    enabled: false,
+    burstMaxMessages: 5,
+    burstWindowSec: 8,
+    maxMentions: 5,
+    blockPhishingUrls: true,
+    blockCrossChannelSpam: true,
+    timeoutMinutes: 10,
+    alertChannelId: "",
+  };
+  const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+  const setChk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = Boolean(v); };
+  setChk("ar-enabled", cfg.enabled);
+  setChk("ar-phish", cfg.blockPhishingUrls !== false);
+  setChk("ar-cross", cfg.blockCrossChannelSpam !== false);
+  setVal("ar-ch", cfg.alertChannelId || "");
+  setVal("ar-burst-cnt", cfg.burstMaxMessages ?? 5);
+  setVal("ar-burst-sec", cfg.burstWindowSec ?? 8);
+  setVal("ar-mentions", cfg.maxMentions ?? 5);
+  setVal("ar-timeout", cfg.timeoutMinutes ?? 10);
+}
+
+async function saveAntiRaidConfigDirect() {
+  const guildId = document.getElementById("ar-guild")?.value?.trim() || "";
+  if (!guildId) {
+    showToast("対象サーバーを選択してください", "warn");
+    return;
+  }
+  const payload = {
+    guildId,
+    enabled: Boolean(document.getElementById("ar-enabled")?.checked),
+    blockPhishingUrls: Boolean(document.getElementById("ar-phish")?.checked),
+    blockCrossChannelSpam: Boolean(document.getElementById("ar-cross")?.checked),
+    alertChannelId: document.getElementById("ar-ch")?.value?.trim() || null,
+    burstMaxMessages: Number(document.getElementById("ar-burst-cnt")?.value || "5"),
+    burstWindowSec: Number(document.getElementById("ar-burst-sec")?.value || "8"),
+    maxMentions: Number(document.getElementById("ar-mentions")?.value || "5"),
+    timeoutMinutes: Number(document.getElementById("ar-timeout")?.value || "10"),
+  };
+  await api("/api/ops/anti-raid/config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  showToast("🛡️ スパム・乗っ取り自動防衛設定を保存しました", "ok");
+  await refreshAll();
+}
+
 async function addGameServerDirect() {
   const name = document.getElementById("gs-name")?.value?.trim() || "";
   const kind = document.getElementById("gs-kind")?.value || "minecraft";

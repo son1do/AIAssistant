@@ -7,6 +7,10 @@ import { getRegisteredSlashCommands } from "../../commands/index.js";
 import { config } from "../../config.js";
 import { getRecentActivityEvents } from "../../discord/activityFeed.js";
 import {
+  getAntiRaidDashboardSnapshot,
+  updateAntiRaidGuildConfig,
+} from "../../discord/antiRaidDefense.js";
+import {
   getAnomalyStats,
   updateAnomalyAlertConfig,
 } from "../../discord/anomalyNotifier.js";
@@ -1415,6 +1419,7 @@ export async function handleOpsRoutes(
       maintenance: getMaintenanceState(),
       networkMonitors: getNetworkMonitorSnapshot(),
       gameServers: getGameServerSnapshot(),
+      antiRaid: getAntiRaidDashboardSnapshot(),
     });
     return true;
   }
@@ -1520,6 +1525,28 @@ export async function handleOpsRoutes(
   if (method === "POST" && url.pathname === "/api/ops/remote-backup/verify") {
     const result = runBackupHealthCheck();
     sendJson(res, 200, { ok: true, result });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/anti-raid/config") {
+    const body = (await readJsonBody(req)) as {
+      guildId?: string;
+      enabled?: boolean;
+      burstMaxMessages?: number;
+      burstWindowSec?: number;
+      maxMentions?: number;
+      blockPhishingUrls?: boolean;
+      blockCrossChannelSpam?: boolean;
+      timeoutMinutes?: number;
+      alertChannelId?: string | null;
+    };
+    const guildId = body.guildId?.trim() || "";
+    if (!guildId) {
+      sendJson(res, 400, { error: "guildId is required" });
+      return true;
+    }
+    const next = updateAntiRaidGuildConfig(guildId, body);
+    sendJson(res, 200, { ok: true, config: next });
     return true;
   }
 

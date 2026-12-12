@@ -34,6 +34,7 @@ import {
   handleAutomationVoiceStateUpdate,
   startAutomationScheduleRunner,
 } from "./discord/automationRuleEngine.js";
+import { handleAntiRaidMessage } from "./discord/antiRaidDefense.js";
 import { handleAutoModMessage } from "./discord/autoMod.js";
 import {
   attachAnomalyNotifier,
@@ -1135,6 +1136,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
 
 client.on(Events.MessageCreate, async (message) => {
   if (!client.user) return;
+  if (await handleAntiRaidMessage(message)) return;
   if (await handleAutoModMessage(message)) return;
   recordMessageForStats(message);
   recordMessageEmojiAndStickerUsage(message);

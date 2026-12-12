@@ -553,6 +553,52 @@ function renderOps() {
       '</div>' +
     '</div>' +
     (typeof buildHostResourceCardHtml === "function" ? buildHostResourceCardHtml(false) : "");
+  const ar = rel.antiRaid || { configs: {}, recentEvents: [] };
+  const arGuildIds = Object.keys(state.overview?.client?.guildNames || {});
+  const arGuildId = (globalGuildFilter && arGuildIds.includes(globalGuildFilter) ? globalGuildFilter : arGuildIds[0]) || "";
+  const arCfg = (ar.configs && arGuildId && ar.configs[arGuildId]) || {
+    enabled: false,
+    burstMaxMessages: 5,
+    burstWindowSec: 8,
+    maxMentions: 5,
+    blockPhishingUrls: true,
+    blockCrossChannelSpam: true,
+    timeoutMinutes: 10,
+    alertChannelId: null,
+  };
+  const arGuildOpts = arGuildIds.length
+    ? arGuildIds.map((gid) => '<option value="' + esc(gid) + '"' + (gid === arGuildId ? ' selected' : '') + '>' + esc((state.overview?.client?.guildNames || {})[gid] || gid) + '</option>').join("")
+    : '<option value="">サーバー未参加</option>';
+  const arEventRows = !(ar.recentEvents || []).length
+    ? '<tr><td colspan="4" class="muted">防衛発動ログはまだありません</td></tr>'
+    : ar.recentEvents.slice(0, 8).map((ev) =>
+        '<tr>' +
+          '<td class="muted" style="white-space:nowrap">' + new Date(ev.ts).toLocaleString() + '</td>' +
+          '<td><strong>' + esc(ev.userTag) + '</strong></td>' +
+          '<td>' + esc(ev.reason) + '</td>' +
+          '<td><span class="badge warn">' + esc(ev.action) + '</span></td>' +
+        '</tr>'
+      ).join("");
+  const antiRaidCardHtml =
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap">' +
+        '<div><h2 style="margin:0">🛡️ スパム／乗っ取り自動防衛（アンチレイド＆危険 URL 検知）</h2><div class="muted" style="font-size:0.8rem">短時間の大量連投・偽 Nitro/Steam フィッシング URL・乗っ取り型クロスチャンネル連投を自動検知して即削除＆一時タイムアウトします（管理者は除外）。</div></div>' +
+        '<button type="button" class="primary" onclick="saveAntiRaidConfigDirect()">💾 防衛設定を保存</button>' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:8px;gap:8px;flex-wrap:wrap">' +
+        '<select id="ar-guild" onchange="onAntiRaidGuildSelect()">' + arGuildOpts + '</select>' +
+        '<label><input id="ar-enabled" type="checkbox" ' + (arCfg.enabled ? "checked" : "") + ' /> 自動防衛を有効化</label>' +
+        '<label><input id="ar-phish" type="checkbox" ' + (arCfg.blockPhishingUrls !== false ? "checked" : "") + ' /> 偽Nitro/危険URL検知</label>' +
+        '<label><input id="ar-cross" type="checkbox" ' + (arCfg.blockCrossChannelSpam !== false ? "checked" : "") + ' /> 乗っ取り型クロスCH連投検知</label>' +
+        buildChannelPicker("ar-ch", "通知CH (任意)", arCfg.alertChannelId || "") +
+      '</div>' +
+      '<div class="row" style="margin-bottom:10px;gap:8px;flex-wrap:wrap">' +
+        '<span class="muted">連投検知:</span><input id="ar-burst-cnt" type="number" min="3" max="20" value="' + (arCfg.burstMaxMessages ?? 5) + '" style="width:62px" /><span class="muted">件 /</span><input id="ar-burst-sec" type="number" min="3" max="60" value="' + (arCfg.burstWindowSec ?? 8) + '" style="width:62px" /><span class="muted">秒</span>' +
+        '<span class="muted">最大メンション:</span><input id="ar-mentions" type="number" min="2" max="30" value="' + (arCfg.maxMentions ?? 5) + '" style="width:62px" />' +
+        '<span class="muted">タイムアウト:</span><input id="ar-timeout" type="number" min="0" max="1440" value="' + (arCfg.timeoutMinutes ?? 10) + '" style="width:68px" /><span class="muted">分 (0=削除のみ)</span>' +
+      '</div>' +
+      '<table><thead><tr><th>時刻</th><th>対象</th><th>検知理由</th><th>対処</th></tr></thead><tbody>' + arEventRows + '</tbody></table>' +
+    '</div>';
   const netMon = rel.networkMonitors || { targets: [] };
   const netTargets = netMon.targets || [];
   const netRows = netTargets.length === 0
@@ -695,7 +741,7 @@ function renderOps() {
   return (
     opSubtabsHtml +
     (showOpBackup ? storageBackupHtml + remoteAndDbHtml : "") +
-    (showOpAccess ? tsCardHtml + accessSessionHtml + anomalyCardHtml + hostResourceAlertCardHtml + netMonitorCardHtml : "") +
+    (showOpAccess ? tsCardHtml + accessSessionHtml + anomalyCardHtml + antiRaidCardHtml + hostResourceAlertCardHtml + netMonitorCardHtml : "") +
     (showOpBot ? botOpsHtml : "")
   );
 }

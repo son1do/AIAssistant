@@ -324,6 +324,74 @@ function buildMonthlyComboChartSvg(trend) {
   );
 }
 
+function buildHostResourceCardHtml(showSettingsLink) {
+  const hr = state.reliability?.hostResources;
+  if (!hr || !hr.current) {
+    return '<div class="card"><h2>🖥️ 自宅サブ PC リソース監視（CPU・メモリ・SSD）</h2><div class="muted">リソース情報を読み込み中...</div></div>';
+  }
+  const cur = hr.current;
+  const host = hr.host || {};
+  const cfg = hr.config || {};
+  const hist = Array.isArray(hr.history) ? hr.history : [cur];
+  const alerts = hr.alerts || { cpu: false, memory: false, disk: false, activeMessages: [] };
+  const hasAlert = Boolean(alerts.cpu || alerts.memory || alerts.disk);
+  const statusBadge = hasAlert
+    ? '<span class="badge open">🚨 異常検知: ' + esc((alerts.activeMessages || []).join(" / ")) + '</span>'
+    : '<span class="badge ok">🟢 正常稼働</span>';
+  const cpuPct = Math.round(Number(cur.cpuPct || 0));
+  const memPct = Math.round(Number(cur.memUsedPct || 0));
+  const diskPct = Math.round(Number(cur.diskUsedPct || 0));
+  const ringsHtml =
+    '<div class="mem-rings">' +
+      buildRingGaugeSvg(
+        cpuPct,
+        "CPU 使用率",
+        Number(cur.cpuPct || 0).toFixed(1) + "%",
+        alerts.cpu ? "🔴 高負荷 (しきい値 " + (cfg.cpuThresholdPct ?? 85) + "%)" : cpuPct >= 70 ? "🟡 やや高め" : "🟢 安定",
+        esc(host.cpuModel || "CPU") + " (" + (host.cpuCores || 1) + "コア)",
+      ) +
+      buildRingGaugeSvg(
+        memPct,
+        "物理メモリ使用率",
+        cur.memUsedGb + " / " + cur.memTotalGb + " GB",
+        alerts.memory ? "🔴 逼迫 (しきい値 " + (cfg.memoryThresholdPct ?? 85) + "%)" : memPct >= 75 ? "🟡 やや高め" : "🟢 余裕あり",
+        "サブ PC 物理メモリ: " + cur.memUsedGb + " GB 使用 / " + cur.memTotalGb + " GB (" + cur.memUsedPct + "%)",
+      ) +
+      buildRingGaugeSvg(
+        diskPct,
+        "SSD 使用率 (" + (cur.diskMount || "-") + ")",
+        "空き " + cur.diskFreeGb + " GB / " + cur.diskTotalGb + " GB",
+        alerts.disk ? "🔴 空き容量不足 (下限 " + (cfg.diskFreeMinGb ?? 10) + " GB)" : diskPct >= 80 ? "🟡 残量注意" : "🟢 十分",
+        "ドライブ " + (cur.diskMount || "-") + ": 使用 " + cur.diskUsedGb + " GB / 空き " + cur.diskFreeGb + " GB / 合計 " + cur.diskTotalGb + " GB",
+      ) +
+    '</div>';
+  const cpuSvg = buildSparklineSvg(hist.map((p) => ({ v: p.cpuPct, ts: p.ts })), "var(--accent)", "%");
+  const memSvg = buildSparklineSvg(hist.map((p) => ({ v: p.memUsedPct, ts: p.ts })), "var(--warn)", "%");
+  const diskSvg = buildSparklineSvg(hist.map((p) => ({ v: p.diskFreeGb, ts: p.ts })), "var(--ok)", " GB");
+  const settingsBtn = showSettingsLink
+    ? '<button type="button" onclick="opsSubTab=\\'access\\';showTab(\\'ops\\')">⚙️ アラート設定</button>'
+    : '';
+  return (
+    '<div id="ov-host-resources-card" class="card">' +
+      '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap">' +
+        '<div>' +
+          '<h2 style="margin:0">🖥️ 自宅サブ PC リソース監視（CPU・メモリ・SSD）</h2>' +
+          '<div class="muted" style="font-size:0.78rem">' +
+            esc(host.hostname || "localhost") + ' ・ ' + esc(host.platform || "") + ' (' + esc(host.arch || "") + ') ・ ' + (host.cpuCores || 1) + 'コア ・ 1分サンプリング（直近 ' + hist.length + ' 点）' +
+          '</div>' +
+        '</div>' +
+        '<div class="row" style="gap:6px">' + statusBadge + settingsBtn + '</div>' +
+      '</div>' +
+      ringsHtml +
+      '<div class="grid">' +
+        '<div><div class="muted">CPU 使用率 (%)</div>' + cpuSvg + '</div>' +
+        '<div><div class="muted">物理メモリ使用率 (%)</div>' + memSvg + '</div>' +
+        '<div><div class="muted">SSD 空き容量 (GB)</div>' + diskSvg + '</div>' +
+      '</div>' +
+    '</div>'
+  );
+}
+
 function renderOverview() {
   const o = state.overview;
   const cbRows = o.circuitBreakers.length === 0
@@ -705,7 +773,8 @@ function renderHealthScoreCard(o) {
           '<div><div class="muted">Heap 使用量</div>' + heapSvg + '</div>' +
           '<div><div class="muted">Discord Ping</div>' + pingSvg + '</div>' +
         '</div>' +
-      '</div>'
+      '</div>' +
+      buildHostResourceCardHtml(true)
       ) : "") +
       (isOverviewWidgetVisible("breakers") ? (
       '<div class="card"><div class="row" style="justify-content:space-between"><h2>🔌 外部 API サーキットブレーカー</h2><button onclick="resetBreaker()">全リセット</button></div>' +

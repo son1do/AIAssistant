@@ -14,6 +14,10 @@ import {
   getRemoteBackupConfig,
   updateRemoteBackupConfig,
 } from "../../discord/backupExporter.js";
+import {
+  getHostResourceStatus,
+  updateHostResourceAlertConfig,
+} from "../../discord/hostResourceMonitor.js";
 import { externalApiBreaker } from "../../discord/circuitBreaker.js";
 import {
   maskWebhookUrl,
@@ -1381,7 +1385,42 @@ export async function handleOpsRoutes(
       anomaly: getAnomalyStats(),
       remoteBackup: getRemoteBackupConfig(),
       sqlite,
+      hostResources: getHostResourceStatus(),
     });
+    return true;
+  }
+
+  if (method === "GET" && url.pathname === "/api/ops/host-resources") {
+    sendJson(res, 200, getHostResourceStatus());
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/host-resources/config") {
+    const body = (await readJsonBody(req)) as {
+      enabled?: boolean;
+      channelId?: string | null;
+      notifyOwnerDm?: boolean;
+      cpuThresholdPct?: number;
+      memoryThresholdPct?: number;
+      diskFreeMinGb?: number;
+      diskUsedThresholdPct?: number;
+      cooldownMinutes?: number;
+      diskPath?: string;
+    };
+    const next = updateHostResourceAlertConfig(body);
+    sendJson(res, 200, { ok: true, config: next });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/host-resources/test") {
+    if (!options.onTestHostResourceAlert) {
+      sendJson(res, 501, {
+        error: "Host resource alert sender not configured",
+      });
+      return true;
+    }
+    const result = await options.onTestHostResourceAlert();
+    sendJson(res, 200, { ok: true, ...result });
     return true;
   }
 

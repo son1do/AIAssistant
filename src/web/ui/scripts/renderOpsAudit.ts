@@ -438,6 +438,42 @@ function renderOps() {
     : upd.recentCommits.slice(0, 8).map((c) =>
         '<tr><td><code>' + esc(c.shortSha) + '</code></td><td>' + esc(c.subject) + '</td><td class="muted" style="white-space:nowrap">' + esc(c.date) + '</td></tr>'
       ).join("");
+  const hr = rel.hostResources || {};
+  const hrc = hr.config || {
+    enabled: true,
+    channelId: null,
+    notifyOwnerDm: true,
+    cpuThresholdPct: 85,
+    memoryThresholdPct: 85,
+    diskFreeMinGb: 10,
+    diskUsedThresholdPct: 90,
+    cooldownMinutes: 30,
+    diskPath: "",
+  };
+  const hostResourceAlertCardHtml =
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;margin-bottom:8px;flex-wrap:wrap">' +
+        '<h2 style="margin:0">🖥️ 自宅サブ PC リソース異常アラート設定（CPU・メモリ・SSD）</h2>' +
+        '<div class="row"><button type="button" onclick="saveHostResourceConfigDirect()">💾 設定保存</button><button type="button" onclick="testHostResourceAlertDirect()">🧪 テスト通知</button></div>' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:8px;flex-wrap:wrap">' +
+        '<label><input id="hr-enabled" type="checkbox" ' + (hrc.enabled ? "checked" : "") + ' /> 自動アラート有効</label>' +
+        '<label><input id="hr-dm" type="checkbox" ' + (hrc.notifyOwnerDm ? "checked" : "") + ' /> 管理者 DM</label>' +
+        buildChannelPicker("hr-ch", "通知先チャンネル (未設定時は異常検知CH)", hrc.channelId || "") +
+      '</div>' +
+      '<div class="row" style="margin-bottom:6px;flex-wrap:wrap;gap:8px">' +
+        '<span class="muted">CPU 高負荷:</span><input id="hr-cpu-th" type="number" min="50" max="99" value="' + (hrc.cpuThresholdPct ?? 85) + '" style="width:68px" /><span class="muted">%以上 (2分連続)</span>' +
+        '<span class="muted">メモリ:</span><input id="hr-mem-th" type="number" min="50" max="99" value="' + (hrc.memoryThresholdPct ?? 85) + '" style="width:68px" /><span class="muted">%以上</span>' +
+        '<span class="muted">SSD 最小空き:</span><input id="hr-disk-gb" type="number" min="1" max="500" value="' + (hrc.diskFreeMinGb ?? 10) + '" style="width:72px" /><span class="muted">GB以下</span>' +
+        '<span class="muted">SSD 使用率:</span><input id="hr-disk-pct" type="number" min="50" max="99" value="' + (hrc.diskUsedThresholdPct ?? 90) + '" style="width:68px" /><span class="muted">%以上</span>' +
+        '<span class="muted">再通知間隔:</span><input id="hr-cooldown" type="number" min="5" max="1440" value="' + (hrc.cooldownMinutes ?? 30) + '" style="width:72px" /><span class="muted">分</span>' +
+      '</div>' +
+      '<div class="row" style="gap:8px;flex-wrap:wrap">' +
+        '<span class="muted">監視ドライブ/パス:</span><input id="hr-disk-path" value="' + esc(hrc.diskPath || "") + '" placeholder="例: C:\\\\ または /" style="width:160px" />' +
+        '<span class="muted" style="font-size:0.78rem">現在: CPU ' + (hr.current ? hr.current.cpuPct + '%' : '-') + ' / メモリ ' + (hr.current ? hr.current.memUsedPct + '% (' + hr.current.memUsedGb + '/' + hr.current.memTotalGb + ' GB)' : '-') + ' / SSD 空き ' + (hr.current ? hr.current.diskFreeGb + ' GB (' + hr.current.diskUsedPct + '%)' : '-') + '</span>' +
+      '</div>' +
+    '</div>' +
+    (typeof buildHostResourceCardHtml === "function" ? buildHostResourceCardHtml(false) : "");
   const anomalyCardHtml =
     '<div class="card">' +
       '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
@@ -531,7 +567,7 @@ function renderOps() {
   return (
     opSubtabsHtml +
     (showOpBackup ? storageBackupHtml + remoteAndDbHtml : "") +
-    (showOpAccess ? tsCardHtml + accessSessionHtml + anomalyCardHtml : "") +
+    (showOpAccess ? tsCardHtml + accessSessionHtml + anomalyCardHtml + hostResourceAlertCardHtml : "") +
     (showOpBot ? botOpsHtml : "")
   );
 }

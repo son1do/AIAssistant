@@ -59,6 +59,10 @@ import {
   sendBackupZipToChannel,
   startRemoteBackupScheduler,
 } from "./discord/backupExporter.js";
+import {
+  sendHostResourceTestAlert,
+  startHostResourceMonitor,
+} from "./discord/hostResourceMonitor.js";
 import { startBirthdayScheduler } from "./discord/birthdayManager.js";
 import { awardCommandCoins, awardMessageCoins } from "./discord/coinManager.js";
 import { startCountdownScheduler } from "./discord/countdownManager.js";
@@ -272,6 +276,7 @@ client.once(Events.ClientReady, async (readyClient) => {
   startScheduledAnnouncementScheduler(readyClient);
   startThreadKeeperScheduler(readyClient);
   startRemoteBackupScheduler(readyClient);
+  startHostResourceMonitor(readyClient);
   attachAnomalyNotifier(readyClient);
   void notifyBotStartupIfEnabled(readyClient);
   if (config.dashboardPort) {
@@ -772,6 +777,8 @@ client.once(Events.ClientReady, async (readyClient) => {
           color: 0x5865f2,
           includeLogs: true,
         }),
+      onTestHostResourceAlert: async () =>
+        sendHostResourceTestAlert(readyClient),
       onSendRemoteBackup: async (channelId: string) =>
         sendBackupZipToChannel(readyClient, channelId, "手動外部バックアップ"),
       onPublishOgiri: async ({

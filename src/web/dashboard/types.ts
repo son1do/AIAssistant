@@ -134,6 +134,10 @@ export interface DashboardOptions {
     channelId: string;
   }) => Promise<{ voiceChannelId: string; voiceChannelName: string }>;
   onTestAnomalyAlert?: () => Promise<{ sentChannel: boolean; sentDm: boolean }>;
+  onTestHostResourceAlert?: () => Promise<{
+    sentChannel: boolean;
+    sentDm: boolean;
+  }>;
   onSendRemoteBackup?: (
     channelId: string,
   ) => Promise<{ fileName: string; sizeKb: number }>;

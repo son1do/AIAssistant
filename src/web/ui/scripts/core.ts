@@ -2281,6 +2281,36 @@ async function testAnomalyAlertDirect() {
   }
 }
 
+async function saveHostResourceConfigDirect() {
+  const payload = {
+    enabled: Boolean(document.getElementById("hr-enabled")?.checked),
+    notifyOwnerDm: Boolean(document.getElementById("hr-dm")?.checked),
+    channelId: document.getElementById("hr-ch")?.value?.trim() || null,
+    cpuThresholdPct: Number(document.getElementById("hr-cpu-th")?.value || "85"),
+    memoryThresholdPct: Number(document.getElementById("hr-mem-th")?.value || "85"),
+    diskFreeMinGb: Number(document.getElementById("hr-disk-gb")?.value || "10"),
+    diskUsedThresholdPct: Number(document.getElementById("hr-disk-pct")?.value || "90"),
+    cooldownMinutes: Number(document.getElementById("hr-cooldown")?.value || "30"),
+    diskPath: document.getElementById("hr-disk-path")?.value?.trim() || undefined,
+  };
+  await api("/api/ops/host-resources/config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  showToast("🖥️ サブ PC リソース監視アラート設定を保存しました", "ok");
+  await refreshAll();
+}
+
+async function testHostResourceAlertDirect() {
+  try {
+    const res = await api("/api/ops/host-resources/test", { method: "POST" });
+    showToast("🧪 サブ PC 監視テスト通知を送信しました（チャンネル: " + (res.sentChannel ? "✅" : "-") + " / DM: " + (res.sentDm ? "✅" : "-") + "）", "ok");
+  } catch (err) {
+    showToast("テスト通知エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
 function updateRemoteBackupScheduleFields() {
   const freq = document.getElementById("rbk-freq")?.value || "off";
   const dowWrap = document.getElementById("rbk-dow-wrap");

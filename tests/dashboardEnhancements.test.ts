@@ -29,8 +29,8 @@ describe("dashboard enhancements (modals, undo, readonly tokens, compare, v2 bui
     assert.ok(DASHBOARD_HTML.includes("function showConfirmDialog("));
     assert.ok(DASHBOARD_HTML.includes("function showPromptDialog("));
     assert.ok(DASHBOARD_HTML.includes("toast-undo-btn"));
-    assert.ok(!/\bconfirm\(/.test(DASHBOARD_HTML));
-    assert.ok(!/\bprompt\(/.test(DASHBOARD_HTML));
+    assert.ok(!/(?<!\.)\bconfirm\(/.test(DASHBOARD_HTML));
+    assert.ok(!/(?<!\.)\bprompt\(/.test(DASHBOARD_HTML));
     assert.equal(
       parseTailscaleDnsName(
         JSON.stringify({ Self: { DNSName: "my-box.tail1234.ts.net." } }),

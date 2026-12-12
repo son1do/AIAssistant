@@ -106,7 +106,12 @@ import {
   upsertGuildKeywordTrigger,
   upsertGuildSuggestion,
 } from "../../state.js";
-import { getActiveGuildDjShareTokenMeta } from "./accessControl.js";
+import {
+  createGuildCalendarIcsToken,
+  getActiveGuildCalendarIcsTokenMeta,
+  getActiveGuildDjShareTokenMeta,
+  revokeGuildCalendarIcsTokens,
+} from "./accessControl.js";
 import { detectTailscaleHttpsInfo, readJsonBody, sendJson } from "./http.js";
 import type { DashboardRouteContext } from "./types.js";
 import { handleVcMixerRoutes } from "./vcMixerApi.js";
@@ -745,6 +750,52 @@ function buildGuildAdminResponse(
       month: formatRecapMonthKey(new Date()),
       guildNames,
     }),
+    calendarIcsShares: (() => {
+      const envPublicUrl = (
+        process.env.DASHBOARD_PUBLIC_URL?.trim() ||
+        config.dashboardPublicUrl ||
+        ""
+      ).replace(/\/+$/, "");
+      const tsBase =
+        envPublicUrl ||
+        (detectTailscaleHttpsInfo().httpsUrl || "").replace(/\/+$/, "") ||
+        null;
+      const result: Record<
+        string,
+        {
+          active: boolean;
+          icsPath: string | null;
+          icsUrl: string | null;
+          webcalUrl: string | null;
+          createdAt?: number;
+        }
+      > = {};
+      for (const g of guilds) {
+        const meta = getActiveGuildCalendarIcsTokenMeta(g.guildId);
+        if (!meta) {
+          result[g.guildId] = {
+            active: false,
+            icsPath: null,
+            icsUrl: null,
+            webcalUrl: null,
+          };
+          continue;
+        }
+        const icsPath = meta.rawToken
+          ? `/calendar/${encodeURIComponent(g.guildId)}.ics?token=${encodeURIComponent(meta.rawToken)}`
+          : null;
+        const icsUrl = icsPath && tsBase ? `${tsBase}${icsPath}` : null;
+        const webcalUrl = icsUrl ? icsUrl.replace(/^https?:\/\//i, "webcal://") : null;
+        result[g.guildId] = {
+          active: true,
+          icsPath,
+          icsUrl,
+          webcalUrl,
+          createdAt: meta.createdAt,
+        };
+      }
+      return result;
+    })(),
     commandControls: {
       catalog: getCommandCatalogForDashboard(),
       disabledByGuild: getAllGuildDisabledCommands(),
@@ -2736,6 +2787,57 @@ export async function handleGuildAdminRoutes(
       guildFilter,
     });
     sendJson(res, 200, result);
+    return true;
+  }
+
+  if (
+    method === "POST" &&
+    url.pathname === "/api/guild-admin/unified-calendar/ics-token"
+  ) {
+    const body = (await readJsonBody(req)) as { guildId?: string };
+    const guildId = body.guildId?.trim() ?? "";
+    if (!guildId) {
+      sendJson(res, 400, { error: "guildId is required" });
+      return true;
+    }
+    const { record, rawToken } = createGuildCalendarIcsToken(guildId);
+    const icsPath = `/calendar/${encodeURIComponent(guildId)}.ics?token=${encodeURIComponent(rawToken)}`;
+    const envPublicUrl = (
+      process.env.DASHBOARD_PUBLIC_URL?.trim() ||
+      config.dashboardPublicUrl ||
+      ""
+    ).replace(/\/+$/, "");
+    const publicBaseUrl =
+      envPublicUrl ||
+      (detectTailscaleHttpsInfo().httpsUrl || "").replace(/\/+$/, "") ||
+      null;
+    const icsUrl = publicBaseUrl ? `${publicBaseUrl}${icsPath}` : null;
+    const webcalUrl = icsUrl ? icsUrl.replace(/^https?:\/\//i, "webcal://") : null;
+    sendJson(res, 200, {
+      ok: true,
+      guildId,
+      token: rawToken,
+      icsPath,
+      icsUrl,
+      webcalUrl,
+      createdAt: record.createdAt,
+    });
+    return true;
+  }
+
+  if (
+    method === "DELETE" &&
+    url.pathname.startsWith("/api/guild-admin/unified-calendar/ics-token/")
+  ) {
+    const guildId = decodeURIComponent(
+      url.pathname.slice("/api/guild-admin/unified-calendar/ics-token/".length),
+    ).trim();
+    if (!guildId) {
+      sendJson(res, 400, { error: "guildId is required" });
+      return true;
+    }
+    const revokedCount = revokeGuildCalendarIcsTokens(guildId);
+    sendJson(res, 200, { ok: true, guildId, revokedCount });
     return true;
   }
 

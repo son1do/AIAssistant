@@ -10,7 +10,13 @@ import {
   resetWebPushForTests,
   startDashboardServer,
 } from "../src/web/dashboard.js";
-import { addGuildCoins, recordGeminiUsage } from "../src/state.js";
+import {
+  addGuildCoins,
+  recordGeminiUsage,
+  saveCountdown,
+  saveGuildEvent,
+  setGuildBirthday,
+} from "../src/state.js";
 import {
   parseTailscaleDnsName,
   parseTailscaleServeStatus,
@@ -473,6 +479,114 @@ describe("dashboard enhancements (modals, undo, readonly tokens, compare, v2 bui
         memoryMb: { heapUsed: number; heapLimit: number };
       };
       assert.ok(ov.memoryMb.heapLimit > ov.memoryMb.heapUsed);
+    } finally {
+      await running.close();
+    }
+  });
+
+  it("統合カレンダーの iCal (.ics) 購読 URL を発行・取得・他ギルド遮断・停止できる", async () => {
+    resetAccessControlForTests();
+    const gid = "g-ics-1";
+    saveGuildEvent({
+      id: "ev-ics-1",
+      guildId: gid,
+      channelId: "ch-ics-1",
+      title: "週末ゲーム大会",
+      description: "みんなで遊ぼう",
+      eventAt: Date.parse("2026-12-20T12:00:00Z"),
+      creatorId: "u-1",
+      creatorName: "Host",
+      createdAt: Date.now(),
+      rsvps: {},
+    });
+    setGuildBirthday(gid, {
+      userId: "u-bd-1",
+      userName: "Taro",
+      month: 5,
+      day: 12,
+      repeat: "yearly",
+    });
+    saveCountdown({
+      id: "cd-ics-1",
+      channelId: "ch-ics-1",
+      title: "新作発売",
+      targetDate: "2027-01-15",
+      creatorId: "u-1",
+      mode: "milestone",
+      createdAt: Date.now(),
+    });
+
+    const running = await startDashboardServer({
+      port: 0,
+      host: "127.0.0.1",
+      token: "admin-secret",
+      getClientStats: () => ({
+        guilds: 1,
+        pingMs: 10,
+        guildNames: { [gid]: "ICSテスト鯖" },
+        textChannels: [
+          {
+            id: "ch-ics-1",
+            name: "general",
+            guildId: gid,
+            guildName: "ICSテスト鯖",
+          },
+        ],
+      }),
+    });
+    try {
+      const headers = {
+        Authorization: "Bearer admin-secret",
+        "Content-Type": "application/json",
+      };
+
+      // 1. トークン発行
+      const issueRes = await fetch(
+        `${running.url}/api/guild-admin/unified-calendar/ics-token`,
+        {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ guildId: gid }),
+        },
+      );
+      assert.equal(issueRes.status, 200);
+      const issued = (await issueRes.json()) as {
+        ok: boolean;
+        token: string;
+        icsPath: string;
+      };
+      assert.equal(issued.ok, true);
+      assert.ok(issued.token.startsWith("ics_"));
+      assert.ok(issued.icsPath.startsWith(`/calendar/${gid}.ics?token=`));
+
+      // 2. 公開 .ics 取得（RFC 5545 構造・イベント/誕生日/カウントダウン）
+      const icsRes = await fetch(`${running.url}${issued.icsPath}`);
+      assert.equal(icsRes.status, 200);
+      assert.ok(
+        (icsRes.headers.get("content-type") || "").includes("text/calendar"),
+      );
+      const icsText = await icsRes.text();
+      assert.ok(icsText.includes("BEGIN:VCALENDAR\r\n"));
+      assert.ok(icsText.includes("END:VCALENDAR\r\n"));
+      assert.ok(icsText.includes("週末ゲーム大会"));
+      assert.ok(icsText.includes("Taro の誕生日"));
+      assert.ok(icsText.includes("RRULE:FREQ=YEARLY"));
+      assert.ok(icsText.includes("新作発売"));
+
+      // 3. 他ギルドへの越境は 401
+      const crossRes = await fetch(
+        `${running.url}/calendar/g-other.ics?token=${encodeURIComponent(issued.token)}`,
+      );
+      assert.equal(crossRes.status, 401);
+
+      // 4. 購読停止後は 401
+      const revokeRes = await fetch(
+        `${running.url}/api/guild-admin/unified-calendar/ics-token/${gid}`,
+        { method: "DELETE", headers },
+      );
+      assert.equal(revokeRes.status, 200);
+      const afterRevokeRes = await fetch(`${running.url}${issued.icsPath}`);
+      assert.equal(afterRevokeRes.status, 401);
     } finally {
       await running.close();
     }

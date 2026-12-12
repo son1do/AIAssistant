@@ -53,15 +53,28 @@ export interface DashboardAuthResult {
   sessionId?: string;
 }
 
+export interface CalendarIcsTokenRecord {
+  id: string;
+  guildId: string;
+  label: string;
+  tokenHash: string;
+  tokenPrefix: string;
+  rawToken?: string;
+  createdAt: number;
+  revokedAt?: number;
+}
+
 interface PersistedAccessFile {
   readOnlyTokens: ReadOnlyTokenRecord[];
   djShareTokens?: DjShareTokenRecord[];
+  calendarIcsTokens?: CalendarIcsTokenRecord[];
 }
 
 const sessions = new Map<string, DashboardSessionRecord>();
 const revokedSessionIds = new Set<string>();
 let cachedTokens: ReadOnlyTokenRecord[] | null = null;
 let cachedDjTokens: DjShareTokenRecord[] | null = null;
+let cachedCalendarIcsTokens: CalendarIcsTokenRecord[] | null = null;
 let cachedAccessFilePath = "";
 
 function getAccessFilePath(): string {
@@ -84,6 +97,7 @@ function loadAccessCaches(): void {
   if (
     cachedTokens !== null &&
     cachedDjTokens !== null &&
+    cachedCalendarIcsTokens !== null &&
     cachedAccessFilePath === filePath
   ) {
     return;
@@ -91,6 +105,7 @@ function loadAccessCaches(): void {
   cachedAccessFilePath = filePath;
   let ro: ReadOnlyTokenRecord[] = [];
   let dj: DjShareTokenRecord[] = [];
+  let ics: CalendarIcsTokenRecord[] = [];
   try {
     if (fs.existsSync(filePath)) {
       const parsed = JSON.parse(
@@ -113,12 +128,24 @@ function loadAccessCaches(): void {
             ),
         );
       }
+      if (Array.isArray(parsed.calendarIcsTokens)) {
+        ics = parsed.calendarIcsTokens.filter(
+          (t): t is CalendarIcsTokenRecord =>
+            Boolean(
+              t &&
+                typeof t.id === "string" &&
+                typeof t.guildId === "string" &&
+                typeof t.tokenHash === "string",
+            ),
+        );
+      }
     }
   } catch {
     // ignore corrupt access file
   }
   cachedTokens = ro;
   cachedDjTokens = dj;
+  cachedCalendarIcsTokens = ics;
 }
 
 function loadTokens(): ReadOnlyTokenRecord[] {
@@ -131,20 +158,31 @@ function loadDjTokens(): DjShareTokenRecord[] {
   return cachedDjTokens!;
 }
 
+function loadCalendarIcsTokens(): CalendarIcsTokenRecord[] {
+  loadAccessCaches();
+  return cachedCalendarIcsTokens!;
+}
+
 function saveAccessCaches(
   tokens: ReadOnlyTokenRecord[],
   djTokens: DjShareTokenRecord[],
+  calendarIcsTokens: CalendarIcsTokenRecord[],
 ): void {
   const filePath = getAccessFilePath();
   cachedAccessFilePath = filePath;
   cachedTokens = tokens;
   cachedDjTokens = djTokens;
+  cachedCalendarIcsTokens = calendarIcsTokens;
   try {
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
     fs.writeFileSync(
       filePath,
       JSON.stringify(
-        { readOnlyTokens: tokens, djShareTokens: djTokens },
+        {
+          readOnlyTokens: tokens,
+          djShareTokens: djTokens,
+          calendarIcsTokens,
+        },
         null,
         2,
       ),
@@ -156,11 +194,15 @@ function saveAccessCaches(
 }
 
 function saveTokens(tokens: ReadOnlyTokenRecord[]): void {
-  saveAccessCaches(tokens, loadDjTokens());
+  saveAccessCaches(tokens, loadDjTokens(), loadCalendarIcsTokens());
 }
 
 function saveDjTokens(djTokens: DjShareTokenRecord[]): void {
-  saveAccessCaches(loadTokens(), djTokens);
+  saveAccessCaches(loadTokens(), djTokens, loadCalendarIcsTokens());
+}
+
+function saveCalendarIcsTokens(icsTokens: CalendarIcsTokenRecord[]): void {
+  saveAccessCaches(loadTokens(), loadDjTokens(), icsTokens);
 }
 
 export function extractPresentedToken(
@@ -493,9 +535,76 @@ export function revokeGuildDjShareTokens(guildId: string): number {
   return count;
 }
 
+export function createGuildCalendarIcsToken(
+  guildId: string,
+  input?: { label?: string },
+): { record: CalendarIcsTokenRecord; rawToken: string } {
+  const gid = guildId.trim();
+  const rawToken = `ics_${crypto.randomBytes(24).toString("base64url")}`;
+  const now = Date.now();
+  const existing = loadCalendarIcsTokens().map((t) =>
+    t.guildId === gid && !t.revokedAt ? { ...t, revokedAt: now } : t,
+  );
+  const record: CalendarIcsTokenRecord = {
+    id: `ics_${crypto.randomBytes(6).toString("hex")}`,
+    guildId: gid,
+    label: (input?.label || "統合カレンダー .ics 購読リンク").trim().slice(0, 60),
+    tokenHash: hashToken(rawToken),
+    tokenPrefix: rawToken.slice(0, 10),
+    rawToken,
+    createdAt: now,
+  };
+  saveCalendarIcsTokens([record, ...existing].slice(0, 100));
+  return { record, rawToken };
+}
+
+export function findValidGuildCalendarIcsToken(
+  guildId: string,
+  rawToken: string,
+): CalendarIcsTokenRecord | null {
+  const gid = guildId.trim();
+  const token = rawToken.trim();
+  if (!gid || !token) return null;
+  const h = hashToken(token);
+  for (const t of loadCalendarIcsTokens()) {
+    if (t.guildId !== gid || t.revokedAt) continue;
+    if (t.tokenHash === h) return t;
+  }
+  return null;
+}
+
+export function getActiveGuildCalendarIcsTokenMeta(
+  guildId: string,
+): (Omit<CalendarIcsTokenRecord, "tokenHash"> & { active: true }) | null {
+  const gid = guildId.trim();
+  const found = loadCalendarIcsTokens()
+    .filter((t) => t.guildId === gid && !t.revokedAt)
+    .sort((a, b) => b.createdAt - a.createdAt)[0];
+  if (!found) return null;
+  const { tokenHash: _omit, ...rest } = found;
+  return { ...rest, active: true };
+}
+
+export function revokeGuildCalendarIcsTokens(guildId: string): number {
+  const gid = guildId.trim();
+  const now = Date.now();
+  let count = 0;
+  const next = loadCalendarIcsTokens().map((t) => {
+    if (t.guildId === gid && !t.revokedAt) {
+      count += 1;
+      return { ...t, revokedAt: now };
+    }
+    return t;
+  });
+  if (count > 0) saveCalendarIcsTokens(next);
+  return count;
+}
+
 export function resetAccessControlForTests(): void {
   sessions.clear();
   revokedSessionIds.clear();
   cachedTokens = null;
+  cachedDjTokens = null;
+  cachedCalendarIcsTokens = null;
   cachedAccessFilePath = "";
 }

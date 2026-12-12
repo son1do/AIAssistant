@@ -1217,6 +1217,37 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin(mo
 
     const selParts = unifiedCalSelectedDate.split("-");
     const selLabel = selParts.length === 3 ? (selParts[0] + "年" + Number(selParts[1]) + "月" + Number(selParts[2]) + "日") : unifiedCalSelectedDate;
+    const icsTargetGuildId =
+      globalGuildFilter ||
+      (g.guilds && g.guilds[0] ? g.guilds[0].guildId : "") ||
+      "";
+    const icsShareMap = rawGa.calendarIcsShares || {};
+    const icsMeta = icsTargetGuildId ? icsShareMap[icsTargetGuildId] : null;
+    const icsFullUrl = icsMeta && icsMeta.active
+      ? (icsMeta.icsUrl || (icsMeta.icsPath ? location.origin + icsMeta.icsPath : ""))
+      : "";
+    const icsBarHtml = icsTargetGuildId
+      ? '<div style="margin-bottom:10px;padding:10px 12px;border-radius:10px;background:rgba(59,130,246,0.08);border:1px solid rgba(59,130,246,0.28)">' +
+          '<div class="row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">' +
+            '<div style="font-size:0.82rem;font-weight:700">📆 iCal (<code>.ics</code>) カレンダー購読リンク（Google カレンダー / iPhone 自動同期） ' +
+              (icsMeta && icsMeta.active ? '<span class="badge ok">有効</span>' : '<span class="badge warn">未発行</span>') +
+            '</div>' +
+            '<div class="row" style="gap:6px;flex-wrap:wrap">' +
+              '<select id="ucal-ics-guild" onchange="onGlobalGuildFilterChange(this.value)" style="min-width:150px">' + guildOpts + '</select>' +
+              '<button type="button" class="primary" onclick="issueCalendarIcsLink()">' + (icsMeta && icsMeta.active ? '🔄 購読URL再発行' : '🔗 購読URLを発行') + '</button>' +
+              (icsMeta && icsMeta.active ? '<button type="button" class="danger" onclick="revokeCalendarIcsLink()">🚫 購読停止</button>' : '') +
+            '</div>' +
+          '</div>' +
+          (icsFullUrl
+            ? '<div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap;align-items:center">' +
+                '<input id="ucal-ics-url" type="text" readonly value="' + esc(icsFullUrl) + '" onclick="this.select()" style="flex:1;min-width:240px;font-family:monospace;font-size:0.78rem" />' +
+                '<button type="button" onclick="copyCalendarIcsLink()">📋 コピー</button>' +
+                '<a class="btn" href="' + esc(icsMeta.icsPath || icsFullUrl) + '" style="text-decoration:none;padding:5px 10px;border-radius:7px;border:1px solid var(--border);background:var(--card2);color:var(--text);font-size:0.78rem">📥 .ics取得</a>' +
+              '</div>' +
+              '<div class="muted" style="font-size:0.72rem;margin-top:5px">※ Google カレンダー「URL で追加」または iPhone「照会カレンダーを追加」にこの URL を貼ると、/event・誕生日・カウントダウンが自動同期されます。</div>'
+            : '<div class="muted" style="font-size:0.74rem;margin-top:5px">※ 発行すると、このサーバー専用の <code>.ics</code> 購読 URL が生成されます（他サーバーの予定は含まれません）。</div>') +
+        '</div>'
+      : '';
 
     return '<div class="card">' +
       '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap">' +
@@ -1228,6 +1259,7 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin(mo
           '<input type="month" value="' + esc(ucal.month) + '" onchange="jumpUnifiedCalMonth(this.value)" style="padding:4px 8px" title="年月を直接選択" />' +
         '</div>' +
       '</div>' +
+      icsBarHtml +
       '<div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:10px">' + filterButtons + '</div>' +
       '<div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px">' + headerCells + cells.join("") + '</div>' +
     '</div>' +

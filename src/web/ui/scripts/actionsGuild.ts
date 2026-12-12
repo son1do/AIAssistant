@@ -535,6 +535,61 @@ async function quickAddCalBirthday(isoDate) {
   }
 }
 
+async function issueCalendarIcsLink() {
+  const guildId =
+    document.getElementById("ucal-ics-guild")?.value?.trim() ||
+    globalGuildFilter ||
+    state.guildadmin?.guilds?.[0]?.guildId ||
+    "";
+  if (!guildId) { alert("対象サーバーを選択してください"); return; }
+  try {
+    const res = await api("/api/guild-admin/unified-calendar/ics-token", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId }),
+    });
+    const fullUrl = res?.icsUrl || (res?.icsPath ? location.origin + res.icsPath : "");
+    if (fullUrl) {
+      await copyText(fullUrl).catch(() => {});
+    }
+    showToast("📆 .ics 購読 URL を発行しました", "ok");
+    await refreshAll();
+  } catch (err) {
+    alert(".ics 購読 URL の発行に失敗しました: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function copyCalendarIcsLink() {
+  const inp = document.getElementById("ucal-ics-url");
+  const val = String(inp?.value || "").trim();
+  if (!val) { alert("コピー対象の URL がありません"); return; }
+  await copyText(val);
+  showToast("📋 .ics 購読 URL をコピーしました", "ok");
+}
+
+async function revokeCalendarIcsLink() {
+  const guildId =
+    document.getElementById("ucal-ics-guild")?.value?.trim() ||
+    globalGuildFilter ||
+    state.guildadmin?.guilds?.[0]?.guildId ||
+    "";
+  if (!guildId) return;
+  const ok = await showConfirmDialog("このサーバーの .ics カレンダー購読リンクを停止しますか？（既存の外部カレンダー同期は止まります）", {
+    title: "🚫 .ics 購読リンク停止",
+    okLabel: "停止する",
+  });
+  if (!ok) return;
+  try {
+    await api("/api/guild-admin/unified-calendar/ics-token/" + encodeURIComponent(guildId), {
+      method: "DELETE",
+    });
+    showToast("🚫 .ics 購読リンクを停止しました", "ok");
+    await refreshAll();
+  } catch (err) {
+    alert(".ics 購読リンクの停止に失敗しました: " + (err instanceof Error ? err.message : String(err)));
+  }
+}
+
 async function toggleGuildCommandDirect(guildId, commandName, enabled) {
   try {
     const res = await api("/api/guild-admin/commands/toggle", {

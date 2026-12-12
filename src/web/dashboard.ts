@@ -1,4 +1,6 @@
+import crypto from "node:crypto";
 import http, { type ServerResponse } from "node:http";
+import { buildGuildIcalFeed } from "../discord/icalGenerator.js";
 import {
   getRecentActivityEvents,
   subscribeActivityFeed,
@@ -14,6 +16,8 @@ import {
   buildClearAuthCookies,
   buildSessionCookieHeader,
   createReadOnlyToken,
+  extractPresentedToken,
+  findValidGuildCalendarIcsToken,
   findValidReadOnlyToken,
   listActiveSessions,
   listReadOnlyTokens,
@@ -292,6 +296,60 @@ export function createDashboardServer(
       if (url.pathname.startsWith("/dj/") || url.pathname.startsWith("/api/dj/")) {
         const handledDj = await handleDjShareRequest(req, res, url, options);
         if (handledDj) return;
+      }
+
+      // ギルド別 統合カレンダー iCal (.ics) 購読フィード（GET /calendar/:guildId.ics?token=...）
+      if (method === "GET" && url.pathname.startsWith("/calendar/")) {
+        const rawSeg = decodeURIComponent(url.pathname.slice("/calendar/".length));
+        if (rawSeg.endsWith(".ics") && !rawSeg.includes("/")) {
+          const guildId = rawSeg.slice(0, -4).trim();
+          const presented = extractPresentedToken(req, url);
+          const validIcs =
+            guildId && presented
+              ? Boolean(findValidGuildCalendarIcsToken(guildId, presented))
+              : false;
+          let validAdmin = false;
+          if (
+            !validIcs &&
+            options.token &&
+            presented &&
+            presented.length === options.token.length
+          ) {
+            try {
+              validAdmin = crypto.timingSafeEqual(
+                Buffer.from(presented, "utf8"),
+                Buffer.from(options.token, "utf8"),
+              );
+            } catch {}
+          }
+          if (!guildId || (!validIcs && !validAdmin)) {
+            res.writeHead(401, {
+              "Content-Type": "text/plain; charset=utf-8",
+              "Cache-Control": "no-store",
+            });
+            res.end("Unauthorized");
+            return;
+          }
+          const stats = options.getClientStats?.();
+          const guildName = stats?.guildNames?.[guildId] ?? guildId;
+          const guildChannelIds = new Set(
+            (stats?.textChannels ?? [])
+              .filter((c) => c.guildId === guildId)
+              .map((c) => c.id),
+          );
+          const icsBody = buildGuildIcalFeed({
+            guildId,
+            guildName,
+            guildChannelIds,
+          });
+          res.writeHead(200, {
+            "Content-Type": "text/calendar; charset=utf-8",
+            "Content-Disposition": `inline; filename="calendar-${guildId.replace(/[^a-zA-Z0-9_-]/g, "")}.ics"`,
+            "Cache-Control": "no-cache, max-age=300",
+          });
+          res.end(icsBody);
+          return;
+        }
       }
 
       let authRole: "admin" | "readonly" = "admin";

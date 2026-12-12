@@ -4,6 +4,11 @@ import crypto from "node:crypto";
 import { EmbedBuilder, type Client } from "discord.js";
 import { summarizeRssArticle } from "../gemini.js";
 import {
+  buildBriefingEmbedFields,
+  generateEnglishUpdateBriefing,
+  isLikelyEnglishText,
+} from "./patchNotesBriefing.js";
+import {
   getAllRssSubscriptions,
   saveRssSubscription,
   type RssSubscriptionEntry,
@@ -209,8 +214,23 @@ async function notifyNewRssItem(
   const channel = await client.channels.fetch(sub.channelId);
   if (!channel || !channel.isTextBased() || !("send" in channel)) return;
 
+  const isEnglish = isLikelyEnglishText(item.title, item.summary);
+  let briefing = null;
+  if (isEnglish) {
+    const isPatchNote =
+      /patch\s*note|changelog|update|hotfix|release\s*note|balance/i.test(
+        `${sub.title} ${item.title}`,
+      );
+    briefing = await generateEnglishUpdateBriefing({
+      sourceName: sub.title,
+      sourceKind: isPatchNote ? "patch_notes" : "tech_article",
+      title: item.title,
+      body: item.summary,
+    });
+  }
+
   let summaryText = "";
-  if (sub.summarize) {
+  if (!briefing && sub.summarize) {
     try {
       summaryText = await summarizeRssArticle(sub.title, item.title, item.summary);
     } catch (error) {
@@ -218,20 +238,27 @@ async function notifyNewRssItem(
     }
   }
 
-  const description =
-    summaryText ||
-    (item.summary ? item.summary.slice(0, 350) : "新着記事が公開されました。");
+  const description = briefing
+    ? `原文タイトル: ${item.title.slice(0, 220)}`
+    : summaryText ||
+      (item.summary ? item.summary.slice(0, 350) : "新着記事が公開されました。");
 
   const embed = new EmbedBuilder()
     .setColor(0x0f9d58)
     .setAuthor({ name: `📰 ${sub.title}` })
-    .setTitle(item.title.slice(0, 250))
+    .setTitle((briefing ? briefing.translatedTitle : item.title).slice(0, 250))
     .setDescription(description)
     .setFooter({
-      text: sub.summarize
-        ? "RSS 新着通知 + AI 3行要約 (/rss)"
-        : "RSS 新着通知 (/rss)",
+      text: briefing
+        ? "RSS 新着通知 + 英語自動翻訳＆5行まとめ (/rss)"
+        : sub.summarize
+          ? "RSS 新着通知 + AI 3行要約 (/rss)"
+          : "RSS 新着通知 (/rss)",
     });
+
+  if (briefing) {
+    embed.addFields(buildBriefingEmbedFields(briefing));
+  }
 
   if (item.link) {
     embed.setURL(item.link);

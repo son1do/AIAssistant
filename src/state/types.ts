@@ -462,6 +462,7 @@ export interface SteamWatchEntry {
   lastPriceJpy?: number;
   lastDiscountPercent?: number;
   lowestPriceJpy?: number;
+  lastNewsGid?: string;
   mentionRoleId?: string;
   createdAt: number;
 }

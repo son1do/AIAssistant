@@ -9,6 +9,11 @@ import {
   type GitHubWatchMode,
 } from "../state.js";
 import { fetchResponseWithTimeout } from "../utils/http.js";
+import {
+  buildBriefingEmbedFields,
+  generateEnglishUpdateBriefing,
+  isLikelyEnglishText,
+} from "./patchNotesBriefing.js";
 
 const CHECK_INTERVAL_MS = 10 * 60 * 1000; // 10分おき
 
@@ -176,6 +181,15 @@ export async function checkSingleGitHubWatch(
   const channel = await client.channels.fetch(entry.channelId);
   if (channel && channel.isTextBased() && "send" in channel) {
     const isRelease = entry.mode === "releases";
+    const briefing = isLikelyEnglishText(latest.title, latest.body ?? "")
+      ? await generateEnglishUpdateBriefing({
+          sourceName: entry.repo,
+          sourceKind: "github_release",
+          title: latest.title,
+          body: latest.body ?? "",
+        })
+      : null;
+
     const snippet = latest.body
       ? latest.body.length > 500
         ? `${latest.body.slice(0, 500)}…`
@@ -189,17 +203,25 @@ export async function checkSingleGitHubWatch(
           ? `🐙 GitHub 新着リリース — ${entry.repo}`
           : `🐙 GitHub 新着 PR — ${entry.repo}`,
       })
-      .setTitle(latest.title.slice(0, 250))
+      .setTitle((briefing ? briefing.translatedTitle : latest.title).slice(0, 250))
       .setURL(latest.url)
-      .setDescription(snippet || "詳細はリンクから確認してください。")
+      .setDescription(
+        briefing
+          ? `原文: ${latest.title.slice(0, 220)}`
+          : snippet || "詳細はリンクから確認してください。",
+      )
       .setFooter({
         text: latest.author
-          ? `by ${latest.author}｜GitHub 監視 (/github)`
-          : "GitHub 監視 (/github)",
+          ? `by ${latest.author}｜${briefing ? "英語自動翻訳＆5行まとめ｜" : ""}GitHub 監視 (/github)`
+          : `${briefing ? "英語自動翻訳＆5行まとめ｜" : ""}GitHub 監視 (/github)`,
       })
       .setTimestamp(
         latest.publishedAt ? new Date(latest.publishedAt) : new Date(),
       );
+
+    if (briefing) {
+      embed.addFields(buildBriefingEmbedFields(briefing));
+    }
 
     const mention = entry.mentionRoleId ? `<@&${entry.mentionRoleId}> ` : "";
     await channel.send({

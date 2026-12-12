@@ -78,9 +78,9 @@ Discord上で Google Gemini に問い合わせできる Bot です（TypeScript 
   - `/remind add|list|cancel` — 単発（`30m`, `21:00`, `12/01 09:00` 等）および繰り返し（`毎日 22:00`, `毎週月曜 09:00`, `毎月25日` または `repeat` オプション）でメンション通知
   - `/digest set|status|now|off` — 毎日指定時刻（例: `08:00`）に Google 検索で最新ニュース・天気を自動投稿
   - `/monitor watch add|list|remove|check` — YouTube チャンネルの新着動画／配信、Twitch の配信開始を 3 分おきに自動チェックして通知（YouTube Shorts 通知 ON/OFF 選択対応・追加 API キー不要・ロールメンション対応）
-  - `/monitor github add|list|remove|check` — GitHub リポジトリの最新リリース（タグ）または新着 PR を 10 分おきに自動通知（Webhook 不要・任意の `GITHUB_TOKEN` でプライベートリポジトリにも対応）
-  - `/monitor rss add|list|remove|check` — 公式ブログ・ゲームパッチノート・note・Zenn・Qiita などの RSS / Atom フィード（トップ URL からの自動検出対応）を 10 分おきに監視し、新着記事を AI 3 行要約付きで自動通知
-  - `/monitor steam check|watch|list|remove|poll` — Steam ゲームの日本円価格・割引率の確認、およびセール開始・最安値更新・100% OFF 無料配布の 30 分おき自動通知（ゲーム名検索・URL・AppID 対応・API キー不要）
+  - `/monitor github add|list|remove|check` — GitHub リポジトリの最新リリース（タグ）または新着 PR を 10 分おきに自動通知（**英語リリース／PR は自動で日本語 5 行まとめ＋影響ポイントに翻訳配信**・Webhook 不要・任意の `GITHUB_TOKEN` でプライベートリポジトリにも対応）
+  - `/monitor rss add|list|remove|check` — 公式ブログ・ゲームパッチノート・note・Zenn・Qiita などの RSS / Atom フィード（トップ URL からの自動検出対応）を 10 分おきに監視し、新着記事を AI 要約付きで自動通知（**英語のパッチノート／技術記事は自動で日本語 5 行まとめ＋影響ポイントに翻訳配信**）
+  - `/monitor steam check|watch|list|remove|poll` — Steam ゲームの日本円価格・割引率の確認、セール開始・最安値更新・100% OFF 無料配布の 30 分おき自動通知に加え、**公式パッチノート／アップデートの検知＆英語自動翻訳（日本語 5 行まとめ＋影響ポイント）配信**にも対応（ゲーム名検索・URL・AppID 対応・API キー不要）
   - `/monitor weather now|alert-set|alert-status|alert-off` — 指定地域の現在天気・最高/最低気温・朝〜夜の 1 日傘予報・直近 3 時間の雨雲接近・気象庁警報の確認、および**毎朝の 1 日傘予報（既定 7 時・変更可）**＋ 15 分おきの自動アラート通知（API キー不要）
   - `/monitor quake latest|alert-set|alert-status|alert-off` — P2P地震情報／気象庁から最新地震の確認および震度しきい値・都道府県フィルタ付きリアルタイム地震速報通知（30 秒おき監視・津波情報表示・API キー不要）
   - `/monitor train now|alert-add|alert-list|alert-remove` — 指定路線（または全国）の電車遅延・運転見合わせ確認と、朝の通勤時間帯（6:00〜10:00・終日切替可）の異常発生時のみ自動通知（10 分おき監視・API キー不要）

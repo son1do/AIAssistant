@@ -8,6 +8,57 @@ import {
   type SteamWatchEntry,
 } from "../state.js";
 import { fetchJsonWithTimeout as fetchJsonShared } from "../utils/http.js";
+import {
+  buildBriefingEmbedFields,
+  generateEnglishUpdateBriefing,
+  isLikelyEnglishText,
+} from "./patchNotesBriefing.js";
+
+export interface SteamNewsItem {
+  gid: string;
+  title: string;
+  url: string;
+  contents: string;
+  feedLabel: string;
+  dateSec: number;
+}
+
+export async function fetchLatestSteamOfficialNews(
+  appId: string,
+): Promise<SteamNewsItem | null> {
+  try {
+    const data = await fetchJsonShared<{
+      appnews?: {
+        newsitems?: Array<{
+          gid?: string;
+          title?: string;
+          url?: string;
+          contents?: string;
+          feedlabel?: string;
+          feed_type?: number;
+          date?: number;
+        }>;
+      };
+    }>(
+      `https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/?appid=${encodeURIComponent(appId)}&count=3&maxlength=3000&format=json`,
+      { timeoutMs: 8_000 },
+    );
+    const items = data?.appnews?.newsitems ?? [];
+    // 公式コミュニティ発表（feed_type === 1）を優先
+    const chosen = items.find((i) => i.feed_type === 1) ?? items[0];
+    if (!chosen?.gid || !chosen.title) return null;
+    return {
+      gid: String(chosen.gid),
+      title: String(chosen.title),
+      url: String(chosen.url || `https://store.steampowered.com/app/${appId}/`),
+      contents: String(chosen.contents || ""),
+      feedLabel: String(chosen.feedlabel || "Steam News"),
+      dateSec: Number(chosen.date || 0),
+    };
+  } catch {
+    return null;
+  }
+}
 
 const CHECK_INTERVAL_MS = 30 * 60 * 1000; // 30分おき
 
@@ -275,13 +326,95 @@ export async function runSteamPollCycle(
               : currPrice
             : entry.lowestPriceJpy;
 
+        let nextNewsGid = entry.lastNewsGid;
+        let latestNews: SteamNewsItem | null = null;
+        try {
+          const news = await fetchLatestSteamOfficialNews(entry.appId);
+          if (news) {
+            if (!entry.lastNewsGid) {
+              // 初回はベースライン記録のみ（過去記事の誤通知防止）
+              nextNewsGid = news.gid;
+            } else if (entry.lastNewsGid !== news.gid) {
+              nextNewsGid = news.gid;
+              latestNews = news;
+            }
+          }
+        } catch {
+          // ignore news fetch failures
+        }
+
         saveSteamWatch({
           ...entry,
           name: snap.name || entry.name,
           lastPriceJpy: currPrice ?? entry.lastPriceJpy,
           lastDiscountPercent: snap.discountPercent,
           lowestPriceJpy: nextLowest,
+          lastNewsGid: nextNewsGid,
         });
+
+        if (latestNews) {
+          try {
+            const channel = await client.channels.fetch(entry.channelId);
+            if (channel && channel.isTextBased() && "send" in channel) {
+              const briefing = isLikelyEnglishText(
+                latestNews.title,
+                latestNews.contents,
+              )
+                ? await generateEnglishUpdateBriefing({
+                    sourceName: snap.name || entry.name,
+                    sourceKind: "patch_notes",
+                    title: latestNews.title,
+                    body: latestNews.contents,
+                  })
+                : null;
+              const newsEmbed = new EmbedBuilder()
+                .setColor(0x1b2838)
+                .setAuthor({
+                  name: `🎮 Steam 公式アップデート — ${snap.name || entry.name}`,
+                })
+                .setTitle(
+                  (briefing ? briefing.translatedTitle : latestNews.title).slice(
+                    0,
+                    250,
+                  ),
+                )
+                .setURL(latestNews.url)
+                .setDescription(
+                  briefing
+                    ? `原文タイトル: ${latestNews.title.slice(0, 220)}`
+                    : latestNews.contents
+                      ? latestNews.contents.slice(0, 400)
+                      : "公式ニュースが公開されました。",
+                )
+                .setFooter({
+                  text: briefing
+                    ? `${latestNews.feedLabel}｜英語自動翻訳＆5行まとめ (/steam)`
+                    : `${latestNews.feedLabel} (/steam)`,
+                })
+                .setTimestamp(
+                  latestNews.dateSec > 0
+                    ? new Date(latestNews.dateSec * 1000)
+                    : new Date(),
+                );
+              if (briefing) {
+                newsEmbed.addFields(buildBriefingEmbedFields(briefing));
+              }
+              const mention = entry.mentionRoleId
+                ? `<@&${entry.mentionRoleId}> `
+                : "";
+              await channel.send({
+                content: `${mention}🎮 **${snap.name || entry.name}** の公式パッチノート／更新が公開されました！\n<${latestNews.url}>`,
+                embeds: [newsEmbed],
+              });
+              notified += 1;
+            }
+          } catch (newsErr) {
+            console.warn(
+              `[Steam] 公式ニュース通知エラー (${entry.appId}):`,
+              newsErr,
+            );
+          }
+        }
 
         if (!alertKind) continue;
 

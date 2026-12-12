@@ -2614,6 +2614,53 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
   window.addEventListener("DOMContentLoaded", initDashboardPwaInstall);
 }
 
+async function saveAutoHealConfigDirect() {
+  const payload = {
+    enabled: Boolean(document.getElementById("ah-enabled")?.checked),
+    channelId: document.getElementById("ah-ch")?.value?.trim() || null,
+    maxDailyAttempts: Number(document.getElementById("ah-max-day")?.value || "3"),
+    cooldownMinutes: Number(document.getElementById("ah-cool")?.value || "30"),
+    maxDiffLines: Number(document.getElementById("ah-max-diff")?.value || "120"),
+  };
+  await api("/api/ops/auto-heal/config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  showToast("🩹 AI 自己修復設定を保存しました", "ok");
+  await refreshAll();
+}
+
+async function mergeAutoHealBranchDirect(branchName) {
+  if (!(await showConfirmDialog("修復ブランチ「" + branchName + "」を現在のブランチへマージしますか？", { title: "✅ AI 修復ブランチのマージ", okLabel: "マージする", danger: false }))) return;
+  try {
+    const res = await api("/api/ops/auto-heal/merge", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ branchName }),
+    });
+    showToast("✅ " + (res.message || "マージしました"), "ok");
+    await refreshAll();
+  } catch (err) {
+    showToast("マージエラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
+async function discardAutoHealBranchDirect(branchName) {
+  if (!(await showConfirmDialog("修復ブランチ「" + branchName + "」を破棄しますか？", { title: "🗑️ 修復ブランチの破棄", okLabel: "破棄する" }))) return;
+  try {
+    await api("/api/ops/auto-heal/discard", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ branchName }),
+    });
+    showToast("🗑️ 修復ブランチを破棄しました", "ok");
+    await refreshAll();
+  } catch (err) {
+    showToast("破棄エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
 async function loadProcessPortsDirect(forceRefresh) {
   showToast("⚙️ サブ PC のプロセス＆ポート一覧を取得中...", "ok");
   try {

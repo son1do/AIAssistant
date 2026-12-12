@@ -36,6 +36,7 @@ import {
   startAutomationScheduleRunner,
 } from "./discord/automationRuleEngine.js";
 import { handleAntiRaidMessage } from "./discord/antiRaidDefense.js";
+import { attachAutoHealListener } from "./discord/autoHealCommitter.js";
 import { handleAutoModMessage } from "./discord/autoMod.js";
 import {
   attachAnomalyNotifier,
@@ -294,6 +295,7 @@ client.once(Events.ClientReady, async (readyClient) => {
   startMorningBriefingScheduler(readyClient);
   startPowerScheduleRunner();
   attachAnomalyNotifier(readyClient);
+  attachAutoHealListener(readyClient);
   void notifyBotStartupIfEnabled(readyClient);
   if (config.dashboardPort) {
     startDashboardServer({

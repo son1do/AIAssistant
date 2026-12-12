@@ -693,6 +693,47 @@ function renderOps() {
       '</div>' +
       '<table><thead><tr><th>時刻</th><th>対象</th><th>検知理由</th><th>対処</th></tr></thead><tbody>' + arEventRows + '</tbody></table>' +
     '</div>';
+  const ah = rel.autoHeal || { running: false, config: { enabled: false, channelId: null, maxDailyAttempts: 3, cooldownMinutes: 30, maxDiffLines: 120 }, history: [] };
+  const ahCfg = ah.config || {};
+  const ahRows = !(ah.history || []).length
+    ? '<tr><td colspan="5" class="muted">AI 自己修復の実行履歴はまだありません</td></tr>'
+    : ah.history.slice(0, 8).map((r) => {
+        const stBadge = r.status === "committed"
+          ? '<span class="badge warn">🩹 承認待ち</span>'
+          : r.status === "merged"
+            ? '<span class="badge ok">✅ マージ済</span>'
+            : r.status === "discarded"
+              ? '<span class="badge">🗑️ 破棄済</span>'
+              : '<span class="badge open">🔴 失敗</span>';
+        const actions = r.status === "committed" && r.branchName
+          ? '<div class="row" style="gap:4px"><button type="button" class="primary" style="padding:3px 8px;font-size:0.75rem" onclick="mergeAutoHealBranchDirect(\\'' + esc(r.branchName) + '\\')">✅ マージ</button><button type="button" class="danger" style="padding:3px 8px;font-size:0.75rem" onclick="discardAutoHealBranchDirect(\\'' + esc(r.branchName) + '\\')">破棄</button></div>'
+          : '<span class="muted">-</span>';
+        return '<tr>' +
+          '<td class="muted" style="white-space:nowrap">' + new Date(r.ts).toLocaleString() + '</td>' +
+          '<td><code>' + esc(r.targetFile) + '</code>' + (r.branchName ? '<div class="muted" style="font-size:0.72rem"><code>' + esc(r.branchName) + '</code>' + (r.commitSha ? ' (' + esc(r.commitSha) + ')' : '') + '</div>' : '') + '</td>' +
+          '<td>' + stBadge + '</td>' +
+          '<td><div>' + esc(r.reason || r.errorSummary || '') + '</div>' + (r.detail ? '<div style="color:#f87171;font-size:0.72rem">' + esc(r.detail.slice(0, 140)) + '</div>' : '') + '</td>' +
+          '<td>' + actions + '</td>' +
+        '</tr>';
+      }).join("");
+  const autoHealCardHtml =
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap">' +
+        '<div><h2 style="margin:0">🩹 AI 自己修復＆自動コミット（承認制 autofix ブランチ）</h2><div class="muted" style="font-size:0.8rem">ランタイムエラー検知時に隔離ワークツリーで Gemini が修正→typecheck/build 通過時のみ <code>autofix/*</code> ブランチへ自動コミット＆通知します（.env や認証・権限コードは保護）。</div></div>' +
+        '<div class="row" style="gap:6px">' +
+          (ah.running ? '<span class="badge warn">⏳ 修復解析中...</span>' : '<span class="badge ' + (ahCfg.enabled ? 'ok' : '') + '">' + (ahCfg.enabled ? '🟢 有効' : '⚪ OFF') + '</span>') +
+          '<button type="button" class="primary" onclick="saveAutoHealConfigDirect()">💾 設定保存</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:10px;gap:8px;flex-wrap:wrap">' +
+        '<label><input id="ah-enabled" type="checkbox" ' + (ahCfg.enabled ? "checked" : "") + ' /> 自動修復ブランチ作成を有効化</label>' +
+        buildChannelPicker("ah-ch", "通知先CH (未設定時は異常検知CH)", ahCfg.channelId || "") +
+        '<span class="muted">1日上限:</span><input id="ah-max-day" type="number" min="1" max="10" value="' + (ahCfg.maxDailyAttempts ?? 3) + '" style="width:60px" /><span class="muted">回</span>' +
+        '<span class="muted">クールダウン:</span><input id="ah-cool" type="number" min="10" max="1440" value="' + (ahCfg.cooldownMinutes ?? 30) + '" style="width:68px" /><span class="muted">分</span>' +
+        '<span class="muted">最大差分:</span><input id="ah-max-diff" type="number" min="10" max="300" value="' + (ahCfg.maxDiffLines ?? 120) + '" style="width:68px" /><span class="muted">行</span>' +
+      '</div>' +
+      '<table><thead><tr><th>時刻</th><th>対象 / ブランチ</th><th>状態</th><th>修正内容</th><th>承認</th></tr></thead><tbody>' + ahRows + '</tbody></table>' +
+    '</div>';
   const procSnap = state.processPorts || null;
   const procFilterOnlyHighlight = Boolean(window.__procOnlyHighlight);
   const procSearch = String(window.__procSearch || "").trim().toLowerCase();
@@ -952,7 +993,7 @@ function renderOps() {
   return (
     opSubtabsHtml +
     (showOpBackup ? storageBackupHtml + remoteAndDbHtml : "") +
-    (showOpAccess ? tsCardHtml + accessSessionHtml + anomalyCardHtml + antiRaidCardHtml + hostResourceAlertCardHtml + processPortCardHtml + netMonitorCardHtml + speedTestCardHtml + cameraSnapshotCardHtml : "") +
+    (showOpAccess ? tsCardHtml + accessSessionHtml + anomalyCardHtml + autoHealCardHtml + antiRaidCardHtml + hostResourceAlertCardHtml + processPortCardHtml + netMonitorCardHtml + speedTestCardHtml + cameraSnapshotCardHtml : "") +
     (showOpBot ? botOpsHtml : "")
   );
 }

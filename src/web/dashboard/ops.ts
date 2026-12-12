@@ -15,6 +15,12 @@ import {
   updateAnomalyAlertConfig,
 } from "../../discord/anomalyNotifier.js";
 import {
+  discardAutoHealBranch,
+  getAutoHealSnapshot,
+  mergeAutoHealBranch,
+  updateAutoHealConfig,
+} from "../../discord/autoHealCommitter.js";
+import {
   getLastBackupHealthCheck,
   getRemoteBackupConfig,
   runBackupHealthCheck,
@@ -1463,6 +1469,7 @@ export async function handleOpsRoutes(
       cameras: listCameraSourcesPublic(),
       morningBriefing: getMorningBriefingConfig(),
       power: getPowerManagerSnapshot(),
+      autoHeal: getAutoHealSnapshot(),
     });
     return true;
   }
@@ -1731,6 +1738,45 @@ export async function handleOpsRoutes(
       sendJson(res, 200, { ok: true });
       return true;
     }
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/auto-heal/config") {
+    const body = (await readJsonBody(req)) as {
+      enabled?: boolean;
+      channelId?: string | null;
+      maxDailyAttempts?: number;
+      cooldownMinutes?: number;
+      maxDiffLines?: number;
+    };
+    const next = updateAutoHealConfig(body);
+    sendJson(res, 200, { ok: true, config: next });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/auto-heal/merge") {
+    const body = (await readJsonBody(req)) as { branchName?: string };
+    try {
+      const r = await mergeAutoHealBranch(body.branchName || "");
+      sendJson(res, 200, { ok: true, ...r });
+    } catch (error) {
+      sendJson(res, 400, {
+        error: error instanceof Error ? error.message : "マージエラー",
+      });
+    }
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/auto-heal/discard") {
+    const body = (await readJsonBody(req)) as { branchName?: string };
+    try {
+      const r = await discardAutoHealBranch(body.branchName || "");
+      sendJson(res, 200, { ok: true, ...r });
+    } catch (error) {
+      sendJson(res, 400, {
+        error: error instanceof Error ? error.message : "破棄エラー",
+      });
+    }
+    return true;
   }
 
   if (method === "GET" && url.pathname === "/api/ops/processes-ports") {

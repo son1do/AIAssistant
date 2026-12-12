@@ -63,6 +63,7 @@ import {
   getGuildPetHallOfFame,
   getGuildRankConfig,
   getGuildUserXp,
+  clearGuildVcStats,
   getGuildVcAccessLogs,
   getGuildVcStatsMonthly,
   getGuildVcStatsMonths,
@@ -2047,6 +2048,25 @@ export async function handleCommunityRoutes(
       ...comm,
       adjustmentLogs,
     });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/community/vc-stats/reset") {
+    const body = (await readJsonBody(req)) as {
+      guildId?: string;
+      month?: string;
+      clearAccessLogs?: boolean;
+    };
+    const guildId = body.guildId?.trim() || "";
+    if (!guildId) {
+      sendJson(res, 400, { error: "guildId is required" });
+      return true;
+    }
+    const result = clearGuildVcStats(guildId, {
+      month: body.month?.trim() || undefined,
+      clearAccessLogs: body.clearAccessLogs !== false,
+    });
+    sendJson(res, 200, { ok: true, guildId, ...result });
     return true;
   }
 

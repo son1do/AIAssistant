@@ -691,6 +691,7 @@ function renderVcStats() {
         '<div class="row" style="gap:6px;flex-wrap:wrap">' +
           (guildOpts ? '<select onchange="selectedGuildId=this.value;refreshAll()">' + guildOpts + '</select>' : '') +
           (vcMonthOpts ? '<select onchange="selectedVcMonth=this.value;refreshAll()">' + vcMonthOpts + '</select>' : '') +
+          (c.selectedGuildId ? '<button type="button" class="danger" onclick="resetGuildVcStatsDirect(\\'' + esc(c.selectedGuildId) + '\\')" title="選択中サーバーの通話統計と入退室ログをリセットします">🗑️ このサーバーの統計をリセット</button>' : '') +
         '</div>' +
       '</div>' +
       '<div class="grid" style="margin-bottom:12px">' +

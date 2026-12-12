@@ -196,6 +196,40 @@ export function recordVcPairDuration(input: {
   persistState();
 }
 
+export function clearGuildVcStats(
+  guildId: string,
+  options?: { month?: string; clearAccessLogs?: boolean },
+): { removedMonths: number; clearedLogs: boolean } {
+  const gid = guildId.trim();
+  if (!gid) return { removedMonths: 0, clearedLogs: false };
+
+  let removedMonths = 0;
+  const targetMonth = options?.month?.trim();
+  if (targetMonth) {
+    if (vcStatsMonthlyStore.delete(vcStatsKey(gid, targetMonth))) {
+      removedMonths = 1;
+    }
+  } else {
+    const prefix = `${gid}:`;
+    for (const key of [...vcStatsMonthlyStore.keys()]) {
+      if (key.startsWith(prefix)) {
+        vcStatsMonthlyStore.delete(key);
+        removedMonths += 1;
+      }
+    }
+  }
+
+  let clearedLogs = false;
+  if (options?.clearAccessLogs !== false) {
+    clearedLogs = guildVcAccessLogsStore.delete(gid);
+  }
+
+  if (removedMonths > 0 || clearedLogs) {
+    persistState();
+  }
+  return { removedMonths, clearedLogs };
+}
+
 // --- スレッド自動整理・アーカイブ防止 ---
 const threadKeeperStore = new Map<string, GuildThreadKeeperConfig>();
 

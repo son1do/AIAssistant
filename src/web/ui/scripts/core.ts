@@ -2614,6 +2614,31 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
   window.addEventListener("DOMContentLoaded", initDashboardPwaInstall);
 }
 
+async function resetGuildVcStatsDirect(guildId) {
+  const gid = String(guildId || "").trim();
+  if (!gid) return;
+  const gName = (state.overview?.client?.guildNames || {})[gid] || gid;
+  if (
+    !(await showConfirmDialog(
+      "サーバー「" + gName + "」の通話（VC）統計データと VC 入退室ログをすべてリセットしますか？（他サーバーのデータには影響しません）",
+      { title: "🗑️ 通話（VC）統計のリセット", okLabel: "リセットする" },
+    ))
+  ) {
+    return;
+  }
+  try {
+    const res = await api("/api/community/vc-stats/reset", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ guildId: gid, clearAccessLogs: true }),
+    });
+    showToast("🗑️ 「" + gName + "」の通話統計をリセットしました (" + (res.removedMonths || 0) + "ヶ月分)", "ok");
+    await refreshAll();
+  } catch (err) {
+    showToast("リセットエラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
 async function schedulePowerActionDirect() {
   const action = document.getElementById("pwr-action")?.value || "sleep";
   const delayMinutes = Number(document.getElementById("pwr-mins")?.value || "30");

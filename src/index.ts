@@ -80,6 +80,7 @@ import {
   dispatchSelectMenuInteraction,
 } from "./discord/interactionRouter.js";
 import { handleKeywordTriggerMessage } from "./discord/keywordTrigger.js";
+import { handleImageGalleryMessage } from "./discord/imageGalleryManager.js";
 import { startMemoryCleanupScheduler } from "./discord/memoryCleanup.js";
 import { handleMessageLinkExpansion } from "./discord/messageLinkExpander.js";
 import {
@@ -1132,6 +1133,7 @@ client.on(Events.MessageCreate, async (message) => {
   awardMessageCoins(message);
   void handleMessageLinkExpansion(message);
   void handleKeywordTriggerMessage(message);
+  void handleImageGalleryMessage(message);
   void handleAutomationMessageCreate(message);
   handleStickyOnMessage(message);
   handleTtsMessage(message);

@@ -578,6 +578,7 @@ function render() {
   else if (activeTab === "members") el.innerHTML = renderGlobalGuildBanner() + renderMembers();
   else if (activeTab === "vcstats") el.innerHTML = renderGlobalGuildBanner() + renderVcStats();
   else if (activeTab === "games") el.innerHTML = renderGlobalGuildBanner() + renderGames();
+  else if (activeTab === "gallery") el.innerHTML = renderGlobalGuildBanner() + renderGallery();
   else if (activeTab === "webdj") el.innerHTML = renderGlobalGuildBanner() + renderWebDj();
   else if (activeTab === "monitors") el.innerHTML = renderGlobalGuildBanner() + renderMonitors();
   else if (activeTab === "tasks") el.innerHTML = renderGlobalGuildBanner() + renderTasks();
@@ -1089,6 +1090,7 @@ const CP_TAB_MAP = {
   community: { title: "🏆 ランキング＆統計", keywords: "community coin xp level rank ランキング コイン 経験値" },
   members: { title: "🔎 メンバー検索・調整", keywords: "members profile user coin xp adjust メンバー 検索 プロフィール 手動調整 付与" },
   games: { title: "🎮 ゲーム・ガチャ・おみくじ", keywords: "games gacha fortune ogiri synchro ゲーム ガチャ" },
+  gallery: { title: "🖼️ 画像ギャラリー", keywords: "gallery image photo screenshot food ramen album 画像 アルバム スクショ 飯テロ イラスト 検索" },
   webdj: { title: "🎵 Web DJ ブース", keywords: "webdj dj music player queue playlist ai dj eq vc mixer soundboard sfx ambient tts pomodoro jingle 音楽 再生 キュー プレイリスト イコライザー 効果音 環境音 読み上げ ポモドーロ" },
   vcstats: { title: "🎙️ 通話（VC）統計", keywords: "vc voice stats mvp 通話 統計 入退室 ペア" },
   monitors: { title: "📡 /monitor 一覧", keywords: "monitors youtube twitch github rss steam weather price quake 監視" },

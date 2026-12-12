@@ -1143,6 +1143,37 @@ export interface ExternalWebhookTarget {
   errorCount?: number;
 }
 
+export type ImageGalleryCategory =
+  | "food"
+  | "screenshot"
+  | "illustration"
+  | "photo"
+  | "meme"
+  | "other";
+
+export interface GuildImageGalleryEntry {
+  id: string;
+  guildId: string;
+  channelId: string;
+  channelName: string;
+  messageId: string;
+  messageUrl: string;
+  authorId: string;
+  authorName: string;
+  imageUrl: string;
+  fileName: string;
+  caption: string;
+  category: ImageGalleryCategory;
+  summary: string;
+  tags: string[];
+  aiTagged: boolean;
+  createdAt: number;
+}
+
+export interface GuildImageGalleryConfig {
+  enabled: boolean;
+}
+
 export interface PersistedState {
   personas?: Record<string, PersonaConfig>;
   thinkingLevels?: Record<string, ThinkingLevelKey>;
@@ -1170,6 +1201,8 @@ export interface PersistedState {
   dailyFortunes?: Record<string, DailyFortuneEntry>;
   guildQuotes?: Record<string, GuildQuoteEntry[]>;
   guildQuoteConfigs?: Record<string, GuildQuoteConfig>;
+  guildImageGallery?: Record<string, GuildImageGalleryEntry[]>;
+  guildImageGalleryConfigs?: Record<string, GuildImageGalleryConfig>;
   translateBridges?: Record<string, TranslateBridgeConfig>;
   schedulePolls?: Record<string, SchedulePollEntry>;
   watchSubscriptions?: WatchSubscription[];

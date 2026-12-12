@@ -4,6 +4,7 @@ import { DASHBOARD_SCRIPT_ACTIONS_OPS } from "./ui/scripts/actionsOps.js";
 import { DASHBOARD_SCRIPT_ACTIONS_TOOLS } from "./ui/scripts/actionsTools.js";
 import { DASHBOARD_SCRIPT_CORE } from "./ui/scripts/core.js";
 import { DASHBOARD_SCRIPT_RENDER_COMMUNITY } from "./ui/scripts/renderCommunity.js";
+import { DASHBOARD_SCRIPT_RENDER_GALLERY } from "./ui/scripts/renderGallery.js";
 import { DASHBOARD_SCRIPT_RENDER_GAMES_AI } from "./ui/scripts/renderGamesAi.js";
 import { DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN } from "./ui/scripts/renderGuildAdmin.js";
 import { DASHBOARD_SCRIPT_RENDER_WEB_DJ } from "./ui/scripts/renderWebDj.js";
@@ -20,6 +21,7 @@ const DASHBOARD_SCRIPT = [
   DASHBOARD_SCRIPT_ACTIONS_TOOLS,
   DASHBOARD_SCRIPT_RENDER_OVERVIEW_USAGE,
   DASHBOARD_SCRIPT_RENDER_COMMUNITY,
+  DASHBOARD_SCRIPT_RENDER_GALLERY,
   DASHBOARD_SCRIPT_RENDER_MONITORS_TASKS,
   DASHBOARD_SCRIPT_RENDER_GAMES_AI,
   DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN,

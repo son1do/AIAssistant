@@ -3747,6 +3747,7 @@ describe("local web dashboard", () => {
         "members",
         "vcstats",
         "games",
+        "gallery",
         "webdj",
         "monitors",
         "tasks",
@@ -3773,6 +3774,11 @@ describe("local web dashboard", () => {
       assert.ok(
         getEl("app").innerHTML.includes("通話（VC）統計＆月間 MVP レポート"),
         "vcstats tab should render VC stats report",
+      );
+      vm.runInContext(`activeTab = "gallery"; render();`, ctx);
+      assert.ok(
+        getEl("app").innerHTML.includes("サーバー画像ギャラリー"),
+        "gallery tab should render image gallery album",
       );
       vm.runInContext(`activeTab = "webdj"; render();`, ctx);
       assert.ok(

@@ -47,6 +47,7 @@ export const DASHBOARD_LAYOUT = `</head>
   <button id="tab-members" onclick="showTab('members')"><span>🔎 メンバー検索・調整</span><span id="badge-members" class="nav-badge" style="display:none"></span></button>
   <button id="tab-vcstats" onclick="showTab('vcstats')"><span>🎙️ 通話（VC）統計</span><span id="badge-vcstats" class="nav-badge" style="display:none"></span></button>
   <button id="tab-games" onclick="showTab('games')"><span>🎮 ゲーム・ガチャ・おみくじ</span></button>
+  <button id="tab-gallery" onclick="showTab('gallery')"><span>🖼️ 画像ギャラリー</span></button>
   <button id="tab-webdj" onclick="showTab('webdj')"><span>🎵 Web DJ ブース</span><span id="badge-webdj" class="nav-badge" style="display:none"></span></button>
   <div class="nav-group">設定・管理</div>
   <button id="tab-monitors" onclick="showTab('monitors')"><span>📡 /monitor 一覧</span><span id="badge-monitors" class="nav-badge" style="display:none"></span></button>

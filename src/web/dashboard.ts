@@ -28,6 +28,7 @@ import {
 import { handleAiRoutes } from "./dashboard/ai.js";
 import { handleCommunityRoutes } from "./dashboard/community.js";
 import { handleDjShareRequest } from "./dashboard/djShare.js";
+import { handleGalleryRoutes } from "./dashboard/galleryApi.js";
 import { handleGuildAdminRoutes } from "./dashboard/guildAdmin.js";
 import {
   buildAuthCookieHeader,
@@ -128,6 +129,7 @@ const ROUTE_HANDLERS = [
   handleOpsRoutes,
   handleUsageRoutes,
   handleCommunityRoutes,
+  handleGalleryRoutes,
   handleMonitorsTasksRoutes,
   handleAiRoutes,
   handleGuildAdminRoutes,

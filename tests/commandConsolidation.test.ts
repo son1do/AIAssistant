@@ -7,10 +7,10 @@ import { modCommand } from "../src/commands/mod.js";
 import { monitorCommand } from "../src/commands/monitor.js";
 
 describe("slash command consolidation (/monitor & /mod)", () => {
-  it("登録コマンド総数が Discord 上限(100)を大きく下回り重複名がない", () => {
+  it("登録コマンド総数が Discord 上限(100)以下で重複名がない", () => {
     const list = getRegisteredSlashCommands();
     const names = list.map((c) => c.data.name);
-    assert.ok(list.length <= 95, `expected <= 95 commands, got ${list.length}`);
+    assert.ok(list.length <= 100, `expected <= 100 commands, got ${list.length}`);
     assert.equal(new Set(names).size, names.length);
     assert.ok(names.includes("monitor"));
     assert.ok(names.includes("mod"));

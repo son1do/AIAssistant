@@ -72,6 +72,7 @@ import { scheduleCommand } from "./schedule.js";
 import { searchCommand } from "./search.js";
 import { sfxCommand } from "./sfx.js";
 import { statsCommand } from "./stats.js";
+import { emojistudioCommand } from "./emojistudio.js";
 import { gameserverCommand } from "./gameserver.js";
 import { qrCommand } from "./qr.js";
 import { smarthomeCommand } from "./smarthome.js";
@@ -182,6 +183,7 @@ const commandList: SlashCommand[] = [
   smarthomeCommand,
   qrCommand,
   gameserverCommand,
+  emojistudioCommand,
   resetCommand,
   statsCommand,
   emojistatsCommand,

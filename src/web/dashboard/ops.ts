@@ -43,6 +43,10 @@ import {
   toggleNetMonitorTarget,
 } from "../../discord/networkMonitor.js";
 import {
+  getMaintenanceModeState,
+  setMaintenanceModeState,
+} from "../../discord/maintenanceMode.js";
+import {
   getMaintenanceState,
   isValidMaintenanceAction,
   runMaintenanceAction,
@@ -1420,6 +1424,7 @@ export async function handleOpsRoutes(
       networkMonitors: getNetworkMonitorSnapshot(),
       gameServers: getGameServerSnapshot(),
       antiRaid: getAntiRaidDashboardSnapshot(),
+      maintenanceMode: getMaintenanceModeState(),
     });
     return true;
   }
@@ -1688,6 +1693,17 @@ export async function handleOpsRoutes(
       sendJson(res, 200, { ok: true });
       return true;
     }
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/maintenance-mode") {
+    const body = (await readJsonBody(req)) as {
+      enabled?: boolean;
+      message?: string;
+      allowAdmins?: boolean;
+    };
+    const next = setMaintenanceModeState(body);
+    sendJson(res, 200, { ok: true, state: next });
+    return true;
   }
 
   if (method === "POST" && url.pathname === "/api/ops/maintenance/run") {

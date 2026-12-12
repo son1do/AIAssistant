@@ -2568,6 +2568,31 @@ async function removeNetMonitorDirect(id, name) {
   await refreshAll();
 }
 
+async function toggleMaintenanceModeDirect(nextEnabled) {
+  const message = document.getElementById("mm-message")?.value?.trim() || undefined;
+  const allowAdmins = Boolean(document.getElementById("mm-allow-admins")?.checked);
+  await api("/api/ops/maintenance-mode", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled: Boolean(nextEnabled), message, allowAdmins }),
+  });
+  showToast(nextEnabled ? "🚧 メンテナンスモードを ON にしました" : "🟢 メンテナンスモードを解除しました", nextEnabled ? "warn" : "ok");
+  await refreshAll();
+}
+
+async function saveMaintenanceModeDirect() {
+  const curEnabled = Boolean(state.reliability?.maintenanceMode?.enabled);
+  const message = document.getElementById("mm-message")?.value?.trim() || "";
+  const allowAdmins = Boolean(document.getElementById("mm-allow-admins")?.checked);
+  await api("/api/ops/maintenance-mode", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled: curEnabled, message, allowAdmins }),
+  });
+  showToast("💾 メンテナンスモード設定を保存しました", "ok");
+  await refreshAll();
+}
+
 async function runMaintenanceActionDirect(action) {
   const labels = {
     cleanup_temp: "一時ファイル＆メモリ掃除",

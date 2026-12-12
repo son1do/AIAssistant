@@ -274,7 +274,30 @@ function renderOps() {
       '<table><thead><tr><th>サーバー</th><th>状態</th><th>オンライン人数</th><th>RCON / コンソール</th><th>操作</th></tr></thead><tbody>' + gsRows + '</tbody></table>' +
     '</div>';
 
+  const mm = (state.reliability || {}).maintenanceMode || {
+    enabled: false,
+    message: "🚧 現在 Bot のメンテナンスを実施しています。完了までしばらくお待ちください。",
+    allowAdmins: true,
+    updatedAt: null,
+  };
+  const maintenanceModeCardHtml =
+    '<div class="card" style="' + (mm.enabled ? 'border-color:#f59e0b;box-shadow:0 0 0 1px rgba(245,158,11,0.3)' : '') + '">' +
+      '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap">' +
+        '<div><h2 style="margin:0">🚧 ワンクリック メンテナンスモード切替</h2><div class="muted" style="font-size:0.8rem">ON にすると全スラッシュコマンドへ定型案内を返し、解除時に通常稼働へ戻します。</div></div>' +
+        '<div class="row" style="gap:6px">' +
+          '<span class="badge ' + (mm.enabled ? 'warn' : 'ok') + '">' + (mm.enabled ? '🚧 メンテナンス中' : '🟢 通常稼働') + '</span>' +
+          '<button type="button" class="' + (mm.enabled ? 'primary' : 'danger') + '" onclick="toggleMaintenanceModeDirect(' + (!mm.enabled) + ')">' + (mm.enabled ? '✅ メンテナンス解除' : '🚧 メンテナンス開始') + '</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="row" style="gap:8px;flex-wrap:wrap">' +
+        '<input id="mm-message" value="' + esc(mm.message || "") + '" style="flex:1;min-width:260px" placeholder="メンテナンス中に返す案内メッセージ" />' +
+        '<label><input id="mm-allow-admins" type="checkbox" ' + (mm.allowAdmins !== false ? "checked" : "") + ' /> サーバー管理者は通常通り利用許可</label>' +
+        '<button type="button" onclick="saveMaintenanceModeDirect()">💾 文面保存</button>' +
+      '</div>' +
+    '</div>';
+
   const botOpsHtml =
+    maintenanceModeCardHtml +
     remoteMaintenanceCardHtml +
     gameServerCardHtml +
     ephCardHtml +

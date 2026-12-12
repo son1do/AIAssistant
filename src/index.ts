@@ -7,6 +7,7 @@ import {
   GatewayIntentBits,
   MessageFlags,
   Partials,
+  PermissionFlagsBits,
 } from "discord.js";
 import {
   dispatchAutocomplete,
@@ -87,6 +88,7 @@ import {
 } from "./discord/interactionRouter.js";
 import { handleKeywordTriggerMessage } from "./discord/keywordTrigger.js";
 import { handleLinkSummaryReaction } from "./discord/linkAutoSummary.js";
+import { checkMaintenanceModeBlock } from "./discord/maintenanceMode.js";
 import { handleImageGalleryMessage } from "./discord/imageGalleryManager.js";
 import { startMemoryCleanupScheduler } from "./discord/memoryCleanup.js";
 import { handleMessageLinkExpansion } from "./discord/messageLinkExpander.js";
@@ -1002,6 +1004,22 @@ client.on(Events.InteractionCreate, async (interaction) => {
         return;
       }
       if (interaction.isChatInputCommand()) {
+        const isAdmin = Boolean(
+          interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) ||
+            interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild),
+        );
+        const maintBlock = checkMaintenanceModeBlock({
+          userId: interaction.user.id,
+          isAdmin,
+          commandName: interaction.commandName,
+        });
+        if (maintBlock.blocked) {
+          await interaction.reply({
+            content: maintBlock.message,
+            flags: MessageFlags.Ephemeral,
+          });
+          return;
+        }
         if (
           interaction.guildId &&
           isCommandDisabledForGuild(

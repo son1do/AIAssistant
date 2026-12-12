@@ -119,11 +119,36 @@ async function main() {
   ].join("\n");
 
   const ai = new GoogleGenAI({ apiKey });
-  const model = process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
-  const res = await ai.models.generateContent({
-    model,
-    contents: prompt,
-  });
+  const candidateModels = [
+    ...new Set(
+      [
+        process.env.GEMINI_MODEL?.trim(),
+        "gemini-4-hydrogen",
+        "gemini-3.8-flash",
+        "gemini-3.5-flash-lite",
+      ].filter(Boolean),
+    ),
+  ];
+  let res = null;
+  let lastErr = null;
+  for (const model of candidateModels) {
+    try {
+      res = await ai.models.generateContent({
+        model,
+        contents: prompt,
+      });
+      console.log(`Gemini モデル ${model} で修正案を生成しました。`);
+      break;
+    } catch (err) {
+      lastErr = err;
+      console.warn(
+        `モデル ${model} 呼び出し失敗のためフォールバック試行: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+  if (!res) {
+    throw lastErr || new Error("利用可能な Gemini モデルがありません");
+  }
   const raw = res.text ?? "";
   const m = raw.trim().match(/\{[\s\S]*\}/);
   if (!m) {

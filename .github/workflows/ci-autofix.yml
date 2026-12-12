@@ -58,7 +58,7 @@ jobs:
         if: steps.check_secret.outputs.enabled == 'true'
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_MODEL: ${{ vars.GEMINI_AUTOFIX_MODEL || 'gemini-2.5-flash' }}
+          GEMINI_MODEL: ${{ vars.GEMINI_AUTOFIX_MODEL || 'gemini-4-hydrogen' }}
           DISCORD_TOKEN: ci-dummy-discord-token
         run: node scripts/ci-autofix.mjs
 

@@ -2281,6 +2281,80 @@ async function testAnomalyAlertDirect() {
   }
 }
 
+async function downloadGuildTemplateDirect() {
+  const guildId = document.getElementById("gtpl-export-guild")?.value?.trim() || "";
+  if (!guildId) {
+    showToast("エクスポート元サーバーを選択してください", "warn");
+    return;
+  }
+  window.location.href = withToken("/api/guild-admin/template/export?guildId=" + encodeURIComponent(guildId) + "&download=1");
+  showToast("📥 テンプレート JSON のダウンロードを開始しました", "ok");
+}
+
+async function copyGuildTemplateDirect() {
+  const guildId = document.getElementById("gtpl-export-guild")?.value?.trim() || "";
+  if (!guildId) {
+    showToast("エクスポート元サーバーを選択してください", "warn");
+    return;
+  }
+  try {
+    const res = await api("/api/guild-admin/template/export?guildId=" + encodeURIComponent(guildId));
+    const json = JSON.stringify(res.template, null, 2);
+    await navigator.clipboard.writeText(json);
+    const ta = document.getElementById("gtpl-json");
+    if (ta) ta.value = json;
+    showToast("📋 テンプレート JSON をクリップボードへコピーしました", "ok");
+  } catch (err) {
+    showToast("エクスポートエラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
+async function loadGuildTemplateFile(input) {
+  const file = input?.files?.[0];
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const ta = document.getElementById("gtpl-json");
+    if (ta) ta.value = text;
+    showToast("📄 テンプレートファイルを読み込みました", "ok");
+  } catch (err) {
+    showToast("ファイル読込エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
+async function importGuildTemplateDirect() {
+  const targetGuildId = document.getElementById("gtpl-import-guild")?.value?.trim() || "";
+  const raw = document.getElementById("gtpl-json")?.value?.trim() || "";
+  if (!targetGuildId || !raw) {
+    showToast("インポート先サーバーとテンプレート JSON を入力してください", "warn");
+    return;
+  }
+  let template;
+  try {
+    template = JSON.parse(raw);
+  } catch {
+    showToast("テンプレート JSON の構文が不正です", "err");
+    return;
+  }
+  const sections = ["adminGuard", "disabledCommands", "autoMod", "quoteThreshold", "rankConfig", "keywordTriggers", "automationRules"].filter((k) => Boolean(document.getElementById("gtpl-sec-" + k)?.checked));
+  if (!sections.length) {
+    showToast("インポートするセクションを 1 つ以上選択してください", "warn");
+    return;
+  }
+  if (!(await showConfirmDialog("選択した " + sections.length + " セクションを設定先サーバーへ一括適用しますか？", { title: "📥 サーバー設定テンプレート適用", okLabel: "適用する", danger: false }))) return;
+  try {
+    const res = await api("/api/guild-admin/template/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ targetGuildId, template, sections }),
+    });
+    showToast("✅ テンプレートを適用しました (" + (res.result?.appliedSections || []).length + "セクション)", "ok");
+    await refreshAll();
+  } catch (err) {
+    showToast("インポートエラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
 async function saveHostResourceConfigDirect() {
   const payload = {
     enabled: Boolean(document.getElementById("hr-enabled")?.checked),

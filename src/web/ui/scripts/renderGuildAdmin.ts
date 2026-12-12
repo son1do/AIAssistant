@@ -1292,8 +1292,39 @@ export const DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN = `function renderGuildAdmin(mo
     '</div>';
   })();
 
+  const templateTransferCardHtml =
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap">' +
+        '<div><h2 style="margin:0">📋 サーバー設定テンプレート（丸ごとエクスポート／インポート）</h2><div class="muted" style="font-size:0.8rem">コマンド ON/OFF・管理者ガード・AutoMod・名言しきい値・ランク設定・キーワード反応・IFTTT ルールを別サーバーへ一括移行できます。</div></div>' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:10px;gap:8px;flex-wrap:wrap">' +
+        '<strong>📤 エクスポート元:</strong>' +
+        '<select id="gtpl-export-guild" style="min-width:180px">' + guildOpts + '</select>' +
+        '<button type="button" onclick="downloadGuildTemplateDirect()">📥 JSON ダウンロード</button>' +
+        '<button type="button" onclick="copyGuildTemplateDirect()">📋 JSON をコピー</button>' +
+      '</div>' +
+      '<div style="border-top:1px solid var(--border);padding-top:10px">' +
+        '<div class="row" style="margin-bottom:8px;gap:8px;flex-wrap:wrap">' +
+          '<strong>📥 インポート先:</strong>' +
+          '<select id="gtpl-import-guild" style="min-width:180px">' + guildOpts + '</select>' +
+          '<input id="gtpl-file" type="file" accept=".json,application/json" onchange="loadGuildTemplateFile(this)" />' +
+        '</div>' +
+        '<div class="settings-checks" style="margin-bottom:8px">' +
+          '<label><input id="gtpl-sec-adminGuard" type="checkbox" checked /> 🛡️ 管理者ガード</label>' +
+          '<label><input id="gtpl-sec-disabledCommands" type="checkbox" checked /> 🎛️ コマンドON/OFF</label>' +
+          '<label><input id="gtpl-sec-autoMod" type="checkbox" checked /> 🚫 AutoMod</label>' +
+          '<label><input id="gtpl-sec-quoteThreshold" type="checkbox" checked /> 💬 名言しきい値</label>' +
+          '<label><input id="gtpl-sec-rankConfig" type="checkbox" checked /> 🏆 ランク設定</label>' +
+          '<label><input id="gtpl-sec-keywordTriggers" type="checkbox" checked /> ⚡ キーワード反応</label>' +
+          '<label><input id="gtpl-sec-automationRules" type="checkbox" checked /> 🔗 IFTTTルール</label>' +
+        '</div>' +
+        '<textarea id="gtpl-json" rows="4" style="width:100%;font-family:monospace;font-size:0.78rem;margin-bottom:8px" placeholder="エクスポートしたテンプレート JSON を貼り付けるか、上のファイル選択から読み込んでください"></textarea>' +
+        '<button type="button" class="primary" onclick="importGuildTemplateDirect()">📥 選択サーバーへ一括インポート</button>' +
+      '</div>' +
+    '</div>';
+
   if (mode === "settings") {
-    return settingsSectionHtml;
+    return settingsSectionHtml + templateTransferCardHtml;
   }
 
   const subTabBarHtml =

@@ -3,6 +3,11 @@ import { getCommandCatalogForDashboard } from "../../commands/index.js";
 import { config } from "../../config.js";
 import { AMBIENT_PRESETS } from "../../discord/ambientSynth.js";
 import { getEventRsvpGroups } from "../../discord/eventManager.js";
+import {
+  exportGuildSettingsTemplate,
+  type GuildTemplateSectionKey,
+  importGuildSettingsTemplate,
+} from "../../discord/guildTemplate.js";
 import { addGuildKeywordTrigger } from "../../discord/keywordTrigger.js";
 import { getMusicSnapshot } from "../../discord/musicManager.js";
 import { getPomodoroSession } from "../../discord/pomodoroManager.js";
@@ -2845,6 +2850,62 @@ export async function handleGuildAdminRoutes(
     return handleVcMixerRoutes(ctx);
   }
 
+
+  if (method === "GET" && url.pathname === "/api/guild-admin/template/export") {
+    const guildId = url.searchParams.get("guildId")?.trim() || "";
+    if (!guildId) {
+      sendJson(res, 400, { error: "guildId is required" });
+      return true;
+    }
+    const guildName = options.getClientStats?.().guildNames?.[guildId];
+    const template = exportGuildSettingsTemplate(guildId, guildName);
+    if (url.searchParams.get("download") === "1") {
+      const json = JSON.stringify(template, null, 2);
+      res.writeHead(200, {
+        "Content-Type": "application/json; charset=utf-8",
+        "Content-Disposition": `attachment; filename="guild-template-${guildId}.json"`,
+      });
+      res.end(json);
+      return true;
+    }
+    sendJson(res, 200, { ok: true, template });
+    return true;
+  }
+
+  if (
+    method === "POST" &&
+    url.pathname === "/api/guild-admin/template/import"
+  ) {
+    const body = (await readJsonBody(req)) as {
+      targetGuildId?: string;
+      template?: unknown;
+      sections?: GuildTemplateSectionKey[];
+    };
+    const targetGuildId = body.targetGuildId?.trim() || "";
+    if (!targetGuildId) {
+      sendJson(res, 400, { error: "targetGuildId is required" });
+      return true;
+    }
+    try {
+      const result = importGuildSettingsTemplate(
+        targetGuildId,
+        body.template,
+        body.sections,
+      );
+      if (result.commandsChanged && options.onSyncGuildCommands) {
+        void options.onSyncGuildCommands(targetGuildId).catch(() => {});
+      }
+      sendJson(res, 200, { ok: true, result });
+    } catch (error) {
+      sendJson(res, 400, {
+        error:
+          error instanceof Error
+            ? error.message
+            : "テンプレートのインポートに失敗しました",
+      });
+    }
+    return true;
+  }
 
   if (method === "POST" && url.pathname === "/api/guild-admin/leave-guild") {
     const body = (await readJsonBody(req)) as { guildId?: string };

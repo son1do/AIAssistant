@@ -65,6 +65,7 @@ import {
   scheduleOneShotPowerAction,
   updateDailyPowerSchedule,
 } from "../../discord/powerManager.js";
+import { getProcessAndPortSnapshot } from "../../discord/processPortViewer.js";
 import {
   getSpeedTestSnapshot,
   runSpeedTestNow,
@@ -1730,6 +1731,13 @@ export async function handleOpsRoutes(
       sendJson(res, 200, { ok: true });
       return true;
     }
+  }
+
+  if (method === "GET" && url.pathname === "/api/ops/processes-ports") {
+    const forceRefresh = url.searchParams.get("refresh") === "1";
+    const snapshot = await getProcessAndPortSnapshot({ forceRefresh });
+    sendJson(res, 200, { ok: true, snapshot });
+    return true;
   }
 
   if (method === "POST" && url.pathname === "/api/ops/power/schedule") {

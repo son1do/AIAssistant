@@ -2614,6 +2614,18 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
   window.addEventListener("DOMContentLoaded", initDashboardPwaInstall);
 }
 
+async function loadProcessPortsDirect(forceRefresh) {
+  showToast("⚙️ サブ PC のプロセス＆ポート一覧を取得中...", "ok");
+  try {
+    const res = await api("/api/ops/processes-ports" + (forceRefresh ? "?refresh=1" : ""));
+    state.processPorts = res.snapshot || null;
+    showToast("⚙️ プロセス " + (res.snapshot?.summary?.totalListedProcesses || 0) + "件 / ポート " + (res.snapshot?.summary?.listeningPortCount || 0) + "件を取得しました", "ok");
+    render();
+  } catch (err) {
+    showToast("プロセス取得エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
 async function resetGuildVcStatsDirect(guildId) {
   const gid = String(guildId || "").trim();
   if (!gid) return;

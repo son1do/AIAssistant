@@ -693,6 +693,58 @@ function renderOps() {
       '</div>' +
       '<table><thead><tr><th>時刻</th><th>対象</th><th>検知理由</th><th>対処</th></tr></thead><tbody>' + arEventRows + '</tbody></table>' +
     '</div>';
+  const procSnap = state.processPorts || null;
+  const procFilterOnlyHighlight = Boolean(window.__procOnlyHighlight);
+  const procSearch = String(window.__procSearch || "").trim().toLowerCase();
+  const procListRaw = procSnap?.processes || [];
+  const procFiltered = procListRaw.filter((p) =>
+    (!procFilterOnlyHighlight || p.highlight) &&
+    (!procSearch || String(p.name || "").toLowerCase().includes(procSearch) || String(p.pid).includes(procSearch))
+  );
+  const portListRaw = procSnap?.ports || [];
+  const portFiltered = portListRaw.filter((pt) =>
+    !procSearch || String(pt.port).includes(procSearch) || String(pt.processName || "").toLowerCase().includes(procSearch) || String(pt.localAddress || "").toLowerCase().includes(procSearch)
+  );
+  const procRows = !procSnap
+    ? '<tr><td colspan="4" class="muted">「🔄 最新を取得」を押すとサブ PC のプロセス一覧を読み込みます</td></tr>'
+    : procFiltered.length === 0
+      ? '<tr><td colspan="4" class="muted">一致するプロセスはありません</td></tr>'
+      : procFiltered.slice(0, 25).map((p) =>
+          '<tr>' +
+            '<td><code>' + p.pid + '</code></td>' +
+            '<td><strong>' + esc(p.name) + '</strong>' + (p.isCurrentBot ? ' <span class="badge ok">🤖 本Bot</span>' : p.highlight ? ' <span class="badge">⭐ 主要</span>' : '') + '</td>' +
+            '<td><strong>' + p.memoryMb + ' MB</strong></td>' +
+            '<td class="muted">' + p.cpuSec + ' s</td>' +
+          '</tr>'
+        ).join("");
+  const portRows = !procSnap
+    ? '<tr><td colspan="4" class="muted">「🔄 最新を取得」を押すとリッスン中ポート一覧を読み込みます</td></tr>'
+    : portFiltered.length === 0
+      ? '<tr><td colspan="4" class="muted">一致するリッスンポートはありません</td></tr>'
+      : portFiltered.slice(0, 30).map((pt) =>
+          '<tr>' +
+            '<td><strong>:' + pt.port + '</strong></td>' +
+            '<td class="muted"><code>' + esc(pt.localAddress) + '</code></td>' +
+            '<td><code>' + pt.pid + '</code></td>' +
+            '<td>' + esc(pt.processName) + '</td>' +
+          '</tr>'
+        ).join("");
+  const processPortCardHtml =
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap">' +
+        '<div><h2 style="margin:0">⚙️ サーバー起動中プロセス＆ポート一覧ビューア</h2><div class="muted" style="font-size:0.8rem">サブ PC で動いている主要プロセス（Node / Java / ffmpeg 等）のメモリ・CPU と使用中 TCP ポートを確認できます。</div></div>' +
+        '<div class="row" style="gap:6px;flex-wrap:wrap">' +
+          '<label><input type="checkbox" ' + (procFilterOnlyHighlight ? 'checked' : '') + ' onchange="window.__procOnlyHighlight=this.checked;render()" /> 主要プロセスのみ</label>' +
+          '<input value="' + esc(window.__procSearch || '') + '" oninput="window.__procSearch=this.value;render()" placeholder="プロセス名 / ポート番号で絞込" style="width:185px" />' +
+          '<button type="button" class="primary" onclick="loadProcessPortsDirect(true)">🔄 最新を取得</button>' +
+        '</div>' +
+      '</div>' +
+      (procSnap ? '<div class="muted" style="font-size:0.78rem;margin-bottom:8px">ホスト: <code>' + esc(procSnap.hostname) + '</code> ・ Bot PID: <code>' + procSnap.botPid + '</code> ・ 主要プロセス ' + (procSnap.summary?.highlightedCount || 0) + '件 ・ リッスンポート ' + (procSnap.summary?.listeningPortCount || 0) + '件 ・ 取得: ' + new Date(procSnap.collectedAt).toLocaleTimeString() + '</div>' : '') +
+      '<div class="grid-2">' +
+        '<div><div style="font-weight:700;font-size:0.84rem;margin-bottom:6px">🧠 起動中プロセス（メモリ上位）</div><table><thead><tr><th>PID</th><th>プロセス名</th><th>メモリ</th><th>累計CPU</th></tr></thead><tbody>' + procRows + '</tbody></table></div>' +
+        '<div><div style="font-weight:700;font-size:0.84rem;margin-bottom:6px">🔌 使用中ポート（TCP LISTENING）</div><table><thead><tr><th>ポート</th><th>アドレス</th><th>PID</th><th>プロセス</th></tr></thead><tbody>' + portRows + '</tbody></table></div>' +
+      '</div>' +
+    '</div>';
   const cams = Array.isArray(rel.cameras) ? rel.cameras : [];
   const camRows = cams.length === 0
     ? '<tr><td colspan="4" class="muted">カメラ／画面ソースがまだ登録されていません（サブ PC デスクトップ画面や RTSP/HTTP カメラを登録できます）</td></tr>'
@@ -900,7 +952,7 @@ function renderOps() {
   return (
     opSubtabsHtml +
     (showOpBackup ? storageBackupHtml + remoteAndDbHtml : "") +
-    (showOpAccess ? tsCardHtml + accessSessionHtml + anomalyCardHtml + antiRaidCardHtml + hostResourceAlertCardHtml + netMonitorCardHtml + speedTestCardHtml + cameraSnapshotCardHtml : "") +
+    (showOpAccess ? tsCardHtml + accessSessionHtml + anomalyCardHtml + antiRaidCardHtml + hostResourceAlertCardHtml + processPortCardHtml + netMonitorCardHtml + speedTestCardHtml + cameraSnapshotCardHtml : "") +
     (showOpBot ? botOpsHtml : "")
   );
 }

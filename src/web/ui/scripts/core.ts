@@ -2568,6 +2568,52 @@ async function removeNetMonitorDirect(id, name) {
   await refreshAll();
 }
 
+let deferredDashboardPwaPrompt = null;
+
+function initDashboardPwaInstall() {
+  const isStandalone = window.matchMedia?.("(display-mode: standalone)")?.matches || window.navigator.standalone === true;
+  const btn = document.getElementById("pwa-install-btn");
+  if (!isStandalone) {
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      deferredDashboardPwaPrompt = e;
+      if (btn) btn.style.display = "inline-flex";
+    });
+    const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent || "");
+    if (isIos && btn) {
+      btn.style.display = "inline-flex";
+    }
+  }
+  // PWA ショートカット (?tab=...) からの起動時に該当タブへ自動切替
+  try {
+    const tabParam = new URLSearchParams(window.location.search).get("tab");
+    if (tabParam && typeof showTab === "function") {
+      setTimeout(() => {
+        showTab(tabParam);
+      }, 120);
+    }
+  } catch {}
+}
+
+async function promptDashboardPwaInstall() {
+  if (deferredDashboardPwaPrompt) {
+    deferredDashboardPwaPrompt.prompt();
+    const choice = await deferredDashboardPwaPrompt.userChoice.catch(() => null);
+    deferredDashboardPwaPrompt = null;
+    const btn = document.getElementById("pwa-install-btn");
+    if (btn) btn.style.display = "none";
+    if (choice?.outcome === "accepted") {
+      showToast("📲 管理ダッシュボードをアプリとして追加しました", "ok");
+    }
+    return;
+  }
+  showToast("📲 ブラウザの「共有」→「ホーム画面に追加」から 1 タップ起動アプリにできます", "ok");
+}
+
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("DOMContentLoaded", initDashboardPwaInstall);
+}
+
 async function toggleMaintenanceModeDirect(nextEnabled) {
   const message = document.getElementById("mm-message")?.value?.trim() || undefined;
   const allowAdmins = Boolean(document.getElementById("mm-allow-admins")?.checked);

@@ -9,9 +9,37 @@ export const DASHBOARD_MANIFEST_JSON = JSON.stringify(
     start_url: "/",
     scope: "/",
     display: "standalone",
+    display_override: ["standalone", "minimal-ui"],
     orientation: "any",
     background_color: "#0b1120",
     theme_color: "#0b1120",
+    categories: ["utilities", "productivity"],
+    shortcuts: [
+      {
+        name: "概要・リソース監視",
+        short_name: "監視",
+        url: "/?tab=overview",
+        icons: [{ src: "/icon-192.png", sizes: "192x192", type: "image/png" }],
+      },
+      {
+        name: "Web DJ ブース",
+        short_name: "Web DJ",
+        url: "/?tab=webdj",
+        icons: [{ src: "/icon-192.png", sizes: "192x192", type: "image/png" }],
+      },
+      {
+        name: "運用・メンテ・バックアップ",
+        short_name: "運用",
+        url: "/?tab=ops",
+        icons: [{ src: "/icon-192.png", sizes: "192x192", type: "image/png" }],
+      },
+      {
+        name: "スマートホーム・WOL",
+        short_name: "WOL",
+        url: "/?tab=smarthome",
+        icons: [{ src: "/icon-192.png", sizes: "192x192", type: "image/png" }],
+      },
+    ],
     icons: [
       {
         src: "/icon-192.png",
@@ -63,8 +91,8 @@ export const DASHBOARD_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewB
   <rect x="328" y="328" width="48" height="112" rx="16" fill="#34d399"/>
 </svg>`;
 
-export const DASHBOARD_SERVICE_WORKER_JS = `const SW_CACHE = "dashboard-pwa-v5";
-const PRECACHE_URLS = ["/manifest.webmanifest", "/icon-192.png", "/icon-512.png"];
+export const DASHBOARD_SERVICE_WORKER_JS = `const SW_CACHE = "dashboard-pwa-v6";
+const PRECACHE_URLS = ["/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

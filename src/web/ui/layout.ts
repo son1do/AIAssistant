@@ -20,6 +20,7 @@ export const DASHBOARD_LAYOUT = `</head>
       <button id="header-hud-pill" class="hud-pill" type="button" onclick="jumpToOverviewResources()" title="Bot 稼働メトリクス（クリックで概要のリソース推移へ）">📡 --ms · 🧠 --MB</button>
       <span id="live-badge" class="badge ok hdr-live-badge">🟢 自動更新 接続中...</span>
       <span id="status-line" class="muted">読み込み中...</span>
+      <button id="pwa-install-btn" class="hdr-icon-btn" type="button" onclick="promptDashboardPwaInstall()" title="スマホ/PC にアプリとしてインストール（ホーム画面に追加）" style="display:none">📲</button>
       <button id="theme-btn" class="hdr-theme-btn" onclick="toggleTheme()">☀️ ライト</button>
       <button id="settings-btn" class="hdr-icon-btn" type="button" onclick="openSettingsModal()" title="ダッシュボード環境設定">⚙️</button>
       <button id="refresh-btn" class="hdr-refresh-btn" onclick="refreshAll(true)" title="最新データに更新"><span>🔄</span><span class="hdr-btn-lbl"> 更新</span></button>

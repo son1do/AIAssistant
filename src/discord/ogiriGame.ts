@@ -10,6 +10,7 @@ import {
   TextInputStyle,
   type ButtonInteraction,
   type Message,
+  type MessageEditOptions,
   type ModalSubmitInteraction,
 } from "discord.js";
 import {
@@ -54,7 +55,67 @@ export interface OgiriSession {
   entries: Map<string, OgiriSubmission>;
   timer?: ReturnType<typeof setTimeout>;
   boardMessage?: Message;
+  boardUpdateChain?: Promise<void>;
   judging: boolean;
+}
+
+type EditableMessageChannel = {
+  messages?: {
+    edit: (id: string, data: MessageEditOptions) => Promise<unknown>;
+  };
+};
+
+export async function editOgiriBoardMessage(
+  session: OgiriSession,
+  payload: MessageEditOptions,
+  fallbackChannel?: EditableMessageChannel | null,
+): Promise<boolean> {
+  const msg = session.boardMessage;
+  if (!msg) return false;
+  const ch: EditableMessageChannel | null =
+    fallbackChannel?.messages
+      ? fallbackChannel
+      : msg.channel && "messages" in msg.channel
+        ? (msg.channel as EditableMessageChannel)
+        : null;
+
+  if (ch?.messages && typeof ch.messages.edit === "function") {
+    try {
+      await ch.messages.edit(msg.id, payload);
+      return true;
+    } catch {
+      // fallback to msg.edit
+    }
+  }
+  try {
+    await msg.edit(payload);
+    return true;
+  } catch (err) {
+    console.warn("[Ogiri] ボードメッセージの更新に失敗しました:", err);
+    return false;
+  }
+}
+
+export function queueOgiriBoardRefresh(
+  session: OgiriSession,
+  fallbackChannel?: EditableMessageChannel | null,
+): Promise<void> {
+  const prev = session.boardUpdateChain ?? Promise.resolve();
+  const next = prev
+    .catch(() => {})
+    .then(async () => {
+      if (session.phase !== "collecting" || session.judging) return;
+      await editOgiriBoardMessage(
+        session,
+        {
+          embeds: [buildOgiriBoardEmbed(session)],
+          components: [buildOgiriButtons(false)],
+        },
+        fallbackChannel,
+      );
+    });
+  session.boardUpdateChain = next;
+  return next;
 }
 
 export async function attachSessionPhoto(
@@ -240,12 +301,10 @@ export async function finishAndJudgeOgiri(
         .setDescription(
           `**【お題】** ${session.topic}\n\n今回は投稿がありませんでした！`,
         );
-      await session.boardMessage
-        .edit({
-          embeds: [emptyEmbed],
-          components: buildOgiriResultButtons(session, false),
-        })
-        .catch(() => {});
+      await editOgiriBoardMessage(session, {
+        embeds: [emptyEmbed],
+        components: buildOgiriResultButtons(session, false),
+      });
     }
     return;
   }
@@ -257,9 +316,10 @@ export async function finishAndJudgeOgiri(
       .setDescription(
         `**【お題】** ${session.topic}\n\n**${list.length} 件** のボケを審査しています…`,
       );
-    await session.boardMessage
-      .edit({ embeds: [judgingEmbed], components: [buildOgiriButtons(true)] })
-      .catch(() => {});
+    await editOgiriBoardMessage(session, {
+      embeds: [judgingEmbed],
+      components: [buildOgiriButtons(true)],
+    });
   }
 
   try {
@@ -373,9 +433,9 @@ export async function finishAndJudgeOgiri(
     session.judging = false;
 
     if (session.boardMessage) {
-      await session.boardMessage
-        .edit({ components: [buildOgiriButtons(true)] })
-        .catch(() => {});
+      await editOgiriBoardMessage(session, {
+        components: [buildOgiriButtons(true)],
+      });
 
       const channel = session.boardMessage.channel;
       if ("send" in channel) {
@@ -435,6 +495,10 @@ export async function handleOgiriButton(
         flags: MessageFlags.Ephemeral,
       });
       return true;
+    }
+
+    if (interaction.message) {
+      session.boardMessage = interaction.message;
     }
 
     const existing = session.entries.get(userId);
@@ -501,12 +565,13 @@ export async function handleOgiriButton(
       session.entries.clear();
       session.endUnix = Math.floor((Date.now() + session.durationMs) / 1000);
 
-      await interaction.editReply({
+      const rerolledMsg = await interaction.editReply({
         embeds: [buildOgiriBoardEmbed(session)],
         components: [buildOgiriButtons(false)],
         files: buildOgiriPhotoFiles(session),
         attachments: [],
       });
+      session.boardMessage = rerolledMsg;
 
       session.timer = setTimeout(() => {
         void finishAndJudgeOgiri(session);
@@ -736,18 +801,17 @@ export async function handleOgiriModal(
 
   await interaction.reply({
     content: isUpdate
-      ? `🎤 ボケを更新しました！\n> 「${answer}」`
-      : `🎤 ボケを受け付けました！（結果発表まで他の人には見えません）\n> 「${answer}」`,
+      ? `🎤 ボケを更新しました！（現在 **${session.entries.size} 人** が投稿済み）\n> 「${answer}」`
+      : `🎤 ボケを受け付けました！（結果発表まで他の人には見えません・現在 **${session.entries.size} 人** が投稿済み）\n> 「${answer}」`,
     flags: MessageFlags.Ephemeral,
   });
 
   if (session.boardMessage) {
-    await session.boardMessage
-      .edit({
-        embeds: [buildOgiriBoardEmbed(session)],
-        components: [buildOgiriButtons(false)],
-      })
-      .catch(() => {});
+    const ch =
+      interaction.channel && "messages" in interaction.channel
+        ? interaction.channel
+        : null;
+    await queueOgiriBoardRefresh(session, ch);
   }
 
   return true;

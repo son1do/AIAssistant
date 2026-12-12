@@ -30,6 +30,7 @@ import { handleCommunityRoutes } from "./dashboard/community.js";
 import { handleDjShareRequest } from "./dashboard/djShare.js";
 import { handleGalleryRoutes } from "./dashboard/galleryApi.js";
 import { handleGuildAdminRoutes } from "./dashboard/guildAdmin.js";
+import { handleSmartHomeRoutes } from "./dashboard/smartHomeApi.js";
 import {
   buildAuthCookieHeader,
   describeDashboardAuditAction,
@@ -130,6 +131,7 @@ const ROUTE_HANDLERS = [
   handleUsageRoutes,
   handleCommunityRoutes,
   handleGalleryRoutes,
+  handleSmartHomeRoutes,
   handleMonitorsTasksRoutes,
   handleAiRoutes,
   handleGuildAdminRoutes,

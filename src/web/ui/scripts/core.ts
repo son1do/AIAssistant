@@ -1779,6 +1779,7 @@ const TAB_REFRESH_KEYS = {
   webdj: ["overview", "guildadmin"],
   monitors: ["overview", "monitors"],
   tasks: ["overview", "tasks"],
+  smarthome: ["overview", "smarthome"],
   ai: ["overview", "ai"],
   playground: ["overview", "ai"],
   guildsettings: ["overview", "guildadmin"],
@@ -1818,7 +1819,7 @@ async function refreshAll(forceFull) {
     if (galleryTag) galleryParams.set("tag", galleryTag);
     const qGallery = galleryParams.toString() ? "?" + galleryParams.toString() : "";
 
-    const [overview, usage, pets, community, members, games, gallery, monitors, tasks, ai, guildadmin, commands, commandAnalytics, ops, logs, audit, access, pushConfig, reliability] = await Promise.all([
+    const [overview, usage, pets, community, members, games, gallery, smarthome, monitors, tasks, ai, guildadmin, commands, commandAnalytics, ops, logs, audit, access, pushConfig, reliability] = await Promise.all([
       need("overview") ? api("/api/overview") : Promise.resolve(state.overview),
       need("usage") ? api("/api/usage" + qMonth) : Promise.resolve(state.usage),
       need("pets") ? api("/api/pets") : Promise.resolve(state.pets),
@@ -1826,6 +1827,7 @@ async function refreshAll(forceFull) {
       need("members") ? api("/api/community/members" + qMember) : Promise.resolve(state.members),
       need("games") ? api("/api/games") : Promise.resolve(state.games),
       need("gallery") ? api("/api/gallery" + qGallery).catch(() => null) : Promise.resolve(state.gallery),
+      need("smarthome") ? api("/api/smarthome" + (globalGuildFilter ? "?guildId=" + encodeURIComponent(globalGuildFilter) : "")).catch(() => null) : Promise.resolve(state.smarthome),
       need("monitors") ? api("/api/monitors") : Promise.resolve(state.monitors),
       need("tasks") ? api("/api/tasks") : Promise.resolve(state.tasks),
       need("ai") ? api("/api/ai-settings") : Promise.resolve(state.ai),
@@ -1856,6 +1858,7 @@ async function refreshAll(forceFull) {
     state.members = members;
     state.games = games;
     if (gallery) state.gallery = gallery;
+    if (smarthome) state.smarthome = smarthome;
     state.monitors = monitors;
     state.tasks = tasks;
     state.ai = ai;

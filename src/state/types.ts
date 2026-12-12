@@ -1175,6 +1175,31 @@ export interface GuildImageGalleryConfig {
   enabled: boolean;
 }
 
+export interface WolDeviceEntry {
+  id: string;
+  guildId: string;
+  name: string;
+  macAddress: string;
+  broadcastIp: string;
+  port: number;
+  lastTriggeredAt?: number;
+  createdAt: number;
+}
+
+export interface SmartHomeActionEntry {
+  id: string;
+  guildId: string;
+  name: string;
+  emoji: string;
+  url: string;
+  method: "POST" | "GET";
+  headers?: Record<string, string>;
+  bodyJson?: string;
+  lastTriggeredAt?: number;
+  lastStatus?: string;
+  createdAt: number;
+}
+
 export interface PersistedState {
   personas?: Record<string, PersonaConfig>;
   thinkingLevels?: Record<string, ThinkingLevelKey>;
@@ -1204,6 +1229,8 @@ export interface PersistedState {
   guildQuoteConfigs?: Record<string, GuildQuoteConfig>;
   guildImageGallery?: Record<string, GuildImageGalleryEntry[]>;
   guildImageGalleryConfigs?: Record<string, GuildImageGalleryConfig>;
+  wolDevices?: WolDeviceEntry[];
+  smartHomeActions?: SmartHomeActionEntry[];
   translateBridges?: Record<string, TranslateBridgeConfig>;
   schedulePolls?: Record<string, SchedulePollEntry>;
   watchSubscriptions?: WatchSubscription[];

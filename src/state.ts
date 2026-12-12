@@ -8,6 +8,7 @@ import "./state/guild.js";
 import "./state/communityExtras.js";
 import "./state/aiExtras.js";
 import "./state/imageGallery.js";
+import "./state/smartHome.js";
 
 export * from "./state/types.js";
 export {
@@ -30,6 +31,7 @@ export * from "./state/guild.js";
 export * from "./state/communityExtras.js";
 export * from "./state/aiExtras.js";
 export * from "./state/imageGallery.js";
+export * from "./state/smartHome.js";
 
 export function getStateStats() {
   const chat = getChatStateCounts();

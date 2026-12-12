@@ -52,6 +52,7 @@ export const DASHBOARD_LAYOUT = `</head>
   <div class="nav-group">設定・管理</div>
   <button id="tab-monitors" onclick="showTab('monitors')"><span>📡 /monitor 一覧</span><span id="badge-monitors" class="nav-badge" style="display:none"></span></button>
   <button id="tab-tasks" onclick="showTab('tasks')"><span>⏰ タスク・ミュート</span><span id="badge-tasks" class="nav-badge" style="display:none"></span></button>
+  <button id="tab-smarthome" onclick="showTab('smarthome')"><span>🏠 スマートホーム・WOL</span></button>
   <button id="tab-ai" onclick="showTab('ai')"><span>⚙️ AI設定・記憶メモ</span></button>
   <button id="tab-playground" onclick="showTab('playground')"><span>🧪 AI プレイグラウンド</span></button>
   <button id="tab-guildsettings" onclick="showTab('guildsettings')"><span>🛡️ 基本設定・権限</span></button>

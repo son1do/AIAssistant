@@ -11,6 +11,7 @@ import { DASHBOARD_SCRIPT_RENDER_WEB_DJ } from "./ui/scripts/renderWebDj.js";
 import { DASHBOARD_SCRIPT_RENDER_MONITORS_TASKS } from "./ui/scripts/renderMonitorsTasks.js";
 import { DASHBOARD_SCRIPT_RENDER_OPS_AUDIT } from "./ui/scripts/renderOpsAudit.js";
 import { DASHBOARD_SCRIPT_RENDER_OVERVIEW_USAGE } from "./ui/scripts/renderOverviewUsage.js";
+import { DASHBOARD_SCRIPT_RENDER_SMART_HOME } from "./ui/scripts/renderSmartHome.js";
 import { DASHBOARD_STYLES } from "./ui/styles.js";
 import { WEB_DJ_SHARED_CLIENT_SCRIPT } from "./ui/webDjShared.js";
 
@@ -23,6 +24,7 @@ const DASHBOARD_SCRIPT = [
   DASHBOARD_SCRIPT_RENDER_COMMUNITY,
   DASHBOARD_SCRIPT_RENDER_GALLERY,
   DASHBOARD_SCRIPT_RENDER_MONITORS_TASKS,
+  DASHBOARD_SCRIPT_RENDER_SMART_HOME,
   DASHBOARD_SCRIPT_RENDER_GAMES_AI,
   DASHBOARD_SCRIPT_RENDER_GUILD_ADMIN,
   WEB_DJ_SHARED_CLIENT_SCRIPT,

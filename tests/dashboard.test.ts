@@ -3751,6 +3751,7 @@ describe("local web dashboard", () => {
         "webdj",
         "monitors",
         "tasks",
+        "smarthome",
         "ai",
         "playground",
         "guildsettings",
@@ -3779,6 +3780,11 @@ describe("local web dashboard", () => {
       assert.ok(
         getEl("app").innerHTML.includes("サーバー画像ギャラリー"),
         "gallery tab should render image gallery album",
+      );
+      vm.runInContext(`activeTab = "smarthome"; render();`, ctx);
+      assert.ok(
+        getEl("app").innerHTML.includes("Wake-on-LAN"),
+        "smarthome tab should render WOL and smart home webhooks",
       );
       vm.runInContext(`activeTab = "webdj"; render();`, ctx);
       assert.ok(

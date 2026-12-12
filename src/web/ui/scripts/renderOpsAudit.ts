@@ -582,6 +582,7 @@ function render() {
   else if (activeTab === "webdj") el.innerHTML = renderGlobalGuildBanner() + renderWebDj();
   else if (activeTab === "monitors") el.innerHTML = renderGlobalGuildBanner() + renderMonitors();
   else if (activeTab === "tasks") el.innerHTML = renderGlobalGuildBanner() + renderTasks();
+  else if (activeTab === "smarthome") el.innerHTML = renderGlobalGuildBanner() + renderSmartHome();
   else if (activeTab === "ai") el.innerHTML = renderGlobalGuildBanner() + renderAiSettings();
   else if (activeTab === "playground") el.innerHTML = renderGlobalGuildBanner() + renderPlayground();
   else if (activeTab === "guildsettings") el.innerHTML = renderGlobalGuildBanner() + renderGuildSettings();
@@ -1095,6 +1096,7 @@ const CP_TAB_MAP = {
   vcstats: { title: "🎙️ 通話（VC）統計", keywords: "vc voice stats mvp 通話 統計 入退室 ペア" },
   monitors: { title: "📡 /monitor 一覧", keywords: "monitors youtube twitch github rss steam weather price quake 監視" },
   tasks: { title: "⏰ タスク・ミュート", keywords: "tasks remind digest announce mute リマインダー ダイジェスト 予約 アナウンス" },
+  smarthome: { title: "🏠 スマートホーム・WOL", keywords: "smarthome wol wake on lan switchbot home assistant webhook pc 電源 起動 家電" },
   ai: { title: "⚙️ AI設定・記憶メモ", keywords: "ai model persona thinking memory sticky bridge モデル キャラ 記憶 固定" },
   playground: { title: "🧪 AI プレイグラウンド", keywords: "playground prompt ab compare 試運転 比較" },
   guildsettings: { title: "🛡️ 基本設定・権限", keywords: "guildsettings settings matrix automod welcome ticket tempvc command export train 基本設定 権限 コマンド 複製 電車" },

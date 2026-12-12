@@ -314,6 +314,105 @@ export function extractYouTubeChannelIdFromHtml(html: string): string | null {
   return null;
 }
 
+export function toYouTubeUploadsPlaylistId(channelId: string): string | null {
+  const clean = channelId.trim();
+  if (/^UC[A-Za-z0-9_-]{20,}$/.test(clean)) {
+    return `UU${clean.slice(2)}`;
+  }
+  return null;
+}
+
+export function parseYouTubeDataApiPlaylistItems(rawJson: string): {
+  channelTitle?: string;
+  latest?: YouTubeFeedItem;
+  items: YouTubeFeedItem[];
+} {
+  const parsed = JSON.parse(rawJson) as {
+    items?: Array<{
+      snippet?: {
+        title?: string;
+        channelTitle?: string;
+        publishedAt?: string;
+        resourceId?: { videoId?: string };
+        thumbnails?: {
+          high?: { url?: string };
+          medium?: { url?: string };
+          default?: { url?: string };
+        };
+      };
+    }>;
+  };
+  const items: YouTubeFeedItem[] = [];
+  let channelTitle: string | undefined;
+
+  for (const entry of parsed.items ?? []) {
+    const s = entry.snippet;
+    const videoId = s?.resourceId?.videoId?.trim();
+    if (!videoId) continue;
+    const author = s?.channelTitle?.trim() || "YouTube";
+    if (!channelTitle && author) channelTitle = author;
+    const link = `https://www.youtube.com/watch?v=${videoId}`;
+    const thumb =
+      s?.thumbnails?.high?.url ||
+      s?.thumbnails?.medium?.url ||
+      s?.thumbnails?.default?.url ||
+      `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+    items.push({
+      videoId,
+      title: s?.title?.trim() || "(無題の動画)",
+      link,
+      author,
+      published: s?.publishedAt?.trim() || undefined,
+      thumbnailUrl: thumb,
+      isShort: false,
+    });
+  }
+
+  return {
+    channelTitle,
+    latest: items[0],
+    items,
+  };
+}
+
+export async function fetchYouTubeChannelFeed(
+  channelId: string,
+  fetchText: (url: string) => Promise<string> = fetchTextWithTimeout,
+  youtubeApiKeyOverride?: string | null,
+): Promise<{
+  channelTitle?: string;
+  latest?: YouTubeFeedItem;
+  items: YouTubeFeedItem[];
+  source: "data_api" | "atom";
+}> {
+  const apiKey =
+    youtubeApiKeyOverride !== undefined
+      ? youtubeApiKeyOverride?.trim() || ""
+      : (process.env.YOUTUBE_API_KEY?.trim() ?? "");
+  const uploadsId = apiKey ? toYouTubeUploadsPlaylistId(channelId) : null;
+
+  if (apiKey && uploadsId) {
+    const apiUrl =
+      `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet` +
+      `&playlistId=${encodeURIComponent(uploadsId)}&maxResults=10&key=${encodeURIComponent(apiKey)}`;
+    try {
+      const raw = await fetchText(apiUrl);
+      const parsed = parseYouTubeDataApiPlaylistItems(raw);
+      return { ...parsed, source: "data_api" };
+    } catch (err) {
+      console.warn(
+        `[Watch] YouTube Data API v3 取得失敗のため Atom Feed へフォールバック (${channelId}): ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
+  const feedXml = await fetchText(
+    `https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}`,
+  );
+  const feed = parseYouTubeAtomFeed(feedXml);
+  return { ...feed, source: "atom" };
+}
+
 export async function resolveWatchTarget(
   platform: WatchPlatform,
   rawInput: string,
@@ -350,10 +449,7 @@ export async function resolveWatchTarget(
       channelId = resolvedId;
     }
 
-    const feedXml = await fetchTextWithTimeout(
-      `https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}`,
-    );
-    const feed = parseYouTubeAtomFeed(feedXml);
+    const feed = await fetchYouTubeChannelFeed(channelId);
     return {
       targetId: channelId,
       displayName: feed.channelTitle || feed.latest?.author || channelId,
@@ -381,6 +477,7 @@ export async function checkSingleWatchSubscription(
     fetchText?: (url: string) => Promise<string>;
     isShortVideo?: (videoId: string, link?: string) => Promise<boolean>;
     isLiveVideo?: (videoId: string) => Promise<boolean>;
+    youtubeApiKey?: string | null;
   },
 ): Promise<{ notified: boolean; detail: string }> {
   const fetchText = deps?.fetchText ?? fetchTextWithTimeout;
@@ -389,10 +486,11 @@ export async function checkSingleWatchSubscription(
     deps?.isLiveVideo ?? ((videoId: string) => isYouTubeLiveVideo(videoId, fetchText));
 
   if (sub.platform === "youtube") {
-    const feedXml = await fetchText(
-      `https://www.youtube.com/feeds/videos.xml?channel_id=${sub.targetId}`,
+    const feed = await fetchYouTubeChannelFeed(
+      sub.targetId,
+      fetchText,
+      deps?.youtubeApiKey,
     );
-    const feed = parseYouTubeAtomFeed(feedXml);
     const latest = feed.latest;
     if (!latest) return { notified: false, detail: "動画なし" };
 

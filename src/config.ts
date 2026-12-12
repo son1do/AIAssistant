@@ -23,6 +23,7 @@ const discordGuildIds = (process.env.DISCORD_GUILD_ID ?? "")
 
 const botOwnerId = process.env.BOT_OWNER_ID?.trim() || undefined;
 const githubToken = process.env.GITHUB_TOKEN?.trim() || undefined;
+const youtubeApiKey = process.env.YOUTUBE_API_KEY?.trim() || undefined;
 const enableGuildMembersIntent =
   /^(1|true|yes|on)$/i.test(
     process.env.ENABLE_GUILD_MEMBERS_INTENT?.trim() ?? "",
@@ -50,6 +51,7 @@ export const config = {
   discordGuildIds,
   botOwnerId,
   githubToken,
+  youtubeApiKey,
   enableGuildMembersIntent,
   dashboardPort,
   dashboardHost,

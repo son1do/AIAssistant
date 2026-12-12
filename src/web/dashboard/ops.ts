@@ -224,6 +224,15 @@ export function buildEnvChecklist() {
       hint: "設定すると /monitor github のレート上限が 60→5000回/時 に拡張",
     },
     {
+      key: "YOUTUBE_API_KEY",
+      label: "YouTube Data API v3 キー",
+      required: false,
+      secret: true,
+      configured: Boolean(config.youtubeApiKey),
+      displayValue: maskSecret(Boolean(config.youtubeApiKey)),
+      hint: "設定すると /monitor watch の YouTube 監視で公式 Data API v3 (1 unit/回) を使い HTTP 503 を回避",
+    },
+    {
       key: "BOT_OWNER_ID",
       label: "Bot オーナー ID",
       required: false,

@@ -2617,6 +2617,7 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
 async function saveAutoHealConfigDirect() {
   const payload = {
     enabled: Boolean(document.getElementById("ah-enabled")?.checked),
+    notifyOwnerDm: Boolean(document.getElementById("ah-dm")?.checked),
     channelId: document.getElementById("ah-ch")?.value?.trim() || null,
     maxDailyAttempts: Number(document.getElementById("ah-max-day")?.value || "3"),
     cooldownMinutes: Number(document.getElementById("ah-cool")?.value || "30"),
@@ -2629,6 +2630,15 @@ async function saveAutoHealConfigDirect() {
   });
   showToast("🩹 AI 自己修復設定を保存しました", "ok");
   await refreshAll();
+}
+
+async function testAutoHealNotifyDirect() {
+  try {
+    const res = await api("/api/ops/auto-heal/test", { method: "POST" });
+    showToast("🧪 自己修復通知テストを送信しました（CH: " + (res.sentChannel ? "✅" : "-") + " / DM: " + (res.sentDm ? "✅" : "-") + "）", "ok");
+  } catch (err) {
+    showToast("テスト通知エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
 }
 
 async function mergeAutoHealBranchDirect(branchName) {

@@ -1744,12 +1744,23 @@ export async function handleOpsRoutes(
     const body = (await readJsonBody(req)) as {
       enabled?: boolean;
       channelId?: string | null;
+      notifyOwnerDm?: boolean;
       maxDailyAttempts?: number;
       cooldownMinutes?: number;
       maxDiffLines?: number;
     };
     const next = updateAutoHealConfig(body);
     sendJson(res, 200, { ok: true, config: next });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/auto-heal/test") {
+    if (!options.onTestAutoHealAlert) {
+      sendJson(res, 501, { error: "Auto-heal notifier not configured" });
+      return true;
+    }
+    const result = await options.onTestAutoHealAlert();
+    sendJson(res, 200, { ok: true, ...result });
     return true;
   }
 

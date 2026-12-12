@@ -138,6 +138,10 @@ export interface DashboardOptions {
     sentChannel: boolean;
     sentDm: boolean;
   }>;
+  onTestAutoHealAlert?: () => Promise<{
+    sentChannel: boolean;
+    sentDm: boolean;
+  }>;
   onSendCameraSnapshot?: (input: {
     channelId: string;
     sourceId: string;

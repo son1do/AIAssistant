@@ -36,7 +36,10 @@ import {
   startAutomationScheduleRunner,
 } from "./discord/automationRuleEngine.js";
 import { handleAntiRaidMessage } from "./discord/antiRaidDefense.js";
-import { attachAutoHealListener } from "./discord/autoHealCommitter.js";
+import {
+  attachAutoHealListener,
+  sendAutoHealTestNotification,
+} from "./discord/autoHealCommitter.js";
 import { handleAutoModMessage } from "./discord/autoMod.js";
 import {
   attachAnomalyNotifier,
@@ -797,6 +800,8 @@ client.once(Events.ClientReady, async (readyClient) => {
         }),
       onTestHostResourceAlert: async () =>
         sendHostResourceTestAlert(readyClient),
+      onTestAutoHealAlert: async () =>
+        sendAutoHealTestNotification(readyClient),
       onSendCameraSnapshot: async ({ channelId, sourceId }) =>
         sendCameraSnapshotToChannel(readyClient, channelId, sourceId),
       onSendMorningBriefing: async (channelId?: string) =>

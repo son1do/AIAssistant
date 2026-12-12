@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { type Client, EmbedBuilder } from "discord.js";
+import { config } from "../config.js";
 import { generateWithRetry } from "../gemini.js";
 import { subscribeLogLine } from "../logger.js";
 import { isGeminiBillingEnabled } from "../state.js";
@@ -17,6 +18,7 @@ const execFileAsync = promisify(execFile);
 export interface AutoHealConfig {
   enabled: boolean;
   channelId: string | null;
+  notifyOwnerDm: boolean;
   maxDailyAttempts: number; // 1..10
   cooldownMinutes: number; // 10..1440
   maxDiffLines: number; // 10..300
@@ -50,6 +52,7 @@ export interface AutoHealRunRecord {
 const DEFAULT_CONFIG: AutoHealConfig = {
   enabled: false,
   channelId: null,
+  notifyOwnerDm: true,
   maxDailyAttempts: 3,
   cooldownMinutes: 30,
   maxDiffLines: 120,
@@ -73,6 +76,7 @@ let runningHeal = false;
 let history: AutoHealRunRecord[] = [];
 const lastErrorFingerprintAt = new Map<string, number>();
 let unsubLog: (() => void) | null = null;
+let boundClient: Client | null = null;
 
 function getStorePath(): string {
   return path.join(path.dirname(STATE_FILE_PATH), "auto-heal.json");
@@ -95,6 +99,8 @@ export function getAutoHealConfig(): AutoHealConfig {
         ...DEFAULT_CONFIG,
         ...parsed,
         enabled: Boolean(parsed.enabled),
+        notifyOwnerDm:
+          typeof parsed.notifyOwnerDm === "boolean" ? parsed.notifyOwnerDm : true,
         maxDailyAttempts: clamp(
           Math.round(Number(parsed.maxDailyAttempts ?? 3)),
           1,
@@ -130,6 +136,10 @@ export function updateAutoHealConfig(
       patch.channelId === undefined
         ? cur.channelId
         : patch.channelId?.trim() || null,
+    notifyOwnerDm:
+      typeof patch.notifyOwnerDm === "boolean"
+        ? patch.notifyOwnerDm
+        : cur.notifyOwnerDm,
     maxDailyAttempts:
       typeof patch.maxDailyAttempts === "number" &&
       Number.isFinite(patch.maxDailyAttempts)
@@ -279,6 +289,69 @@ function countTodayAttempts(): number {
   return history.filter((r) => r.ts >= ts && r.status !== "skipped").length;
 }
 
+export async function sendAutoHealDiscordNotification(
+  client: Client | null,
+  embed: EmbedBuilder,
+  cfgOverride?: AutoHealConfig,
+): Promise<{ sentChannel: boolean; sentDm: boolean }> {
+  if (!client) return { sentChannel: false, sentDm: false };
+  const cfg = cfgOverride ?? getAutoHealConfig();
+  let sentChannel = false;
+  let sentDm = false;
+
+  const chId = cfg.channelId || getAnomalyAlertConfig().channelId;
+  if (chId) {
+    try {
+      const ch = await client.channels.fetch(chId);
+      if (ch?.isTextBased() && "send" in ch) {
+        await ch.send({ embeds: [embed] });
+        sentChannel = true;
+      }
+    } catch {
+      // ignore channel send error
+    }
+  }
+
+  if (cfg.notifyOwnerDm && config.botOwnerId) {
+    try {
+      const user = await client.users.fetch(config.botOwnerId);
+      await user.send({ embeds: [embed] });
+      sentDm = true;
+    } catch {
+      // ignore DM error
+    }
+  }
+
+  return { sentChannel, sentDm };
+}
+
+export async function sendAutoHealTestNotification(
+  client: Client,
+): Promise<{ sentChannel: boolean; sentDm: boolean }> {
+  const cfg = getAutoHealConfig();
+  const embed = new EmbedBuilder()
+    .setColor(0x5865f2)
+    .setTitle("🧪 AI 自己修復 Discord 通知テスト")
+    .setDescription(
+      "ダッシュボードからのテスト通知です。ランタイムエラーの自己修復ブランチ作成・検証失敗・承認マージ完了時にこの形式で Discord へ通知します。",
+    )
+    .addFields(
+      {
+        name: "自動修復状態",
+        value: cfg.enabled ? "🟢 有効" : "⚪ OFF（設定で ON にできます）",
+        inline: true,
+      },
+      {
+        name: "1日上限 / クールダウン",
+        value: `${cfg.maxDailyAttempts}回 / ${cfg.cooldownMinutes}分`,
+        inline: true,
+      },
+    )
+    .setFooter({ text: "Sonido Bot AI 自己修復システム" })
+    .setTimestamp();
+  return sendAutoHealDiscordNotification(client, embed, cfg);
+}
+
 export async function triggerAutoHealForError(
   client: Client | null,
   errorText: string,
@@ -420,32 +493,21 @@ export async function triggerAutoHealForError(
         meta: { branchName, commitSha: sha, targetFile: target.relPath },
       });
 
-      if (client) {
-        const chId = cfg.channelId || getAnomalyAlertConfig().channelId;
-        if (chId) {
-          try {
-            const ch = await client.channels.fetch(chId);
-            if (ch?.isTextBased() && "send" in ch) {
-              const embed = new EmbedBuilder()
-                .setColor(0x22c55e)
-                .setTitle("🩹 AI 自己修復ブランチを作成＆検証通過しました")
-                .setDescription(
-                  `ランタイムエラーを自動解析し、\`typecheck\`・\`build\` を通過した修正を隔離ブランチへコミットしました。\nダッシュボードの「アクセス・通知・監視」から内容を確認してマージ／破棄できます。`,
-                )
-                .addFields(
-                  { name: "対象ファイル", value: `\`${target.relPath}\``, inline: true },
-                  { name: "ブランチ / SHA", value: `\`${branchName}\` (\`${sha}\`)`, inline: true },
-                  { name: "修正内容", value: plan.reason },
-                  { name: "コミットメッセージ", value: `\`${plan.commitMessage}\`` },
-                )
-                .setTimestamp();
-              await ch.send({ embeds: [embed] });
-            }
-          } catch {
-            // ignore
-          }
-        }
-      }
+      const successEmbed = new EmbedBuilder()
+        .setColor(0x22c55e)
+        .setTitle("🩹 AI 自己修復ブランチを作成＆検証通過しました")
+        .setDescription(
+          `ランタイムエラーを自動解析し、\`typecheck\`・\`build\` を通過した修正を隔離ブランチへコミットしました。\nダッシュボードの「アクセス・通知・監視」から内容を確認してマージ／破棄できます。`,
+        )
+        .addFields(
+          { name: "対象ファイル", value: `\`${target.relPath}\``, inline: true },
+          { name: "ブランチ / SHA", value: `\`${branchName}\` (\`${sha}\`)`, inline: true },
+          { name: "修正内容", value: plan.reason },
+          { name: "コミットメッセージ", value: `\`${plan.commitMessage}\`` },
+        )
+        .setFooter({ text: "Sonido Bot AI 自己修復システム" })
+        .setTimestamp();
+      await sendAutoHealDiscordNotification(client, successEmbed, cfg);
 
       return rec;
     } catch (verifyErr) {
@@ -455,6 +517,10 @@ export async function triggerAutoHealForError(
         ["branch", "-D", branchName],
         15_000,
       ).catch(() => {});
+      const errDetail =
+        verifyErr instanceof Error
+          ? verifyErr.message.slice(0, 400)
+          : String(verifyErr);
       const rec: AutoHealRunRecord = {
         id,
         ts: Date.now(),
@@ -463,12 +529,25 @@ export async function triggerAutoHealForError(
         targetFile: target.relPath,
         errorSummary,
         reason: plan.reason,
-        detail:
-          verifyErr instanceof Error
-            ? verifyErr.message.slice(0, 400)
-            : String(verifyErr),
+        detail: errDetail,
       };
       recordRun(rec);
+
+      const failEmbed = new EmbedBuilder()
+        .setColor(0xf59e0b)
+        .setTitle("⚠️ AI 自己修復の検証に失敗（自動ロールバック済）")
+        .setDescription(
+          `\`${target.relPath}\` の自動修復を試みましたが、検証（typecheck / build）を通過できなかったため安全にロールバックしました。`,
+        )
+        .addFields(
+          { name: "元のエラー", value: errorSummary || "(不明)" },
+          { name: "試行した修正", value: plan.reason },
+          { name: "検証エラー抜粋", value: `\`\`\`\n${errDetail.slice(0, 300)}\n\`\`\`` },
+        )
+        .setFooter({ text: "Sonido Bot AI 自己修復システム" })
+        .setTimestamp();
+      await sendAutoHealDiscordNotification(client, failEmbed, cfg);
+
       return rec;
     } finally {
       await execInDir(
@@ -497,6 +576,16 @@ export async function mergeAutoHealBranch(
   );
   const found = history.find((r) => r.branchName === clean);
   if (found) found.status = "merged";
+  if (boundClient) {
+    const embed = new EmbedBuilder()
+      .setColor(0x22c55e)
+      .setTitle("✅ AI 自己修復ブランチをマージしました")
+      .setDescription(
+        `ブランチ \`${clean}\` をマージしました。反映にはダッシュボードからビルド＆Bot 再起動を実行してください。`,
+      )
+      .setTimestamp();
+    await sendAutoHealDiscordNotification(boundClient, embed);
+  }
   return { message: `ブランチ ${clean} をマージしました（反映にはビルド＆再起動を実行してください）` };
 }
 
@@ -516,6 +605,7 @@ export async function discardAutoHealBranch(
 }
 
 export function attachAutoHealListener(client: Client): void {
+  boundClient = client;
   if (unsubLog) return;
   unsubLog = subscribeLogLine((entry) => {
     if (entry.level !== "ERROR") return;
@@ -550,4 +640,5 @@ export function resetAutoHealForTests(): void {
     unsubLog();
     unsubLog = null;
   }
+  boundClient = null;
 }

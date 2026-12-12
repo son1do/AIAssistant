@@ -722,11 +722,13 @@ function renderOps() {
         '<div><h2 style="margin:0">🩹 AI 自己修復＆自動コミット（承認制 autofix ブランチ）</h2><div class="muted" style="font-size:0.8rem">ランタイムエラー検知時に隔離ワークツリーで Gemini が修正→typecheck/build 通過時のみ <code>autofix/*</code> ブランチへ自動コミット＆通知します（.env や認証・権限コードは保護）。</div></div>' +
         '<div class="row" style="gap:6px">' +
           (ah.running ? '<span class="badge warn">⏳ 修復解析中...</span>' : '<span class="badge ' + (ahCfg.enabled ? 'ok' : '') + '">' + (ahCfg.enabled ? '🟢 有効' : '⚪ OFF') + '</span>') +
+          '<button type="button" onclick="testAutoHealNotifyDirect()">🧪 通知テスト</button>' +
           '<button type="button" class="primary" onclick="saveAutoHealConfigDirect()">💾 設定保存</button>' +
         '</div>' +
       '</div>' +
       '<div class="row" style="margin-bottom:10px;gap:8px;flex-wrap:wrap">' +
         '<label><input id="ah-enabled" type="checkbox" ' + (ahCfg.enabled ? "checked" : "") + ' /> 自動修復ブランチ作成を有効化</label>' +
+        '<label><input id="ah-dm" type="checkbox" ' + (ahCfg.notifyOwnerDm !== false ? "checked" : "") + ' /> 管理者 DM にも通知</label>' +
         buildChannelPicker("ah-ch", "通知先CH (未設定時は異常検知CH)", ahCfg.channelId || "") +
         '<span class="muted">1日上限:</span><input id="ah-max-day" type="number" min="1" max="10" value="' + (ahCfg.maxDailyAttempts ?? 3) + '" style="width:60px" /><span class="muted">回</span>' +
         '<span class="muted">クールダウン:</span><input id="ah-cool" type="number" min="10" max="1440" value="' + (ahCfg.cooldownMinutes ?? 30) + '" style="width:68px" /><span class="muted">分</span>' +

@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { Client } from "discord.js";
 import {
   applyEditsToText,
   extractTargetSourceFromStack,
   isAutoHealPathAllowed,
   parseAutoHealPatchJson,
   resetAutoHealForTests,
+  sendAutoHealTestNotification,
   updateAutoHealConfig,
 } from "../src/discord/autoHealCommitter.js";
 
-test("autoHealCommitter: 安全パス保護・スタック抽出・パッチJSON解析・適用が動作する", () => {
+test("autoHealCommitter: 安全パス保護・スタック抽出・パッチJSON解析・適用・Discord通知が動作する", async () => {
   resetAutoHealForTests();
 
   // パス安全ガード
@@ -56,6 +58,24 @@ test("autoHealCommitter: 安全パス保護・スタック抽出・パッチJSON
   assert.equal(cfg.maxDailyAttempts, 10);
   assert.equal(cfg.cooldownMinutes, 10);
   assert.equal(cfg.maxDiffLines, 300);
+
+  // Discord チャンネル通知テスト
+  updateAutoHealConfig({ channelId: "ch-heal-1", notifyOwnerDm: false });
+  const sent: unknown[] = [];
+  const fakeClient = {
+    channels: {
+      fetch: async () => ({
+        isTextBased: () => true,
+        send: async (p: unknown) => {
+          sent.push(p);
+        },
+      }),
+    },
+    users: { fetch: async () => ({ send: async () => {} }) },
+  } as unknown as Client;
+  const notifyRes = await sendAutoHealTestNotification(fakeClient);
+  assert.equal(notifyRes.sentChannel, true);
+  assert.equal(sent.length, 1);
 
   resetAutoHealForTests();
 });

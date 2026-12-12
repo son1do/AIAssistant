@@ -793,6 +793,7 @@ export async function startDashboardServer(
     onJoinVoiceChannel: options.onJoinVoiceChannel,
     onTestAnomalyAlert: options.onTestAnomalyAlert,
     onTestHostResourceAlert: options.onTestHostResourceAlert,
+    onTestAutoHealAlert: options.onTestAutoHealAlert,
     onSendCameraSnapshot: options.onSendCameraSnapshot,
     onSendMorningBriefing: options.onSendMorningBriefing,
     onSendRemoteBackup: options.onSendRemoteBackup,

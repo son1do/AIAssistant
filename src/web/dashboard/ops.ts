@@ -21,6 +21,14 @@ import {
   updateHostResourceAlertConfig,
 } from "../../discord/hostResourceMonitor.js";
 import {
+  addNetMonitorTarget,
+  checkNetMonitorById,
+  getNetworkMonitorSnapshot,
+  type NetMonitorType,
+  removeNetMonitorTarget,
+  toggleNetMonitorTarget,
+} from "../../discord/networkMonitor.js";
+import {
   getMaintenanceState,
   isValidMaintenanceAction,
   runMaintenanceAction,
@@ -1395,6 +1403,7 @@ export async function handleOpsRoutes(
       sqlite,
       hostResources: getHostResourceStatus(),
       maintenance: getMaintenanceState(),
+      networkMonitors: getNetworkMonitorSnapshot(),
     });
     return true;
   }
@@ -1501,6 +1510,68 @@ export async function handleOpsRoutes(
     const result = runBackupHealthCheck();
     sendJson(res, 200, { ok: true, result });
     return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/network-monitors") {
+    const body = (await readJsonBody(req)) as {
+      name?: string;
+      type?: NetMonitorType;
+      target?: string;
+      channelId?: string | null;
+      timeoutMs?: number;
+    };
+    try {
+      const target = addNetMonitorTarget({
+        name: body.name || "",
+        type: (body.type || "http") as NetMonitorType,
+        target: body.target || "",
+        channelId: body.channelId ?? null,
+        timeoutMs: body.timeoutMs,
+      });
+      const checked = await checkNetMonitorById(target.id, null);
+      sendJson(res, 200, { ok: true, target: checked ?? target });
+    } catch (error) {
+      sendJson(res, 400, {
+        error: error instanceof Error ? error.message : "登録エラー",
+      });
+    }
+    return true;
+  }
+
+  const netMatch = url.pathname.match(
+    /^\/api\/ops\/network-monitors\/([^/]+)(?:\/(check))?$/,
+  );
+  if (netMatch) {
+    const targetId = decodeURIComponent(netMatch[1]);
+    const subAction = netMatch[2];
+    if (method === "POST" && subAction === "check") {
+      const checked = await checkNetMonitorById(targetId, null);
+      if (!checked) {
+        sendJson(res, 404, { error: "Target not found" });
+        return true;
+      }
+      sendJson(res, 200, { ok: true, target: checked });
+      return true;
+    }
+    if (method === "PATCH" && !subAction) {
+      const body = (await readJsonBody(req)) as { enabled?: boolean };
+      const updated = toggleNetMonitorTarget(targetId, Boolean(body.enabled));
+      if (!updated) {
+        sendJson(res, 404, { error: "Target not found" });
+        return true;
+      }
+      sendJson(res, 200, { ok: true, target: updated });
+      return true;
+    }
+    if (method === "DELETE" && !subAction) {
+      const removed = removeNetMonitorTarget(targetId);
+      if (!removed) {
+        sendJson(res, 404, { error: "Target not found" });
+        return true;
+      }
+      sendJson(res, 200, { ok: true });
+      return true;
+    }
   }
 
   if (method === "POST" && url.pathname === "/api/ops/maintenance/run") {

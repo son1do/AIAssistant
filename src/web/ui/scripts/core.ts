@@ -2376,6 +2376,63 @@ async function saveHostResourceConfigDirect() {
   await refreshAll();
 }
 
+async function addNetMonitorDirect() {
+  const name = document.getElementById("netmon-name")?.value?.trim() || "";
+  const type = document.getElementById("netmon-type")?.value || "http";
+  const target = document.getElementById("netmon-target")?.value?.trim() || "";
+  const channelId = document.getElementById("netmon-ch")?.value?.trim() || null;
+  if (!name || !target) {
+    showToast("監視名と対象を入力してください", "warn");
+    return;
+  }
+  try {
+    await api("/api/ops/network-monitors", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, type, target, channelId }),
+    });
+    const nameEl = document.getElementById("netmon-name");
+    const targetEl = document.getElementById("netmon-target");
+    if (nameEl) nameEl.value = "";
+    if (targetEl) targetEl.value = "";
+    showToast("🌐 死活監視「" + name + "」を追加しました", "ok");
+    await refreshAll();
+  } catch (err) {
+    showToast("死活監視追加エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
+async function checkNetMonitorDirect(id) {
+  try {
+    const res = await api("/api/ops/network-monitors/" + encodeURIComponent(id) + "/check", { method: "POST" });
+    const t = res.target || {};
+    showToast((t.status === "up" ? "🟢 UP" : "🔴 DOWN") + ": " + (t.name || id) + (t.lastLatencyMs != null ? " (" + t.lastLatencyMs + " ms)" : ""), t.status === "up" ? "ok" : "err");
+    await refreshAll();
+  } catch (err) {
+    showToast("チェックエラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
+async function toggleNetMonitorDirect(id, enabled) {
+  try {
+    await api("/api/ops/network-monitors/" + encodeURIComponent(id), {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: Boolean(enabled) }),
+    });
+    await refreshAll();
+  } catch (err) {
+    showToast("切替エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
+async function removeNetMonitorDirect(id, name) {
+  if (!(await showConfirmDialog("死活監視「" + name + "」を削除しますか？", { title: "🗑️ 死活監視の削除", okLabel: "削除する" }))) return;
+  await api("/api/ops/network-monitors/" + encodeURIComponent(id), { method: "DELETE" });
+  showToast("🗑️ 死活監視を削除しました", "ok");
+  await refreshAll();
+}
+
 async function runMaintenanceActionDirect(action) {
   const labels = {
     cleanup_temp: "一時ファイル＆メモリ掃除",

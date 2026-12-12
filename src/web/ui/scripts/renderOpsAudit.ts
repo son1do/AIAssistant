@@ -501,6 +501,46 @@ function renderOps() {
       '</div>' +
     '</div>' +
     (typeof buildHostResourceCardHtml === "function" ? buildHostResourceCardHtml(false) : "");
+  const netMon = rel.networkMonitors || { targets: [] };
+  const netTargets = netMon.targets || [];
+  const netRows = netTargets.length === 0
+    ? '<tr><td colspan="6" class="muted">監視対象がまだ登録されていません（ルーター / NAS / ゲームサーバー / Web URL など）</td></tr>'
+    : netTargets.map((t) => {
+        const badge = t.status === "up"
+          ? '<span class="badge ok">🟢 UP</span>'
+          : t.status === "down"
+            ? '<span class="badge open">🔴 DOWN</span>'
+            : '<span class="badge">⚪ 未チェック</span>';
+        const bars = (t.history || []).slice(-20).map((s) =>
+          '<span title="' + new Date(s.ts).toLocaleTimeString() + ' ' + (s.ok ? s.latencyMs + 'ms' : (s.error || 'DOWN')) + '" style="display:inline-block;width:6px;height:14px;border-radius:2px;margin-right:2px;background:' + (s.ok ? 'var(--ok)' : '#ef4444') + '"></span>'
+        ).join("");
+        return '<tr>' +
+          '<td><strong>' + esc(t.name) + '</strong><div class="muted" style="font-size:0.74rem"><code>' + esc(t.target) + '</code></div></td>' +
+          '<td><span class="badge">' + esc(String(t.type || "").toUpperCase()) + '</span></td>' +
+          '<td>' + badge + (t.lastError ? '<div style="color:#f87171;font-size:0.72rem">' + esc(t.lastError) + '</div>' : '') + '</td>' +
+          '<td>' + (t.uptimePct != null ? '<strong>' + t.uptimePct + '%</strong>' : '-') + '<div style="margin-top:3px">' + (bars || '<span class="muted">-</span>') + '</div></td>' +
+          '<td class="muted">' + (t.lastLatencyMs != null ? t.lastLatencyMs + ' ms' : '-') + '</td>' +
+          '<td><div class="row" style="gap:4px">' +
+            '<button type="button" style="padding:3px 8px;font-size:0.75rem" onclick="checkNetMonitorDirect(\\'' + esc(t.id) + '\\')">🔄 検査</button>' +
+            '<button type="button" class="' + (t.enabled ? 'active' : '') + '" style="padding:3px 8px;font-size:0.75rem" onclick="toggleNetMonitorDirect(\\'' + esc(t.id) + '\\',' + (!t.enabled) + ')">' + (t.enabled ? 'ON' : 'OFF') + '</button>' +
+            '<button type="button" class="danger" style="padding:3px 8px;font-size:0.75rem" onclick="removeNetMonitorDirect(\\'' + esc(t.id) + '\\',\\'' + esc(t.name) + '\\')">削除</button>' +
+          '</div></td>' +
+        '</tr>';
+      }).join("");
+  const netMonitorCardHtml =
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap">' +
+        '<div><h2 style="margin:0">🌐 自宅ネットワーク・死活監視 (' + netTargets.length + '件)</h2><div class="muted" style="font-size:0.8rem">ルーター・NAS・ゲームサーバー・Tailscale サービス等を 2 分ごとに Ping / HTTP / TCP チェックし、ダウン・復旧時に Discord へ自動通知します。</div></div>' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:8px;gap:6px;flex-wrap:wrap">' +
+        '<input id="netmon-name" placeholder="名前 (例: 自宅NAS / マイクラ)" style="min-width:150px;flex:1" />' +
+        '<select id="netmon-type"><option value="http">HTTP / HTTPS</option><option value="tcp">TCP ポート (host:port)</option><option value="ping">Ping (IP/ホスト)</option></select>' +
+        '<input id="netmon-target" placeholder="https://... または 192.168.1.10:25565 または 192.168.1.1" style="min-width:240px;flex:2" />' +
+        buildChannelPicker("netmon-ch", "通知CH (任意)", "") +
+        '<button type="button" class="primary" onclick="addNetMonitorDirect()">＋ 監視を追加</button>' +
+      '</div>' +
+      '<table><thead><tr><th>監視対象</th><th>種別</th><th>状態</th><th>稼働率 / 直近推移</th><th>応答</th><th>操作</th></tr></thead><tbody>' + netRows + '</tbody></table>' +
+    '</div>';
   const anomalyCardHtml =
     '<div class="card">' +
       '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
@@ -603,7 +643,7 @@ function renderOps() {
   return (
     opSubtabsHtml +
     (showOpBackup ? storageBackupHtml + remoteAndDbHtml : "") +
-    (showOpAccess ? tsCardHtml + accessSessionHtml + anomalyCardHtml + hostResourceAlertCardHtml : "") +
+    (showOpAccess ? tsCardHtml + accessSessionHtml + anomalyCardHtml + hostResourceAlertCardHtml + netMonitorCardHtml : "") +
     (showOpBot ? botOpsHtml : "")
   );
 }

@@ -571,7 +571,7 @@ function renderOverviewHero(o) {
   const ringCirc = 2 * Math.PI * ringR;
   const ringDash = hasBudget ? (clampedPct / 100) * ringCirc : ringCirc * 0.25;
   const ringColor = rawPct >= 100 ? "var(--err)" : rawPct >= 80 ? "var(--warn)" : "var(--ok)";
-  const botName = o.client?.botTag || "Discord Gemini Bot";
+  const botName = o.client?.botTag || "Sonido Bot";
   const ringTip = hasBudget
     ? "今月予算進捗: ¥" + (u.costJpy || 0).toLocaleString() + " / ¥" + u.budgetJpy.toLocaleString() + " (" + rawPct + "%)"
     : "今月概算コスト: ¥" + (u.costJpy || 0).toLocaleString() + "（月間予算未設定）";

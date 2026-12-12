@@ -1625,10 +1625,10 @@ function buildMonthlyReportMarkdown() {
   const topModels = (u.models || []).slice(0, 5).map((m) => "- " + bt + m.model + bt + ": " + m.requests + "回 / " + m.totalTokens.toLocaleString() + " tok / ¥" + m.costJpy.toLocaleString());
   const topCmds = (an.ranking || []).slice(0, 5).map((r, i) => (i + 1) + ". " + bt + r.feature + bt + " — " + r.count.toLocaleString() + "回 (" + r.sharePercent + "%)");
   return [
-    "# 🤖 Discord Gemini Bot 月次運用レポート (" + month + ")",
+    "# 🤖 Sonido Bot 月次運用レポート (" + month + ")",
     "",
     "- 出力日時: " + new Date().toLocaleString("ja-JP"),
-    "- Bot: " + (o.client?.botTag || "Discord Gemini Bot") + " (" + (o.client?.guilds ?? 0) + " サーバー / Ping " + (o.client?.pingMs ?? 0) + "ms)",
+    "- Bot: " + (o.client?.botTag || "Sonido Bot") + " (" + (o.client?.guilds ?? 0) + " サーバー / Ping " + (o.client?.pingMs ?? 0) + "ms)",
     "- 総合ヘルススコア: **" + hs.score + " / 100** (" + (hs.grade?.label || "") + ")",
     "- メモリ (RSS / Heap): " + (o.memoryMb?.rss ?? 0) + " MB / " + (o.memoryMb?.heapUsed ?? 0) + " MB",
     "",

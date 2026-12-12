@@ -45,7 +45,7 @@ export const DASHBOARD_HTML = `<!doctype html>
 <link rel="icon" type="image/svg+xml" href="/icon.svg?v=2" />
 <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=2" />
 <link rel="apple-touch-icon" href="/icon-192.png?v=2" />
-<title>Discord Gemini Bot — 管理ダッシュボード</title>
+<title>Sonido Bot — 管理ダッシュボード</title>
 ${DASHBOARD_STYLES}
 ${DASHBOARD_LAYOUT}
 <script>

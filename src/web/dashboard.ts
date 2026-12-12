@@ -549,7 +549,7 @@ export function createDashboardServer(
 
       if (method === "POST" && url.pathname === "/api/push/test") {
         const result = await sendWebPushNotification("test", {
-          title: "🔔 テスト通知 (Discord Gemini Bot)",
+          title: "🔔 テスト通知 (Sonido Bot)",
           body: "PWA Web Push 通知が正常に動作しています！",
           url: "/",
           tag: "dashboard-test",

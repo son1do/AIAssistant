@@ -232,7 +232,7 @@ export function buildEventIcsContent(
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Discord Gemini Bot//Event Calendar//JP",
+    "PRODID:-//Sonido Bot//Event Calendar//JP",
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
     "BEGIN:VEVENT",

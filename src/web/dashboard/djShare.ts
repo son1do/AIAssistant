@@ -116,7 +116,7 @@ function buildDjOgpInfo(
   return {
     title: `🎵 ${guildName} — Web DJ ブース`,
     description,
-    siteName: "Discord Gemini Bot · Web DJ",
+    siteName: "Sonido Bot · Web DJ",
     imageUrl: snap.current?.thumbnail || undefined,
     url: cleanUrl,
     themeColor: snap.current ? "#1db954" : "#60a5fa",

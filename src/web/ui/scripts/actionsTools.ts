@@ -186,7 +186,7 @@ function updateEmbedPreview() {
     box.innerHTML = '<div class="muted">通常メッセージや Components V2 / Embed の内容を入力するとここに Discord 風ライブプレビューが表示されます</div>';
     return;
   }
-  const botName = state.overview?.client?.botTag?.split("#")[0] || "Discord Gemini Bot";
+  const botName = state.overview?.client?.botTag?.split("#")[0] || "Sonido Bot";
   const timeText = editingPostedAnnouncementId
     ? "✏️ 既存メッセージ編集中"
     : sendAt

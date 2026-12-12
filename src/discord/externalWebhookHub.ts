@@ -88,7 +88,7 @@ export function buildExternalWebhookPayload(
           description: input.message.slice(0, 3800),
           color,
           timestamp: iso,
-          footer: { text: `Discord Gemini Bot Webhook Hub (${eventKind})` },
+          footer: { text: `Sonido Bot Webhook Hub (${eventKind})` },
         },
       ],
     };

@@ -6,7 +6,7 @@ export const DASHBOARD_LAYOUT = `</head>
     <div class="hdr-brand">
       <button id="drawer-toggle-btn" class="drawer-btn" type="button" onclick="toggleDrawer()" aria-label="メニューを開く">☰</button>
       <img src="/icon.svg?v=2" alt="" width="24" height="24" class="hdr-logo" />
-      <h1 class="hdr-title-pc">Discord Gemini Bot 管理ダッシュボード</h1>
+      <h1 class="hdr-title-pc">Sonido Bot 管理ダッシュボード</h1>
       <span id="mobile-page-title" class="hdr-title-mobile">🩺 概要・障害監視</span>
       <span id="readonly-badge" class="readonly-badge" title="閲覧専用トークンで接続中です（設定変更は不可）">👁️ 閲覧専用</span>
     </div>

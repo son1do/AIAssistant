@@ -3,9 +3,9 @@ import zlib from "node:zlib";
 export const DASHBOARD_MANIFEST_JSON = JSON.stringify(
   {
     id: "/",
-    name: "Discord Gemini Bot 管理ダッシュボード",
-    short_name: "Bot管理",
-    description: "Discord Gemini Bot のローカル／Tailscale 管理ダッシュボード",
+    name: "Sonido Bot 管理ダッシュボード",
+    short_name: "Sonido Bot",
+    description: "Sonido Bot のローカル／Tailscale 管理ダッシュボード",
     start_url: "/",
     scope: "/",
     display: "standalone",
@@ -134,7 +134,7 @@ self.addEventListener("fetch", (event) => {
 });
 
 self.addEventListener("push", (event) => {
-  let data = { title: "Discord Gemini Bot", body: "新しい通知があります", url: "/", tag: "dashboard-push" };
+  let data = { title: "Sonido Bot", body: "新しい通知があります", url: "/", tag: "dashboard-push" };
   try {
     if (event.data) {
       const parsed = event.data.json();

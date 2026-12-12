@@ -358,7 +358,7 @@ describe("local web dashboard", () => {
       const htmlRes = await fetch(`${running.url}/`);
       assert.equal(htmlRes.status, 200);
       const html = await htmlRes.text();
-      assert.match(html, /Discord Gemini Bot 管理ダッシュボード/);
+      assert.match(html, /Sonido Bot 管理ダッシュボード/);
       assert.match(html, /tab-logs/);
 
       // 2) トークンなしは 401

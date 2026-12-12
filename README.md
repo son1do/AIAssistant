@@ -1,4 +1,4 @@
-# Discord Gemini Bot
+# Sonido Bot
 
 Discord上で Google Gemini に問い合わせできる Bot です（TypeScript / `discord.js` / `@google/genai`）。
 

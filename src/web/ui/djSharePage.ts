@@ -23,7 +23,7 @@ function buildOgpMetaTags(ogp?: DjShareOgpInfo): string {
   if (!ogp) return "";
   const lines: string[] = [
     `<meta property="og:type" content="website" />`,
-    `<meta property="og:site_name" content="${escapeHtml(ogp.siteName || "Discord Gemini Bot · Web DJ")}" />`,
+    `<meta property="og:site_name" content="${escapeHtml(ogp.siteName || "Sonido Bot · Web DJ")}" />`,
     `<meta property="og:title" content="${escapeHtml(ogp.title)}" />`,
     `<meta property="og:description" content="${escapeHtml(ogp.description)}" />`,
     `<meta name="description" content="${escapeHtml(ogp.description)}" />`,

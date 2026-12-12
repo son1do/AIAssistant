@@ -88,7 +88,7 @@ export function buildGuildIcalFeed(input: {
   const lines: string[] = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Discord Gemini Bot//Unified Calendar//JA",
+    "PRODID:-//Sonido Bot//Unified Calendar//JA",
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
     `X-WR-CALNAME:${escapeIcalText(`${guildName} — 統合カレンダー`)}`,

@@ -86,6 +86,7 @@ import {
   dispatchSelectMenuInteraction,
 } from "./discord/interactionRouter.js";
 import { handleKeywordTriggerMessage } from "./discord/keywordTrigger.js";
+import { handleLinkSummaryReaction } from "./discord/linkAutoSummary.js";
 import { handleImageGalleryMessage } from "./discord/imageGalleryManager.js";
 import { startMemoryCleanupScheduler } from "./discord/memoryCleanup.js";
 import { handleMessageLinkExpansion } from "./discord/messageLinkExpander.js";
@@ -1176,6 +1177,7 @@ client.on(Events.MessageReactionAdd, async (reaction, user) => {
   };
   await runWithUsageUser(usageUser, async () => {
     await handleReactionTranslate(reaction, user);
+    await handleLinkSummaryReaction(reaction, user);
     await handleQuoteReaction(reaction, user);
     await handleThanksReaction(reaction, user);
     await handleAutomationReactionAdd(reaction, user);

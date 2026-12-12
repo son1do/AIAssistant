@@ -296,9 +296,48 @@ function renderOps() {
       '</div>' +
     '</div>';
 
+  const mb = (state.reliability || {}).morningBriefing || {
+    enabled: false,
+    channelId: null,
+    hourJst: 7,
+    minuteJst: 30,
+    cityName: "東京",
+    includeCalendar: true,
+    includePollenLaundry: true,
+    lastSentAt: null,
+  };
+  const cityOpts = [
+    ["tokyo", "東京"],
+    ["osaka", "大阪"],
+    ["nagoya", "名古屋"],
+    ["sapporo", "札幌"],
+    ["sendai", "仙台"],
+    ["hiroshima", "広島"],
+    ["fukuoka", "福岡"],
+    ["naha", "那覇"],
+  ].map(([k, label]) => '<option value="' + k + '"' + (mb.cityName === label ? ' selected' : '') + '>' + label + '</option>').join("");
+  const morningBriefingCardHtml =
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap">' +
+        '<div><h2 style="margin:0">☀️ 毎朝ブリーフィング自動配信（天気・傘・洗濯・花粉・本日予定）</h2><div class="muted" style="font-size:0.8rem">毎朝指定時刻に天気・生活指数・統合カレンダーの本日予定を朝刊 Embed で配信します（Discord <code>/briefing</code> で即時確認可）。</div></div>' +
+        '<div class="row" style="gap:6px"><button type="button" onclick="saveMorningBriefingDirect()">💾 設定保存</button><button type="button" class="primary" onclick="sendMorningBriefingNowDirect()">☀️ 今すぐテスト配信</button></div>' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:6px;gap:8px;flex-wrap:wrap">' +
+        '<label><input id="mb-enabled" type="checkbox" ' + (mb.enabled ? "checked" : "") + ' /> 自動配信有効</label>' +
+        buildChannelPicker("mb-ch", "配信先チャンネル", mb.channelId || "") +
+        '<select id="mb-city">' + cityOpts + '</select>' +
+        '<input id="mb-hour" type="number" min="0" max="23" value="' + (mb.hourJst ?? 7) + '" style="width:60px" /><span class="muted">時</span>' +
+        '<input id="mb-min" type="number" min="0" max="59" value="' + (mb.minuteJst ?? 30) + '" style="width:60px" /><span class="muted">分 (JST)</span>' +
+        '<label><input id="mb-cal" type="checkbox" ' + (mb.includeCalendar !== false ? "checked" : "") + ' /> 本日予定</label>' +
+        '<label><input id="mb-life" type="checkbox" ' + (mb.includePollenLaundry !== false ? "checked" : "") + ' /> 傘/洗濯/花粉</label>' +
+      '</div>' +
+      '<div class="muted" style="font-size:0.78rem">最終配信: ' + (mb.lastSentAt ? new Date(mb.lastSentAt).toLocaleString() : "未配信") + '</div>' +
+    '</div>';
+
   const botOpsHtml =
     maintenanceModeCardHtml +
     remoteMaintenanceCardHtml +
+    morningBriefingCardHtml +
     gameServerCardHtml +
     ephCardHtml +
     '<div class="card"><h2>🎮 Bot ステータス表示 (/admin presence)</h2>' +

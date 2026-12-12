@@ -91,6 +91,10 @@ import {
 import { handleKeywordTriggerMessage } from "./discord/keywordTrigger.js";
 import { handleLinkSummaryReaction } from "./discord/linkAutoSummary.js";
 import { checkMaintenanceModeBlock } from "./discord/maintenanceMode.js";
+import {
+  sendMorningBriefingNow,
+  startMorningBriefingScheduler,
+} from "./discord/morningBriefing.js";
 import { handleImageGalleryMessage } from "./discord/imageGalleryManager.js";
 import { startMemoryCleanupScheduler } from "./discord/memoryCleanup.js";
 import { handleMessageLinkExpansion } from "./discord/messageLinkExpander.js";
@@ -286,6 +290,7 @@ client.once(Events.ClientReady, async (readyClient) => {
   startHostResourceMonitor(readyClient);
   startNetworkMonitorScheduler(readyClient);
   startSpeedTestScheduler(readyClient);
+  startMorningBriefingScheduler(readyClient);
   attachAnomalyNotifier(readyClient);
   void notifyBotStartupIfEnabled(readyClient);
   if (config.dashboardPort) {
@@ -790,6 +795,8 @@ client.once(Events.ClientReady, async (readyClient) => {
         sendHostResourceTestAlert(readyClient),
       onSendCameraSnapshot: async ({ channelId, sourceId }) =>
         sendCameraSnapshotToChannel(readyClient, channelId, sourceId),
+      onSendMorningBriefing: async (channelId?: string) =>
+        sendMorningBriefingNow(readyClient, channelId),
       onSendRemoteBackup: async (channelId: string) =>
         sendBackupZipToChannel(readyClient, channelId, "手動外部バックアップ"),
       onPublishOgiri: async ({

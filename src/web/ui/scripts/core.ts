@@ -2614,6 +2614,42 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
   window.addEventListener("DOMContentLoaded", initDashboardPwaInstall);
 }
 
+async function saveMorningBriefingDirect() {
+  const payload = {
+    enabled: Boolean(document.getElementById("mb-enabled")?.checked),
+    channelId: document.getElementById("mb-ch")?.value?.trim() || null,
+    guildId: globalGuildFilter || undefined,
+    cityPreset: document.getElementById("mb-city")?.value || "tokyo",
+    hourJst: Number(document.getElementById("mb-hour")?.value || "7"),
+    minuteJst: Number(document.getElementById("mb-min")?.value || "30"),
+    includeCalendar: Boolean(document.getElementById("mb-cal")?.checked),
+    includePollenLaundry: Boolean(document.getElementById("mb-life")?.checked),
+  };
+  await api("/api/ops/morning-briefing/config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  showToast("☀️ 毎朝ブリーフィング設定を保存しました", "ok");
+  await refreshAll();
+}
+
+async function sendMorningBriefingNowDirect() {
+  const channelId = document.getElementById("mb-ch")?.value?.trim() || "";
+  showToast("☀️ 朝刊ブリーフィングを配信中...", "ok");
+  try {
+    const res = await api("/api/ops/morning-briefing/send-now", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ channelId: channelId || undefined }),
+    });
+    showToast("☀️ " + (res.cityName || "") + "の朝刊ブリーフィングを配信しました", "ok");
+    await refreshAll();
+  } catch (err) {
+    showToast("配信エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
 async function addCameraSourceDirect() {
   const name = document.getElementById("cam-name")?.value?.trim() || "";
   const kind = document.getElementById("cam-kind")?.value || "desktop";

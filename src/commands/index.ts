@@ -72,6 +72,7 @@ import { scheduleCommand } from "./schedule.js";
 import { searchCommand } from "./search.js";
 import { sfxCommand } from "./sfx.js";
 import { statsCommand } from "./stats.js";
+import { briefingCommand } from "./briefing.js";
 import { cardCommand } from "./card.js";
 import { emojistudioCommand } from "./emojistudio.js";
 import { gameserverCommand } from "./gameserver.js";
@@ -190,6 +191,7 @@ const commandList: SlashCommand[] = [
   cardCommand,
   shopCommand,
   wrappedCommand,
+  briefingCommand,
   resetCommand,
   statsCommand,
   emojistatsCommand,

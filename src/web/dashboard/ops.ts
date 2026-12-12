@@ -55,6 +55,10 @@ import {
   removeCameraSource,
 } from "../../discord/cameraSnapshot.js";
 import {
+  getMorningBriefingConfig,
+  updateMorningBriefingConfig,
+} from "../../discord/morningBriefing.js";
+import {
   getSpeedTestSnapshot,
   runSpeedTestNow,
   updateSpeedTestConfig,
@@ -1440,6 +1444,7 @@ export async function handleOpsRoutes(
       maintenanceMode: getMaintenanceModeState(),
       speedTest: getSpeedTestSnapshot(),
       cameras: listCameraSourcesPublic(),
+      morningBriefing: getMorningBriefingConfig(),
     });
     return true;
   }
@@ -1708,6 +1713,45 @@ export async function handleOpsRoutes(
       sendJson(res, 200, { ok: true });
       return true;
     }
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/morning-briefing/config") {
+    const body = (await readJsonBody(req)) as {
+      enabled?: boolean;
+      channelId?: string | null;
+      guildId?: string | null;
+      hourJst?: number;
+      minuteJst?: number;
+      cityPreset?: string;
+      includeCalendar?: boolean;
+      includePollenLaundry?: boolean;
+    };
+    const next = updateMorningBriefingConfig(body);
+    sendJson(res, 200, { ok: true, config: next });
+    return true;
+  }
+
+  if (
+    method === "POST" &&
+    url.pathname === "/api/ops/morning-briefing/send-now"
+  ) {
+    if (!options.onSendMorningBriefing) {
+      sendJson(res, 501, { error: "Morning briefing sender not configured" });
+      return true;
+    }
+    const body = (await readJsonBody(req).catch(() => ({}))) as {
+      channelId?: string;
+    };
+    try {
+      const r = await options.onSendMorningBriefing(body.channelId);
+      updateMorningBriefingConfig({ lastSentAt: Date.now() });
+      sendJson(res, 200, { ok: true, ...r });
+    } catch (error) {
+      sendJson(res, 400, {
+        error: error instanceof Error ? error.message : "配信エラー",
+      });
+    }
+    return true;
   }
 
   if (method === "POST" && url.pathname === "/api/ops/cameras") {

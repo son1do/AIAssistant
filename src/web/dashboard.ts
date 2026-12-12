@@ -794,6 +794,7 @@ export async function startDashboardServer(
     onTestAnomalyAlert: options.onTestAnomalyAlert,
     onTestHostResourceAlert: options.onTestHostResourceAlert,
     onSendCameraSnapshot: options.onSendCameraSnapshot,
+    onSendMorningBriefing: options.onSendMorningBriefing,
     onSendRemoteBackup: options.onSendRemoteBackup,
     onGenerateOgiriPreview: options.onGenerateOgiriPreview,
     onPublishOgiri: options.onPublishOgiri,

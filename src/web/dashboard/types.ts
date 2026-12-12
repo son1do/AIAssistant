@@ -142,6 +142,9 @@ export interface DashboardOptions {
     channelId: string;
     sourceId: string;
   }) => Promise<{ fileName: string; sizeKb: number }>;
+  onSendMorningBriefing?: (
+    channelId?: string,
+  ) => Promise<{ channelId: string; cityName: string }>;
   onSendRemoteBackup?: (
     channelId: string,
   ) => Promise<{ fileName: string; sizeKb: number }>;

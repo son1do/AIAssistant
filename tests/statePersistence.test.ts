@@ -139,7 +139,21 @@ describe("statePersistence", () => {
         persister.schedule();
       }
       assert.equal(persister.hasPending(), true);
-      await firstWriteDone;
+      await new Promise<void>((resolve, reject) => {
+        const keepAlive = setTimeout(() => {
+          reject(new Error("Timed out waiting for debounced write"));
+        }, 5000);
+        firstWriteDone.then(
+          () => {
+            clearTimeout(keepAlive);
+            resolve();
+          },
+          (err) => {
+            clearTimeout(keepAlive);
+            reject(err);
+          },
+        );
+      });
       await persister.flushAsync();
       assert.equal(asyncCount, 1);
       assert.equal(persister.hasPending(), false);

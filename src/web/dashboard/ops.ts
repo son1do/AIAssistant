@@ -20,6 +20,11 @@ import {
   getHostResourceStatus,
   updateHostResourceAlertConfig,
 } from "../../discord/hostResourceMonitor.js";
+import {
+  getMaintenanceState,
+  isValidMaintenanceAction,
+  runMaintenanceAction,
+} from "../../discord/remoteMaintenance.js";
 import { externalApiBreaker } from "../../discord/circuitBreaker.js";
 import {
   maskWebhookUrl,
@@ -1389,6 +1394,7 @@ export async function handleOpsRoutes(
       backupHealth: getLastBackupHealthCheck(),
       sqlite,
       hostResources: getHostResourceStatus(),
+      maintenance: getMaintenanceState(),
     });
     return true;
   }
@@ -1494,6 +1500,24 @@ export async function handleOpsRoutes(
   if (method === "POST" && url.pathname === "/api/ops/remote-backup/verify") {
     const result = runBackupHealthCheck();
     sendJson(res, 200, { ok: true, result });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/maintenance/run") {
+    const body = (await readJsonBody(req)) as { action?: unknown };
+    if (!isValidMaintenanceAction(body.action)) {
+      sendJson(res, 400, { error: "Invalid maintenance action" });
+      return true;
+    }
+    try {
+      const record = await runMaintenanceAction(body.action);
+      sendJson(res, record.ok ? 200 : 500, { ok: record.ok, record });
+    } catch (error) {
+      sendJson(res, 409, {
+        error:
+          error instanceof Error ? error.message : "メンテナンス実行エラー",
+      });
+    }
     return true;
   }
 

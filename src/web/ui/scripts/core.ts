@@ -2376,6 +2376,38 @@ async function saveHostResourceConfigDirect() {
   await refreshAll();
 }
 
+async function runMaintenanceActionDirect(action) {
+  const labels = {
+    cleanup_temp: "一時ファイル＆メモリ掃除",
+    update_ytdlp: "yt-dlp 最新化",
+    git_pull_build: "Git Pull & TypeScript ビルド更新",
+    restart_bot: "Bot プロセス再起動",
+  };
+  const label = labels[action] || action;
+  if (action === "restart_bot" || action === "git_pull_build") {
+    const ok = await showConfirmDialog(
+      action === "restart_bot"
+        ? "ステートを保存して Bot を再起動しますか？（ラッパー監視環境で自動復帰します）"
+        : "git pull --ff-only と npm run build を実行しますか？（完了後、反映には再起動が必要です）",
+      { title: "🛠️ " + label, okLabel: "実行する", danger: action === "restart_bot" },
+    );
+    if (!ok) return;
+  }
+  showToast("⏳ " + label + " を実行中...", "ok");
+  try {
+    const res = await api("/api/ops/maintenance/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action }),
+    });
+    const rec = res.record || {};
+    showToast((rec.ok ? "✅ " : "🔴 ") + (rec.summary || label + " 完了"), rec.ok ? "ok" : "err");
+    await refreshAll();
+  } catch (err) {
+    showToast(label + " エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
 async function testHostResourceAlertDirect() {
   try {
     const res = await api("/api/ops/host-resources/test", { method: "POST" });

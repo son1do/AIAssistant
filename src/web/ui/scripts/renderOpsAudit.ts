@@ -197,7 +197,34 @@ function renderOps() {
       '<button type="button" role="tab" aria-selected="' + (opSub === "all") + '" class="subtab-btn' + (opSub === "all" ? " active" : "") + '" onclick="setOpsSubTab(\\'all\\')">📋 すべて表示</button>' +
     '</div>';
 
+  const mnt = (state.reliability || {}).maintenance || { runningAction: null, history: [] };
+  const mntRows = !(mnt.history || []).length
+    ? '<tr><td colspan="4" class="muted">まだメンテナンス実行履歴はありません</td></tr>'
+    : mnt.history.slice(0, 8).map((r) =>
+        '<tr>' +
+          '<td><strong>' + esc(r.label || r.action) + '</strong><div class="muted" style="font-size:0.72rem">' + new Date(r.startedAt).toLocaleString() + '</div></td>' +
+          '<td><span class="badge ' + (r.ok ? 'ok' : 'open') + '">' + (r.ok ? '✅ 成功' : '🔴 失敗') + '</span></td>' +
+          '<td class="muted">' + r.durationMs + ' ms</td>' +
+          '<td><div>' + esc(r.summary || '') + '</div>' + (r.output ? '<details style="margin-top:4px"><summary class="muted" style="cursor:pointer;font-size:0.74rem">詳細ログ</summary><pre style="margin:4px 0 0;max-height:140px;overflow:auto;font-size:0.72rem;white-space:pre-wrap">' + esc(r.output) + '</pre></details>' : '') + '</td>' +
+        '</tr>'
+      ).join("");
+  const remoteMaintenanceCardHtml =
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap">' +
+        '<div><h2 style="margin:0">🛠️ サブ PC 遠隔メンテナンスパネル</h2><div class="muted" style="font-size:0.8rem">ダッシュボードからワンクリックで一時ファイル掃除・yt-dlp 最新化・Git 更新＆ビルド・Bot 再起動を実行できます。</div></div>' +
+        (mnt.runningAction ? '<span class="badge warn">⏳ 実行中: ' + esc(mnt.runningAction) + '</span>' : '<span class="badge ok">🟢 待機中</span>') +
+      '</div>' +
+      '<div class="row" style="margin-bottom:10px;gap:8px;flex-wrap:wrap">' +
+        '<button type="button" onclick="runMaintenanceActionDirect(\\'cleanup_temp\\')">🧹 一時ファイル＆メモリ掃除</button>' +
+        '<button type="button" onclick="runMaintenanceActionDirect(\\'update_ytdlp\\')">⬆️ yt-dlp 最新化</button>' +
+        '<button type="button" onclick="runMaintenanceActionDirect(\\'git_pull_build\\')">🔄 Git Pull & ビルド更新</button>' +
+        '<button type="button" class="danger" onclick="runMaintenanceActionDirect(\\'restart_bot\\')">🔁 Bot 再起動</button>' +
+      '</div>' +
+      '<table><thead><tr><th>操作</th><th>結果</th><th>所要時間</th><th>概要 / ログ</th></tr></thead><tbody>' + mntRows + '</tbody></table>' +
+    '</div>';
+
   const botOpsHtml =
+    remoteMaintenanceCardHtml +
     ephCardHtml +
     '<div class="card"><h2>🎮 Bot ステータス表示 (/admin presence)</h2>' +
       '<div class="muted" style="margin-bottom:8px">現在: ' + (p.mode === "manual" ? '🔒 手動固定 (' + esc(p.kind || "playing") + ': ' + esc(p.text || "") + ')' : '🔄 5分おき自動ローテーション') + '</div>' +

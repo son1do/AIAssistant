@@ -76,6 +76,7 @@ import { cardCommand } from "./card.js";
 import { emojistudioCommand } from "./emojistudio.js";
 import { gameserverCommand } from "./gameserver.js";
 import { shopCommand } from "./shop.js";
+import { wrappedCommand } from "./wrapped.js";
 import { qrCommand } from "./qr.js";
 import { smarthomeCommand } from "./smarthome.js";
 import { statusCommand } from "./status.js";
@@ -188,6 +189,7 @@ const commandList: SlashCommand[] = [
   emojistudioCommand,
   cardCommand,
   shopCommand,
+  wrappedCommand,
   resetCommand,
   statsCommand,
   emojistatsCommand,

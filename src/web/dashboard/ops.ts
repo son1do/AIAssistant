@@ -59,6 +59,13 @@ import {
   updateMorningBriefingConfig,
 } from "../../discord/morningBriefing.js";
 import {
+  cancelPendingPowerAction,
+  getPowerManagerSnapshot,
+  isValidPowerAction,
+  scheduleOneShotPowerAction,
+  updateDailyPowerSchedule,
+} from "../../discord/powerManager.js";
+import {
   getSpeedTestSnapshot,
   runSpeedTestNow,
   updateSpeedTestConfig,
@@ -1445,6 +1452,7 @@ export async function handleOpsRoutes(
       speedTest: getSpeedTestSnapshot(),
       cameras: listCameraSourcesPublic(),
       morningBriefing: getMorningBriefingConfig(),
+      power: getPowerManagerSnapshot(),
     });
     return true;
   }
@@ -1713,6 +1721,47 @@ export async function handleOpsRoutes(
       sendJson(res, 200, { ok: true });
       return true;
     }
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/power/schedule") {
+    const body = (await readJsonBody(req)) as {
+      action?: unknown;
+      delayMinutes?: number;
+    };
+    if (!isValidPowerAction(body.action)) {
+      sendJson(res, 400, { error: "action は sleep / shutdown / reboot のいずれかを指定してください" });
+      return true;
+    }
+    const task = scheduleOneShotPowerAction({
+      action: body.action,
+      delayMinutes: Number(body.delayMinutes ?? 30),
+      requestedBy: "dashboard",
+    });
+    sendJson(res, 200, { ok: true, pending: task });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/power/cancel") {
+    const resCancel = cancelPendingPowerAction();
+    sendJson(res, 200, { ok: true, ...resCancel });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/power/daily") {
+    const body = (await readJsonBody(req)) as {
+      enabled?: boolean;
+      action?: unknown;
+      hourJst?: number;
+      minuteJst?: number;
+    };
+    const next = updateDailyPowerSchedule({
+      enabled: body.enabled,
+      action: isValidPowerAction(body.action) ? body.action : undefined,
+      hourJst: body.hourJst,
+      minuteJst: body.minuteJst,
+    });
+    sendJson(res, 200, { ok: true, daily: next });
+    return true;
   }
 
   if (method === "POST" && url.pathname === "/api/ops/morning-briefing/config") {

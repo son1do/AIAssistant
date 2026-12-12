@@ -95,6 +95,7 @@ import {
   sendMorningBriefingNow,
   startMorningBriefingScheduler,
 } from "./discord/morningBriefing.js";
+import { startPowerScheduleRunner } from "./discord/powerManager.js";
 import { handleImageGalleryMessage } from "./discord/imageGalleryManager.js";
 import { startMemoryCleanupScheduler } from "./discord/memoryCleanup.js";
 import { handleMessageLinkExpansion } from "./discord/messageLinkExpander.js";
@@ -291,6 +292,7 @@ client.once(Events.ClientReady, async (readyClient) => {
   startNetworkMonitorScheduler(readyClient);
   startSpeedTestScheduler(readyClient);
   startMorningBriefingScheduler(readyClient);
+  startPowerScheduleRunner();
   attachAnomalyNotifier(readyClient);
   void notifyBotStartupIfEnabled(readyClient);
   if (config.dashboardPort) {

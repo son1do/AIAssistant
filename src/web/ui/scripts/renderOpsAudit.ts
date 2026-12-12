@@ -334,9 +334,41 @@ function renderOps() {
       '<div class="muted" style="font-size:0.78rem">最終配信: ' + (mb.lastSentAt ? new Date(mb.lastSentAt).toLocaleString() : "未配信") + '</div>' +
     '</div>';
 
+  const pwr = (state.reliability || {}).power || { pending: null, daily: { enabled: false, action: "sleep", hourJst: 3, minuteJst: 0 } };
+  const pwrDaily = pwr.daily || { enabled: false, action: "sleep", hourJst: 3, minuteJst: 0 };
+  const pwrLabels = { sleep: "🌙 スリープ", shutdown: "⏻ シャットダウン", reboot: "🔁 再起動" };
+  const powerCardHtml =
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap">' +
+        '<div><h2 style="margin:0">🔌 サブ PC スリープ＆定時シャットダウン予約</h2><div class="muted" style="font-size:0.8rem">指定分数後のタイマー予約・毎日定時の省電力スリープ／シャットダウンを管理できます（Discord <code>/power</code> 対応）。</div></div>' +
+        (pwr.pending
+          ? '<div class="row" style="gap:6px"><span class="badge warn">⏳ 予約中: ' + esc(pwrLabels[pwr.pending.action] || pwr.pending.action) + ' (' + new Date(pwr.pending.scheduledAt).toLocaleTimeString() + ')</span><button type="button" class="danger" onclick="cancelPowerScheduleDirect()">✖ 予約キャンセル</button></div>'
+          : '<span class="badge ok">予約なし</span>') +
+      '</div>' +
+      '<div class="row" style="margin-bottom:8px;gap:6px;flex-wrap:wrap">' +
+        '<strong>⏳ タイマー予約:</strong>' +
+        '<select id="pwr-action"><option value="sleep">🌙 スリープ（省電力）</option><option value="shutdown">⏻ シャットダウン</option><option value="reboot">🔁 再起動</option></select>' +
+        '<input id="pwr-mins" type="number" min="1" max="720" value="30" style="width:72px" /><span class="muted">分後に実行</span>' +
+        '<button type="button" class="danger" onclick="schedulePowerActionDirect()">🔌 予約する</button>' +
+      '</div>' +
+      '<div class="row" style="gap:6px;flex-wrap:wrap;border-top:1px solid var(--border);padding-top:8px">' +
+        '<strong>🕒 毎日定時:</strong>' +
+        '<label><input id="pwr-daily-enabled" type="checkbox" ' + (pwrDaily.enabled ? "checked" : "") + ' /> 有効</label>' +
+        '<select id="pwr-daily-action">' +
+          '<option value="sleep"' + (pwrDaily.action === "sleep" ? " selected" : "") + '>🌙 スリープ</option>' +
+          '<option value="shutdown"' + (pwrDaily.action === "shutdown" ? " selected" : "") + '>⏻ シャットダウン</option>' +
+          '<option value="reboot"' + (pwrDaily.action === "reboot" ? " selected" : "") + '>🔁 再起動</option>' +
+        '</select>' +
+        '<input id="pwr-daily-hour" type="number" min="0" max="23" value="' + (pwrDaily.hourJst ?? 3) + '" style="width:60px" /><span class="muted">時</span>' +
+        '<input id="pwr-daily-min" type="number" min="0" max="59" value="' + (pwrDaily.minuteJst ?? 0) + '" style="width:60px" /><span class="muted">分 (JST)</span>' +
+        '<button type="button" onclick="saveDailyPowerScheduleDirect()">💾 定時設定を保存</button>' +
+      '</div>' +
+    '</div>';
+
   const botOpsHtml =
     maintenanceModeCardHtml +
     remoteMaintenanceCardHtml +
+    powerCardHtml +
     morningBriefingCardHtml +
     gameServerCardHtml +
     ephCardHtml +

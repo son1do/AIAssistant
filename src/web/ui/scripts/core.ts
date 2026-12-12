@@ -2614,6 +2614,42 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
   window.addEventListener("DOMContentLoaded", initDashboardPwaInstall);
 }
 
+async function schedulePowerActionDirect() {
+  const action = document.getElementById("pwr-action")?.value || "sleep";
+  const delayMinutes = Number(document.getElementById("pwr-mins")?.value || "30");
+  const label = action === "shutdown" ? "シャットダウン" : action === "reboot" ? "再起動" : "スリープ";
+  if (!(await showConfirmDialog(delayMinutes + " 分後にサブ PC を「" + label + "」する予約を登録しますか？", { title: "🔌 電源タイマー予約", okLabel: "予約する" }))) return;
+  await api("/api/ops/power/schedule", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action, delayMinutes }),
+  });
+  showToast("🔌 " + delayMinutes + " 分後に " + label + " を予約しました", "warn");
+  await refreshAll();
+}
+
+async function cancelPowerScheduleDirect() {
+  await api("/api/ops/power/cancel", { method: "POST" });
+  showToast("✅ 電源予約をキャンセルしました", "ok");
+  await refreshAll();
+}
+
+async function saveDailyPowerScheduleDirect() {
+  const payload = {
+    enabled: Boolean(document.getElementById("pwr-daily-enabled")?.checked),
+    action: document.getElementById("pwr-daily-action")?.value || "sleep",
+    hourJst: Number(document.getElementById("pwr-daily-hour")?.value || "3"),
+    minuteJst: Number(document.getElementById("pwr-daily-min")?.value || "0"),
+  };
+  await api("/api/ops/power/daily", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  showToast("🕒 毎日定時電源スケジュールを保存しました", "ok");
+  await refreshAll();
+}
+
 async function saveMorningBriefingDirect() {
   const payload = {
     enabled: Boolean(document.getElementById("mb-enabled")?.checked),

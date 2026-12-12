@@ -285,12 +285,128 @@ describe("dashboard E2E & reliability suite", () => {
     assert.equal(zip.readUInt32LE(0), 0x04034b50); // PK\x03\x04
     assert.ok(zip.includes(Buffer.from([0x50, 0x4b, 0x05, 0x06]))); // EOCD
 
-    // リモートバックアップ日時判定
+    // リモートバックアップ日時判定（daily / monthly / semiannual / yearly）
     const due = isRemoteBackupDue(
       { frequency: "daily", channelId: "ch-1", hourJst: 4, dayOfWeek: 1 },
       new Date(Date.UTC(2026, 11, 10, 0, 0, 0)), // 09:00 JST
     );
     assert.equal(due.due, true);
+
+    // 毎月15日 4時 JST
+    assert.equal(
+      isRemoteBackupDue(
+        {
+          frequency: "monthly",
+          channelId: "ch-1",
+          hourJst: 4,
+          dayOfWeek: 1,
+          dayOfMonth: 15,
+        },
+        new Date(Date.UTC(2026, 2, 14, 19, 0, 0)), // 2026-03-15 04:00 JST
+      ).due,
+      true,
+    );
+    assert.equal(
+      isRemoteBackupDue(
+        {
+          frequency: "monthly",
+          channelId: "ch-1",
+          hourJst: 4,
+          dayOfWeek: 1,
+          dayOfMonth: 15,
+        },
+        new Date(Date.UTC(2026, 2, 15, 19, 0, 0)), // 2026-03-16 04:00 JST
+      ).due,
+      false,
+    );
+
+    // 半年に1回（4月・10月の1日 4時 JST）
+    const semiApr = isRemoteBackupDue(
+      {
+        frequency: "semiannual",
+        channelId: "ch-1",
+        hourJst: 4,
+        dayOfWeek: 1,
+        dayOfMonth: 1,
+        monthOfYear: 4,
+      },
+      new Date(Date.UTC(2026, 2, 31, 19, 0, 0)), // 2026-04-01 04:00 JST
+    );
+    assert.equal(semiApr.due, true);
+    assert.equal(
+      isRemoteBackupDue(
+        {
+          frequency: "semiannual",
+          channelId: "ch-1",
+          hourJst: 4,
+          dayOfWeek: 1,
+          dayOfMonth: 1,
+          monthOfYear: 4,
+        },
+        new Date(Date.UTC(2026, 8, 30, 19, 0, 0)), // 2026-10-01 04:00 JST
+      ).due,
+      true,
+    );
+    assert.equal(
+      isRemoteBackupDue(
+        {
+          frequency: "semiannual",
+          channelId: "ch-1",
+          hourJst: 4,
+          dayOfWeek: 1,
+          dayOfMonth: 1,
+          monthOfYear: 4,
+        },
+        new Date(Date.UTC(2026, 5, 30, 19, 0, 0)), // 2026-07-01 04:00 JST
+      ).due,
+      false,
+    );
+    // 同日二重送信防止
+    assert.equal(
+      isRemoteBackupDue(
+        {
+          frequency: "semiannual",
+          channelId: "ch-1",
+          hourJst: 4,
+          dayOfWeek: 1,
+          dayOfMonth: 1,
+          monthOfYear: 4,
+          lastSentKey: semiApr.key,
+        },
+        new Date(Date.UTC(2026, 3, 1, 1, 0, 0)), // 2026-04-01 10:00 JST
+      ).due,
+      false,
+    );
+
+    // 年1回（12月25日 4時 JST）
+    assert.equal(
+      isRemoteBackupDue(
+        {
+          frequency: "yearly",
+          channelId: "ch-1",
+          hourJst: 4,
+          dayOfWeek: 1,
+          dayOfMonth: 25,
+          monthOfYear: 12,
+        },
+        new Date(Date.UTC(2026, 11, 24, 19, 0, 0)), // 2026-12-25 04:00 JST
+      ).due,
+      true,
+    );
+    assert.equal(
+      isRemoteBackupDue(
+        {
+          frequency: "yearly",
+          channelId: "ch-1",
+          hourJst: 4,
+          dayOfWeek: 1,
+          dayOfMonth: 25,
+          monthOfYear: 12,
+        },
+        new Date(Date.UTC(2026, 5, 24, 19, 0, 0)), // 2026-06-25 04:00 JST
+      ).due,
+      false,
+    );
 
     // GitHub リポジトリスラッグ抽出 & 更新チェック
     assert.equal(

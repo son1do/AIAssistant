@@ -2281,15 +2281,41 @@ async function testAnomalyAlertDirect() {
   }
 }
 
+function updateRemoteBackupScheduleFields() {
+  const freq = document.getElementById("rbk-freq")?.value || "off";
+  const dowWrap = document.getElementById("rbk-dow-wrap");
+  const monthWrap = document.getElementById("rbk-month-wrap");
+  const dayWrap = document.getElementById("rbk-day-wrap");
+  if (dowWrap) dowWrap.style.display = freq === "weekly" ? "inline-flex" : "none";
+  if (monthWrap) monthWrap.style.display = (freq === "semiannual" || freq === "yearly") ? "inline-flex" : "none";
+  if (dayWrap) dayWrap.style.display = (freq === "monthly" || freq === "semiannual" || freq === "yearly") ? "inline-flex" : "none";
+  const hint = document.getElementById("rbk-schedule-hint");
+  if (hint) {
+    const m = Number(document.getElementById("rbk-month")?.value || "1");
+    const m2 = ((m - 1 + 6) % 12) + 1;
+    const d = Number(document.getElementById("rbk-day")?.value || "1");
+    hint.textContent =
+      freq === "semiannual"
+        ? "実行月: " + m + "月・" + m2 + "月の" + d + "日 ・ "
+        : freq === "yearly"
+          ? "実行日: 毎年 " + m + "月" + d + "日 ・ "
+          : freq === "monthly"
+            ? "実行日: 毎月 " + d + "日 ・ "
+            : "";
+  }
+}
+
 async function saveRemoteBackupConfigDirect() {
   const frequency = document.getElementById("rbk-freq")?.value || "off";
   const channelId = document.getElementById("rbk-ch")?.value?.trim() || null;
   const hourJst = Number(document.getElementById("rbk-hour")?.value || "4");
   const dayOfWeek = Number(document.getElementById("rbk-dow")?.value || "1");
+  const dayOfMonth = Number(document.getElementById("rbk-day")?.value || "1");
+  const monthOfYear = Number(document.getElementById("rbk-month")?.value || "1");
   await api("/api/ops/remote-backup/config", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ frequency, channelId, hourJst, dayOfWeek }),
+    body: JSON.stringify({ frequency, channelId, hourJst, dayOfWeek, dayOfMonth, monthOfYear }),
   });
   showToast("📦 定期バックアップ外部送信設定を保存しました", "ok");
   await refreshAll();

@@ -1411,10 +1411,18 @@ export async function handleOpsRoutes(
 
   if (method === "POST" && url.pathname === "/api/ops/remote-backup/config") {
     const body = (await readJsonBody(req)) as {
-      frequency?: "off" | "daily" | "weekly";
+      frequency?:
+        | "off"
+        | "daily"
+        | "weekly"
+        | "monthly"
+        | "semiannual"
+        | "yearly";
       channelId?: string | null;
       hourJst?: number;
       dayOfWeek?: number;
+      dayOfMonth?: number;
+      monthOfYear?: number;
     };
     const next = updateRemoteBackupConfig(body);
     sendJson(res, 200, { ok: true, config: next });

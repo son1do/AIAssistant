@@ -5,13 +5,21 @@ import { AttachmentBuilder, type Client } from "discord.js";
 import { STATE_FILE_PATH } from "../state/persistence.js";
 import { registerInterval } from "./schedulerRegistry.js";
 
-export type RemoteBackupFrequency = "off" | "daily" | "weekly";
+export type RemoteBackupFrequency =
+  | "off"
+  | "daily"
+  | "weekly"
+  | "monthly"
+  | "semiannual"
+  | "yearly";
 
 export interface RemoteBackupConfig {
   frequency: RemoteBackupFrequency;
   channelId: string | null;
   hourJst: number; // 0..23
   dayOfWeek: number; // 0(日)..6(土) weekly時
+  dayOfMonth?: number; // 1..28 monthly/semiannual/yearly時
+  monthOfYear?: number; // 1..12 semiannual(基準月)/yearly時
   lastSentKey?: string;
   lastSentAt?: number;
 }
@@ -21,7 +29,18 @@ const DEFAULT_REMOTE_BACKUP: RemoteBackupConfig = {
   channelId: null,
   hourJst: 4,
   dayOfWeek: 1, // 月曜
+  dayOfMonth: 1, // 毎月1日
+  monthOfYear: 1, // 1月 (半年時は1月・7月)
 };
+
+const VALID_REMOTE_BACKUP_FREQUENCIES: ReadonlySet<string> = new Set([
+  "off",
+  "daily",
+  "weekly",
+  "monthly",
+  "semiannual",
+  "yearly",
+]);
 
 let cachedCfg: RemoteBackupConfig | null = null;
 let cachedCfgPath = "";
@@ -42,8 +61,16 @@ export function getRemoteBackupConfig(): RemoteBackupConfig {
       cachedCfg = {
         ...DEFAULT_REMOTE_BACKUP,
         ...parsed,
+        frequency: VALID_REMOTE_BACKUP_FREQUENCIES.has(parsed.frequency ?? "")
+          ? (parsed.frequency as RemoteBackupFrequency)
+          : DEFAULT_REMOTE_BACKUP.frequency,
         hourJst: Math.max(0, Math.min(23, Number(parsed.hourJst ?? 4))),
         dayOfWeek: Math.max(0, Math.min(6, Number(parsed.dayOfWeek ?? 1))),
+        dayOfMonth: Math.max(1, Math.min(28, Number(parsed.dayOfMonth ?? 1))),
+        monthOfYear: Math.max(
+          1,
+          Math.min(12, Number(parsed.monthOfYear ?? 1)),
+        ),
       };
       return { ...cachedCfg };
     }
@@ -58,12 +85,11 @@ export function updateRemoteBackupConfig(
   patch: Partial<RemoteBackupConfig>,
 ): RemoteBackupConfig {
   const cur = getRemoteBackupConfig();
-  const freq =
-    patch.frequency === "daily" ||
-    patch.frequency === "weekly" ||
-    patch.frequency === "off"
-      ? patch.frequency
-      : cur.frequency;
+  const freq: RemoteBackupFrequency = VALID_REMOTE_BACKUP_FREQUENCIES.has(
+    patch.frequency ?? "",
+  )
+    ? (patch.frequency as RemoteBackupFrequency)
+    : cur.frequency;
   const next: RemoteBackupConfig = {
     frequency: freq,
     channelId:
@@ -78,6 +104,15 @@ export function updateRemoteBackupConfig(
       typeof patch.dayOfWeek === "number" && Number.isFinite(patch.dayOfWeek)
         ? Math.max(0, Math.min(6, Math.round(patch.dayOfWeek)))
         : cur.dayOfWeek,
+    dayOfMonth:
+      typeof patch.dayOfMonth === "number" && Number.isFinite(patch.dayOfMonth)
+        ? Math.max(1, Math.min(28, Math.round(patch.dayOfMonth)))
+        : (cur.dayOfMonth ?? 1),
+    monthOfYear:
+      typeof patch.monthOfYear === "number" &&
+      Number.isFinite(patch.monthOfYear)
+        ? Math.max(1, Math.min(12, Math.round(patch.monthOfYear)))
+        : (cur.monthOfYear ?? 1),
     lastSentKey: patch.lastSentKey ?? cur.lastSentKey,
     lastSentAt: patch.lastSentAt ?? cur.lastSentAt,
   };
@@ -256,28 +291,58 @@ export function isRemoteBackupDue(
     return { due: false, key: "" };
   }
   const jst = new Date(now.getTime() + 9 * 60 * 60 * 1000);
+  const month = jst.getUTCMonth() + 1;
+  const day = jst.getUTCDate();
   const hour = jst.getUTCHours();
   const dow = jst.getUTCDay();
-  const dateKey = `${jst.getUTCFullYear()}-${String(jst.getUTCMonth() + 1).padStart(2, "0")}-${String(jst.getUTCDate()).padStart(2, "0")}`;
+  const dateKey = `${jst.getUTCFullYear()}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 
   if (hour < cfg.hourJst) return { due: false, key: dateKey };
   if (cfg.frequency === "weekly" && dow !== cfg.dayOfWeek) {
+    return { due: false, key: dateKey };
+  }
+  const targetDay = Math.max(1, Math.min(28, Math.round(cfg.dayOfMonth ?? 1)));
+  const targetMonth = Math.max(
+    1,
+    Math.min(12, Math.round(cfg.monthOfYear ?? 1)),
+  );
+  if (cfg.frequency === "monthly" && day !== targetDay) {
+    return { due: false, key: dateKey };
+  }
+  if (cfg.frequency === "semiannual") {
+    const secondMonth = ((targetMonth - 1 + 6) % 12) + 1;
+    if ((month !== targetMonth && month !== secondMonth) || day !== targetDay) {
+      return { due: false, key: dateKey };
+    }
+  }
+  if (cfg.frequency === "yearly" && (month !== targetMonth || day !== targetDay)) {
     return { due: false, key: dateKey };
   }
   if (cfg.lastSentKey === dateKey) return { due: false, key: dateKey };
   return { due: true, key: dateKey };
 }
 
+const REMOTE_BACKUP_REASON_LABELS: Record<
+  Exclude<RemoteBackupFrequency, "off">,
+  string
+> = {
+  daily: "日次自動バックアップ",
+  weekly: "週次自動バックアップ",
+  monthly: "月次自動バックアップ",
+  semiannual: "半年定期自動バックアップ",
+  yearly: "年次自動バックアップ",
+};
+
 export function startRemoteBackupScheduler(client: Client): void {
   registerInterval("remote-backup", 30 * 60 * 1000, async () => {
     const cfg = getRemoteBackupConfig();
     const check = isRemoteBackupDue(cfg);
-    if (!check.due || !cfg.channelId) return;
+    if (!check.due || !cfg.channelId || cfg.frequency === "off") return;
     try {
       await sendBackupZipToChannel(
         client,
         cfg.channelId,
-        cfg.frequency === "weekly" ? "週次自動バックアップ" : "日次自動バックアップ",
+        REMOTE_BACKUP_REASON_LABELS[cfg.frequency],
       );
       updateRemoteBackupConfig({
         lastSentKey: check.key,

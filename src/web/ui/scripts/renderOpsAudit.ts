@@ -423,7 +423,7 @@ function renderOps() {
   const rel = state.reliability || {};
   const anom = rel.anomaly || { recentErrors5m: 0, recentReconnects5m: 0, config: { enabled: true, channelId: null, notifyOwnerDm: true, notifyOnStartup: true, errorSpikeThreshold: 5, reconnectThreshold: 3 } };
   const ac = anom.config || {};
-  const rbk = rel.remoteBackup || { frequency: "off", channelId: null, hourJst: 4, dayOfWeek: 1 };
+  const rbk = rel.remoteBackup || { frequency: "off", channelId: null, hourJst: 4, dayOfWeek: 1, dayOfMonth: 1, monthOfYear: 1 };
   const sq = rel.sqlite || { available: false, enabled: false, exists: false, sizeKb: 0, sliceCount: 0 };
   const upd = state.updates;
   const updBadge = !upd
@@ -455,21 +455,52 @@ function renderOps() {
         '<span class="muted">再接続ループしきい値 (5分間):</span><input id="anom-rec-th" type="number" min="2" max="20" value="' + (ac.reconnectThreshold ?? 3) + '" style="width:68px" />' +
       '</div>' +
     '</div>';
+  const rbkFreq = rbk.frequency || "off";
+  const rbkMonth = Number(rbk.monthOfYear ?? 1);
+  const rbkSecondMonth = ((rbkMonth - 1 + 6) % 12) + 1;
+  const rbkDay = Number(rbk.dayOfMonth ?? 1);
+  const rbkScheduleHint =
+    rbkFreq === "semiannual"
+      ? "実行月: " + rbkMonth + "月・" + rbkSecondMonth + "月の" + rbkDay + "日"
+      : rbkFreq === "yearly"
+        ? "実行日: 毎年 " + rbkMonth + "月" + rbkDay + "日"
+        : rbkFreq === "monthly"
+          ? "実行日: 毎月 " + rbkDay + "日"
+          : "";
   const remoteAndDbHtml =
     '<div class="card">' +
       '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
         '<h2 style="margin:0">📤 定期バックアップの外部送信（Discord 非公開チャンネル保管）</h2>' +
         '<div class="row"><button type="button" onclick="saveRemoteBackupConfigDirect()">💾 設定保存</button><button type="button" onclick="sendRemoteBackupNowDirect()">📦 今すぐ ZIP 送信</button></div>' +
       '</div>' +
-      '<div class="row" style="margin-bottom:6px">' +
-        '<select id="rbk-freq"><option value="off"' + (rbk.frequency === "off" ? " selected" : "") + '>OFF</option><option value="daily"' + (rbk.frequency === "daily" ? " selected" : "") + '>毎日</option><option value="weekly"' + (rbk.frequency === "weekly" ? " selected" : "") + '>毎週</option></select>' +
+      '<div class="row" style="margin-bottom:6px;flex-wrap:wrap">' +
+        '<select id="rbk-freq" onchange="updateRemoteBackupScheduleFields()">' +
+          '<option value="off"' + (rbkFreq === "off" ? " selected" : "") + '>OFF</option>' +
+          '<option value="daily"' + (rbkFreq === "daily" ? " selected" : "") + '>毎日</option>' +
+          '<option value="weekly"' + (rbkFreq === "weekly" ? " selected" : "") + '>毎週</option>' +
+          '<option value="monthly"' + (rbkFreq === "monthly" ? " selected" : "") + '>毎月（月1回）</option>' +
+          '<option value="semiannual"' + (rbkFreq === "semiannual" ? " selected" : "") + '>半年に1回</option>' +
+          '<option value="yearly"' + (rbkFreq === "yearly" ? " selected" : "") + '>年1回</option>' +
+        '</select>' +
         buildChannelPicker("rbk-ch", "保管先非公開チャンネル", rbk.channelId || "") +
         '<input id="rbk-hour" type="number" min="0" max="23" value="' + (rbk.hourJst ?? 4) + '" style="width:68px" title="送信時刻 (JST)" /><span class="muted">時 (JST)</span>' +
-        '<select id="rbk-dow" title="週次の場合の曜日">' +
-          ["日", "月", "火", "水", "木", "金", "土"].map((d, i) => '<option value="' + i + '"' + ((rbk.dayOfWeek ?? 1) === i ? " selected" : "") + '>' + d + '曜</option>').join("") +
-        '</select>' +
+        '<span id="rbk-dow-wrap" style="display:' + (rbkFreq === "weekly" ? "inline-flex" : "none") + ';align-items:center;gap:4px">' +
+          '<select id="rbk-dow" title="週次の場合の曜日">' +
+            ["日", "月", "火", "水", "木", "金", "土"].map((d, i) => '<option value="' + i + '"' + ((rbk.dayOfWeek ?? 1) === i ? " selected" : "") + '>' + d + '曜</option>').join("") +
+          '</select>' +
+        '</span>' +
+        '<span id="rbk-month-wrap" style="display:' + (rbkFreq === "semiannual" || rbkFreq === "yearly" ? "inline-flex" : "none") + ';align-items:center;gap:4px">' +
+          '<select id="rbk-month" onchange="updateRemoteBackupScheduleFields()" title="基準月（半年の場合は6ヶ月後にも実行）">' +
+            Array.from({ length: 12 }, (_, i) => i + 1).map((m) => '<option value="' + m + '"' + (rbkMonth === m ? " selected" : "") + '>' + m + '月</option>').join("") +
+          '</select>' +
+        '</span>' +
+        '<span id="rbk-day-wrap" style="display:' + (rbkFreq === "monthly" || rbkFreq === "semiannual" || rbkFreq === "yearly" ? "inline-flex" : "none") + ';align-items:center;gap:4px">' +
+          '<select id="rbk-day" onchange="updateRemoteBackupScheduleFields()" title="実行日（1〜28日）">' +
+            Array.from({ length: 28 }, (_, i) => i + 1).map((d) => '<option value="' + d + '"' + (rbkDay === d ? " selected" : "") + '>' + d + '日</option>').join("") +
+          '</select>' +
+        '</span>' +
       '</div>' +
-      '<div class="muted" style="font-size:0.78rem">最終送信: ' + (rbk.lastSentAt ? new Date(rbk.lastSentAt).toLocaleString() : "未送信") + '</div>' +
+      '<div class="muted" style="font-size:0.78rem"><span id="rbk-schedule-hint">' + (rbkScheduleHint ? rbkScheduleHint + ' ・ ' : '') + '</span>最終送信: ' + (rbk.lastSentAt ? new Date(rbk.lastSentAt).toLocaleString() : "未送信") + '</div>' +
     '</div>' +
     '<div class="grid-2">' +
       '<div class="card">' +

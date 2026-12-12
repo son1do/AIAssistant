@@ -1200,6 +1200,16 @@ export interface SmartHomeActionEntry {
   createdAt: number;
 }
 
+export interface ShortLinkEntry {
+  code: string;
+  targetUrl: string;
+  label?: string;
+  guildId?: string;
+  creatorId?: string;
+  clicks: number;
+  createdAt: number;
+}
+
 export interface PersistedState {
   personas?: Record<string, PersonaConfig>;
   thinkingLevels?: Record<string, ThinkingLevelKey>;
@@ -1231,6 +1241,7 @@ export interface PersistedState {
   guildImageGalleryConfigs?: Record<string, GuildImageGalleryConfig>;
   wolDevices?: WolDeviceEntry[];
   smartHomeActions?: SmartHomeActionEntry[];
+  shortLinks?: ShortLinkEntry[];
   translateBridges?: Record<string, TranslateBridgeConfig>;
   schedulePolls?: Record<string, SchedulePollEntry>;
   watchSubscriptions?: WatchSubscription[];

@@ -9,7 +9,11 @@ import { dispatchExternalWebhookEvent } from "../discord/externalWebhookHub.js";
 import { externalApiBreaker } from "../discord/circuitBreaker.js";
 import { subscribeLogLine } from "../logger.js";
 import { subscribeStateChange } from "../state/persistence.js";
-import { getAllMonthlyUsage, getUsageBudgetConfig } from "../state.js";
+import {
+  getAllMonthlyUsage,
+  getUsageBudgetConfig,
+  recordShortLinkClick,
+} from "../state.js";
 import { estimateUsageCostUsd } from "../discord/usage.js";
 import {
   authenticateDashboardRequest,
@@ -295,6 +299,30 @@ export function createDashboardServer(
     try {
       const method = req.method ?? "GET";
       const url = new URL(req.url ?? "/", "http://127.0.0.1");
+
+      // 短縮リンク リダイレクト（GET /s/:code）
+      if (method === "GET" && url.pathname.startsWith("/s/")) {
+        const code = decodeURIComponent(url.pathname.slice("/s/".length))
+          .replace(/\/+$/, "")
+          .trim();
+        if (!code || code.includes("/")) {
+          res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+          res.end("Not Found");
+          return;
+        }
+        const entry = recordShortLinkClick(code);
+        if (!entry) {
+          res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+          res.end("Short link not found");
+          return;
+        }
+        res.writeHead(302, {
+          Location: entry.targetUrl,
+          "Cache-Control": "no-store",
+        });
+        res.end();
+        return;
+      }
 
       // ギルド別共有 Web DJ ブース（/dj/:guildId, /api/dj/:guildId/*, /dj-sw.js, /dj-icon.svg）
       if (

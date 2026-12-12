@@ -223,8 +223,60 @@ function renderOps() {
       '<table><thead><tr><th>操作</th><th>結果</th><th>所要時間</th><th>概要 / ログ</th></tr></thead><tbody>' + mntRows + '</tbody></table>' +
     '</div>';
 
+  const gs = (state.reliability || {}).gameServers || { servers: [] };
+  const gsList = gs.servers || [];
+  const gsRows = gsList.length === 0
+    ? '<tr><td colspan="5" class="muted">登録済みのゲームサーバーはまだありません（マイクラ・パルワールド等）</td></tr>'
+    : gsList.map((s) => {
+        const live = s.liveStatus;
+        const badge = live?.online
+          ? '<span class="badge ok">🟢 オンライン</span>'
+          : s.managedRunning
+            ? '<span class="badge warn">🟡 起動中 (PID ' + (s.pid || '-') + ')</span>'
+            : '<span class="badge">⚪ オフライン</span>';
+        const players = live && live.playersOnline != null
+          ? '<strong>' + live.playersOnline + ' / ' + (live.playersMax ?? '?') + ' 人</strong>' + (live.version ? '<div class="muted" style="font-size:0.72rem">' + esc(live.version) + '</div>' : '')
+          : '<span class="muted">-</span>';
+        const logsHtml = (s.recentLogs || []).length
+          ? '<details style="margin-top:4px"><summary class="muted" style="cursor:pointer;font-size:0.74rem">コンソールログ (' + s.recentLogs.length + '行)</summary><pre style="margin:4px 0 0;max-height:120px;overflow:auto;font-size:0.72rem;white-space:pre-wrap">' + esc(s.recentLogs.join("\\n")) + '</pre></details>'
+          : '';
+        return '<tr>' +
+          '<td><strong>' + esc(s.name) + '</strong> <span class="badge">' + esc(s.kind) + '</span><div class="muted" style="font-size:0.72rem"><code>' + esc(s.host + ':' + s.port) + '</code>' + (s.rconPort ? ' ・ RCON:' + s.rconPort : '') + '</div>' + logsHtml + '</td>' +
+          '<td>' + badge + '</td>' +
+          '<td>' + players + '</td>' +
+          '<td><div class="row" style="gap:4px"><input id="gs-rcon-' + esc(s.id) + '" placeholder="RCON (例: list)" style="width:130px;font-size:0.76rem" /><button type="button" style="padding:3px 8px;font-size:0.75rem" onclick="sendGameServerRconDirect(\\'' + esc(s.id) + '\\')">送信</button></div></td>' +
+          '<td><div class="row" style="gap:4px;flex-wrap:wrap">' +
+            '<button type="button" class="primary" style="padding:3px 8px;font-size:0.75rem" onclick="controlGameServerDirect(\\'' + esc(s.id) + '\\',\\'start\\')">▶ 起動</button>' +
+            '<button type="button" class="danger" style="padding:3px 8px;font-size:0.75rem" onclick="controlGameServerDirect(\\'' + esc(s.id) + '\\',\\'stop\\')">⏹ 停止</button>' +
+            '<button type="button" style="padding:3px 8px;font-size:0.75rem" onclick="controlGameServerDirect(\\'' + esc(s.id) + '\\',\\'status\\')">🔄 更新</button>' +
+            '<button type="button" class="danger" style="padding:3px 8px;font-size:0.75rem" onclick="removeGameServerDirect(\\'' + esc(s.id) + '\\',\\'' + esc(s.name) + '\\')">削除</button>' +
+          '</div></td>' +
+        '</tr>';
+      }).join("");
+  const gameServerCardHtml =
+    '<div class="card">' +
+      '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap">' +
+        '<div><h2 style="margin:0">🎮 ゲームサーバー管理＆プレイヤー数監視 (' + gsList.length + '件)</h2><div class="muted" style="font-size:0.8rem">サブ PC 上のマイクラ／ゲームサーバーを起動・停止・RCON コマンド送信・オンライン人数監視できます（Discord <code>/gameserver</code> 対応）。</div></div>' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:6px;gap:6px;flex-wrap:wrap">' +
+        '<input id="gs-name" placeholder="サーバー名 (例: マイクラ本鯖)" style="min-width:140px;flex:1" />' +
+        '<select id="gs-kind"><option value="minecraft">Minecraft (SLP人数取得)</option><option value="generic">その他ゲームサーバー (TCP/RCON)</option></select>' +
+        '<input id="gs-dir" placeholder="作業フォルダ (例: C:\\\\mc-server)" style="min-width:180px;flex:1" />' +
+        '<input id="gs-cmd" placeholder="起動コマンド (例: java -Xmx4G -jar server.jar nogui)" style="min-width:220px;flex:2" />' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:10px;gap:6px;flex-wrap:wrap">' +
+        '<input id="gs-host" value="127.0.0.1" placeholder="ホスト" style="width:120px" />' +
+        '<input id="gs-port" type="number" value="25565" placeholder="ポート" style="width:90px" />' +
+        '<input id="gs-rcon-port" type="number" placeholder="RCONポート (任意: 25575)" style="width:165px" />' +
+        '<input id="gs-rcon-pass" type="password" placeholder="RCONパスワード (任意)" style="width:165px" />' +
+        '<button type="button" class="primary" onclick="addGameServerDirect()">＋ サーバーを登録</button>' +
+      '</div>' +
+      '<table><thead><tr><th>サーバー</th><th>状態</th><th>オンライン人数</th><th>RCON / コンソール</th><th>操作</th></tr></thead><tbody>' + gsRows + '</tbody></table>' +
+    '</div>';
+
   const botOpsHtml =
     remoteMaintenanceCardHtml +
+    gameServerCardHtml +
     ephCardHtml +
     '<div class="card"><h2>🎮 Bot ステータス表示 (/admin presence)</h2>' +
       '<div class="muted" style="margin-bottom:8px">現在: ' + (p.mode === "manual" ? '🔒 手動固定 (' + esc(p.kind || "playing") + ': ' + esc(p.text || "") + ')' : '🔄 5分おき自動ローテーション') + '</div>' +

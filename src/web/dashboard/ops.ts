@@ -17,6 +17,16 @@ import {
   updateRemoteBackupConfig,
 } from "../../discord/backupExporter.js";
 import {
+  addGameServer,
+  type GameServerKind,
+  getGameServerSnapshot,
+  refreshGameServerStatus,
+  removeGameServer,
+  sendGameServerCommand,
+  startGameServer,
+  stopGameServer,
+} from "../../discord/gameServerManager.js";
+import {
   getHostResourceStatus,
   updateHostResourceAlertConfig,
 } from "../../discord/hostResourceMonitor.js";
@@ -1404,6 +1414,7 @@ export async function handleOpsRoutes(
       hostResources: getHostResourceStatus(),
       maintenance: getMaintenanceState(),
       networkMonitors: getNetworkMonitorSnapshot(),
+      gameServers: getGameServerSnapshot(),
     });
     return true;
   }
@@ -1510,6 +1521,84 @@ export async function handleOpsRoutes(
     const result = runBackupHealthCheck();
     sendJson(res, 200, { ok: true, result });
     return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/game-servers") {
+    const body = (await readJsonBody(req)) as {
+      name?: string;
+      kind?: GameServerKind;
+      workDir?: string;
+      startCommand?: string;
+      stopCommand?: string;
+      host?: string;
+      port?: number;
+      rconPort?: number;
+      rconPassword?: string;
+    };
+    try {
+      const created = addGameServer({
+        name: body.name || "",
+        kind: body.kind,
+        workDir: body.workDir || "",
+        startCommand: body.startCommand || "",
+        stopCommand: body.stopCommand,
+        host: body.host,
+        port: body.port,
+        rconPort: body.rconPort,
+        rconPassword: body.rconPassword,
+      });
+      sendJson(res, 200, { ok: true, id: created.id });
+    } catch (error) {
+      sendJson(res, 400, {
+        error: error instanceof Error ? error.message : "登録エラー",
+      });
+    }
+    return true;
+  }
+
+  const gsMatch = url.pathname.match(
+    /^\/api\/ops\/game-servers\/([^/]+)(?:\/(start|stop|status|rcon))?$/,
+  );
+  if (gsMatch) {
+    const srvId = decodeURIComponent(gsMatch[1]);
+    const act = gsMatch[2];
+    try {
+      if (method === "DELETE" && !act) {
+        const ok = removeGameServer(srvId);
+        sendJson(res, ok ? 200 : 404, ok ? { ok: true } : { error: "Not found" });
+        return true;
+      }
+      if (method === "POST" && act === "start") {
+        const r = startGameServer(srvId);
+        sendJson(res, 200, { ok: true, ...r });
+        return true;
+      }
+      if (method === "POST" && act === "stop") {
+        const r = await stopGameServer(srvId);
+        sendJson(res, 200, { ok: true, ...r });
+        return true;
+      }
+      if (method === "POST" && act === "status") {
+        const st = await refreshGameServerStatus(srvId);
+        if (!st) {
+          sendJson(res, 404, { error: "Not found" });
+          return true;
+        }
+        sendJson(res, 200, { ok: true, status: st });
+        return true;
+      }
+      if (method === "POST" && act === "rcon") {
+        const body = (await readJsonBody(req)) as { command?: string };
+        const r = await sendGameServerCommand(srvId, body.command || "");
+        sendJson(res, 200, { ok: true, ...r });
+        return true;
+      }
+    } catch (error) {
+      sendJson(res, 400, {
+        error: error instanceof Error ? error.message : "操作エラー",
+      });
+      return true;
+    }
   }
 
   if (method === "POST" && url.pathname === "/api/ops/network-monitors") {

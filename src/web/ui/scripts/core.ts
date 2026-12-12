@@ -2376,6 +2376,91 @@ async function saveHostResourceConfigDirect() {
   await refreshAll();
 }
 
+async function addGameServerDirect() {
+  const name = document.getElementById("gs-name")?.value?.trim() || "";
+  const kind = document.getElementById("gs-kind")?.value || "minecraft";
+  const workDir = document.getElementById("gs-dir")?.value?.trim() || "";
+  const startCommand = document.getElementById("gs-cmd")?.value?.trim() || "";
+  const host = document.getElementById("gs-host")?.value?.trim() || "127.0.0.1";
+  const port = Number(document.getElementById("gs-port")?.value || "25565");
+  const rconPortRaw = document.getElementById("gs-rcon-port")?.value?.trim() || "";
+  const rconPassword = document.getElementById("gs-rcon-pass")?.value?.trim() || "";
+  if (!name || !workDir || !startCommand) {
+    showToast("サーバー名・作業フォルダ・起動コマンドを入力してください", "warn");
+    return;
+  }
+  try {
+    await api("/api/ops/game-servers", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name,
+        kind,
+        workDir,
+        startCommand,
+        host,
+        port,
+        rconPort: rconPortRaw ? Number(rconPortRaw) : undefined,
+        rconPassword: rconPassword || undefined,
+      }),
+    });
+    ["gs-name", "gs-dir", "gs-cmd", "gs-rcon-pass"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.value = "";
+    });
+    showToast("🎮 ゲームサーバー「" + name + "」を登録しました", "ok");
+    await refreshAll();
+  } catch (err) {
+    showToast("登録エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
+async function controlGameServerDirect(id, action) {
+  if (action === "stop") {
+    if (!(await showConfirmDialog("ゲームサーバーを停止しますか？", { title: "⏹ サーバー停止", okLabel: "停止する" }))) return;
+  }
+  try {
+    const res = await api("/api/ops/game-servers/" + encodeURIComponent(id) + "/" + action, { method: "POST" });
+    if (action === "status") {
+      const st = res.status || {};
+      showToast(st.online ? "🟢 オンライン" + (st.playersOnline != null ? " (" + st.playersOnline + "/" + (st.playersMax ?? "?") + "人)" : "") : "⚪ オフライン", st.online ? "ok" : "warn");
+    } else {
+      showToast(res.message || "操作完了", "ok");
+    }
+    await refreshAll();
+  } catch (err) {
+    showToast("操作エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
+async function sendGameServerRconDirect(id) {
+  const input = document.getElementById("gs-rcon-" + id);
+  const command = input?.value?.trim() || "";
+  if (!command) {
+    showToast("RCON コマンドを入力してください", "warn");
+    return;
+  }
+  try {
+    const res = await api("/api/ops/game-servers/" + encodeURIComponent(id) + "/rcon", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ command }),
+    });
+    if (input) input.value = "";
+    showToast("💻 結果: " + String(res.output || "(応答なし)").slice(0, 120), "ok");
+    await refreshAll();
+  } catch (err) {
+    showToast("RCON エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
+async function removeGameServerDirect(id, name) {
+  if (!(await showConfirmDialog("ゲームサーバー「" + name + "」を削除しますか？", { title: "🗑️ ゲームサーバー削除", okLabel: "削除する" }))) return;
+  await api("/api/ops/game-servers/" + encodeURIComponent(id), { method: "DELETE" });
+  showToast("🗑️ 削除しました", "ok");
+  await refreshAll();
+}
+
 async function addNetMonitorDirect() {
   const name = document.getElementById("netmon-name")?.value?.trim() || "";
   const type = document.getElementById("netmon-type")?.value || "http";

@@ -2351,6 +2351,21 @@ async function saveRemoteBackupConfigDirect() {
   await refreshAll();
 }
 
+async function verifyBackupHealthDirect() {
+  try {
+    const res = await api("/api/ops/remote-backup/verify", { method: "POST" });
+    const r = res.result || {};
+    if (r.ok) {
+      showToast("✅ バックアップリストア検証 OK (" + r.stateSectionCount + "セクション / " + r.sizeKb + " KB)", "ok");
+    } else {
+      showToast("🔴 バックアップ整合性異常: " + (r.errors || []).join(" / "), "err");
+    }
+    await refreshAll();
+  } catch (err) {
+    showToast("バックアップ検証エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
 async function sendRemoteBackupNowDirect() {
   const channelId = document.getElementById("rbk-ch")?.value?.trim() || state.reliability?.remoteBackup?.channelId || "";
   if (!channelId) {

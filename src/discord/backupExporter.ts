@@ -2,7 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import { AttachmentBuilder, type Client } from "discord.js";
-import { STATE_FILE_PATH } from "../state/persistence.js";
+import { STATE_BACKUP_DIR, STATE_FILE_PATH } from "../state/persistence.js";
+import { dispatchAdminAnomalyAlert } from "./anomalyNotifier.js";
 import { registerInterval } from "./schedulerRegistry.js";
 
 export type RemoteBackupFrequency =
@@ -263,24 +264,222 @@ export function createBackupZipArchive(): {
   };
 }
 
+export interface BackupVerificationResult {
+  ok: boolean;
+  checkedAt: number;
+  sizeKb: number;
+  entryCount: number;
+  entries: string[];
+  stateSectionCount: number;
+  stateSizeKb: number;
+  hasSqlite: boolean;
+  sqliteValid: boolean | null;
+  latestLocalBackup: {
+    fileName: string;
+    ok: boolean;
+    error?: string;
+  } | null;
+  errors: string[];
+  warnings: string[];
+}
+
+let lastHealthCheck: BackupVerificationResult | null = null;
+
+export function extractZipBuffer(
+  buf: Buffer,
+): Array<{ name: string; data: Buffer; crcOk: boolean }> {
+  const entries: Array<{ name: string; data: Buffer; crcOk: boolean }> = [];
+  let offset = 0;
+  while (offset + 30 <= buf.length) {
+    const sig = buf.readUInt32LE(offset);
+    if (sig !== 0x04034b50) break;
+    const method = buf.readUInt16LE(offset + 8);
+    const expectedCrc = buf.readUInt32LE(offset + 14);
+    const compSize = buf.readUInt32LE(offset + 18);
+    const nameLen = buf.readUInt16LE(offset + 26);
+    const extraLen = buf.readUInt16LE(offset + 28);
+    const nameStart = offset + 30;
+    const dataStart = nameStart + nameLen + extraLen;
+    const dataEnd = dataStart + compSize;
+    if (dataEnd > buf.length) {
+      throw new Error("ZIP エントリが途中で切れています");
+    }
+    const name = buf.subarray(nameStart, nameStart + nameLen).toString("utf8");
+    const raw = buf.subarray(dataStart, dataEnd);
+    let data: Buffer;
+    if (method === 0) {
+      data = Buffer.from(raw);
+    } else if (method === 8) {
+      data = zlib.inflateRawSync(raw);
+    } else {
+      throw new Error(`未対応の ZIP 圧縮方式です (method=${method})`);
+    }
+    const actualCrc = crc32(data);
+    entries.push({ name, data, crcOk: actualCrc === expectedCrc });
+    offset = dataEnd;
+  }
+  const hasEocd = buf.includes(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  if (!hasEocd) {
+    throw new Error("ZIP End of Central Directory (EOCD) が見つかりません");
+  }
+  return entries;
+}
+
+export function verifyBackupZipBuffer(
+  buf: Buffer,
+  options?: { checkLocalBackups?: boolean },
+): BackupVerificationResult {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  let entries: Array<{ name: string; data: Buffer; crcOk: boolean }> = [];
+  try {
+    entries = extractZipBuffer(buf);
+  } catch (err) {
+    errors.push(
+      `ZIP 解凍失敗: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+
+  for (const e of entries) {
+    if (!e.crcOk) {
+      errors.push(`CRC32 不一致: ${e.name}`);
+    }
+  }
+
+  const stateEntry = entries.find((e) => e.name === "state.json");
+  let stateSectionCount = 0;
+  let stateSizeKb = 0;
+  if (!stateEntry) {
+    errors.push("state.json がアーカイブ内に存在しません");
+  } else {
+    stateSizeKb = Math.round((stateEntry.data.length / 1024) * 10) / 10;
+    try {
+      const parsed = JSON.parse(stateEntry.data.toString("utf8")) as unknown;
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        errors.push("state.json のルートが JSON オブジェクトではありません");
+      } else {
+        stateSectionCount = Object.keys(parsed as Record<string, unknown>).length;
+      }
+    } catch (err) {
+      errors.push(
+        `state.json JSON パースエラー: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
+  const metaEntry = entries.find((e) => e.name === "backup-meta.json");
+  if (!metaEntry) {
+    warnings.push("backup-meta.json が含まれていません");
+  } else {
+    try {
+      JSON.parse(metaEntry.data.toString("utf8"));
+    } catch {
+      errors.push("backup-meta.json の JSON が破損しています");
+    }
+  }
+
+  const sqliteEntry = entries.find((e) => e.name === "state.db");
+  let sqliteValid: boolean | null = null;
+  if (sqliteEntry) {
+    const header = sqliteEntry.data.subarray(0, 16).toString("utf8");
+    sqliteValid = header === "SQLite format 3\0";
+    if (!sqliteValid) {
+      errors.push("state.db の SQLite ヘッダが不正です");
+    }
+  }
+
+  let latestLocalBackup: BackupVerificationResult["latestLocalBackup"] = null;
+  if (options?.checkLocalBackups && fs.existsSync(STATE_BACKUP_DIR)) {
+    try {
+      const files = fs
+        .readdirSync(STATE_BACKUP_DIR)
+        .filter((f) => f.endsWith(".json"))
+        .sort()
+        .reverse();
+      if (files.length > 0) {
+        const latest = files[0];
+        try {
+          const parsed = JSON.parse(
+            fs.readFileSync(path.join(STATE_BACKUP_DIR, latest), "utf8"),
+          ) as unknown;
+          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+            latestLocalBackup = {
+              fileName: latest,
+              ok: false,
+              error: "ルートが JSON オブジェクトではありません",
+            };
+            errors.push(`ローカルバックアップ異常 (${latest})`);
+          } else {
+            latestLocalBackup = { fileName: latest, ok: true };
+          }
+        } catch (err) {
+          latestLocalBackup = {
+            fileName: latest,
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          };
+          errors.push(`ローカルバックアップ JSON 破損 (${latest})`);
+        }
+      }
+    } catch {
+      // ignore directory errors
+    }
+  }
+
+  return {
+    ok: errors.length === 0,
+    checkedAt: Date.now(),
+    sizeKb: Math.max(1, Math.round((buf.length / 1024) * 10) / 10),
+    entryCount: entries.length,
+    entries: entries.map((e) => e.name),
+    stateSectionCount,
+    stateSizeKb,
+    hasSqlite: Boolean(sqliteEntry),
+    sqliteValid,
+    latestLocalBackup,
+    errors,
+    warnings,
+  };
+}
+
+export function runBackupHealthCheck(): BackupVerificationResult {
+  const archive = createBackupZipArchive();
+  const result = verifyBackupZipBuffer(archive.buffer, {
+    checkLocalBackups: true,
+  });
+  lastHealthCheck = result;
+  return result;
+}
+
+export function getLastBackupHealthCheck(): BackupVerificationResult | null {
+  return lastHealthCheck ? { ...lastHealthCheck } : null;
+}
+
 export async function sendBackupZipToChannel(
   client: Client,
   channelId: string,
   reason = "定期バックアップ",
-): Promise<{ fileName: string; sizeKb: number }> {
+): Promise<{ fileName: string; sizeKb: number; verified: boolean }> {
   const ch = await client.channels.fetch(channelId);
-  if (!ch || !ch.isTextBased() || !("send" in ch)) {
+  if (!ch?.isTextBased() || !("send" in ch)) {
     throw new Error("送信可能なテキストチャンネルが見つかりません");
   }
   const archive = createBackupZipArchive();
+  const check = verifyBackupZipBuffer(archive.buffer);
+  lastHealthCheck = check;
+  if (!check.ok) {
+    throw new Error(
+      `バックアップ ZIP 整合性検証に失敗しました: ${check.errors.join(" / ")}`,
+    );
+  }
   const attachment = new AttachmentBuilder(archive.buffer, {
     name: archive.fileName,
   });
   await ch.send({
-    content: `📦 **${reason}** を保管しました（\`${archive.fileName}\` / ${archive.sizeKb} KB）`,
+    content: `📦 **${reason}** を保管しました（\`${archive.fileName}\` / ${archive.sizeKb} KB / ✅ リストア検証OK・${check.stateSectionCount}セクション）`,
     files: [attachment],
   });
-  return { fileName: archive.fileName, sizeKb: archive.sizeKb };
+  return { fileName: archive.fileName, sizeKb: archive.sizeKb, verified: true };
 }
 
 export function isRemoteBackupDue(
@@ -352,9 +551,30 @@ export function startRemoteBackupScheduler(client: Client): void {
       console.error("[RemoteBackup] 外部バックアップ送信エラー:", error);
     }
   });
+
+  // 24時間ごとにバックアップ自動リストア検証（ヘルスチェック）を実行
+  registerInterval("backup-health-check", 24 * 60 * 60 * 1000, async () => {
+    const result = runBackupHealthCheck();
+    if (!result.ok) {
+      console.error(
+        "[BackupHealth] バックアップ整合性異常を検知:",
+        result.errors.join(" / "),
+      );
+      await dispatchAdminAnomalyAlert(client, {
+        kind: "error_spike",
+        title: "🧪 バックアップ自動リストア検証エラー",
+        description:
+          "定期ヘルスチェックでバックアップの破損・整合性異常を検知しました。\n" +
+          result.errors.map((e) => `• ${e}`).join("\n"),
+        color: 0xef4444,
+        includeLogs: false,
+      });
+    }
+  });
 }
 
 export function resetRemoteBackupForTests(): void {
   cachedCfg = null;
   cachedCfgPath = "";
+  lastHealthCheck = null;
 }

@@ -11,7 +11,9 @@ import {
   updateAnomalyAlertConfig,
 } from "../../discord/anomalyNotifier.js";
 import {
+  getLastBackupHealthCheck,
   getRemoteBackupConfig,
+  runBackupHealthCheck,
   updateRemoteBackupConfig,
 } from "../../discord/backupExporter.js";
 import {
@@ -1384,6 +1386,7 @@ export async function handleOpsRoutes(
     sendJson(res, 200, {
       anomaly: getAnomalyStats(),
       remoteBackup: getRemoteBackupConfig(),
+      backupHealth: getLastBackupHealthCheck(),
       sqlite,
       hostResources: getHostResourceStatus(),
     });
@@ -1485,6 +1488,12 @@ export async function handleOpsRoutes(
     const resSend = await options.onSendRemoteBackup(chId);
     updateRemoteBackupConfig({ lastSentAt: Date.now() });
     sendJson(res, 200, { ok: true, ...resSend });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/remote-backup/verify") {
+    const result = runBackupHealthCheck();
+    sendJson(res, 200, { ok: true, result });
     return true;
   }
 

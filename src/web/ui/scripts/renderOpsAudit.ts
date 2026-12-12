@@ -503,11 +503,17 @@ function renderOps() {
         : rbkFreq === "monthly"
           ? "実行日: 毎月 " + rbkDay + "日"
           : "";
+  const bh = rel.backupHealth || null;
+  const bhSummaryHtml = !bh
+    ? '<span class="badge">🧪 未検証</span>'
+    : bh.ok
+      ? '<span class="badge ok">✅ リストア検証OK (' + bh.stateSectionCount + 'セクション / ' + bh.sizeKb + ' KB / ' + new Date(bh.checkedAt).toLocaleString() + ')</span>'
+      : '<span class="badge open">🔴 検証エラー (' + esc((bh.errors || []).join(" / ")) + ')</span>';
   const remoteAndDbHtml =
     '<div class="card">' +
-      '<div class="row" style="justify-content:space-between;margin-bottom:8px">' +
+      '<div class="row" style="justify-content:space-between;margin-bottom:8px;flex-wrap:wrap">' +
         '<h2 style="margin:0">📤 定期バックアップの外部送信（Discord 非公開チャンネル保管）</h2>' +
-        '<div class="row"><button type="button" onclick="saveRemoteBackupConfigDirect()">💾 設定保存</button><button type="button" onclick="sendRemoteBackupNowDirect()">📦 今すぐ ZIP 送信</button></div>' +
+        '<div class="row"><button type="button" onclick="saveRemoteBackupConfigDirect()">💾 設定保存</button><button type="button" onclick="verifyBackupHealthDirect()">🧪 リストア検証</button><button type="button" onclick="sendRemoteBackupNowDirect()">📦 今すぐ ZIP 送信</button></div>' +
       '</div>' +
       '<div class="row" style="margin-bottom:6px;flex-wrap:wrap">' +
         '<select id="rbk-freq" onchange="updateRemoteBackupScheduleFields()">' +
@@ -536,7 +542,10 @@ function renderOps() {
           '</select>' +
         '</span>' +
       '</div>' +
-      '<div class="muted" style="font-size:0.78rem"><span id="rbk-schedule-hint">' + (rbkScheduleHint ? rbkScheduleHint + ' ・ ' : '') + '</span>最終送信: ' + (rbk.lastSentAt ? new Date(rbk.lastSentAt).toLocaleString() : "未送信") + '</div>' +
+      '<div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">' +
+        '<div class="muted" style="font-size:0.78rem"><span id="rbk-schedule-hint">' + (rbkScheduleHint ? rbkScheduleHint + ' ・ ' : '') + '</span>最終送信: ' + (rbk.lastSentAt ? new Date(rbk.lastSentAt).toLocaleString() : "未送信") + '</div>' +
+        '<div>' + bhSummaryHtml + '</div>' +
+      '</div>' +
     '</div>' +
     '<div class="grid-2">' +
       '<div class="card">' +

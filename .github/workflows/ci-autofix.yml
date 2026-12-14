@@ -90,17 +90,19 @@ jobs:
           git add -A
           git commit -m "$COMMIT_MSG"
           git push -u origin "$BRANCH"
+          PR_BODY="$(printf '%s\n' \
+            "### 🩹 Gemini CI 自動修復 PR" \
+            "" \
+            "- **修正概要**: ${FIX_REASON}" \
+            "- **レビュー依頼**: @${REVIEWER}" \
+            "- **検証**: 厳格な \`npm ci\` / \`npm run typecheck\` / \`npm run lint\` / \`npm run test\` / \`npm run build\` すべて通過済み" \
+            "- **実行ログ**: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}")"
           PR_URL="$(gh pr create \
             --base main \
             --head "$BRANCH" \
             --reviewer "$REVIEWER" \
             --title "🩹 CI Auto-Fix: ${COMMIT_MSG}" \
-            --body "### 🩹 Gemini CI 自動修復 PR
-
-- **修正概要**: ${FIX_REASON}
-- **レビュー依頼**: @${REVIEWER}
-- **検証**: 厳格な \`npm ci\` / \`npm run typecheck\` / \`npm run lint\` / \`npm run test\` / \`npm run build\` すべて通過済み
-- **実行ログ**: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}")"
+            --body "$PR_BODY")"
           gh pr edit "$PR_URL" --add-reviewer "$REVIEWER" || true
           echo "url=$PR_URL" >> "$GITHUB_OUTPUT"
           echo "reviewer=$REVIEWER" >> "$GITHUB_OUTPUT"

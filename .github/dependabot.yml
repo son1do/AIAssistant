@@ -6,7 +6,11 @@ updates:
       interval: daily
       time: "09:00"
       timezone: Asia/Tokyo
+    cooldown:
+      default-days: 3
     open-pull-requests-limit: 5
+    labels:
+      - dependencies
     reviewers:
       - son1do
     groups:
@@ -25,6 +29,10 @@ updates:
       interval: daily
       time: "09:00"
       timezone: Asia/Tokyo
+    cooldown:
+      default-days: 3
     open-pull-requests-limit: 3
+    labels:
+      - dependencies
     reviewers:
       - son1do

@@ -8,6 +8,7 @@ import {
   ErrorNotifyRateLimiter,
   FatalErrorStormGuard,
   formatErrorDetails,
+  isTransientDiscordGatewayError,
   sanitizeErrorText,
 } from "../src/discord/errorHandler.js";
 
@@ -80,5 +81,38 @@ describe("errorHandler helpers", () => {
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  it("Discord Gateway の一時的な 502/503/504 や瞬断エラーを判別できる", () => {
+    assert.equal(
+      isTransientDiscordGatewayError(new Error("Unexpected server response: 503")),
+      true,
+    );
+    assert.equal(
+      isTransientDiscordGatewayError(new Error("Unexpected server response: 502")),
+      true,
+    );
+    assert.equal(
+      isTransientDiscordGatewayError(new Error("Unexpected server response: 504")),
+      true,
+    );
+    assert.equal(
+      isTransientDiscordGatewayError(
+        Object.assign(new Error("read error"), { code: "ECONNRESET" }),
+      ),
+      true,
+    );
+    assert.equal(
+      isTransientDiscordGatewayError(new Error("Opening handshake has timed out")),
+      true,
+    );
+    assert.equal(
+      isTransientDiscordGatewayError(new Error("An invalid token was provided.")),
+      false,
+    );
+    assert.equal(
+      isTransientDiscordGatewayError(new TypeError("Cannot read properties of undefined")),
+      false,
+    );
   });
 });

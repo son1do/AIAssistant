@@ -73,6 +73,33 @@ export class FatalErrorStormGuard {
   }
 }
 
+const TRANSIENT_GATEWAY_ERROR_PATTERNS = [
+  /Unexpected server response:\s*(50[234]|52\d)\b/i,
+  /\b(ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN|ENOTFOUND|EPIPE)\b/i,
+  /socket hang up/i,
+  /WebSocket was closed before the connection was established/i,
+  /Opening handshake has timed out/i,
+];
+
+/**
+ * Discord Gateway 側の一時的な 502/503/504 やネットワーク瞬断（discord.js が自動再接続する対象）かを判定する。
+ */
+export function isTransientDiscordGatewayError(error: unknown): boolean {
+  const parts: string[] = [];
+  if (error instanceof Error) {
+    parts.push(error.message);
+    const code = (error as { code?: unknown }).code;
+    if (typeof code === "string" || typeof code === "number") {
+      parts.push(String(code));
+    }
+  } else if (typeof error === "string") {
+    parts.push(error);
+  }
+  const combined = parts.join(" ");
+  if (!combined) return false;
+  return TRANSIENT_GATEWAY_ERROR_PATTERNS.some((re) => re.test(combined));
+}
+
 export interface FormattedError {
   name: string;
   message: string;
@@ -311,11 +338,26 @@ export function installGlobalErrorHandlers(
     void notifyOwner("DiscordClientError", error);
   });
 
+  const transientShardGuard = new FatalErrorStormGuard(3, 5 * 60_000);
+
   client.on(Events.ShardError, (error, shardId) => {
     const details = formatErrorDetails(error, secrets);
+    if (isTransientDiscordGatewayError(error)) {
+      console.warn(
+        `[GlobalError][ShardError#${shardId}] 一時的な Discord Gateway 接続エラーのため自動再接続を待機します (${details.name}: ${details.message})`,
+      );
+      if (transientShardGuard.recordAndShouldExit()) {
+        appendCrashLog(`ShardError#${shardId}`, details, crashLogPath);
+        void notifyOwner(`ShardError#${shardId} (連続発生)`, error);
+      }
+      return;
+    }
+    const stackLines = details.stack
+      ? details.stack.split("\n").slice(1).join("\n")
+      : "";
     console.error(
       `[GlobalError][ShardError#${shardId}] ${details.name}: ${details.message}`,
-      details.stack ?? "",
+      stackLines,
     );
     appendCrashLog(`ShardError#${shardId}`, details, crashLogPath);
     void notifyOwner(`ShardError#${shardId}`, error);

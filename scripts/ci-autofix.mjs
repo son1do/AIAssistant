@@ -2,17 +2,42 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { GoogleGenAI } from "@google/genai";
+
+export const MAX_EDIT_FILES = Number(process.env.AUTOFIX_MAX_FILES || 5);
+export const MAX_DIFF_LINES = Number(process.env.AUTOFIX_MAX_DIFF_LINES || 200);
+export const MAX_REPAIR_ROUNDS = Number(process.env.AUTOFIX_MAX_ROUNDS || 2);
 
 const FORBIDDEN_PATTERNS = [
   /(^|\/)\.env/i,
   /(^|\/)\.git(\/|$)/i,
   /(^|\/)\.github(\/|$)/i,
-  /(^|\/)package-lock\.json$/i,
+  /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?)$/i,
   /(^|\/)src\/config\.ts$/i,
   /(^|\/)src\/discord\/adminGuard\.ts$/i,
   /(^|\/)src\/web\/dashboard\/accessControl\.ts$/i,
   /(^|\/)src\/web\/dashboard\/auth\.ts$/i,
+];
+
+const PROTECTED_PKG_FIELDS = [
+  "name",
+  "type",
+  "scripts",
+  "bin",
+  "exports",
+  "main",
+  "module",
+  "workspaces",
+  "engines",
+  "overrides",
+  "resolutions",
+  "packageManager",
+];
+
+const DEP_SECTIONS = [
+  "dependencies",
+  "devDependencies",
+  "optionalDependencies",
+  "peerDependencies",
 ];
 
 export function isAllowedPath(relPath, options = {}) {
@@ -31,17 +56,75 @@ export function isSafePackageJsonChange(beforeText, afterText) {
   try {
     const before = JSON.parse(beforeText);
     const after = JSON.parse(afterText);
-    // scripts の改変（任意コマンド注入）を厳格に禁止
-    if (JSON.stringify(before.scripts ?? {}) !== JSON.stringify(after.scripts ?? {})) {
+
+    for (const field of PROTECTED_PKG_FIELDS) {
+      if (
+        JSON.stringify(before[field] ?? null) !==
+        JSON.stringify(after[field] ?? null)
+      ) {
+        return false;
+      }
+    }
+
+    for (const section of DEP_SECTIONS) {
+      const bMap = before[section] ?? {};
+      const aMap = after[section] ?? {};
+      const bKeys = Object.keys(bMap).sort();
+      const aKeys = Object.keys(aMap).sort();
+      if (JSON.stringify(bKeys) !== JSON.stringify(aKeys)) {
+        return false;
+      }
+      for (const key of aKeys) {
+        if (typeof aMap[key] !== "string" || !aMap[key].trim()) {
+          return false;
+        }
+        if (/^(https?:|git\+|github:|file:|link:)/i.test(aMap[key].trim())) {
+          return false;
+        }
+      }
+    }
+
+    const beforeTopKeys = Object.keys(before).sort();
+    const afterTopKeys = Object.keys(after).sort();
+    if (JSON.stringify(beforeTopKeys) !== JSON.stringify(afterTopKeys)) {
       return false;
     }
-    if (before.name !== after.name || before.type !== after.type) {
-      return false;
-    }
+
     return true;
   } catch {
     return false;
   }
+}
+
+export function validateEditLimits(
+  fileEdits,
+  { maxFiles = MAX_EDIT_FILES, maxDiffLines = MAX_DIFF_LINES } = {},
+) {
+  if (!Array.isArray(fileEdits) || fileEdits.length === 0) {
+    return { ok: false, reason: "fileEdits が空です。" };
+  }
+  const uniqueFiles = new Set(
+    fileEdits.map((e) => String(e?.path || "").trim()).filter(Boolean),
+  );
+  if (uniqueFiles.size > maxFiles) {
+    return {
+      ok: false,
+      reason: `変更ファイル数が上限 (${maxFiles}) を超過しています (${uniqueFiles.size} 件)。`,
+    };
+  }
+  let totalChangedLines = 0;
+  for (const edit of fileEdits) {
+    const beforeLines = String(edit?.target ?? "").split(/\r?\n/).length;
+    const afterLines = String(edit?.replacement ?? "").split(/\r?\n/).length;
+    totalChangedLines += Math.max(beforeLines, afterLines);
+  }
+  if (totalChangedLines > maxDiffLines) {
+    return {
+      ok: false,
+      reason: `変更行数が上限 (${maxDiffLines} 行) を超過しています (${totalChangedLines} 行)。`,
+    };
+  }
+  return { ok: true, reason: "" };
 }
 
 function runCheck(cmd, args) {
@@ -71,18 +154,20 @@ function runAllVerificationSteps({ verifyStrictNpmCi = false } = {}) {
     steps.push({ name: "npm ci", args: ["ci"] });
   }
   steps.push(
-    { name: "typecheck", args: ["run", "typecheck"] },
-    { name: "lint", args: ["run", "lint"] },
-    { name: "test", args: ["run", "test"] },
-    { name: "build", args: ["run", "build"] },
+    { name: "npm run typecheck", args: ["run", "typecheck"] },
+    { name: "npm run lint", args: ["run", "lint"] },
+    { name: "npm run test", args: ["run", "test"] },
+    { name: "npm run build", args: ["run", "build"] },
   );
+  const passedSteps = [];
   for (const step of steps) {
     const res = runCheck(npmBin, step.args);
     if (!res.ok) {
-      return { ok: false, failedStep: step.name, output: res.output };
+      return { ok: false, failedStep: step.name, output: res.output, passedSteps };
     }
+    passedSteps.push(step.name);
   }
-  return { ok: true, failedStep: null, output: "" };
+  return { ok: true, failedStep: null, output: "", passedSteps };
 }
 
 export function extractCandidateFiles(errorOutput) {
@@ -94,7 +179,7 @@ export function extractCandidateFiles(errorOutput) {
       found.add(norm);
     }
   }
-  return [...found].slice(0, 4);
+  return [...found].slice(0, MAX_EDIT_FILES);
 }
 
 function setGitHubOutput(key, value) {
@@ -104,7 +189,18 @@ function setGitHubOutput(key, value) {
   fs.appendFileSync(outFile, `${key}=${clean}\n`, "utf8");
 }
 
+function appendStepSummary(markdown) {
+  const summaryFile = process.env.GITHUB_STEP_SUMMARY;
+  if (!summaryFile) return;
+  fs.appendFileSync(summaryFile, `${markdown}\n`, "utf8");
+}
+
+function rollbackWorkspace() {
+  execFileSync("git", ["checkout", "--", "."], { stdio: "inherit" });
+}
+
 async function askGeminiForPlan(apiKey, prompt) {
+  const { GoogleGenAI } = await import("@google/genai");
   const ai = new GoogleGenAI({ apiKey });
   const candidateModels = [
     ...new Set(
@@ -142,6 +238,51 @@ async function askGeminiForPlan(apiKey, prompt) {
     throw new Error("Gemini から有効な JSON 修正案を取得できませんでした。");
   }
   return JSON.parse(m[0]);
+}
+
+function applyPlanEdits(fileEdits, { allowPackageJson }) {
+  const limitCheck = validateEditLimits(fileEdits);
+  if (!limitCheck.ok) {
+    return { ok: false, error: limitCheck.reason, touched: [] };
+  }
+  const touched = [];
+  for (const edit of fileEdits) {
+    if (!edit?.path || !isAllowedPath(edit.path, { allowPackageJson })) {
+      return {
+        ok: false,
+        error: `禁止または不正なパスが指定されました: ${edit?.path}`,
+        touched,
+      };
+    }
+    const abs = path.resolve(process.cwd(), edit.path);
+    if (!fs.existsSync(abs)) {
+      return {
+        ok: false,
+        error: `対象ファイルが存在しません: ${edit.path}`,
+        touched,
+      };
+    }
+    const cur = fs.readFileSync(abs, "utf8");
+    if (!edit.target || !cur.includes(edit.target)) {
+      return {
+        ok: false,
+        error: `target がファイル内に見つかりません: ${edit.path}`,
+        touched,
+      };
+    }
+    const nextText = cur.replace(edit.target, String(edit.replacement ?? ""));
+    if (edit.path === "package.json" && !isSafePackageJsonChange(cur, nextText)) {
+      return {
+        ok: false,
+        error:
+          "package.json の禁止フィールド変更または新規パッケージ追加を検出しました。",
+        touched,
+      };
+    }
+    fs.writeFileSync(abs, nextText, "utf8");
+    if (!touched.includes(edit.path)) touched.push(edit.path);
+  }
+  return { ok: true, error: "", touched };
 }
 
 async function main() {
@@ -184,10 +325,14 @@ async function main() {
     console.log(`失敗ステップ検出: ${failedStep}`);
     const candidates = extractCandidateFiles(failureOutput);
     if (candidates.length === 0) {
-      console.error(
-        "エラー出力から修正対象ファイル (src/ または tests/) を特定できませんでした。",
+      const msg =
+        "エラー出力から修正対象ファイル (src/ または tests/) を特定できませんでした。";
+      console.error(msg);
+      appendStepSummary(
+        `### ❌ CI Auto-Fix 失敗\n- **理由**: ${msg}\n- **失敗ステップ**: \`${failedStep}\``,
       );
       setGitHubOutput("fixed", "false");
+      setGitHubOutput("failure_summary", msg);
       process.exit(1);
     }
     fileBlocks = candidates.map((rel) => {
@@ -196,88 +341,109 @@ async function main() {
     });
   }
 
-  const prompt = [
-    `CI ステップ「${failedStep}」が失敗しました。根本原因を特定し、最小限かつ安全な修正を JSON のみで返してください。`,
-    npmCiFailed
-      ? "注意: npm ci の依存関係衝突 (ERESOLVE) を解消するため、package.json の dependencies / devDependencies のバージョン指定のみを最小限修正してください（scripts は絶対に変更禁止、package-lock.json は後段で自動再生成します）。"
-      : "注意: src/ または tests/ 配下の .ts ファイルのみを最小限修正してください。",
-    "出力形式 (JSON のみ、マークダウン不可):",
-    '{"reason":"原因と修正内容の要約(日本語)","commitMessage":"imperative English 1-line commit message","fileEdits":[{"path":"対象相対パス","target":"元のコード断片(完全一致)","replacement":"修正後のコード断片"}]}',
-    "",
-    `失敗ログ:\n${failureOutput.slice(-6000)}`,
-    "",
-    fileBlocks.join("\n\n"),
-  ].join("\n");
+  let retryFeedback = "";
+  let lastFailureReason = "";
 
-  const plan = await askGeminiForPlan(apiKey, prompt);
-  if (!Array.isArray(plan.fileEdits) || plan.fileEdits.length === 0) {
-    console.error("fileEdits が空です。");
-    setGitHubOutput("fixed", "false");
-    process.exit(1);
-  }
+  for (let round = 1; round <= MAX_REPAIR_ROUNDS; round++) {
+    console.log(`--- 自動修復ラウンド ${round} / ${MAX_REPAIR_ROUNDS} ---`);
+    const prompt = [
+      `CI ステップ「${failedStep}」が失敗しました。根本原因を特定し、最小限かつ安全な修正を JSON のみで返してください。`,
+      npmCiFailed
+        ? "注意: npm ci の依存関係衝突 (ERESOLVE) を解消するため、package.json の既存 dependencies / devDependencies のバージョン指定のみを最小限修正してください（scripts / overrides / resolutions の変更や新規パッケージ追加は絶対禁止。package-lock.json は後段で自動再生成します）。"
+        : `注意: src/ または tests/ 配下の .ts ファイルのみを最小限修正してください（最大 ${MAX_EDIT_FILES} ファイル・${MAX_DIFF_LINES} 行以内）。`,
+      "出力形式 (JSON のみ、マークダウン不可):",
+      '{"reason":"原因と修正内容の要約(日本語)","commitMessage":"imperative English 1-line commit message","fileEdits":[{"path":"対象相対パス","target":"元のコード断片(完全一致)","replacement":"修正後のコード断片"}]}',
+      retryFeedback
+        ? `\n前回ラウンドの失敗フィードバック（これを踏まえて修正し直してください）:\n${retryFeedback}`
+        : "",
+      "",
+      `失敗ログ:\n${failureOutput.slice(-6000)}`,
+      "",
+      fileBlocks.join("\n\n"),
+    ]
+      .filter(Boolean)
+      .join("\n");
 
-  const touched = [];
-  for (const edit of plan.fileEdits) {
-    if (
-      !edit?.path ||
-      !isAllowedPath(edit.path, { allowPackageJson: npmCiFailed })
-    ) {
-      console.error(`禁止または不正なパスが指定されました: ${edit?.path}`);
-      execFileSync("git", ["checkout", "--", "."], { stdio: "inherit" });
-      process.exit(1);
+    const plan = await askGeminiForPlan(apiKey, prompt);
+    const applied = applyPlanEdits(plan.fileEdits, {
+      allowPackageJson: npmCiFailed,
+    });
+    if (!applied.ok) {
+      lastFailureReason = applied.error;
+      console.warn(`ラウンド ${round} パッチ適用拒否: ${applied.error}`);
+      rollbackWorkspace();
+      retryFeedback = `パッチ適用エラー: ${applied.error}`;
+      continue;
     }
-    const abs = path.resolve(process.cwd(), edit.path);
-    const cur = fs.readFileSync(abs, "utf8");
-    if (!edit.target || !cur.includes(edit.target)) {
-      console.error(`target がファイル内に見つかりません: ${edit.path}`);
-      execFileSync("git", ["checkout", "--", "."], { stdio: "inherit" });
-      process.exit(1);
-    }
-    const nextText = cur.replace(edit.target, String(edit.replacement ?? ""));
-    if (edit.path === "package.json" && !isSafePackageJsonChange(cur, nextText)) {
-      console.error("package.json の scripts 等への不正変更を検出したため中断します。");
-      execFileSync("git", ["checkout", "--", "."], { stdio: "inherit" });
-      process.exit(1);
-    }
-    fs.writeFileSync(abs, nextText, "utf8");
-    touched.push(edit.path);
-  }
 
-  if (npmCiFailed) {
-    console.log("package-lock.json を再生成しています...");
-    const regen = runCheck(npmBin, ["install", "--package-lock-only"]);
-    if (!regen.ok) {
-      console.error("package-lock.json 再生成に失敗したためロールバックします:\n", regen.output);
-      execFileSync("git", ["checkout", "--", "."], { stdio: "inherit" });
-      setGitHubOutput("fixed", "false");
-      process.exit(1);
+    if (npmCiFailed) {
+      console.log("package-lock.json を再生成しています...");
+      const regen = runCheck(npmBin, ["install", "--package-lock-only"]);
+      if (!regen.ok) {
+        lastFailureReason = "package-lock.json 再生成に失敗しました";
+        console.warn(
+          `ラウンド ${round} package-lock.json 再生成失敗:\n${regen.output.slice(-1500)}`,
+        );
+        rollbackWorkspace();
+        retryFeedback = `package-lock.json 再生成失敗:\n${regen.output.slice(-2500)}`;
+        continue;
+      }
     }
-  }
 
-  console.log(
-    `パッチ適用完了 (${touched.join(", ")})。${npmCiFailed ? "厳格な npm ci を含む" : ""}全検証を再実行します...`,
-  );
-  const verified = runAllVerificationSteps({ verifyStrictNpmCi: npmCiFailed });
-  if (!verified.ok) {
-    console.error(
-      `修正後の検証 (${verified.failedStep}) に失敗したためロールバックします。\n${verified.output.slice(-2000)}`,
+    console.log(
+      `パッチ適用完了 (${applied.touched.join(", ")})。${npmCiFailed ? "厳格な npm ci を含む" : ""}全検証を再実行します...`,
     );
-    execFileSync("git", ["checkout", "--", "."], { stdio: "inherit" });
-    setGitHubOutput("fixed", "false");
-    process.exit(1);
+    const verified = runAllVerificationSteps({ verifyStrictNpmCi: npmCiFailed });
+    if (!verified.ok) {
+      lastFailureReason = `修正後の検証 (${verified.failedStep}) に失敗しました`;
+      console.warn(
+        `ラウンド ${round} 検証失敗 (${verified.failedStep}):\n${verified.output.slice(-1500)}`,
+      );
+      rollbackWorkspace();
+      retryFeedback = `修正後の検証ステップ「${verified.failedStep}」が失敗しました:\n${verified.output.slice(-2500)}`;
+      continue;
+    }
+
+    const commitMsg = String(plan.commitMessage || "fix CI failure automatically")
+      .replace(/[\r\n]+/g, " ")
+      .slice(0, 100);
+    const reason = String(plan.reason || "CI エラーを自動修復しました")
+      .replace(/[\r\n]+/g, " ")
+      .slice(0, 300);
+
+    console.log(`全検証通過 (ラウンド ${round})！ commitMessage="${commitMsg}"`);
+    appendStepSummary(
+      [
+        `### 🩹 CI Auto-Fix 成功 (ラウンド ${round}/${MAX_REPAIR_ROUNDS})`,
+        `- **修正概要**: ${reason}`,
+        `- **変更ファイル**: ${applied.touched.map((f) => `\`${f}\``).join(", ")}`,
+        `- **通過した検証**: ${verified.passedSteps.map((s) => `\`${s}\``).join(" / ")}`,
+      ].join("\n"),
+    );
+    setGitHubOutput("fixed", "true");
+    setGitHubOutput("commit_message", commitMsg);
+    setGitHubOutput("reason", reason);
+    setGitHubOutput("touched_files", applied.touched.join(", "));
+    setGitHubOutput("verified_steps", verified.passedSteps.join(" / "));
+    return;
   }
 
-  const commitMsg = String(plan.commitMessage || "fix CI failure automatically")
-    .replace(/[\r\n]+/g, " ")
-    .slice(0, 100);
-  const reason = String(plan.reason || "CI エラーを自動修復しました")
-    .replace(/[\r\n]+/g, " ")
-    .slice(0, 300);
-
-  console.log(`全検証通過！ commitMessage="${commitMsg}"`);
-  setGitHubOutput("fixed", "true");
-  setGitHubOutput("commit_message", commitMsg);
-  setGitHubOutput("reason", reason);
+  const finalSummary =
+    lastFailureReason || "自動修復の全ラウンドが検証に失敗しました。";
+  console.error(`自動修復を断念しました: ${finalSummary}`);
+  appendStepSummary(
+    [
+      `### ❌ CI Auto-Fix 失敗 (${MAX_REPAIR_ROUNDS} ラウンド試行)`,
+      `- **失敗ステップ**: \`${failedStep}\``,
+      `- **最終理由**: ${finalSummary}`,
+      "```text",
+      retryFeedback.slice(-1500),
+      "```",
+    ].join("\n"),
+  );
+  setGitHubOutput("fixed", "false");
+  setGitHubOutput("failure_summary", finalSummary.slice(0, 300));
+  process.exit(1);
 }
 
 const isDirectEntry =
@@ -288,10 +454,16 @@ if (isDirectEntry) {
   main().catch((err) => {
     console.error("CI auto-fix error:", err);
     try {
-      execFileSync("git", ["checkout", "--", "."], { stdio: "ignore" });
+      rollbackWorkspace();
     } catch {
       // ignore
     }
+    const msg = err instanceof Error ? err.message : String(err);
+    appendStepSummary(
+      `### ❌ CI Auto-Fix 異常終了\n\`\`\`text\n${msg.slice(0, 1000)}\n\`\`\``,
+    );
+    setGitHubOutput("fixed", "false");
+    setGitHubOutput("failure_summary", msg.slice(0, 300));
     process.exit(1);
   });
 }

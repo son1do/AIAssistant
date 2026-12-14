@@ -113,27 +113,42 @@ test("hostResourceMonitor: サンプル収集・アラート評価・設定更�
     enabled: true,
     channelId: "ch-test-1",
     notifyOwnerDm: false,
+    cpuThresholdPct: 85,
+    memoryThresholdPct: 85,
     diskFreeMinGb: 500,
     diskUsedThresholdPct: 50,
     cooldownMinutes: 30,
   });
 
   const t0 = 1_800_000_000_000;
-  const r1 = await runHostResourceCheck(fakeClient, t0);
-  if (r1.sample.diskTotalGb > 0) {
-    assert.ok(r1.notifiedKinds.includes("disk"));
-    assert.equal(sentEmbeds.length, 1);
+  const diskOnlyBadSample = (ts: number): HostResourceSample => ({
+    ts,
+    cpuPct: 20.0,
+    memUsedGb: 6.4,
+    memTotalGb: 16.0,
+    memUsedPct: 40.0,
+    diskFreeGb: 5.0,
+    diskUsedGb: 495.0,
+    diskTotalGb: 500.0,
+    diskUsedPct: 99.0,
+    diskMount: sample.diskMount,
+  });
 
-    // クールダウン中（5分後）は再通知されない
-    const r2 = await runHostResourceCheck(fakeClient, t0 + 5 * 60 * 1000);
-    assert.equal(r2.notifiedKinds.includes("disk"), false);
-    assert.equal(sentEmbeds.length, 1);
+  const r1 = await runHostResourceCheck(fakeClient, t0, diskOnlyBadSample(t0));
+  assert.ok(r1.notifiedKinds.includes("disk"));
+  assert.equal(sentEmbeds.length, 1);
 
-    // クールダウン経過後（31分後）は再通知される
-    const r3 = await runHostResourceCheck(fakeClient, t0 + 31 * 60 * 1000);
-    assert.ok(r3.notifiedKinds.includes("disk"));
-    assert.equal(sentEmbeds.length, 2);
-  }
+  // クールダウン中（5分後）は再通知されない
+  const t1 = t0 + 5 * 60 * 1000;
+  const r2 = await runHostResourceCheck(fakeClient, t1, diskOnlyBadSample(t1));
+  assert.equal(r2.notifiedKinds.includes("disk"), false);
+  assert.equal(sentEmbeds.length, 1);
+
+  // クールダウン経過後（31分後）は再通知される
+  const t2 = t0 + 31 * 60 * 1000;
+  const r3 = await runHostResourceCheck(fakeClient, t2, diskOnlyBadSample(t2));
+  assert.ok(r3.notifiedKinds.includes("disk"));
+  assert.equal(sentEmbeds.length, 2);
 
   resetHostResourceMonitorForTests();
 });

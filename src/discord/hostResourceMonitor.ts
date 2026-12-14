@@ -419,13 +419,14 @@ async function sendDiscordHostAlert(
 export async function runHostResourceCheck(
   client: Client | null,
   nowMs = Date.now(),
+  sampleOverride?: HostResourceSample,
 ): Promise<{
   sample: HostResourceSample;
   evalResult: HostResourceAlertEval;
   notifiedKinds: HostAlertKind[];
 }> {
   const cfg = getHostResourceAlertConfig();
-  const sample = collectHostResourceSample(cfg.diskPath, nowMs);
+  const sample = sampleOverride ?? collectHostResourceSample(cfg.diskPath, nowMs);
   recordSample(sample);
   const evalResult = evaluateHostResourceAlerts(sample, cfg);
 

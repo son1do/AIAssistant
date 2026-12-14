@@ -49,9 +49,19 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Install dependencies
+      - name: Install dependencies (with ERESOLVE fallback for auto-fix)
+        id: install
         if: steps.check_secret.outputs.enabled == 'true'
-        run: npm ci
+        run: |
+          if npm ci > /tmp/npm-ci.log 2>&1; then
+            echo "npm_ci_failed=false" >> "$GITHUB_OUTPUT"
+            echo "npm ci succeeded cleanly."
+          else
+            echo "::warning::npm ci failed; capturing log and bootstrapping with --legacy-peer-deps so Gemini can repair dependencies."
+            cat /tmp/npm-ci.log
+            echo "npm_ci_failed=true" >> "$GITHUB_OUTPUT"
+            npm ci --legacy-peer-deps || npm install --no-audit --no-fund --legacy-peer-deps
+          fi
 
       - name: Run Gemini CI Auto-Fix & full verification
         id: autofix
@@ -60,15 +70,18 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ vars.GEMINI_AUTOFIX_MODEL || 'gemini-4-hydrogen' }}
           DISCORD_TOKEN: ci-dummy-discord-token
+          NPM_CI_FAILED: ${{ steps.install.outputs.npm_ci_failed }}
+          NPM_CI_ERROR_LOG: /tmp/npm-ci.log
         run: node scripts/ci-autofix.mjs
 
-      - name: Create autofix branch and Pull Request
+      - name: Create autofix branch, Pull Request, and request review
         id: pr
         if: steps.autofix.outputs.fixed == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           COMMIT_MSG: ${{ steps.autofix.outputs.commit_message }}
           FIX_REASON: ${{ steps.autofix.outputs.reason }}
+          REVIEWER: ${{ vars.AUTOFIX_REVIEWER || github.repository_owner }}
         run: |
           BRANCH="autofix/ci-${GITHUB_RUN_ID}"
           git config user.name "sonido-bot-autofix[bot]"
@@ -80,15 +93,24 @@ jobs:
           PR_URL="$(gh pr create \
             --base main \
             --head "$BRANCH" \
+            --reviewer "$REVIEWER" \
             --title "🩹 CI Auto-Fix: ${COMMIT_MSG}" \
-            --body "### 🩹 Gemini CI 自動修復 PR\n\n- **修正概要**: ${FIX_REASON}\n- **検証**: \`npm run typecheck\`, \`npm run lint\`, \`npm run test\`, \`npm run build\` すべて通過済み\n- **実行ログ**: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}")"
+            --body "### 🩹 Gemini CI 自動修復 PR
+
+- **修正概要**: ${FIX_REASON}
+- **レビュー依頼**: @${REVIEWER}
+- **検証**: 厳格な \`npm ci\` / \`npm run typecheck\` / \`npm run lint\` / \`npm run test\` / \`npm run build\` すべて通過済み
+- **実行ログ**: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}")"
+          gh pr edit "$PR_URL" --add-reviewer "$REVIEWER" || true
           echo "url=$PR_URL" >> "$GITHUB_OUTPUT"
+          echo "reviewer=$REVIEWER" >> "$GITHUB_OUTPUT"
 
       - name: Notify Discord on Auto-Fix PR created
         if: steps.pr.outputs.url != ''
         env:
           DISCORD_CI_WEBHOOK_URL: ${{ secrets.DISCORD_CI_WEBHOOK_URL }}
           PR_URL: ${{ steps.pr.outputs.url }}
+          REVIEWER: ${{ steps.pr.outputs.reviewer }}
           COMMIT_MSG: ${{ steps.autofix.outputs.commit_message }}
           FIX_REASON: ${{ steps.autofix.outputs.reason }}
         run: |
@@ -96,8 +118,8 @@ jobs:
             exit 0
           fi
           PAYLOAD="$(jq -n \
-            --arg title "🩹 CI 自動修復 PR を作成しました" \
-            --arg desc "${FIX_REASON}\n\n**コミット**: \`${COMMIT_MSG}\`\n[Pull Request を開く](${PR_URL})" \
+            --arg title "🩹 CI 自動修復 PR を作成＆レビュー依頼しました" \
+            --arg desc "${FIX_REASON}\n\n**コミット**: \`${COMMIT_MSG}\`\n**レビュー依頼先**: \`@${REVIEWER}\`\n[Pull Request を開く](${PR_URL})" \
             '{ embeds: [{ title: $title, description: $desc, color: 2278750 }] }')"
           curl -sS --fail-with-body -X POST \
             -H "Content-Type: application/json" \

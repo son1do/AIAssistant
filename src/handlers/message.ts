@@ -1,4 +1,4 @@
-import { MessageFlags, type Message } from "discord.js";
+import { MessageFlags, MessageType, type Message } from "discord.js";
 import { handleAkinatorMessage } from "../discord/akinatorGame.js";
 import { handleInsiderMessage } from "../discord/insiderGame.js";
 import { handleNazoMessage } from "../discord/nazoGame.js";
@@ -26,7 +26,13 @@ export async function handleMessage(
   message: Message,
   botUserId: string,
 ): Promise<void> {
-  if (message.author.bot) return;
+  if (
+    message.author.bot ||
+    message.system ||
+    message.type === MessageType.ThreadStarterMessage
+  ) {
+    return;
+  }
   if (isChannelMuted(message.channelId)) return;
 
   // ゲームが進行中のチャンネル/スレッドならゲーム処理を優先

@@ -583,17 +583,20 @@ export function buildGuildVcStatsSummary(
   guildId: string,
   month = formatVcMonthKey(),
   nowMs = Date.now(),
+  options?: { topUsersLimit?: number },
 ): VcStatsSummary {
   const snap = buildMergedMonthlySnapshot(guildId, month, nowMs);
-  const topUsers = Object.entries(snap.users)
+  const sortedUsers = Object.entries(snap.users)
     .map(([userId, u]) => ({
       userId,
       name: u.name,
       seconds: u.seconds,
       sessions: u.sessions,
     }))
-    .sort((a, b) => b.seconds - a.seconds)
-    .slice(0, 5);
+    .sort((a, b) => b.seconds - a.seconds);
+  const topUsersLimit = options?.topUsersLimit ?? 5;
+  const topUsers =
+    topUsersLimit > 0 ? sortedUsers.slice(0, topUsersLimit) : sortedUsers;
   // 重複なしの実通話時間を優先（旧データ互換のみ最大個人時間へフォールバック）
   const fallbackMaxUserSec = Object.values(snap.users).reduce(
     (mx, u) => Math.max(mx, u.seconds),

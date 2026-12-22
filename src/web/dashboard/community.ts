@@ -642,7 +642,12 @@ function buildCommunityResponse(
     vcMonthParam && /^\d{4}-\d{2}$/.test(vcMonthParam)
       ? vcMonthParam
       : availableVcMonths[0];
-  const vcSummary = buildGuildVcStatsSummary(selectedGuildId, targetVcMonth);
+  const vcSummary = buildGuildVcStatsSummary(
+    selectedGuildId,
+    targetVcMonth,
+    Date.now(),
+    { topUsersLimit: 0 },
+  );
   const hourlySeconds = getGuildVcHourlySeconds(selectedGuildId, targetVcMonth);
   const vcStats = {
     ...vcSummary,

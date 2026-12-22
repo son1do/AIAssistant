@@ -608,10 +608,24 @@ function renderVcStats() {
   const vcMonthOpts = (vc.availableMonths || [vc.month].filter(Boolean))
     .map((m) => '<option value="' + esc(m) + '"' + (m === vc.month ? " selected" : "") + '>' + esc(m) + '</option>')
     .join("");
-  const vcMaxUserSec = Math.max(1, ...(vc.topUsers || []).map((u) => u.seconds || 0));
-  const vcUsersHtml = !(vc.topUsers || []).length
+  const allVcUsers = Array.isArray(vc.topUsers) ? vc.topUsers : [];
+  const visibleVcUsers = allVcUsers.slice(0, vcTopUsersLimit || 5);
+  const vcMaxUserSec = Math.max(1, ...allVcUsers.map((u) => u.seconds || 0));
+  const vcUserRemain = Math.max(0, allVcUsers.length - visibleVcUsers.length);
+  const vcUsersPagerHtml = allVcUsers.length > 5
+    ? '<div class="row" style="justify-content:center;gap:6px;margin-top:8px;flex-wrap:wrap">' +
+        (vcUserRemain > 0
+          ? '<button type="button" style="padding:2px 8px;font-size:0.76rem" onclick="vcTopUsersLimit=' + (visibleVcUsers.length + 10) + ';render()">▼ さらに表示（残り ' + vcUserRemain + '人）</button>' +
+            '<button type="button" style="padding:2px 8px;font-size:0.76rem" onclick="vcTopUsersLimit=' + allVcUsers.length + ';render()">すべて表示 (' + allVcUsers.length + '人)</button>'
+          : '') +
+        (visibleVcUsers.length > 5
+          ? '<button type="button" style="padding:2px 8px;font-size:0.76rem" onclick="vcTopUsersLimit=5;render()">▲ Top 5 に折りたたむ</button>'
+          : '') +
+      '</div>'
+    : '';
+  const vcUsersHtml = !allVcUsers.length
     ? '<div class="muted" style="font-size:0.84rem">まだこの月の通話記録はありません</div>'
-    : '<div class="hbar-list">' + vc.topUsers.map((u, i) => {
+    : '<div class="hbar-list">' + visibleVcUsers.map((u, i) => {
         const pct = Math.max(6, Math.round(((u.seconds || 0) / vcMaxUserSec) * 100));
         const tip = u.name + "\\n累計: " + fmtVcDur(u.seconds) + " (" + (u.sessions || 0) + "回)";
         return '<div class="hbar-row" data-tip="' + esc(tip) + '">' +
@@ -619,7 +633,7 @@ function renderVcStats() {
           '<div class="hbar-track"><div class="bar-fill" style="width:' + pct + '%;height:100%"></div></div>' +
           '<div class="hbar-val" style="white-space:nowrap">' + esc(fmtVcDur(u.seconds)) + '</div>' +
         '</div>';
-      }).join("") + '</div>';
+      }).join("") + '</div>' + vcUsersPagerHtml;
   const vcMaxPairSec = Math.max(1, ...(vc.topPairs || []).map((p) => p.seconds || 0));
   const vcPairsHtml = !(vc.topPairs || []).length
     ? '<div class="muted" style="font-size:0.84rem">まだ2人以上の同席記録はありません</div>'
@@ -689,8 +703,8 @@ function renderVcStats() {
           ((vc.activeMemberCount || 0) > 0 ? ' <span class="badge ok" style="margin-left:6px">🟢 現在 ' + vc.activeMemberCount + '名通話中</span>' : '') +
         '</h2>' +
         '<div class="row" style="gap:6px;flex-wrap:wrap">' +
-          (guildOpts ? '<select onchange="selectedGuildId=this.value;refreshAll()">' + guildOpts + '</select>' : '') +
-          (vcMonthOpts ? '<select onchange="selectedVcMonth=this.value;refreshAll()">' + vcMonthOpts + '</select>' : '') +
+          (guildOpts ? '<select onchange="selectedGuildId=this.value;vcTopUsersLimit=5;refreshAll()">' + guildOpts + '</select>' : '') +
+          (vcMonthOpts ? '<select onchange="selectedVcMonth=this.value;vcTopUsersLimit=5;refreshAll()">' + vcMonthOpts + '</select>' : '') +
           (c.selectedGuildId ? '<button type="button" class="danger" onclick="resetGuildVcStatsDirect(\\'' + esc(c.selectedGuildId) + '\\')" title="選択中サーバーの通話統計と入退室ログをリセットします">🗑️ このサーバーの統計をリセット</button>' : '') +
         '</div>' +
       '</div>' +
@@ -700,7 +714,7 @@ function renderVcStats() {
         '<div class="card" style="margin:0;padding:10px"><div class="kpi-label">ピーク時間帯</div><div class="kpi" style="font-size:1.25rem;color:var(--accent)">' + esc(vcPeakLabel) + '</div><div class="muted" style="font-size:0.76rem">JST 0〜23時</div></div>' +
       '</div>' +
       '<div class="grid-2" style="margin-bottom:12px">' +
-        '<div><div style="font-weight:700;font-size:0.86rem;margin-bottom:6px">🏆 通話時間 MVP Top 5</div>' + vcUsersHtml + '</div>' +
+        '<div><div style="font-weight:700;font-size:0.86rem;margin-bottom:6px">🏆 通話時間ランキング' + (allVcUsers.length > 5 ? '（' + visibleVcUsers.length + ' / ' + allVcUsers.length + '人）' : ' Top 5') + '</div>' + vcUsersHtml + '</div>' +
         '<div><div style="font-weight:700;font-size:0.86rem;margin-bottom:6px">🤝 よく一緒に話す仲良しペア Top 5</div>' + vcPairsHtml + '</div>' +
       '</div>' +
       '<div>' +

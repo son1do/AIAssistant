@@ -4,7 +4,10 @@ import {
   calculatePriceAlertProgress,
   fetchMarketQuote,
 } from "../../discord/priceAlert.js";
-import { cleanupAnnouncementAttachments } from "../../discord/scheduledAnnouncements.js";
+import {
+  cleanupAnnouncementAttachments,
+  resolveAnnouncementTargetChannels,
+} from "../../discord/scheduledAnnouncements.js";
 import { resolveWatchTarget } from "../../discord/watchNotifier.js";
 import { findWeatherArea, WEATHER_AREAS } from "../../discord/weatherAlert.js";
 import {
@@ -267,6 +270,7 @@ export function buildTasksResponse() {
     scheduledAnnouncements: getAllScheduledAnnouncements().map((s) => ({
       id: s.id,
       channelId: s.channelId,
+      extraChannelIds: s.extraChannelIds ?? [],
       sendAt: s.sendAt,
       title: s.embed?.title || null,
       content: s.content || s.embed?.description || "",
@@ -744,13 +748,19 @@ export async function handleMonitorsTasksRoutes(
       sendJson(res, 404, { error: "Scheduled announcement not found" });
       return true;
     }
+    const targetChannelIds = resolveAnnouncementTargetChannels(
+      existing.channelId,
+      existing.extraChannelIds,
+    );
     try {
-      await options.onSendAnnouncement({
-        channelId: existing.channelId,
-        content: existing.content,
-        embed: existing.embed,
-        attachments: existing.attachments,
-      });
+      for (const targetChId of targetChannelIds) {
+        await options.onSendAnnouncement({
+          channelId: targetChId,
+          content: existing.content,
+          embed: existing.embed,
+          attachments: existing.attachments,
+        });
+      }
     } finally {
       removeScheduledAnnouncement(id);
       cleanupAnnouncementAttachments(existing.attachments);

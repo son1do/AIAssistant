@@ -342,6 +342,36 @@ async function removeAnnouncementUploadedImage(storedName) {
   }
 }
 
+function renderAnnouncementExtraChannelList() {
+  const el = document.getElementById("ann-extra-ch-list");
+  if (!el) return;
+  el.innerHTML = (annExtraChannelIds || []).map((cid) =>
+    '<span class="badge" style="display:inline-flex;align-items:center;gap:4px">' + esc(getChannelLabel(cid)) +
+      ' <button type="button" style="padding:0 4px;font-size:0.68rem" onclick="removeAnnouncementExtraChannel(\\'' + esc(cid) + '\\')">×</button></span>',
+  ).join("");
+}
+
+function addAnnouncementExtraChannel() {
+  const primary = document.getElementById("ann-ch")?.value?.trim() || "";
+  const extra = document.getElementById("ann-extra-ch")?.value?.trim() || "";
+  if (!extra) return;
+  if (extra === primary || annExtraChannelIds.includes(extra)) {
+    showToast("そのチャンネルはすでに配信先に含まれています", "warn");
+    return;
+  }
+  if (annExtraChannelIds.length >= 9) {
+    showToast("マルチ配信は最大 10 チャンネルまでです", "warn");
+    return;
+  }
+  annExtraChannelIds.push(extra);
+  renderAnnouncementExtraChannelList();
+}
+
+function removeAnnouncementExtraChannel(cid) {
+  annExtraChannelIds = annExtraChannelIds.filter((id) => id !== cid);
+  renderAnnouncementExtraChannelList();
+}
+
 async function sendAnnouncement() {
   const channelId = document.getElementById("ann-ch")?.value?.trim() || "";
   const message = document.getElementById("ann-msg")?.value?.trim() || "";
@@ -389,6 +419,7 @@ async function sendAnnouncement() {
 
   const body = {
     channelId,
+    extraChannelIds: annExtraChannelIds.length > 0 ? annExtraChannelIds : undefined,
     message: message || undefined,
     embed: embedPayload,
     attachments: annUploadedImages.length > 0 ? annUploadedImages : undefined,
@@ -400,15 +431,20 @@ async function sendAnnouncement() {
     body: JSON.stringify(body),
   });
   annUploadedImages = [];
+  annExtraChannelIds = [];
   ["ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-emb-thumb", "ann-emb-btns", "ann-send-at"].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.value = "";
   });
   renderAnnouncementImageList();
+  renderAnnouncementExtraChannelList();
+  const chNote = (res.channelCount || res.deliveredCount || 1) > 1
+    ? "（" + (res.channelCount || res.deliveredCount) + "チャンネル同時）"
+    : "";
   showToast(
     res.scheduled
-      ? "⏰ 予約投稿を登録しました (" + new Date(res.sendAt).toLocaleString("ja-JP") + ")"
-      : "📣 Discord へメッセージを送信しました！",
+      ? "⏰ 予約投稿を登録しました" + chNote + " (" + new Date(res.sendAt).toLocaleString("ja-JP") + ")"
+      : "📣 Discord へメッセージを送信しました" + chNote + "！",
     "ok",
   );
   await refreshAll();

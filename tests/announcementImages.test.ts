@@ -5,6 +5,7 @@ import {
   buildAnnouncementPayload,
   cleanupAnnouncementAttachments,
   resolveAnnouncementAttachmentPath,
+  resolveAnnouncementTargetChannels,
   saveAnnouncementUploadedFile,
   saveAnnouncementUploadedImage,
 } from "../src/discord/scheduledAnnouncements.js";
@@ -100,4 +101,23 @@ test("scheduledAnnouncements: PDF・音声等の任意ファイル(25MB上限)�
       dataBase64: Buffer.from("MZ").toString("base64"),
     }),
   );
+});
+
+test("scheduledAnnouncements: マルチ配信チャンネル解決は重複排除＆最大10件制限する", () => {
+  const chs = resolveAnnouncementTargetChannels("ch-1", [
+    "ch-1",
+    "ch-2",
+    "ch-3",
+    "ch-2",
+    "ch-4",
+    "ch-5",
+    "ch-6",
+    "ch-7",
+    "ch-8",
+    "ch-9",
+    "ch-10",
+    "ch-11",
+  ]);
+  assert.equal(chs.length, 10);
+  assert.deepEqual(chs.slice(0, 3), ["ch-1", "ch-2", "ch-3"]);
 });

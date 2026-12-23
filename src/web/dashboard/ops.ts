@@ -44,6 +44,7 @@ import {
   cleanupAnnouncementAttachments,
   getAnnouncementImageMimeType,
   resolveAnnouncementAttachmentPath,
+  resolveAnnouncementTargetChannels,
   sanitizeAnnouncementAttachments,
   saveAnnouncementUploadedFile,
 } from "../../discord/scheduledAnnouncements.js";
@@ -2213,12 +2214,18 @@ export async function handleOpsRoutes(
   if (method === "POST" && url.pathname === "/api/ops/announce") {
     const body = (await readJsonBody(req)) as {
       channelId?: string;
+      extraChannelIds?: string[];
       message?: string;
       embed?: ScheduledAnnouncementEmbed;
       attachments?: unknown;
       sendAt?: string | number | null;
     };
     const channelId = body.channelId?.trim();
+    const targetChannelIds = channelId
+      ? resolveAnnouncementTargetChannels(channelId, body.extraChannelIds)
+      : [];
+    const extraChannelIds =
+      targetChannelIds.length > 1 ? targetChannelIds.slice(1) : undefined;
     const content = body.message?.trim() || undefined;
     const attachments = sanitizeAnnouncementAttachments(body.attachments);
     const rawEmbed = body.embed;
@@ -2281,6 +2288,7 @@ export async function handleOpsRoutes(
       saveScheduledAnnouncement({
         id,
         channelId,
+        extraChannelIds,
         sendAt: ts,
         content: content?.slice(0, 1900),
         embed: hasEmbed ? embed : undefined,
@@ -2292,6 +2300,7 @@ export async function handleOpsRoutes(
         scheduled: true,
         id,
         sendAt: ts,
+        channelCount: targetChannelIds.length,
         attachmentCount: attachments?.length ?? 0,
       });
       return true;
@@ -2301,39 +2310,48 @@ export async function handleOpsRoutes(
       sendJson(res, 501, { error: "Announcement sender not configured" });
       return true;
     }
-    let sendResult: { messageId?: string } | undefined | void;
+    let firstMessageId: string | undefined;
+    let firstPostedId: string | undefined;
+    let deliveredCount = 0;
     try {
-      sendResult = await options.onSendAnnouncement({
-        channelId,
-        content: content?.slice(0, 1900),
-        embed: hasEmbed ? embed : undefined,
-        attachments,
-      });
+      for (const targetChId of targetChannelIds) {
+        const sendResult = await options.onSendAnnouncement({
+          channelId: targetChId,
+          content: content?.slice(0, 1900),
+          embed: hasEmbed ? embed : undefined,
+          attachments,
+        });
+        deliveredCount += 1;
+        const messageId =
+          sendResult && typeof sendResult.messageId === "string"
+            ? sendResult.messageId
+            : undefined;
+        if (messageId) {
+          const postedId = `post-${crypto.randomBytes(4).toString("hex")}`;
+          savePostedAnnouncement({
+            id: postedId,
+            channelId: targetChId,
+            messageId,
+            content: content?.slice(0, 1900),
+            embed: hasEmbed ? embed : undefined,
+            postedAt: Date.now(),
+          });
+          if (!firstMessageId) {
+            firstMessageId = messageId;
+            firstPostedId = postedId;
+          }
+        }
+      }
     } finally {
       cleanupAnnouncementAttachments(attachments);
-    }
-    const messageId =
-      sendResult && typeof sendResult.messageId === "string"
-        ? sendResult.messageId
-        : undefined;
-    let postedId: string | undefined;
-    if (messageId) {
-      postedId = `post-${crypto.randomBytes(4).toString("hex")}`;
-      savePostedAnnouncement({
-        id: postedId,
-        channelId,
-        messageId,
-        content: content?.slice(0, 1900),
-        embed: hasEmbed ? embed : undefined,
-        postedAt: Date.now(),
-      });
     }
     sendJson(res, 200, {
       ok: true,
       scheduled: false,
       channelId,
-      messageId,
-      postedId,
+      deliveredCount,
+      messageId: firstMessageId,
+      postedId: firstPostedId,
     });
     return true;
   }

@@ -482,6 +482,22 @@ export function buildAnnouncementPayload(input: {
   };
 }
 
+export function resolveAnnouncementTargetChannels(
+  primaryChannelId: string,
+  extraChannelIds?: string[],
+): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of [primaryChannelId, ...(extraChannelIds ?? [])]) {
+    const id = String(raw || "").trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+    if (out.length >= 10) break;
+  }
+  return out;
+}
+
 let isProcessing = false;
 
 export async function processScheduledAnnouncements(
@@ -498,42 +514,53 @@ export async function processScheduledAnnouncements(
     for (const item of due) {
       // 二重送信防止のため先に削除してから送信
       removeScheduledAnnouncement(item.id);
+      const targetChannelIds = resolveAnnouncementTargetChannels(
+        item.channelId,
+        item.extraChannelIds,
+      );
       try {
-        const ch = await client.channels.fetch(item.channelId);
-        if (!ch || !ch.isTextBased() || !("send" in ch)) continue;
-        const payload = buildAnnouncementPayload({
-          content: item.content,
-          embed: item.embed,
-          attachments: item.attachments,
-        });
-        if (
-          !payload.content &&
-          !payload.embeds?.length &&
-          !payload.components?.length &&
-          !payload.files?.length
-        ) {
-          continue;
+        for (const targetChId of targetChannelIds) {
+          try {
+            const ch = await client.channels.fetch(targetChId);
+            if (!ch || !ch.isTextBased() || !("send" in ch)) continue;
+            const payload = buildAnnouncementPayload({
+              content: item.content,
+              embed: item.embed,
+              attachments: item.attachments,
+            });
+            if (
+              !payload.content &&
+              !payload.embeds?.length &&
+              !payload.components?.length &&
+              !payload.files?.length
+            ) {
+              continue;
+            }
+            const sent = await ch.send(payload);
+            sentCount += 1;
+            if (sent && typeof sent.id === "string") {
+              savePostedAnnouncement({
+                id: `post-${item.id}-${targetChId.slice(-4)}`,
+                channelId: targetChId,
+                messageId: sent.id,
+                content: item.content,
+                embed: item.embed,
+                postedAt: Date.now(),
+              });
+            }
+            recordActivityEvent({
+              kind: "system",
+              guildName: "guild" in ch && ch.guild ? ch.guild.name : "DM",
+              channelName: "name" in ch ? (ch.name ?? undefined) : undefined,
+              summary: `予約投稿送信: ${item.embed?.title || item.content?.slice(0, 30) || item.id}`,
+            });
+          } catch (error) {
+            console.error(
+              `[ScheduledAnnouncement] 送信エラー (${item.id} -> ${targetChId}):`,
+              error,
+            );
+          }
         }
-        const sent = await ch.send(payload);
-        sentCount += 1;
-        if (sent && typeof sent.id === "string") {
-          savePostedAnnouncement({
-            id: `post-${item.id}`,
-            channelId: item.channelId,
-            messageId: sent.id,
-            content: item.content,
-            embed: item.embed,
-            postedAt: Date.now(),
-          });
-        }
-        recordActivityEvent({
-          kind: "system",
-          guildName: "guild" in ch && ch.guild ? ch.guild.name : "DM",
-          channelName: "name" in ch ? (ch.name ?? undefined) : undefined,
-          summary: `予約投稿送信: ${item.embed?.title || item.content?.slice(0, 30) || item.id}`,
-        });
-      } catch (error) {
-        console.error(`[ScheduledAnnouncement] 送信エラー (${item.id}):`, error);
       } finally {
         cleanupAnnouncementAttachments(item.attachments);
       }

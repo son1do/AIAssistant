@@ -946,6 +946,7 @@ export interface ScheduledAnnouncementAttachment {
 export interface ScheduledAnnouncementEntry {
   id: string;
   channelId: string;
+  extraChannelIds?: string[];
   sendAt: number;
   content?: string;
   embed?: ScheduledAnnouncementEmbed;

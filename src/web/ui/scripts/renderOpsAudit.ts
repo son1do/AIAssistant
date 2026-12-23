@@ -998,11 +998,13 @@ function renderComposer() {
     : schedList.map((s) => {
         const attCount = Array.isArray(s.attachments) ? s.attachments.length : 0;
         const attBadge = attCount > 0 ? ' <span class="badge" style="font-size:0.7rem">📎 ×' + attCount + '</span>' : '';
+        const extraChCount = Array.isArray(s.extraChannelIds) ? s.extraChannelIds.length : 0;
+        const chLabel = esc(getChannelLabel(s.channelId)) + (extraChCount > 0 ? ' <span class="badge" style="font-size:0.7rem">+' + extraChCount + 'ch</span>' : '');
         const mainRow =
           '<tr>' +
             '<td>' + esc(s.title ? "[" + s.title + "] " : "") + esc((s.content || (attCount > 0 ? "(ファイル添付)" : "")).slice(0, 90)) + attBadge + '</td>' +
             '<td class="muted" style="white-space:nowrap">' + new Date(s.sendAt).toLocaleString("ja-JP") + '</td>' +
-            '<td class="muted">' + esc(getChannelLabel(s.channelId)) + '</td>' +
+            '<td class="muted">' + chLabel + '</td>' +
             '<td><div class="row">' +
               '<button type="button" class="' + (editingSchedId === s.id ? "active" : "") + '" onclick="editingSchedId=editingSchedId===\\'' + esc(s.id) + '\\'?\\'\\':\\'' + esc(s.id) + '\\';render()">✏️ 編集</button>' +
               '<button type="button" onclick="sendScheduledNow(\\'' + esc(s.id) + '\\')">🚀 今すぐ送信</button>' +
@@ -1076,6 +1078,19 @@ function renderComposer() {
           '<button type="button" style="padding:2px 7px;font-size:0.73rem" onclick="setComposerSendAtPreset(\\'clear\\')">即時</button>' +
         '</div>' +
       '</div>' +
+      (!editingPostedAnnouncementId
+        ? '<div class="row" style="margin-bottom:10px;gap:6px;flex-wrap:wrap;align-items:center">' +
+            '<span class="muted" style="font-size:0.76rem">📡 マルチ配信（追加チャンネル）:</span>' +
+            buildChannelPicker("ann-extra-ch", "追加するチャンネルを選択") +
+            '<button type="button" style="padding:3px 9px;font-size:0.76rem" onclick="addAnnouncementExtraChannel()">➕ 追加</button>' +
+            '<div id="ann-extra-ch-list" class="row" style="gap:4px;flex-wrap:wrap">' +
+              (annExtraChannelIds || []).map((cid) =>
+                '<span class="badge" style="display:inline-flex;align-items:center;gap:4px">' + esc(getChannelLabel(cid)) +
+                  ' <button type="button" style="padding:0 4px;font-size:0.68rem" onclick="removeAnnouncementExtraChannel(\\'' + esc(cid) + '\\')">×</button></span>',
+              ).join("") +
+            '</div>' +
+          '</div>'
+        : '') +
       '<div style="margin-bottom:10px">' +
         '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:4px">' +
           '<strong style="font-size:0.82rem">💬 メッセージ本文（Markdown・改行対応）</strong>' +

@@ -454,6 +454,9 @@ registerStateSlice({
         ) {
           scheduledAnnouncementStore.set(s.id, {
             ...s,
+            extraChannelIds: Array.isArray(s.extraChannelIds)
+              ? s.extraChannelIds.filter((c): c is string => typeof c === "string" && c.trim().length > 0)
+              : undefined,
             embed: s.embed ? { ...s.embed } : undefined,
             attachments: Array.isArray(s.attachments)
               ? s.attachments.map((a) => ({ ...a }))

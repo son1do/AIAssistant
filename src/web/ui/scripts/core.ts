@@ -1067,6 +1067,7 @@ const state = {
 let editingPostedAnnouncementId = "";
 let annUploadedImages = [];
 let annExtraChannelIds = [];
+let composerFormSnapshot = null;
 let lastIssuedReadOnlyUrl = "";
 let lastIssuedReadOnlyPublicUrl = "";
 

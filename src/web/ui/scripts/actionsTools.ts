@@ -95,6 +95,7 @@ function loadPostedAnnouncementForEdit(id) {
     setVal("ann-emb-btns", (item.embed?.buttons || []).map((b) => b.label + " | " + b.url).join("\\n"));
     setVal("ann-send-at", "");
     syncComposerModeUi();
+    captureComposerFormState();
     updateEmbedPreview();
     document.getElementById("ann-builder-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, 0);
@@ -218,6 +219,7 @@ function applyComposerTemplate(kind) {
 
 function cancelPostedAnnouncementEdit() {
   editingPostedAnnouncementId = "";
+  clearComposerFormSnapshot();
   render();
 }
 
@@ -380,6 +382,49 @@ function removeAnnouncementExtraChannel(cid) {
   renderAnnouncementExtraChannelList();
 }
 
+const COMPOSER_FIELD_IDS = [
+  "ann-ch",
+  "ann-emb-mode",
+  "ann-send-at",
+  "ann-remind-min",
+  "ann-msg",
+  "ann-ai-tone",
+  "ann-emb-title",
+  "ann-emb-color",
+  "ann-emb-footer",
+  "ann-emb-img",
+  "ann-emb-thumb",
+  "ann-emb-desc",
+  "ann-emb-btns",
+];
+
+function captureComposerFormState() {
+  if (!document.getElementById("ann-builder-card")) return;
+  const snap = {};
+  for (const id of COMPOSER_FIELD_IDS) {
+    const el = document.getElementById(id);
+    if (el) snap[id] = el.value;
+  }
+  composerFormSnapshot = snap;
+}
+
+function restoreComposerFormState() {
+  if (!document.getElementById("ann-builder-card")) return;
+  if (composerFormSnapshot) {
+    for (const id of COMPOSER_FIELD_IDS) {
+      if (!(id in composerFormSnapshot)) continue;
+      const el = document.getElementById(id);
+      if (el) el.value = composerFormSnapshot[id] ?? "";
+    }
+  }
+  syncComposerModeUi();
+  updateEmbedPreview();
+}
+
+function clearComposerFormSnapshot() {
+  composerFormSnapshot = null;
+}
+
 function loadAnnouncementIntoComposer(item, toastLabel) {
   editingPostedAnnouncementId = "";
   const setVal = (id, v) => {
@@ -403,6 +448,7 @@ function loadAnnouncementIntoComposer(item, toastLabel) {
   setVal("ann-remind-min", String(item.remindBeforeMinutes || 0));
   annExtraChannelIds = Array.isArray(item.extraChannelIds) ? [...item.extraChannelIds] : [];
   renderAnnouncementExtraChannelList();
+  captureComposerFormState();
   updateEmbedPreview();
   document.getElementById("ann-builder-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
   if (toastLabel) showToast(toastLabel, "ok");
@@ -566,12 +612,14 @@ async function sendAnnouncement() {
   });
   annUploadedImages = [];
   annExtraChannelIds = [];
+  clearComposerFormSnapshot();
   ["ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-emb-thumb", "ann-emb-btns", "ann-send-at"].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.value = "";
   });
   const remindEl = document.getElementById("ann-remind-min");
   if (remindEl) remindEl.value = "0";
+  captureComposerFormState();
   renderAnnouncementImageList();
   renderAnnouncementExtraChannelList();
   const chNote = (res.channelCount || res.deliveredCount || 1) > 1

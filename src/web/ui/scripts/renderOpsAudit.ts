@@ -1251,6 +1251,8 @@ function render() {
   lastRenderedTab = activeTab;
   const prevFocusId = document.activeElement?.id || "";
   const prevCaret = typeof document.activeElement?.selectionStart === "number" ? document.activeElement.selectionStart : null;
+  const prevCaretEnd = typeof document.activeElement?.selectionEnd === "number" ? document.activeElement.selectionEnd : prevCaret;
+  if (typeof captureComposerFormState === "function") captureComposerFormState();
   if (activeTab === "overview") el.innerHTML = renderGlobalGuildBanner() + renderOverview();
   else if (activeTab === "usage") el.innerHTML = renderGlobalGuildBanner() + renderUsage();
   else if (activeTab === "pets") el.innerHTML = renderGlobalGuildBanner() + renderPets();
@@ -1281,12 +1283,15 @@ function render() {
   animateKpiCountups();
   applyReadOnlyUiGuard();
   updateMusicMiniPlayerBar();
-  if (prevFocusId && (prevFocusId === "log-search" || prevFocusId === "livetail-search" || prevFocusId === "cmd-search" || prevFocusId === "mem-search" || prevFocusId === "audit-search")) {
+  if (activeTab === "composer" && typeof restoreComposerFormState === "function") {
+    restoreComposerFormState();
+  }
+  if (prevFocusId && (prevFocusId === "log-search" || prevFocusId === "livetail-search" || prevFocusId === "cmd-search" || prevFocusId === "mem-search" || prevFocusId === "audit-search" || prevFocusId.startsWith("ann-"))) {
     const restored = document.getElementById(prevFocusId);
     if (restored) {
       restored.focus();
       if (prevCaret !== null && typeof restored.setSelectionRange === "function") {
-        restored.setSelectionRange(prevCaret, prevCaret);
+        restored.setSelectionRange(prevCaret, prevCaretEnd !== null ? prevCaretEnd : prevCaret);
       }
     }
   }

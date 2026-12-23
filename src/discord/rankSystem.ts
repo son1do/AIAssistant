@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import {
   EmbedBuilder,
   PermissionFlagsBits,
@@ -267,7 +268,7 @@ export async function awardMessageXp(message: Message): Promise<void> {
   if (now - last < MESSAGE_XP_COOLDOWN_MS) return;
   messageXpCooldown.set(key, now);
 
-  const gain = 10 + Math.floor(Math.random() * 11); // 10〜20 XP
+  const gain = crypto.randomInt(10, 21); // 10〜20 XP
   const userName =
     message.member?.displayName ||
     message.author.displayName ||

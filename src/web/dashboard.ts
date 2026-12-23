@@ -40,6 +40,7 @@ import {
   describeDashboardAuditAction,
   detectTailscaleIpv4s,
   readJsonBody,
+  safeTokenEquals,
   sendJson,
   USD_TO_JPY,
 } from "./dashboard/http.js";
@@ -674,7 +675,7 @@ export function createDashboardServer(
         };
         const qToken = url.searchParams.get("token")?.trim();
         if (qToken) {
-          if (options.token && qToken === options.token) {
+          if (options.token && safeTokenEquals(qToken, options.token)) {
             const sess = touchDashboardSession(req, "admin", "管理者", undefined, true);
             headers["Set-Cookie"] = [
               buildAuthCookieHeader(options.token),
@@ -732,8 +733,9 @@ export function createDashboardServer(
 
       sendJson(res, 404, { error: "Not Found" });
     } catch (error) {
+      console.error("[Dashboard] Unhandled route error:", error);
       sendJson(res, 500, {
-        error: error instanceof Error ? error.message : String(error),
+        error: "Internal Server Error",
       });
     }
   });

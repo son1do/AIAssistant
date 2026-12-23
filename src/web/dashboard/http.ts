@@ -127,7 +127,7 @@ export function detectTailscaleHttpsInfo(
   return info;
 }
 
-function safeTokenEquals(a: string, b: string): boolean {
+export function safeTokenEquals(a: string, b: string): boolean {
   const bufA = Buffer.from(a, "utf8");
   const bufB = Buffer.from(b, "utf8");
   if (bufA.length !== bufB.length) return false;
@@ -137,14 +137,21 @@ function safeTokenEquals(a: string, b: string): boolean {
 export function parseCookieHeader(
   header: string | undefined,
 ): Record<string, string> {
-  const out: Record<string, string> = {};
+  const out: Record<string, string> = Object.create(null);
   if (!header) return out;
   for (const part of header.split(";")) {
     const idx = part.indexOf("=");
     if (idx <= 0) continue;
     const key = part.slice(0, idx).trim();
     const val = part.slice(idx + 1).trim();
-    if (!key) continue;
+    if (
+      !key ||
+      key === "__proto__" ||
+      key === "constructor" ||
+      key === "prototype"
+    ) {
+      continue;
+    }
     try {
       out[key] = decodeURIComponent(val);
     } catch {

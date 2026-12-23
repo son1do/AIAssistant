@@ -9,10 +9,9 @@ const shortLinkStore = new Map<string, ShortLinkEntry>();
 
 function generateShortCode(len = 6): string {
   for (let attempt = 0; attempt < 20; attempt += 1) {
-    const bytes = crypto.randomBytes(len);
     let code = "";
     for (let i = 0; i < len; i += 1) {
-      code += BASE62[bytes[i] % BASE62.length];
+      code += BASE62[crypto.randomInt(BASE62.length)];
     }
     if (!shortLinkStore.has(code)) return code;
   }

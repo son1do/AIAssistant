@@ -255,14 +255,16 @@ function applyPlanEdits(fileEdits, { allowPackageJson }) {
       };
     }
     const abs = path.resolve(process.cwd(), edit.path);
-    if (!fs.existsSync(abs)) {
+    let cur = "";
+    try {
+      cur = fs.readFileSync(abs, "utf8");
+    } catch {
       return {
         ok: false,
         error: `対象ファイルが存在しません: ${edit.path}`,
         touched,
       };
     }
-    const cur = fs.readFileSync(abs, "utf8");
     if (!edit.target || !cur.includes(edit.target)) {
       return {
         ok: false,

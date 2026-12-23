@@ -66,8 +66,11 @@ function saveSources(list: CameraSourceEntry[]): void {
   cachedPath = fp;
   cachedSources = list;
   try {
-    fs.mkdirSync(path.dirname(fp), { recursive: true });
-    fs.writeFileSync(fp, JSON.stringify(list, null, 2), "utf8");
+    fs.mkdirSync(path.dirname(fp), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(fp, JSON.stringify(list, null, 2), {
+      encoding: "utf8",
+      mode: 0o600,
+    });
   } catch {
     // ignore
   }

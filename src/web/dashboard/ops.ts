@@ -940,7 +940,7 @@ function createManualBackupNow(prefix = "state-manual"): {
   sizeKb: number;
 } {
   flushPersistStateSync(true);
-  fs.mkdirSync(STATE_BACKUP_DIR, { recursive: true });
+  fs.mkdirSync(STATE_BACKUP_DIR, { recursive: true, mode: 0o700 });
   const now = new Date();
   const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}_${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}${String(now.getSeconds()).padStart(2, "0")}`;
   const fileName = `${prefix}-${stamp}.json`;
@@ -948,7 +948,7 @@ function createManualBackupNow(prefix = "state-manual"): {
   if (fs.existsSync(STATE_FILE_PATH)) {
     fs.copyFileSync(STATE_FILE_PATH, dest);
   } else {
-    fs.writeFileSync(dest, "{}", "utf8");
+    fs.writeFileSync(dest, "{}", { encoding: "utf8", mode: 0o600 });
   }
   const sizeKb = Number((fs.statSync(dest).size / 1024).toFixed(1));
   return { fileName, sizeKb };

@@ -130,8 +130,11 @@ function savePushState(next: PersistedWebPushState): void {
   cachedPath = filePath;
   cachedState = next;
   try {
-    fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    fs.writeFileSync(filePath, JSON.stringify(next, null, 2), "utf8");
+    fs.mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(filePath, JSON.stringify(next, null, 2), {
+      encoding: "utf8",
+      mode: 0o600,
+    });
   } catch {
     // ignore disk errors
   }

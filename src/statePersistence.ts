@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -12,14 +13,14 @@ function formatLocalDateKey(date: Date): string {
 
 export function writeJsonAtomically(filePath: string, data: unknown): string {
   const dir = path.dirname(filePath);
-  fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 
   const json = JSON.stringify(data, null, 2);
-  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.${crypto.randomBytes(6).toString("hex")}.tmp`;
 
   let fd: number | undefined;
   try {
-    fd = fs.openSync(tmpPath, "w");
+    fd = fs.openSync(tmpPath, "wx", 0o600);
     fs.writeFileSync(fd, json, "utf-8");
     fs.fsyncSync(fd);
     fs.closeSync(fd);
@@ -49,14 +50,14 @@ export async function writeJsonAtomicallyAsync(
   data: unknown,
 ): Promise<string> {
   const dir = path.dirname(filePath);
-  await fs.promises.mkdir(dir, { recursive: true });
+  await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 });
 
   const json = JSON.stringify(data, null, 2);
-  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.${crypto.randomBytes(6).toString("hex")}.tmp`;
 
   let handle: fs.promises.FileHandle | undefined;
   try {
-    handle = await fs.promises.open(tmpPath, "w");
+    handle = await fs.promises.open(tmpPath, "wx", 0o600);
     await handle.writeFile(json, "utf-8");
     await handle.sync();
     await handle.close();
@@ -99,15 +100,19 @@ export function ensureDailyBackup(
   const now = options?.now ?? new Date();
   const maxGenerations = options?.maxGenerations ?? 7;
 
-  fs.mkdirSync(backupDir, { recursive: true });
+  fs.mkdirSync(backupDir, { recursive: true, mode: 0o700 });
   const dateKey = formatLocalDateKey(now);
   const backupPath = path.join(backupDir, `state-${dateKey}.json`);
 
   let createdPath: string | null = null;
   if (!fs.existsSync(backupPath)) {
-    const tmpPath = `${backupPath}.${process.pid}.${Date.now()}.tmp`;
+    const tmpPath = `${backupPath}.${process.pid}.${Date.now()}.${crypto.randomBytes(6).toString("hex")}.tmp`;
     try {
-      fs.writeFileSync(tmpPath, jsonContent, "utf-8");
+      fs.writeFileSync(tmpPath, jsonContent, {
+        encoding: "utf-8",
+        flag: "wx",
+        mode: 0o600,
+      });
       fs.renameSync(tmpPath, backupPath);
       createdPath = backupPath;
     } catch (error) {

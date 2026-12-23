@@ -174,7 +174,7 @@ function saveAccessCaches(
   cachedDjTokens = djTokens;
   cachedCalendarIcsTokens = calendarIcsTokens;
   try {
-    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
     fs.writeFileSync(
       filePath,
       JSON.stringify(
@@ -186,7 +186,7 @@ function saveAccessCaches(
         null,
         2,
       ),
-      "utf8",
+      { encoding: "utf8", mode: 0o600 },
     );
   } catch {
     // ignore disk errors in read-only environments

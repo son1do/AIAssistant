@@ -1,4 +1,5 @@
 import { execFile, spawn } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
@@ -947,11 +948,11 @@ export async function offloadTrackPcmToDisk(
   const safeId = track.id.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64);
   const diskPath = path.join(
     MUSIC_PCM_CACHE_DIR,
-    `${safeId}-${Math.random().toString(36).slice(2, 6)}.pcm`,
+    `${safeId}-${crypto.randomBytes(6).toString("hex")}.pcm`,
   );
   try {
-    await fsp.mkdir(MUSIC_PCM_CACHE_DIR, { recursive: true });
-    await fsp.writeFile(diskPath, pcmBuf);
+    await fsp.mkdir(MUSIC_PCM_CACHE_DIR, { recursive: true, mode: 0o700 });
+    await fsp.writeFile(diskPath, pcmBuf, { flag: "wx", mode: 0o600 });
     const latestSt = guildMusicStates.get(guildId);
     if (!latestSt || !isTrackReferencedInState(latestSt, track)) {
       cleanupDiskFile(diskPath);

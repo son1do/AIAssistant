@@ -71,8 +71,11 @@ export function setMaintenanceModeState(
   cachedPath = fp;
   cachedState = next;
   try {
-    fs.mkdirSync(path.dirname(fp), { recursive: true });
-    fs.writeFileSync(fp, JSON.stringify(next, null, 2), "utf8");
+    fs.mkdirSync(path.dirname(fp), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(fp, JSON.stringify(next, null, 2), {
+      encoding: "utf8",
+      mode: 0o600,
+    });
   } catch {
     // ignore disk errors
   }

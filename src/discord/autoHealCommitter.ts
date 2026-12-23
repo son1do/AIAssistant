@@ -160,8 +160,11 @@ export function updateAutoHealConfig(
   cachedPath = fp;
   cachedCfg = next;
   try {
-    fs.mkdirSync(path.dirname(fp), { recursive: true });
-    fs.writeFileSync(fp, JSON.stringify(next, null, 2), "utf8");
+    fs.mkdirSync(path.dirname(fp), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(fp, JSON.stringify(next, null, 2), {
+      encoding: "utf8",
+      mode: 0o600,
+    });
   } catch {
     // ignore
   }
@@ -455,7 +458,10 @@ export async function triggerAutoHealForError(
       }
 
       const wtTargetFile = path.join(worktreeDir, target.relPath);
-      fs.writeFileSync(wtTargetFile, applied.next, "utf8");
+      fs.writeFileSync(wtTargetFile, applied.next, {
+        encoding: "utf8",
+        mode: 0o600,
+      });
 
       const npmBin = process.platform === "win32" ? "npm.cmd" : "npm";
       await execInDir(worktreeDir, npmBin, ["run", "typecheck"], 90_000);

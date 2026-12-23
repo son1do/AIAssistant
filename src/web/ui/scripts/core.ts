@@ -1065,6 +1065,7 @@ const state = {
   updates: null,
 };
 let editingPostedAnnouncementId = "";
+let annUploadedImages = [];
 let lastIssuedReadOnlyUrl = "";
 let lastIssuedReadOnlyPublicUrl = "";
 

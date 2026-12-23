@@ -5,6 +5,7 @@ import type { ActiveTempVcSnapshot } from "../../discord/tempVc.js";
 import type { resolveWatchTarget } from "../../discord/watchNotifier.js";
 import type {
   GuildSuggestionEntry,
+  ScheduledAnnouncementAttachment,
   ScheduledAnnouncementEmbed,
   ThinkingLevelKey,
   UsageNotifyConfig,
@@ -53,6 +54,7 @@ export interface DashboardOptions {
     channelId: string;
     content?: string;
     embed?: ScheduledAnnouncementEmbed;
+    attachments?: ScheduledAnnouncementAttachment[];
   }) => Promise<{ messageId?: string } | undefined | void>;
   onEditAnnouncement?: (input: {
     channelId: string;

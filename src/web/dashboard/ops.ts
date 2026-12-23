@@ -41,6 +41,13 @@ import {
   updateHostResourceAlertConfig,
 } from "../../discord/hostResourceMonitor.js";
 import {
+  cleanupAnnouncementAttachments,
+  getAnnouncementImageMimeType,
+  resolveAnnouncementAttachmentPath,
+  sanitizeAnnouncementAttachments,
+  saveAnnouncementUploadedImage,
+} from "../../discord/scheduledAnnouncements.js";
+import {
   addNetMonitorTarget,
   checkNetMonitorById,
   getNetworkMonitorSnapshot,
@@ -2137,15 +2144,79 @@ export async function handleOpsRoutes(
     return true;
   }
 
+  if (method === "POST" && url.pathname === "/api/ops/announce/upload-image") {
+    try {
+      const body = (await readJsonBody(req, 12 * 1024 * 1024)) as {
+        fileName?: string;
+        mimeType?: string;
+        dataBase64?: string;
+      };
+      const attachment = saveAnnouncementUploadedImage({
+        fileName: body.fileName,
+        mimeType: body.mimeType,
+        dataBase64: String(body.dataBase64 || ""),
+      });
+      sendJson(res, 200, { ok: true, attachment });
+    } catch (error) {
+      sendJson(res, 400, {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+    return true;
+  }
+
+  if (
+    method === "GET" &&
+    url.pathname.startsWith("/api/ops/announce/image/")
+  ) {
+    const storedName = decodeURIComponent(
+      url.pathname.slice("/api/ops/announce/image/".length),
+    );
+    const absPath = resolveAnnouncementAttachmentPath(storedName);
+    if (!absPath || !fs.existsSync(absPath)) {
+      sendJson(res, 404, { error: "Image not found" });
+      return true;
+    }
+    const buf = fs.readFileSync(absPath);
+    res.writeHead(200, {
+      "Content-Type": getAnnouncementImageMimeType(storedName),
+      "Content-Length": buf.length,
+      "Cache-Control": "private, max-age=3600",
+    });
+    res.end(buf);
+    return true;
+  }
+
+  if (
+    method === "DELETE" &&
+    url.pathname.startsWith("/api/ops/announce/image/")
+  ) {
+    const storedName = decodeURIComponent(
+      url.pathname.slice("/api/ops/announce/image/".length),
+    );
+    const absPath = resolveAnnouncementAttachmentPath(storedName);
+    if (absPath && fs.existsSync(absPath)) {
+      try {
+        fs.unlinkSync(absPath);
+      } catch {
+        // ignore
+      }
+    }
+    sendJson(res, 200, { ok: true, storedName });
+    return true;
+  }
+
   if (method === "POST" && url.pathname === "/api/ops/announce") {
     const body = (await readJsonBody(req)) as {
       channelId?: string;
       message?: string;
       embed?: ScheduledAnnouncementEmbed;
+      attachments?: unknown;
       sendAt?: string | number | null;
     };
     const channelId = body.channelId?.trim();
     const content = body.message?.trim() || undefined;
+    const attachments = sanitizeAnnouncementAttachments(body.attachments);
     const rawEmbed = body.embed;
     const embed: ScheduledAnnouncementEmbed | undefined = rawEmbed
       ? {
@@ -2181,11 +2252,12 @@ export async function handleOpsRoutes(
           embed.footer ||
           embed.imageUrl ||
           embed.thumbnailUrl ||
-          (embed.buttons && embed.buttons.length > 0)),
+          (embed.buttons && embed.buttons.length > 0) ||
+          (embed.mode === "v2" && attachments && attachments.length > 0)),
     );
-    if (!channelId || (!content && !hasEmbed)) {
+    if (!channelId || (!content && !hasEmbed && !attachments?.length)) {
       sendJson(res, 400, {
-        error: "channelId and message or embed are required",
+        error: "channelId and message, embed, or image attachments are required",
       });
       return true;
     }
@@ -2208,9 +2280,16 @@ export async function handleOpsRoutes(
         sendAt: ts,
         content: content?.slice(0, 1900),
         embed: hasEmbed ? embed : undefined,
+        attachments,
         createdAt: Date.now(),
       });
-      sendJson(res, 200, { ok: true, scheduled: true, id, sendAt: ts });
+      sendJson(res, 200, {
+        ok: true,
+        scheduled: true,
+        id,
+        sendAt: ts,
+        attachmentCount: attachments?.length ?? 0,
+      });
       return true;
     }
 
@@ -2218,11 +2297,17 @@ export async function handleOpsRoutes(
       sendJson(res, 501, { error: "Announcement sender not configured" });
       return true;
     }
-    const sendResult = await options.onSendAnnouncement({
-      channelId,
-      content: content?.slice(0, 1900),
-      embed: hasEmbed ? embed : undefined,
-    });
+    let sendResult: { messageId?: string } | undefined | void;
+    try {
+      sendResult = await options.onSendAnnouncement({
+        channelId,
+        content: content?.slice(0, 1900),
+        embed: hasEmbed ? embed : undefined,
+        attachments,
+      });
+    } finally {
+      cleanupAnnouncementAttachments(attachments);
+    }
     const messageId =
       sendResult && typeof sendResult.messageId === "string"
         ? sendResult.messageId

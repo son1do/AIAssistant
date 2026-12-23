@@ -4,6 +4,7 @@ import {
   calculatePriceAlertProgress,
   fetchMarketQuote,
 } from "../../discord/priceAlert.js";
+import { cleanupAnnouncementAttachments } from "../../discord/scheduledAnnouncements.js";
 import { resolveWatchTarget } from "../../discord/watchNotifier.js";
 import { findWeatherArea, WEATHER_AREAS } from "../../discord/weatherAlert.js";
 import {
@@ -273,6 +274,12 @@ export function buildTasksResponse() {
       embedTitle: s.embed?.title || "",
       embedDescription: s.embed?.description || "",
       hasEmbed: Boolean(s.embed),
+      attachments: (s.attachments ?? []).map((a) => ({
+        id: a.id,
+        fileName: a.fileName,
+        storedName: a.storedName,
+        sizeBytes: a.sizeBytes,
+      })),
     })),
     mutedChannels: getMutedChannels(),
   };
@@ -309,8 +316,14 @@ function deleteTaskEntry(kind: string, id: string): boolean {
       return removeChannelDigest(id);
     case "mute":
       return unmuteChannel(id);
-    case "scheduled":
-      return Boolean(removeScheduledAnnouncement(id));
+    case "scheduled": {
+      const removed = removeScheduledAnnouncement(id);
+      if (removed) {
+        cleanupAnnouncementAttachments(removed.attachments);
+        return true;
+      }
+      return false;
+    }
     default:
       return false;
   }
@@ -731,12 +744,17 @@ export async function handleMonitorsTasksRoutes(
       sendJson(res, 404, { error: "Scheduled announcement not found" });
       return true;
     }
-    await options.onSendAnnouncement({
-      channelId: existing.channelId,
-      content: existing.content,
-      embed: existing.embed,
-    });
-    removeScheduledAnnouncement(id);
+    try {
+      await options.onSendAnnouncement({
+        channelId: existing.channelId,
+        content: existing.content,
+        embed: existing.embed,
+        attachments: existing.attachments,
+      });
+    } finally {
+      removeScheduledAnnouncement(id);
+      cleanupAnnouncementAttachments(existing.attachments);
+    }
     sendJson(res, 200, { ok: true, id, sent: true });
     return true;
   }
@@ -790,7 +808,7 @@ export async function handleMonitorsTasksRoutes(
         nextEmbed = undefined;
       }
     }
-    if (!nextContent && !nextEmbed) {
+    if (!nextContent && !nextEmbed && !existing.attachments?.length) {
       sendJson(res, 400, {
         error: "content or embed content is required",
       });

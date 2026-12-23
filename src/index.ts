@@ -382,12 +382,12 @@ client.once(Events.ClientReady, async (readyClient) => {
         if (kind === "rss") return runRssPollCycle(readyClient);
         return runSteamPollCycle(readyClient);
       },
-      onSendAnnouncement: async ({ channelId, content, embed }) => {
+      onSendAnnouncement: async ({ channelId, content, embed, attachments }) => {
         const ch = await readyClient.channels.fetch(channelId);
         if (!ch || !ch.isTextBased() || !("send" in ch)) {
           throw new Error("送信可能なテキストチャンネルが見つかりません");
         }
-        const payload = buildAnnouncementPayload({ content, embed });
+        const payload = buildAnnouncementPayload({ content, embed, attachments });
         const sent = await ch.send(payload);
         return { messageId: sent.id };
       },

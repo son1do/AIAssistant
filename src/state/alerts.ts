@@ -455,6 +455,9 @@ registerStateSlice({
           scheduledAnnouncementStore.set(s.id, {
             ...s,
             embed: s.embed ? { ...s.embed } : undefined,
+            attachments: Array.isArray(s.attachments)
+              ? s.attachments.map((a) => ({ ...a }))
+              : undefined,
           });
         }
       }

@@ -1,0 +1,73 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import test from "node:test";
+import {
+  buildAnnouncementPayload,
+  cleanupAnnouncementAttachments,
+  resolveAnnouncementAttachmentPath,
+  saveAnnouncementUploadedImage,
+} from "../src/discord/scheduledAnnouncements.js";
+
+// 最小の有効 PNG (1x1 transparent)
+const SAMPLE_PNG_BASE64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+test("scheduledAnnouncements: 画像保存・ペイロード生成(通常/Embed/V2)・パストラバーサル拒否・自動掃除", () => {
+  const saved = saveAnnouncementUploadedImage({
+    fileName: "告知 バナー!.png",
+    mimeType: "image/png",
+    dataBase64: `data:image/png;base64,${SAMPLE_PNG_BASE64}`,
+  });
+
+  try {
+    assert.ok(saved.id.length >= 8);
+    assert.equal(saved.mimeType, "image/png");
+    assert.ok(saved.fileName.endsWith(".png"));
+    assert.ok(saved.sizeBytes > 0);
+
+    const abs = resolveAnnouncementAttachmentPath(saved.storedName);
+    assert.ok(abs && fs.existsSync(abs));
+
+    // パストラバーサル・不正ファイル名は拒否
+    assert.equal(resolveAnnouncementAttachmentPath("../secret.png"), null);
+    assert.equal(resolveAnnouncementAttachmentPath("evil.exe"), null);
+
+    // 不正形式はエラー
+    assert.throws(() =>
+      saveAnnouncementUploadedImage({
+        fileName: "bad.txt",
+        mimeType: "text/plain",
+        dataBase64: Buffer.from("hello world").toString("base64"),
+      }),
+    );
+
+    // 通常モード（本文なし・画像のみでも送信可能）
+    const plainPayload = buildAnnouncementPayload({ attachments: [saved] });
+    assert.equal(plainPayload.files?.length, 1);
+    assert.equal(plainPayload.content, undefined);
+
+    // Embed モード（imageUrl 未指定なら 1 枚目を attachment:// で埋め込む）
+    const embedPayload = buildAnnouncementPayload({
+      embed: { mode: "embed", title: "告知" },
+      attachments: [saved],
+    });
+    assert.equal(embedPayload.files?.length, 1);
+    assert.equal(embedPayload.embeds?.length, 1);
+    assert.ok(
+      embedPayload.embeds?.[0]?.toJSON().image?.url?.startsWith("attachment://"),
+    );
+
+    // Components V2 モード（MediaGallery + files）
+    const v2Payload = buildAnnouncementPayload({
+      embed: { mode: "v2", title: "V2告知" },
+      attachments: [saved],
+    });
+    assert.equal(v2Payload.files?.length, 1);
+    assert.equal(v2Payload.components?.length, 1);
+  } finally {
+    cleanupAnnouncementAttachments([saved]);
+  }
+
+  const absAfter = resolveAnnouncementAttachmentPath(saved.storedName);
+  assert.ok(absAfter && !fs.existsSync(absAfter));
+});

@@ -228,6 +228,96 @@ async function removePostedAnnouncementDirect(id) {
   await refreshAll();
 }
 
+function renderAnnouncementImageList() {
+  const listEl = document.getElementById("ann-img-list");
+  const countEl = document.getElementById("ann-img-count");
+  if (countEl) countEl.textContent = (annUploadedImages.length || 0) + " / 4";
+  if (listEl) {
+    listEl.innerHTML = (annUploadedImages || []).map((a) =>
+      '<div style="position:relative;border:1px solid var(--border);border-radius:8px;padding:4px;background:var(--card2);width:112px">' +
+        '<img src="' + esc(withToken("/api/ops/announce/image/" + encodeURIComponent(a.storedName))) + '" alt="" style="width:104px;height:72px;object-fit:cover;border-radius:6px;display:block" />' +
+        '<div class="muted" style="font-size:0.68rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:3px" title="' + esc(a.fileName) + '">' + esc(a.fileName) + '</div>' +
+        '<button type="button" class="danger" style="position:absolute;top:2px;right:2px;padding:0 5px;font-size:0.7rem;line-height:1.3" onclick="event.stopPropagation();removeAnnouncementUploadedImage(\\'' + esc(a.storedName) + '\\')" title="削除">×</button>' +
+      '</div>',
+    ).join("");
+  }
+  updateEmbedPreview();
+}
+
+function readFileAsBase64DataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("画像の読み込みに失敗しました"));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function uploadAnnouncementImageFiles(fileList) {
+  const files = Array.from(fileList || []).filter((f) => f && f.type && f.type.startsWith("image/"));
+  if (files.length === 0) return;
+  for (const file of files) {
+    if (annUploadedImages.length >= 4) {
+      showToast("画像は最大 4 枚まで添付できます", "warn");
+      break;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      showToast(file.name + " は 8MB を超えているためスキップしました", "err");
+      continue;
+    }
+    try {
+      const dataUrl = await readFileAsBase64DataUrl(file);
+      const res = await api("/api/ops/announce/upload-image", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fileName: file.name || "pasted.png",
+          mimeType: file.type,
+          dataBase64: dataUrl,
+        }),
+      });
+      if (res && res.attachment) {
+        annUploadedImages.push(res.attachment);
+        renderAnnouncementImageList();
+      }
+    } catch (err) {
+      showToast("画像アップロード失敗: " + (err instanceof Error ? err.message : String(err)), "err");
+    }
+  }
+}
+
+function handleAnnouncementDrop(ev) {
+  ev.preventDefault();
+  const dropEl = document.getElementById("ann-img-drop");
+  if (dropEl) dropEl.style.borderColor = "var(--border)";
+  if (ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files.length > 0) {
+    void uploadAnnouncementImageFiles(ev.dataTransfer.files);
+  }
+}
+
+function handleAnnouncementPaste(ev) {
+  if (editingPostedAnnouncementId) return;
+  const items = Array.from(ev.clipboardData?.items || []);
+  const imageFiles = items
+    .filter((item) => item.kind === "file" && item.type && item.type.startsWith("image/"))
+    .map((item) => item.getAsFile())
+    .filter(Boolean);
+  if (imageFiles.length > 0) {
+    ev.preventDefault();
+    void uploadAnnouncementImageFiles(imageFiles);
+  }
+}
+
+async function removeAnnouncementUploadedImage(storedName) {
+  annUploadedImages = annUploadedImages.filter((a) => a.storedName !== storedName);
+  renderAnnouncementImageList();
+  try {
+    await api("/api/ops/announce/image/" + encodeURIComponent(storedName), { method: "DELETE" });
+  } catch {
+    // ignore
+  }
+}
+
 async function sendAnnouncement() {
   const channelId = document.getElementById("ann-ch")?.value?.trim() || "";
   const message = document.getElementById("ann-msg")?.value?.trim() || "";
@@ -241,15 +331,16 @@ async function sendAnnouncement() {
   const thumbnailUrl = document.getElementById("ann-emb-thumb")?.value?.trim() || "";
   const buttons = parseAnnouncementButtons(document.getElementById("ann-emb-btns")?.value || "");
   const sendAtRaw = document.getElementById("ann-send-at")?.value?.trim() || "";
+  const hasImages = !editingPostedAnnouncementId && annUploadedImages.length > 0;
   const hasEmbed =
     mode !== "plain" &&
-    Boolean(title || description || footer || imageUrl || thumbnailUrl || buttons.length > 0 || mode === "v2");
+    Boolean(title || description || footer || imageUrl || thumbnailUrl || buttons.length > 0 || (mode === "v2" && hasImages) || mode === "v2");
   if (!editingPostedAnnouncementId && !channelId) {
     alert("送信先チャンネルを選択してください");
     return;
   }
-  if (!message && !hasEmbed) {
-    alert("メッセージ本文または Embed / Components V2 の内容を入力してください");
+  if (!message && !hasEmbed && !hasImages) {
+    alert("メッセージ本文、画像添付、または Embed / Components V2 の内容を入力してください");
     return;
   }
   if (message.length > 2000) {
@@ -276,6 +367,7 @@ async function sendAnnouncement() {
     channelId,
     message: message || undefined,
     embed: embedPayload,
+    attachments: annUploadedImages.length > 0 ? annUploadedImages : undefined,
     sendAt: sendAtRaw ? new Date(sendAtRaw).toISOString() : undefined,
   };
   const res = await api("/api/ops/announce", {
@@ -283,10 +375,12 @@ async function sendAnnouncement() {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
+  annUploadedImages = [];
   ["ann-msg", "ann-emb-title", "ann-emb-desc", "ann-emb-footer", "ann-emb-img", "ann-emb-thumb", "ann-emb-btns", "ann-send-at"].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.value = "";
   });
+  renderAnnouncementImageList();
   showToast(
     res.scheduled
       ? "⏰ 予約投稿を登録しました (" + new Date(res.sendAt).toLocaleString("ja-JP") + ")"
@@ -339,8 +433,14 @@ function updateEmbedPreview() {
   const img = document.getElementById("ann-emb-img")?.value?.trim() || "";
   const thumb = document.getElementById("ann-emb-thumb")?.value?.trim() || "";
   const buttons = parseAnnouncementButtons(document.getElementById("ann-emb-btns")?.value || "");
+  const uploadedImgs = !editingPostedAnnouncementId && Array.isArray(annUploadedImages) ? annUploadedImages : [];
+  const uploadedImgsHtml = uploadedImgs.length > 0
+    ? '<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">' +
+        uploadedImgs.map((a) => '<img src="' + esc(withToken("/api/ops/announce/image/" + encodeURIComponent(a.storedName))) + '" style="max-width:180px;max-height:140px;object-fit:cover;border-radius:6px" />').join("") +
+      '</div>'
+    : '';
   box.style.borderLeftColor = "transparent";
-  if (!msg && (mode === "plain" || (!title && !desc && !footer && !img && !thumb && buttons.length === 0))) {
+  if (!msg && uploadedImgs.length === 0 && (mode === "plain" || (!title && !desc && !footer && !img && !thumb && buttons.length === 0))) {
     box.innerHTML = '<div class="muted">メッセージ本文やカード内容を入力すると、ここに Discord 風 Markdown ライブプレビューが表示されます</div>';
     return;
   }
@@ -355,7 +455,7 @@ function updateEmbedPreview() {
     : '';
   let contentBlock = "";
   if (mode === "plain") {
-    contentBlock = '<div class="dc-msg">' + formatDiscordMiniMd(msg) + '</div>';
+    contentBlock = (msg ? '<div class="dc-msg">' + formatDiscordMiniMd(msg) + '</div>' : '') + uploadedImgsHtml;
   } else if (mode === "v2") {
     contentBlock =
       '<div class="dc-v2-card" style="border-left-color:' + esc(color) + '">' +
@@ -365,6 +465,7 @@ function updateEmbedPreview() {
         (desc ? '<div class="dc-embed-desc">' + formatDiscordMiniMd(desc) + '</div>' : '') +
         (img && /^https?:\\/\\//i.test(img) ? '<img src="' + esc(img) + '" style="max-width:100%;max-height:180px;border-radius:6px;margin-top:8px" />' : '') +
         (thumb && /^https?:\\/\\//i.test(thumb) ? '<img src="' + esc(thumb) + '" style="max-width:96px;max-height:96px;border-radius:8px;margin-top:8px" />' : '') +
+        uploadedImgsHtml +
         btnsHtml +
         (footer ? '<div class="dc-v2-sep"></div><div class="dc-embed-footer">' + esc(footer) + '</div>' : '') +
       '</div>';
@@ -380,6 +481,7 @@ function updateEmbedPreview() {
             (footer ? '<div class="dc-embed-footer">' + esc(footer) + '</div>' : '') +
           '</div>'
         : '') +
+      uploadedImgsHtml +
       btnsHtml;
   }
   const modeBadge = mode === "plain" ? "通常コメント" : mode === "v2" ? "Components V2" : "Embed";

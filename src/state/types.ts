@@ -935,12 +935,21 @@ export interface ScheduledAnnouncementEmbed {
   buttons?: ScheduledAnnouncementButton[];
 }
 
+export interface ScheduledAnnouncementAttachment {
+  id: string;
+  fileName: string;
+  storedName: string;
+  mimeType: string;
+  sizeBytes: number;
+}
+
 export interface ScheduledAnnouncementEntry {
   id: string;
   channelId: string;
   sendAt: number;
   content?: string;
   embed?: ScheduledAnnouncementEmbed;
+  attachments?: ScheduledAnnouncementAttachment[];
   createdAt: number;
 }
 

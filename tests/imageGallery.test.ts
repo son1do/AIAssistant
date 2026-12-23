@@ -1,10 +1,17 @@
 import assert from "node:assert/strict";
+import http from "node:http";
 import { describe, it } from "node:test";
-import { searchGuildImageGallery } from "../src/discord/imageGalleryManager.js";
+import {
+  deleteGalleryImageCache,
+  readGalleryImageCache,
+  searchGuildImageGallery,
+} from "../src/discord/imageGalleryManager.js";
 import {
   addGuildImageGalleryEntry,
   getGuildImageGallery,
   getGuildImageGalleryConfig,
+  getGuildImageGalleryEntry,
+  removeGuildImageGalleryEntry,
 } from "../src/state.js";
 import type { GuildImageGalleryEntry } from "../src/state/types.js";
 import {
@@ -162,6 +169,95 @@ describe("server image gallery & AI auto-tag search", () => {
       assert.equal(getGuildImageGallery(gid).length, 1);
     } finally {
       await running.close();
+    }
+  });
+
+  it("期限切れ画像URLをDiscord再取得プロキシで自動復旧しローカルキャッシュ配信＆削除掃除できる", async () => {
+    resetAccessControlForTests();
+    const gid = "g-gal-proxy";
+    const entryId = `proxy-img-${Date.now()}`;
+    const pngBytes = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+    ]);
+
+    const upstream = http.createServer((req, res) => {
+      if (req.url === "/fresh.png") {
+        res.writeHead(200, { "Content-Type": "image/png" });
+        res.end(pngBytes);
+        return;
+      }
+      res.writeHead(404);
+      res.end("expired");
+    });
+    await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", resolve));
+    const upstreamAddr = upstream.address();
+    const upstreamPort =
+      upstreamAddr && typeof upstreamAddr === "object" ? upstreamAddr.port : 0;
+    const expiredUrl = `http://127.0.0.1:${upstreamPort}/expired.png`;
+    const freshUrl = `http://127.0.0.1:${upstreamPort}/fresh.png`;
+
+    addGuildImageGalleryEntry(
+      makeEntry({
+        id: entryId,
+        guildId: gid,
+        imageUrl: expiredUrl,
+        fileName: "photo.png",
+      }),
+    );
+
+    let refreshCalls = 0;
+    const running = await startDashboardServer({
+      port: 0,
+      host: "127.0.0.1",
+      token: "admin-secret",
+      getClientStats: () => ({
+        guilds: 1,
+        pingMs: 10,
+        guildNames: { [gid]: "プロキシ鯖" },
+      }),
+      onRefreshGalleryImageUrl: async () => {
+        refreshCalls += 1;
+        return freshUrl;
+      },
+    });
+
+    try {
+      const headers = { Authorization: "Bearer admin-secret" };
+
+      // 1回目: expiredUrl が 404 → onRefreshGalleryImageUrl で freshUrl を自動取得＆キャッシュ保存
+      const first = await fetch(
+        `${running.url}/api/gallery/image/${gid}/${entryId}`,
+        { headers },
+      );
+      assert.equal(first.status, 200);
+      assert.equal(first.headers.get("content-type"), "image/png");
+      assert.equal(first.headers.get("x-gallery-cache"), "miss");
+      const firstBuf = Buffer.from(await first.arrayBuffer());
+      assert.deepEqual(firstBuf, pngBytes);
+      assert.equal(refreshCalls, 1);
+      assert.equal(getGuildImageGalleryEntry(gid, entryId)?.imageUrl, freshUrl);
+
+      // 2回目: ローカルキャッシュから即ヒット（再取得なし）
+      const second = await fetch(
+        `${running.url}/api/gallery/image/${gid}/${entryId}`,
+        { headers },
+      );
+      assert.equal(second.status, 200);
+      assert.equal(second.headers.get("x-gallery-cache"), "hit");
+      assert.equal(refreshCalls, 1);
+
+      // ギャラリー削除でキャッシュも掃除される
+      const del = await fetch(`${running.url}/api/gallery/${gid}/${entryId}`, {
+        method: "DELETE",
+        headers,
+      });
+      assert.equal(del.status, 200);
+      assert.equal(readGalleryImageCache(entryId), null);
+    } finally {
+      await running.close();
+      await new Promise<void>((resolve) => upstream.close(() => resolve()));
+      removeGuildImageGalleryEntry(gid, entryId);
+      deleteGalleryImageCache(entryId);
     }
   });
 });

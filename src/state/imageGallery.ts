@@ -36,6 +36,30 @@ export function getGuildImageGallery(guildId: string): GuildImageGalleryEntry[] 
   }));
 }
 
+export function getGuildImageGalleryEntry(
+  guildId: string,
+  entryId: string,
+): GuildImageGalleryEntry | null {
+  const found = (galleryStore.get(guildId) ?? []).find((e) => e.id === entryId);
+  if (!found) return null;
+  return { ...found, tags: [...found.tags] };
+}
+
+export function updateGuildImageGalleryEntryUrl(
+  guildId: string,
+  entryId: string,
+  imageUrl: string,
+): boolean {
+  const list = galleryStore.get(guildId);
+  if (!list) return false;
+  const target = list.find((e) => e.id === entryId);
+  if (!target) return false;
+  if (target.imageUrl === imageUrl) return true;
+  target.imageUrl = imageUrl;
+  persistState();
+  return true;
+}
+
 export function getAllGuildImageGallery(): Record<
   string,
   GuildImageGalleryEntry[]

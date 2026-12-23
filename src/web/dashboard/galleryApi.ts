@@ -1,19 +1,130 @@
-import { searchGuildImageGallery } from "../../discord/imageGalleryManager.js";
+import {
+  deleteGalleryImageCache,
+  readGalleryImageCache,
+  saveGalleryImageCache,
+  searchGuildImageGallery,
+} from "../../discord/imageGalleryManager.js";
 import {
   getAllGuildImageGallery,
   getAllGuildImageGalleryConfigs,
   getGuildImageGallery,
   getGuildImageGalleryConfig,
+  getGuildImageGalleryEntry,
   removeGuildImageGalleryEntry,
   setGuildImageGalleryConfig,
+  updateGuildImageGalleryEntryUrl,
 } from "../../state.js";
 import { readJsonBody, sendJson } from "./http.js";
 import type { DashboardRouteContext } from "./types.js";
 
+const MAX_PROXY_IMAGE_BYTES = 8 * 1024 * 1024;
+
+function buildProxyImageUrl(guildId: string, entryId: string): string {
+  return `/api/gallery/image/${encodeURIComponent(guildId)}/${encodeURIComponent(entryId)}`;
+}
+
+async function fetchImageBytes(
+  targetUrl: string,
+): Promise<{ buffer: Buffer; contentType: string } | null> {
+  if (!/^https?:\/\//i.test(targetUrl)) return null;
+  try {
+    const resp = await fetch(targetUrl, {
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!resp.ok) return null;
+    const rawCt = resp.headers.get("content-type") || "image/png";
+    const baseCt = rawCt.split(";")[0].trim().toLowerCase();
+    if (!baseCt.startsWith("image/")) return null;
+    const arr = await resp.arrayBuffer();
+    if (arr.byteLength <= 0 || arr.byteLength > MAX_PROXY_IMAGE_BYTES) {
+      return null;
+    }
+    return { buffer: Buffer.from(arr), contentType: baseCt };
+  } catch {
+    return null;
+  }
+}
+
 export async function handleGalleryRoutes(
   ctx: DashboardRouteContext,
 ): Promise<boolean> {
-  const { req, res, method, url, guildNames } = ctx;
+  const { req, res, method, url, guildNames, options } = ctx;
+
+  // GET /api/gallery/image/:guildId/:entryId — ローカルキャッシュ優先・期限切れ時 Discord API 再取得プロキシ
+  if (method === "GET" && url.pathname.startsWith("/api/gallery/image/")) {
+    const rest = url.pathname.slice("/api/gallery/image/".length);
+    const slashIdx = rest.indexOf("/");
+    if (slashIdx <= 0) {
+      sendJson(res, 400, { error: "guildId and entryId are required" });
+      return true;
+    }
+    const guildId = decodeURIComponent(rest.slice(0, slashIdx)).trim();
+    const entryId = decodeURIComponent(rest.slice(slashIdx + 1)).trim();
+    if (!guildId || !entryId) {
+      sendJson(res, 400, { error: "guildId and entryId are required" });
+      return true;
+    }
+    const entry = getGuildImageGalleryEntry(guildId, entryId);
+    if (!entry) {
+      sendJson(res, 404, { error: "Gallery entry not found" });
+      return true;
+    }
+
+    // 1. ローカルキャッシュがあれば即返却
+    const cached = readGalleryImageCache(entry.id);
+    if (cached) {
+      res.writeHead(200, {
+        "Content-Type": cached.contentType,
+        "Content-Length": String(cached.buffer.length),
+        "Cache-Control": "private, max-age=86400",
+        "X-Gallery-Cache": "hit",
+      });
+      res.end(cached.buffer);
+      return true;
+    }
+
+    // 2. 保存済み URL から取得を試行
+    let fetched = await fetchImageBytes(entry.imageUrl);
+
+    // 3. 24時間期限切れ等で失敗した場合は Discord 元メッセージから最新 URL を自動再取得
+    if (
+      !fetched &&
+      options.onRefreshGalleryImageUrl &&
+      entry.channelId &&
+      entry.messageId
+    ) {
+      try {
+        const refreshedUrl = await options.onRefreshGalleryImageUrl({
+          guildId: entry.guildId,
+          channelId: entry.channelId,
+          messageId: entry.messageId,
+          fileName: entry.fileName,
+        });
+        if (refreshedUrl) {
+          updateGuildImageGalleryEntryUrl(entry.guildId, entry.id, refreshedUrl);
+          fetched = await fetchImageBytes(refreshedUrl);
+        }
+      } catch {
+        // ignore refresh failure
+      }
+    }
+
+    if (!fetched) {
+      sendJson(res, 404, { error: "Image could not be loaded or refreshed" });
+      return true;
+    }
+
+    // 4. 次回以降は永続表示できるようローカルキャッシュへ保存
+    saveGalleryImageCache(entry.id, fetched.buffer, fetched.contentType);
+    res.writeHead(200, {
+      "Content-Type": fetched.contentType,
+      "Content-Length": String(fetched.buffer.length),
+      "Cache-Control": "private, max-age=86400",
+      "X-Gallery-Cache": "miss",
+    });
+    res.end(fetched.buffer);
+    return true;
+  }
 
   // GET /api/gallery?guildId=...&q=...&category=...&tag=...
   if (method === "GET" && url.pathname === "/api/gallery") {
@@ -72,6 +183,7 @@ export async function handleGalleryRoutes(
       entries: searched.entries.map((e) => ({
         ...e,
         guildName: guildNames[e.guildId] ?? e.guildId,
+        proxyImageUrl: buildProxyImageUrl(e.guildId, e.id),
       })),
     });
     return true;
@@ -108,6 +220,9 @@ export async function handleGalleryRoutes(
       return true;
     }
     const removed = removeGuildImageGalleryEntry(guildId, entryId);
+    if (removed) {
+      deleteGalleryImageCache(entryId);
+    }
     sendJson(res, removed ? 200 : 404, { ok: removed, guildId, entryId });
     return true;
   }

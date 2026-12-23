@@ -195,6 +195,12 @@ export interface DashboardOptions {
     suggestionId?: string;
     candidates: string[];
   }>;
+  onRefreshGalleryImageUrl?: (input: {
+    guildId: string;
+    channelId: string;
+    messageId: string;
+    fileName: string;
+  }) => Promise<string | null>;
 }
 
 export interface RunningDashboardServer {

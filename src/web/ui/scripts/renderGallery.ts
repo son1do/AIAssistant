@@ -135,7 +135,7 @@ function renderGallery() {
           '</div>' +
         '</div>' +
         '<div style="text-align:center;background:rgba(0,0,0,0.28);border-radius:10px;padding:8px;margin-bottom:8px">' +
-          '<img src="' + esc(previewEntry.imageUrl) + '" referrerpolicy="no-referrer" alt="" style="max-width:100%;max-height:520px;object-fit:contain;border-radius:6px" />' +
+          '<img src="' + esc(previewEntry.proxyImageUrl || previewEntry.imageUrl) + '" alt="" style="max-width:100%;max-height:520px;object-fit:contain;border-radius:6px" />' +
         '</div>' +
         '<div class="muted" style="font-size:0.78rem">' +
           '投稿者: <strong>' + esc(previewEntry.authorName) + '</strong> / #' + esc(previewEntry.channelName || previewEntry.channelId) +
@@ -158,7 +158,7 @@ function renderGallery() {
           const safeGid = esc(e.guildId).replace(/\\\\/g, "\\\\\\\\").replace(/\\'/g, "\\\\\\'");
           return '<div style="display:flex;flex-direction:column;border-radius:12px;overflow:hidden;background:var(--card2);border:1px solid var(--border)">' +
             '<div style="position:relative;aspect-ratio:16/10;background:rgba(0,0,0,0.3);cursor:pointer;overflow:hidden" onclick="galleryPreviewId=\\'' + safeId + '\\';render()">' +
-              '<img src="' + esc(e.imageUrl) + '" loading="lazy" referrerpolicy="no-referrer" alt="" style="width:100%;height:100%;object-fit:cover;display:block" />' +
+              '<img src="' + esc(e.proxyImageUrl || e.imageUrl) + '" loading="lazy" alt="" style="width:100%;height:100%;object-fit:cover;display:block" />' +
               '<span style="position:absolute;top:6px;left:6px;padding:2px 7px;border-radius:999px;font-size:0.7rem;background:rgba(15,23,42,0.82);color:#f8fafc;backdrop-filter:blur(4px)">' + (catLabelMap[e.category] || e.category) + '</span>' +
             '</div>' +
             '<div style="padding:9px 10px;display:flex;flex-direction:column;gap:5px;flex:1">' +

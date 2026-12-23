@@ -965,6 +965,27 @@ client.once(Events.ClientReady, async (readyClient) => {
           candidates: entry.items.map((i) => i.text),
         };
       },
+      onRefreshGalleryImageUrl: async ({ channelId, messageId, fileName }) => {
+        if (!channelId || !messageId) return null;
+        try {
+          const ch = await readyClient.channels.fetch(channelId);
+          if (!ch?.isTextBased() || !("messages" in ch)) return null;
+          const msg = await ch.messages.fetch(messageId);
+          const atts = [...msg.attachments.values()];
+          const exact = atts.find(
+            (a) => a.name && fileName && a.name === fileName,
+          );
+          if (exact?.url) return exact.url;
+          const firstImage = atts.find(
+            (a) =>
+              a.contentType?.startsWith("image/") ||
+              /\.(png|jpe?g|webp|gif|avif)(\?|$)/i.test(a.name || a.url),
+          );
+          return firstImage?.url ?? null;
+        } catch {
+          return null;
+        }
+      },
     })
       .then((running) => {
         dashboardServer = running;

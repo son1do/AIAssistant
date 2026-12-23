@@ -1,4 +1,6 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import type { Message } from "discord.js";
 import { generateWithRetry } from "../gemini.js";
 import {
@@ -16,6 +18,98 @@ const MAX_IMAGE_BYTES = 6 * 1024 * 1024;
 const MAX_IMAGES_PER_MESSAGE = 3;
 const GUILD_RATE_LIMIT_WINDOW_MS = 60_000;
 const GUILD_RATE_LIMIT_MAX = 10;
+const DEFAULT_GALLERY_CACHE_DIR = path.resolve(
+  process.cwd(),
+  "data",
+  "gallery-cache",
+);
+
+const MIME_TO_EXT: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/jpg": "jpg",
+  "image/webp": "webp",
+  "image/gif": "gif",
+  "image/avif": "avif",
+};
+
+const EXT_TO_MIME: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  gif: "image/gif",
+  avif: "image/avif",
+};
+
+function sanitizeCacheEntryId(entryId: string): string {
+  return String(entryId || "")
+    .replace(/[^A-Za-z0-9_-]/g, "")
+    .slice(0, 120);
+}
+
+export function saveGalleryImageCache(
+  entryId: string,
+  buffer: Buffer,
+  mimeType: string,
+  cacheDir = DEFAULT_GALLERY_CACHE_DIR,
+): string | null {
+  const safeId = sanitizeCacheEntryId(entryId);
+  if (!safeId || buffer.length === 0 || buffer.length > 8 * 1024 * 1024) {
+    return null;
+  }
+  const baseMime = String(mimeType || "image/png")
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
+  const ext = MIME_TO_EXT[baseMime] ?? "png";
+  try {
+    fs.mkdirSync(cacheDir, { recursive: true });
+    const filePath = path.join(cacheDir, `${safeId}.${ext}`);
+    fs.writeFileSync(filePath, buffer);
+    return filePath;
+  } catch {
+    return null;
+  }
+}
+
+export function readGalleryImageCache(
+  entryId: string,
+  cacheDir = DEFAULT_GALLERY_CACHE_DIR,
+): { buffer: Buffer; contentType: string } | null {
+  const safeId = sanitizeCacheEntryId(entryId);
+  if (!safeId) return null;
+  for (const ext of Object.keys(EXT_TO_MIME)) {
+    const filePath = path.join(cacheDir, `${safeId}.${ext}`);
+    try {
+      if (fs.existsSync(filePath)) {
+        const buffer = fs.readFileSync(filePath);
+        if (buffer.length > 0) {
+          return { buffer, contentType: EXT_TO_MIME[ext] ?? "image/png" };
+        }
+      }
+    } catch {
+      // ignore read failure
+    }
+  }
+  return null;
+}
+
+export function deleteGalleryImageCache(
+  entryId: string,
+  cacheDir = DEFAULT_GALLERY_CACHE_DIR,
+): void {
+  const safeId = sanitizeCacheEntryId(entryId);
+  if (!safeId) return;
+  for (const ext of Object.keys(EXT_TO_MIME)) {
+    const filePath = path.join(cacheDir, `${safeId}.${ext}`);
+    try {
+      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+    } catch {
+      // ignore unlink failure
+    }
+  }
+}
 
 const guildRecentTimestamps = new Map<string, number[]>();
 
@@ -203,13 +297,15 @@ export async function handleImageGalleryMessage(
       ...buildFallbackTags(fileName, caption, channelName),
       aiTagged: false,
     };
+    let downloadedBuffer: Buffer | null = null;
     try {
       const resp = await fetch(att.url, { signal: AbortSignal.timeout(10_000) });
       if (resp.ok) {
         const arr = await resp.arrayBuffer();
         if (arr.byteLength > 0 && arr.byteLength <= MAX_IMAGE_BYTES) {
+          downloadedBuffer = Buffer.from(arr);
           classified = await classifyImageWithGemini({
-            imageBuffer: Buffer.from(arr),
+            imageBuffer: downloadedBuffer,
             mimeType,
             fileName,
             caption,
@@ -221,8 +317,13 @@ export async function handleImageGalleryMessage(
       // keep fallback tags
     }
 
+    const entryId = `img-${message.id}-${processed}-${crypto.randomBytes(2).toString("hex")}`;
+    if (downloadedBuffer) {
+      saveGalleryImageCache(entryId, downloadedBuffer, mimeType);
+    }
+
     const entry: GuildImageGalleryEntry = {
-      id: `img-${message.id}-${processed}-${crypto.randomBytes(2).toString("hex")}`,
+      id: entryId,
       guildId: message.guildId,
       channelId: message.channelId,
       channelName,

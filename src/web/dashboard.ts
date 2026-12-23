@@ -801,6 +801,7 @@ export async function startDashboardServer(
     onGenerateOgiriPreview: options.onGenerateOgiriPreview,
     onPublishOgiri: options.onPublishOgiri,
     onScanChannelMemorySuggestions: options.onScanChannelMemorySuggestions,
+    onRefreshGalleryImageUrl: options.onRefreshGalleryImageUrl,
   });
 
   await new Promise<void>((resolve, reject) => {

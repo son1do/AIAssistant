@@ -372,6 +372,37 @@ function removeAnnouncementExtraChannel(cid) {
   renderAnnouncementExtraChannelList();
 }
 
+async function rewriteAnnouncementWithAi() {
+  const mode = document.getElementById("ann-emb-mode")?.value || "plain";
+  const tone = document.getElementById("ann-ai-tone")?.value || "polite";
+  const msgEl = document.getElementById("ann-msg");
+  const descEl = document.getElementById("ann-emb-desc");
+  const titleEl = document.getElementById("ann-emb-title");
+  const sourceText = (msgEl?.value?.trim() || descEl?.value?.trim() || "").trim();
+  if (!sourceText) {
+    showToast("先にメモや下書き文章を入力してください", "warn");
+    return;
+  }
+  showToast("✨ Gemini で告知文章を整形しています...", "ok");
+  try {
+    const res = await api("/api/ops/announce/ai-rewrite", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: sourceText, tone, mode }),
+    });
+    if (mode !== "plain" && descEl) {
+      if (res.title && titleEl) titleEl.value = res.title;
+      if (res.text) descEl.value = res.text;
+    } else if (msgEl && res.text) {
+      msgEl.value = res.text;
+    }
+    updateEmbedPreview();
+    showToast("✨ AI で告知文章を整形しました！", "ok");
+  } catch (err) {
+    showToast("AI 整形エラー: " + (err instanceof Error ? err.message : String(err)), "err");
+  }
+}
+
 async function sendAnnouncement() {
   const channelId = document.getElementById("ann-ch")?.value?.trim() || "";
   const message = document.getElementById("ann-msg")?.value?.trim() || "";

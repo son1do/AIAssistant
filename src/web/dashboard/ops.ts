@@ -36,10 +36,8 @@ import {
   startGameServer,
   stopGameServer,
 } from "../../discord/gameServerManager.js";
-import {
-  getHostResourceStatus,
-  updateHostResourceAlertConfig,
-} from "../../discord/hostResourceMonitor.js";
+import { generateWithRetry } from "../../gemini/core.js";
+import { getHostResourceStatus, updateHostResourceAlertConfig } from "../../discord/hostResourceMonitor.js";
 import {
   cleanupAnnouncementAttachments,
   getAnnouncementImageMimeType,
@@ -2142,6 +2140,72 @@ export async function handleOpsRoutes(
       return true;
     }
     sendJson(res, 200, { ok: true, id });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/announce/ai-rewrite") {
+    try {
+      const body = (await readJsonBody(req)) as {
+        text?: string;
+        tone?: string;
+        mode?: "plain" | "v2" | "embed";
+      };
+      const sourceText = String(body.text || "").trim();
+      if (!sourceText) {
+        sendJson(res, 400, { error: "リライト元のメモ・本文を入力してください" });
+        return true;
+      }
+      const toneMap: Record<string, string> = {
+        polite: "丁寧で読みやすい公式お知らせ調（Discord Markdown の見出しや箇条書きを活用）",
+        exciting: "ワクワク感があり参加したくなるイベント告知調（適度な絵文字と Discord Markdown を活用）",
+        maintenance: "簡潔で誤解のないメンテナンス・障害案内調（日時・影響範囲・対応内容を明確化）",
+        summary3: "要点を 3 行の箇条書きで簡潔にまとめたお知らせ",
+      };
+      const toneDesc = toneMap[String(body.tone || "polite")] ?? toneMap.polite;
+      const wantCard = body.mode === "v2" || body.mode === "embed";
+      const prompt = wantCard
+        ? [
+            `以下のメモをもとに、Discord 告知カード用のタイトルと本文を「${toneDesc}」で作成してください。`,
+            '出力は JSON のみ（マークダウン枠なし）: {"title":"短い見出し(絵文字可)","body":"Discord Markdown形式の本文"}',
+            "",
+            sourceText.slice(0, 2000),
+          ].join("\n")
+        : [
+            `以下のメモをもとに、Discord へそのまま投稿できる文章を「${toneDesc}」で作成してください。`,
+            "余計な前置きや説明は省き、投稿本文のみを出力してください。",
+            "",
+            sourceText.slice(0, 2000),
+          ].join("\n");
+      const { text: rawText, usedModel } = await generateWithRetry(
+        [{ role: "user", parts: [{ text: prompt }] }],
+        {
+          label: "dashboard:announce-rewrite",
+          systemInstruction:
+            "あなたは Discord コミュニティ運営の優秀な告知ライターです。事実を捏造せず、元のメモの内容を読みやすく魅力的に整えてください。",
+        },
+      );
+      let title = "";
+      let rewritten = rawText.trim();
+      if (wantCard) {
+        const m = rewritten.match(/\{[\s\S]*\}/);
+        if (m) {
+          try {
+            const parsed = JSON.parse(m[0]) as { title?: string; body?: string };
+            if (typeof parsed.title === "string") title = parsed.title.trim();
+            if (typeof parsed.body === "string" && parsed.body.trim()) {
+              rewritten = parsed.body.trim();
+            }
+          } catch {
+            // fallback to plain text
+          }
+        }
+      }
+      sendJson(res, 200, { ok: true, title, text: rewritten, usedModel });
+    } catch (error) {
+      sendJson(res, 400, {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
     return true;
   }
 

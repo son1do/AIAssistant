@@ -1099,9 +1099,18 @@ function renderComposer() {
           '</div>'
         : '') +
       '<div style="margin-bottom:10px">' +
-        '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:4px">' +
+        '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:4px;flex-wrap:wrap;gap:6px">' +
           '<strong style="font-size:0.82rem">💬 メッセージ本文（Markdown・改行対応）</strong>' +
-          '<span id="ann-msg-count" class="muted" style="font-size:0.74rem">0 / 2000</span>' +
+          '<div class="row" style="gap:5px;align-items:center;flex-wrap:wrap">' +
+            '<select id="ann-ai-tone" style="font-size:0.75rem;padding:2px 6px">' +
+              '<option value="polite">丁寧なお知らせ</option>' +
+              '<option value="exciting">🎉 ワクワク告知</option>' +
+              '<option value="maintenance">🔧 メンテ案内</option>' +
+              '<option value="summary3">📝 3行要約</option>' +
+            '</select>' +
+            '<button type="button" style="padding:2px 9px;font-size:0.75rem" onclick="rewriteAnnouncementWithAi()">✨ AIで整形</button>' +
+            '<span id="ann-msg-count" class="muted" style="font-size:0.74rem">0 / 2000</span>' +
+          '</div>' +
         '</div>' +
         renderComposerMdToolbar("ann-msg") +
         '<textarea id="ann-msg" rows="5" style="width:100%;box-sizing:border-box;font-family:inherit" placeholder="ここに Discord へ投稿するメッセージを入力...（上のボタンで Markdown 装飾や日時タグを挿入できます）" oninput="updateEmbedPreview()"></textarea>' +

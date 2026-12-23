@@ -235,15 +235,23 @@ function formatAnnFileSize(bytes) {
   return b + " B";
 }
 
+function isAnnImageAttachment(a) {
+  const mime = String(a?.mimeType || "").toLowerCase();
+  if (mime.startsWith("image/")) return true;
+  const name = String(a?.storedName || a?.fileName || "").toLowerCase();
+  return name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".jpeg") || name.endsWith(".gif") || name.endsWith(".webp");
+}
+
 function renderAnnouncementAttachmentCard(a) {
-  const isImg = /^image\//i.test(a.mimeType || "") || /\.(png|jpe?g|gif|webp)$/i.test(a.storedName || "");
-  const icon = /^video\//i.test(a.mimeType || "")
+  const isImg = isAnnImageAttachment(a);
+  const mime = String(a?.mimeType || "").toLowerCase();
+  const icon = mime.startsWith("video/")
     ? "🎬"
-    : /^audio\//i.test(a.mimeType || "")
+    : mime.startsWith("audio/")
       ? "🎵"
-      : /pdf$/i.test(a.mimeType || "")
+      : mime.endsWith("pdf")
         ? "📄"
-        : /zip/i.test(a.mimeType || "")
+        : mime.includes("zip")
           ? "📦"
           : "📎";
   const thumbHtml = isImg
@@ -625,7 +633,7 @@ function updateEmbedPreview() {
   const uploadedImgsHtml = uploadedImgs.length > 0
     ? '<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">' +
         uploadedImgs.map((a) => {
-          const isImg = /^image\//i.test(a.mimeType || "") || /\.(png|jpe?g|gif|webp)$/i.test(a.storedName || "");
+          const isImg = isAnnImageAttachment(a);
           return isImg
             ? '<img src="' + esc(withToken("/api/ops/announce/image/" + encodeURIComponent(a.storedName))) + '" style="max-width:180px;max-height:140px;object-fit:cover;border-radius:6px" />'
             : '<div class="badge" style="padding:4px 8px">📎 ' + esc(a.fileName) + ' (' + esc(formatAnnFileSize(a.sizeBytes)) + ')</div>';

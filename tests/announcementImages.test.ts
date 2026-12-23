@@ -5,6 +5,7 @@ import {
   buildAnnouncementPayload,
   cleanupAnnouncementAttachments,
   resolveAnnouncementAttachmentPath,
+  saveAnnouncementUploadedFile,
   saveAnnouncementUploadedImage,
 } from "../src/discord/scheduledAnnouncements.js";
 
@@ -70,4 +71,33 @@ test("scheduledAnnouncements: 画像保存・ペイロード生成(通常/Embed/
 
   const absAfter = resolveAnnouncementAttachmentPath(saved.storedName);
   assert.ok(absAfter && !fs.existsSync(absAfter));
+});
+
+test("scheduledAnnouncements: PDF・音声等の任意ファイル(25MB上限)を保存・添付でき、危険拡張子は拒否する", () => {
+  const pdfSaved = saveAnnouncementUploadedFile({
+    fileName: "告知資料.pdf",
+    mimeType: "application/pdf",
+    dataBase64: Buffer.from("%PDF-1.4 dummy content").toString("base64"),
+  });
+  try {
+    assert.equal(pdfSaved.mimeType, "application/pdf");
+    assert.ok(pdfSaved.storedName.endsWith(".pdf"));
+    const payload = buildAnnouncementPayload({
+      embed: { mode: "embed", title: "資料配布" },
+      attachments: [pdfSaved],
+    });
+    assert.equal(payload.files?.length, 1);
+    // 非画像ファイルは Embed の setImage に入れず files 添付のみ
+    assert.equal(payload.embeds?.[0]?.toJSON().image, undefined);
+  } finally {
+    cleanupAnnouncementAttachments([pdfSaved]);
+  }
+
+  assert.throws(() =>
+    saveAnnouncementUploadedFile({
+      fileName: "malware.exe",
+      mimeType: "application/octet-stream",
+      dataBase64: Buffer.from("MZ").toString("base64"),
+    }),
+  );
 });

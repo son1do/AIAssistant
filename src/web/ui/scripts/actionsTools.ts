@@ -228,18 +228,42 @@ async function removePostedAnnouncementDirect(id) {
   await refreshAll();
 }
 
+function formatAnnFileSize(bytes) {
+  const b = Number(bytes) || 0;
+  if (b >= 1024 * 1024) return (b / (1024 * 1024)).toFixed(1) + " MB";
+  if (b >= 1024) return Math.round(b / 1024) + " KB";
+  return b + " B";
+}
+
+function renderAnnouncementAttachmentCard(a) {
+  const isImg = /^image\//i.test(a.mimeType || "") || /\.(png|jpe?g|gif|webp)$/i.test(a.storedName || "");
+  const icon = /^video\//i.test(a.mimeType || "")
+    ? "🎬"
+    : /^audio\//i.test(a.mimeType || "")
+      ? "🎵"
+      : /pdf$/i.test(a.mimeType || "")
+        ? "📄"
+        : /zip/i.test(a.mimeType || "")
+          ? "📦"
+          : "📎";
+  const thumbHtml = isImg
+    ? '<img src="' + esc(withToken("/api/ops/announce/image/" + encodeURIComponent(a.storedName))) + '" alt="" style="width:104px;height:72px;object-fit:cover;border-radius:6px;display:block" />'
+    : '<div style="width:104px;height:72px;border-radius:6px;background:rgba(148,163,184,0.12);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px"><span style="font-size:1.5rem">' + icon + '</span><span class="muted" style="font-size:0.65rem">' + esc(formatAnnFileSize(a.sizeBytes)) + '</span></div>';
+  return (
+    '<div style="position:relative;border:1px solid var(--border);border-radius:8px;padding:4px;background:var(--card2);width:112px">' +
+      thumbHtml +
+      '<div class="muted" style="font-size:0.68rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:3px" title="' + esc(a.fileName) + '">' + esc(a.fileName) + '</div>' +
+      '<button type="button" class="danger" style="position:absolute;top:2px;right:2px;padding:0 5px;font-size:0.7rem;line-height:1.3" onclick="event.stopPropagation();removeAnnouncementUploadedImage(\\'' + esc(a.storedName) + '\\')" title="削除">×</button>' +
+    '</div>'
+  );
+}
+
 function renderAnnouncementImageList() {
   const listEl = document.getElementById("ann-img-list");
   const countEl = document.getElementById("ann-img-count");
   if (countEl) countEl.textContent = (annUploadedImages.length || 0) + " / 4";
   if (listEl) {
-    listEl.innerHTML = (annUploadedImages || []).map((a) =>
-      '<div style="position:relative;border:1px solid var(--border);border-radius:8px;padding:4px;background:var(--card2);width:112px">' +
-        '<img src="' + esc(withToken("/api/ops/announce/image/" + encodeURIComponent(a.storedName))) + '" alt="" style="width:104px;height:72px;object-fit:cover;border-radius:6px;display:block" />' +
-        '<div class="muted" style="font-size:0.68rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:3px" title="' + esc(a.fileName) + '">' + esc(a.fileName) + '</div>' +
-        '<button type="button" class="danger" style="position:absolute;top:2px;right:2px;padding:0 5px;font-size:0.7rem;line-height:1.3" onclick="event.stopPropagation();removeAnnouncementUploadedImage(\\'' + esc(a.storedName) + '\\')" title="削除">×</button>' +
-      '</div>',
-    ).join("");
+    listEl.innerHTML = (annUploadedImages || []).map((a) => renderAnnouncementAttachmentCard(a)).join("");
   }
   updateEmbedPreview();
 }
@@ -254,24 +278,24 @@ function readFileAsBase64DataUrl(file) {
 }
 
 async function uploadAnnouncementImageFiles(fileList) {
-  const files = Array.from(fileList || []).filter((f) => f && f.type && f.type.startsWith("image/"));
+  const files = Array.from(fileList || []).filter(Boolean);
   if (files.length === 0) return;
   for (const file of files) {
     if (annUploadedImages.length >= 4) {
-      showToast("画像は最大 4 枚まで添付できます", "warn");
+      showToast("添付ファイルは最大 4 件までです", "warn");
       break;
     }
-    if (file.size > 8 * 1024 * 1024) {
-      showToast(file.name + " は 8MB を超えているためスキップしました", "err");
+    if (file.size > 25 * 1024 * 1024) {
+      showToast(file.name + " は 25MB を超えているためスキップしました", "err");
       continue;
     }
     try {
       const dataUrl = await readFileAsBase64DataUrl(file);
-      const res = await api("/api/ops/announce/upload-image", {
+      const res = await api("/api/ops/announce/upload-file", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          fileName: file.name || "pasted.png",
+          fileName: file.name || "attachment.bin",
           mimeType: file.type,
           dataBase64: dataUrl,
         }),
@@ -281,7 +305,7 @@ async function uploadAnnouncementImageFiles(fileList) {
         renderAnnouncementImageList();
       }
     } catch (err) {
-      showToast("画像アップロード失敗: " + (err instanceof Error ? err.message : String(err)), "err");
+      showToast("ファイルアップロード失敗: " + (err instanceof Error ? err.message : String(err)), "err");
     }
   }
 }
@@ -436,7 +460,12 @@ function updateEmbedPreview() {
   const uploadedImgs = !editingPostedAnnouncementId && Array.isArray(annUploadedImages) ? annUploadedImages : [];
   const uploadedImgsHtml = uploadedImgs.length > 0
     ? '<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">' +
-        uploadedImgs.map((a) => '<img src="' + esc(withToken("/api/ops/announce/image/" + encodeURIComponent(a.storedName))) + '" style="max-width:180px;max-height:140px;object-fit:cover;border-radius:6px" />').join("") +
+        uploadedImgs.map((a) => {
+          const isImg = /^image\//i.test(a.mimeType || "") || /\.(png|jpe?g|gif|webp)$/i.test(a.storedName || "");
+          return isImg
+            ? '<img src="' + esc(withToken("/api/ops/announce/image/" + encodeURIComponent(a.storedName))) + '" style="max-width:180px;max-height:140px;object-fit:cover;border-radius:6px" />'
+            : '<div class="badge" style="padding:4px 8px">📎 ' + esc(a.fileName) + ' (' + esc(formatAnnFileSize(a.sizeBytes)) + ')</div>';
+        }).join("") +
       '</div>'
     : '';
   box.style.borderLeftColor = "transparent";

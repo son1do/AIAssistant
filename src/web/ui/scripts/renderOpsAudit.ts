@@ -997,10 +997,10 @@ function renderComposer() {
     ? '<tr><td colspan="4" class="muted">予約中の投稿はありません（上のフォームで「予約日時」を指定すると登録できます）</td></tr>'
     : schedList.map((s) => {
         const attCount = Array.isArray(s.attachments) ? s.attachments.length : 0;
-        const attBadge = attCount > 0 ? ' <span class="badge" style="font-size:0.7rem">🖼️ ×' + attCount + '</span>' : '';
+        const attBadge = attCount > 0 ? ' <span class="badge" style="font-size:0.7rem">📎 ×' + attCount + '</span>' : '';
         const mainRow =
           '<tr>' +
-            '<td>' + esc(s.title ? "[" + s.title + "] " : "") + esc((s.content || (attCount > 0 ? "(画像のみ)" : "")).slice(0, 90)) + attBadge + '</td>' +
+            '<td>' + esc(s.title ? "[" + s.title + "] " : "") + esc((s.content || (attCount > 0 ? "(ファイル添付)" : "")).slice(0, 90)) + attBadge + '</td>' +
             '<td class="muted" style="white-space:nowrap">' + new Date(s.sendAt).toLocaleString("ja-JP") + '</td>' +
             '<td class="muted">' + esc(getChannelLabel(s.channelId)) + '</td>' +
             '<td><div class="row">' +
@@ -1103,7 +1103,7 @@ function renderComposer() {
       (!editingPostedAnnouncementId
         ? '<div style="margin-bottom:10px">' +
             '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:4px">' +
-              '<strong style="font-size:0.82rem">🖼️ 画像添付（最大 4 枚・各 8MB まで / PNG・JPEG・GIF・WebP）</strong>' +
+              '<strong style="font-size:0.82rem">📎 ファイル・画像添付（最大 4 件・各 25MB まで / 画像・動画・音声・PDF・テキスト・ZIP）</strong>' +
               '<span id="ann-img-count" class="muted" style="font-size:0.74rem">' + (annUploadedImages.length || 0) + ' / 4</span>' +
             '</div>' +
             '<div id="ann-img-drop" style="border:1.5px dashed var(--border);border-radius:10px;padding:12px;text-align:center;cursor:pointer;background:var(--card2);transition:border-color 0.15s" ' +
@@ -1111,17 +1111,11 @@ function renderComposer() {
               'ondragover="event.preventDefault();this.style.borderColor=\\'var(--accent)\\'" ' +
               'ondragleave="this.style.borderColor=\\'var(--border)\\'" ' +
               'ondrop="handleAnnouncementDrop(event)">' +
-              '<input id="ann-img-file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple style="display:none" onchange="uploadAnnouncementImageFiles(this.files);this.value=\\'\\'" />' +
-              '<div class="muted" style="font-size:0.8rem">📎 クリックして画像を選択 / ここにドラッグ＆ドロップ / <code>Ctrl+V</code> でスクショ貼り付け</div>' +
+              '<input id="ann-img-file" type="file" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm,video/quicktime,audio/mpeg,audio/wav,audio/ogg,audio/mp4,application/pdf,.txt,.md,.csv,.json,.zip" multiple style="display:none" onchange="uploadAnnouncementImageFiles(this.files);this.value=\\'\\'" />' +
+              '<div class="muted" style="font-size:0.8rem">📎 クリックしてファイル選択 / ここにドラッグ＆ドロップ / <code>Ctrl+V</code> でスクショ貼り付け</div>' +
             '</div>' +
             '<div id="ann-img-list" class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px">' +
-              (annUploadedImages || []).map((a) =>
-                '<div style="position:relative;border:1px solid var(--border);border-radius:8px;padding:4px;background:var(--card2);width:112px">' +
-                  '<img src="' + esc(withToken("/api/ops/announce/image/" + encodeURIComponent(a.storedName))) + '" alt="" style="width:104px;height:72px;object-fit:cover;border-radius:6px;display:block" />' +
-                  '<div class="muted" style="font-size:0.68rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:3px" title="' + esc(a.fileName) + '">' + esc(a.fileName) + '</div>' +
-                  '<button type="button" class="danger" style="position:absolute;top:2px;right:2px;padding:0 5px;font-size:0.7rem;line-height:1.3" onclick="event.stopPropagation();removeAnnouncementUploadedImage(\\'' + esc(a.storedName) + '\\')" title="削除">×</button>' +
-                '</div>',
-              ).join("") +
+              (annUploadedImages || []).map((a) => renderAnnouncementAttachmentCard(a)).join("") +
             '</div>' +
           '</div>'
         : '') +

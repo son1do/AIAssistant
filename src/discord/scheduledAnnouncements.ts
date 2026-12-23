@@ -30,7 +30,8 @@ import { registerInterval } from "./schedulerRegistry.js";
 
 const CHECK_INTERVAL_MS = 30_000; // 30秒おきに予約投稿チェック
 export const MAX_ANNOUNCEMENT_IMAGES = 4;
-export const MAX_ANNOUNCEMENT_IMAGE_BYTES = 8 * 1024 * 1024; // 8MB
+export const MAX_ANNOUNCEMENT_IMAGE_BYTES = 8 * 1024 * 1024; // 8MB (後方互換)
+export const MAX_ANNOUNCEMENT_FILE_BYTES = 25 * 1024 * 1024; // 25MB (Discord 上限)
 
 const ALLOWED_IMAGE_MIME_TO_EXT: Record<string, string> = {
   "image/png": ".png",
@@ -40,13 +41,55 @@ const ALLOWED_IMAGE_MIME_TO_EXT: Record<string, string> = {
   "image/webp": ".webp",
 };
 
-const EXT_TO_IMAGE_MIME: Record<string, string> = {
+const ALLOWED_EXTRA_EXT_TO_MIME: Record<string, string> = {
+  ".mp4": "video/mp4",
+  ".webm": "video/webm",
+  ".mov": "video/quicktime",
+  ".mp3": "audio/mpeg",
+  ".wav": "audio/wav",
+  ".ogg": "audio/ogg",
+  ".m4a": "audio/mp4",
+  ".pdf": "application/pdf",
+  ".txt": "text/plain",
+  ".md": "text/markdown",
+  ".csv": "text/csv",
+  ".json": "application/json",
+  ".zip": "application/zip",
+};
+
+const ALLOWED_MIME_TO_EXT: Record<string, string> = {
+  ...ALLOWED_IMAGE_MIME_TO_EXT,
+  "video/mp4": ".mp4",
+  "video/webm": ".webm",
+  "video/quicktime": ".mov",
+  "audio/mpeg": ".mp3",
+  "audio/mp3": ".mp3",
+  "audio/wav": ".wav",
+  "audio/x-wav": ".wav",
+  "audio/ogg": ".ogg",
+  "audio/mp4": ".m4a",
+  "audio/x-m4a": ".m4a",
+  "application/pdf": ".pdf",
+  "text/plain": ".txt",
+  "text/markdown": ".md",
+  "text/csv": ".csv",
+  "application/json": ".json",
+  "application/zip": ".zip",
+  "application/x-zip-compressed": ".zip",
+};
+
+const EXT_TO_FILE_MIME: Record<string, string> = {
   ".png": "image/png",
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
   ".gif": "image/gif",
   ".webp": "image/webp",
+  ...ALLOWED_EXTRA_EXT_TO_MIME,
 };
+
+export function isImageAttachmentMime(mimeType?: string): boolean {
+  return Boolean(mimeType && /^image\/(png|jpeg|jpg|gif|webp)$/i.test(mimeType));
+}
 
 export function getAnnouncementUploadDir(): string {
   return path.resolve(process.cwd(), "data", "announcement-uploads");
@@ -100,7 +143,11 @@ export function resolveAnnouncementAttachmentPath(
   storedName: string,
 ): string | null {
   const trimmed = String(storedName || "").trim();
-  if (!/^[a-f0-9]{8,32}\.(png|jpg|jpeg|gif|webp)$/i.test(trimmed)) {
+  if (
+    !/^[a-f0-9]{8,32}\.(png|jpg|jpeg|gif|webp|mp4|webm|mov|mp3|wav|ogg|m4a|pdf|txt|md|csv|json|zip)$/i.test(
+      trimmed,
+    )
+  ) {
     return null;
   }
   const dir = getAnnouncementUploadDir();
@@ -111,7 +158,63 @@ export function resolveAnnouncementAttachmentPath(
 
 export function getAnnouncementImageMimeType(storedName: string): string {
   const ext = path.extname(storedName).toLowerCase();
-  return EXT_TO_IMAGE_MIME[ext] ?? "application/octet-stream";
+  return EXT_TO_FILE_MIME[ext] ?? "application/octet-stream";
+}
+
+export function saveAnnouncementUploadedFile(input: {
+  fileName?: string;
+  mimeType?: string;
+  dataBase64: string;
+}): ScheduledAnnouncementAttachment {
+  const rawBase64 = String(input.dataBase64 || "")
+    .trim()
+    .replace(/^data:[^;]+;base64,/, "");
+  if (!rawBase64) {
+    throw new Error("ファイルデータが空です");
+  }
+  const buf = Buffer.from(rawBase64, "base64");
+  if (buf.length === 0) {
+    throw new Error("ファイルデータのデコードに失敗しました");
+  }
+  if (buf.length > MAX_ANNOUNCEMENT_FILE_BYTES) {
+    throw new Error("ファイルサイズは 1 件あたり 25MB 以下にしてください");
+  }
+  const detectedImageMime = detectImageMimeFromBuffer(buf);
+  const requestedMime = String(input.mimeType || "")
+    .trim()
+    .toLowerCase();
+  const rawExt = path.extname(String(input.fileName || "")).toLowerCase();
+
+  let mimeType: string | null = detectedImageMime;
+  let ext: string | null = mimeType ? ALLOWED_IMAGE_MIME_TO_EXT[mimeType] : null;
+
+  if (!mimeType && requestedMime && ALLOWED_MIME_TO_EXT[requestedMime]) {
+    mimeType = requestedMime;
+    ext = ALLOWED_MIME_TO_EXT[requestedMime];
+  } else if (!mimeType && rawExt && ALLOWED_EXTRA_EXT_TO_MIME[rawExt]) {
+    mimeType = ALLOWED_EXTRA_EXT_TO_MIME[rawExt];
+    ext = rawExt;
+  }
+
+  if (!mimeType || !ext) {
+    throw new Error(
+      "対応形式は画像 (PNG/JPEG/GIF/WebP)・動画 (MP4/WebM/MOV)・音声 (MP3/WAV/OGG/M4A)・PDF・TXT/MD/CSV/JSON/ZIP のみです",
+    );
+  }
+  const id = crypto.randomBytes(8).toString("hex");
+  const storedName = `${id}${ext}`;
+  const fileName = sanitizeDiscordAttachmentName(input.fileName || storedName, ext);
+  const dir = getAnnouncementUploadDir();
+  fs.mkdirSync(dir, { recursive: true });
+  const absPath = path.join(dir, storedName);
+  fs.writeFileSync(absPath, buf);
+  return {
+    id,
+    fileName,
+    storedName,
+    mimeType,
+    sizeBytes: buf.length,
+  };
 }
 
 export function saveAnnouncementUploadedImage(input: {
@@ -142,21 +245,11 @@ export function saveAnnouncementUploadedImage(input: {
   if (!mimeType || !ALLOWED_IMAGE_MIME_TO_EXT[mimeType]) {
     throw new Error("対応している画像形式は PNG / JPEG / GIF / WebP のみです");
   }
-  const ext = ALLOWED_IMAGE_MIME_TO_EXT[mimeType];
-  const id = crypto.randomBytes(8).toString("hex");
-  const storedName = `${id}${ext}`;
-  const fileName = sanitizeDiscordAttachmentName(input.fileName || storedName, ext);
-  const dir = getAnnouncementUploadDir();
-  fs.mkdirSync(dir, { recursive: true });
-  const absPath = path.join(dir, storedName);
-  fs.writeFileSync(absPath, buf);
-  return {
-    id,
-    fileName,
-    storedName,
+  return saveAnnouncementUploadedFile({
+    fileName: input.fileName,
     mimeType,
-    sizeBytes: buf.length,
-  };
+    dataBase64: rawBase64,
+  });
 }
 
 export function cleanupAnnouncementAttachments(
@@ -233,7 +326,7 @@ export function buildAnnouncementPayload(input: {
   const content = input.content?.trim() || undefined;
   const e = input.embed;
   const files: AttachmentBuilder[] = [];
-  const attachedNames: string[] = [];
+  const attachedImageNames: string[] = [];
   const usedNames = new Set<string>();
   for (const att of (input.attachments ?? []).slice(0, MAX_ANNOUNCEMENT_IMAGES)) {
     const abs = resolveAnnouncementAttachmentPath(att.storedName);
@@ -248,7 +341,10 @@ export function buildAnnouncementPayload(input: {
     }
     usedNames.add(safeName.toLowerCase());
     files.push(new AttachmentBuilder(abs, { name: safeName }));
-    attachedNames.push(safeName);
+    const mime = att.mimeType || getAnnouncementImageMimeType(att.storedName);
+    if (isImageAttachmentMime(mime)) {
+      attachedImageNames.push(safeName);
+    }
   }
   const hasFiles = files.length > 0;
   const validButtons = (e?.buttons ?? [])
@@ -300,7 +396,7 @@ export function buildAnnouncementPayload(input: {
       ...[e.imageUrl?.trim(), e.thumbnailUrl?.trim()].filter(
         (u): u is string => Boolean(u && /^https?:\/\//i.test(u)),
       ),
-      ...attachedNames.map((n) => `attachment://${n}`),
+      ...attachedImageNames.map((n) => `attachment://${n}`),
     ];
     if (mediaUrls.length > 0) {
       const gallery = new MediaGalleryBuilder();
@@ -356,8 +452,8 @@ export function buildAnnouncementPayload(input: {
   }
   if (e.imageUrl?.trim() && /^https?:\/\//i.test(e.imageUrl.trim())) {
     builder.setImage(e.imageUrl.trim());
-  } else if (attachedNames.length > 0) {
-    builder.setImage(`attachment://${attachedNames[0]}`);
+  } else if (attachedImageNames.length > 0) {
+    builder.setImage(`attachment://${attachedImageNames[0]}`);
   }
   if (e.thumbnailUrl?.trim() && /^https?:\/\//i.test(e.thumbnailUrl.trim())) {
     builder.setThumbnail(e.thumbnailUrl.trim());

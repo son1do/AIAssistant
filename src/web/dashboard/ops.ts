@@ -45,7 +45,7 @@ import {
   getAnnouncementImageMimeType,
   resolveAnnouncementAttachmentPath,
   sanitizeAnnouncementAttachments,
-  saveAnnouncementUploadedImage,
+  saveAnnouncementUploadedFile,
 } from "../../discord/scheduledAnnouncements.js";
 import {
   addNetMonitorTarget,
@@ -2144,14 +2144,18 @@ export async function handleOpsRoutes(
     return true;
   }
 
-  if (method === "POST" && url.pathname === "/api/ops/announce/upload-image") {
+  if (
+    method === "POST" &&
+    (url.pathname === "/api/ops/announce/upload-image" ||
+      url.pathname === "/api/ops/announce/upload-file")
+  ) {
     try {
-      const body = (await readJsonBody(req, 12 * 1024 * 1024)) as {
+      const body = (await readJsonBody(req, 35 * 1024 * 1024)) as {
         fileName?: string;
         mimeType?: string;
         dataBase64?: string;
       };
-      const attachment = saveAnnouncementUploadedImage({
+      const attachment = saveAnnouncementUploadedFile({
         fileName: body.fileName,
         mimeType: body.mimeType,
         dataBase64: String(body.dataBase64 || ""),

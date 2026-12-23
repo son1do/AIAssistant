@@ -14,10 +14,11 @@ import type {
 } from "../state/types.js";
 import { resolveInlineMimeType } from "../utils.js";
 
-const MAX_IMAGE_BYTES = 6 * 1024 * 1024;
-const MAX_IMAGES_PER_MESSAGE = 3;
+const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
+const MAX_GEMINI_INLINE_BYTES = 6 * 1024 * 1024;
+const MAX_IMAGES_PER_MESSAGE = 10;
 const GUILD_RATE_LIMIT_WINDOW_MS = 60_000;
-const GUILD_RATE_LIMIT_MAX = 10;
+const GUILD_RATE_LIMIT_MAX = 30;
 const DEFAULT_GALLERY_CACHE_DIR = path.resolve(
   process.cwd(),
   "data",
@@ -55,7 +56,7 @@ export function saveGalleryImageCache(
   cacheDir = DEFAULT_GALLERY_CACHE_DIR,
 ): string | null {
   const safeId = sanitizeCacheEntryId(entryId);
-  if (!safeId || buffer.length === 0 || buffer.length > 8 * 1024 * 1024) {
+  if (!safeId || buffer.length === 0 || buffer.length > 12 * 1024 * 1024) {
     return null;
   }
   const baseMime = String(mimeType || "image/png")
@@ -261,6 +262,30 @@ export async function classifyImageWithGemini(input: {
   }
 }
 
+/**
+ * 大きい Discord 添付画像を Gemini 解析・ローカルキャッシュ用に軽量リサイズ URL へ変換する。
+ * `cdn.discordapp.com` の場合は公式プロキシ `media.discordapp.net` へ差し替えて `width` を付与する。
+ */
+export function buildResizedDiscordImageUrl(
+  rawUrl: string,
+  maxWidth = 1280,
+): string {
+  try {
+    const u = new URL(rawUrl);
+    const host = u.hostname.toLowerCase();
+    if (host === "cdn.discordapp.com") {
+      u.hostname = "media.discordapp.net";
+    }
+    if (u.hostname.toLowerCase() === "media.discordapp.net") {
+      u.searchParams.set("width", String(maxWidth));
+      return u.toString();
+    }
+    return rawUrl;
+  } catch {
+    return rawUrl;
+  }
+}
+
 export async function handleImageGalleryMessage(
   message: Message,
 ): Promise<void> {
@@ -298,28 +323,47 @@ export async function handleImageGalleryMessage(
       aiTagged: false,
     };
     let downloadedBuffer: Buffer | null = null;
-    try {
-      const resp = await fetch(att.url, { signal: AbortSignal.timeout(10_000) });
-      if (resp.ok) {
+    let downloadedMime = mimeType;
+    const preferResized = att.size > MAX_GEMINI_INLINE_BYTES;
+    const candidateUrls = preferResized
+      ? [buildResizedDiscordImageUrl(att.proxyURL || att.url, 1280), att.url]
+      : [att.url, buildResizedDiscordImageUrl(att.proxyURL || att.url, 1280)];
+
+    for (const targetUrl of [...new Set(candidateUrls)]) {
+      try {
+        const resp = await fetch(targetUrl, {
+          signal: AbortSignal.timeout(12_000),
+        });
+        if (!resp.ok) continue;
         const arr = await resp.arrayBuffer();
         if (arr.byteLength > 0 && arr.byteLength <= MAX_IMAGE_BYTES) {
           downloadedBuffer = Buffer.from(arr);
-          classified = await classifyImageWithGemini({
-            imageBuffer: downloadedBuffer,
-            mimeType,
-            fileName,
-            caption,
-            channelName,
-          });
+          const ct = resp.headers.get("content-type")?.split(";")[0]?.trim();
+          if (ct?.startsWith("image/")) downloadedMime = ct;
+          break;
         }
+      } catch {
+        // try next candidate URL
       }
-    } catch {
-      // keep fallback tags
+    }
+
+    if (downloadedBuffer && downloadedBuffer.length <= MAX_GEMINI_INLINE_BYTES) {
+      try {
+        classified = await classifyImageWithGemini({
+          imageBuffer: downloadedBuffer,
+          mimeType: downloadedMime,
+          fileName,
+          caption,
+          channelName,
+        });
+      } catch {
+        // keep fallback tags
+      }
     }
 
     const entryId = `img-${message.id}-${processed}-${crypto.randomBytes(2).toString("hex")}`;
     if (downloadedBuffer) {
-      saveGalleryImageCache(entryId, downloadedBuffer, mimeType);
+      saveGalleryImageCache(entryId, downloadedBuffer, downloadedMime);
     }
 
     const entry: GuildImageGalleryEntry = {

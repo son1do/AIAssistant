@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { describe, it } from "node:test";
 import {
+  buildResizedDiscordImageUrl,
   deleteGalleryImageCache,
   readGalleryImageCache,
   searchGuildImageGallery,
@@ -259,5 +260,18 @@ describe("server image gallery & AI auto-tag search", () => {
       removeGuildImageGalleryEntry(gid, entryId);
       deleteGalleryImageCache(entryId);
     }
+  });
+
+  it("大きいDiscord添付画像URLをmedia.discordapp.netのリサイズURLへ変換できる", () => {
+    const cdnUrl =
+      "https://cdn.discordapp.com/attachments/111/222/4k_shot.png?ex=abc&is=def&hm=123";
+    const resized = buildResizedDiscordImageUrl(cdnUrl, 1280);
+    const parsed = new URL(resized);
+    assert.equal(parsed.hostname, "media.discordapp.net");
+    assert.equal(parsed.searchParams.get("width"), "1280");
+    assert.equal(parsed.searchParams.get("hm"), "123");
+
+    const nonDiscord = "https://example.com/photo.jpg";
+    assert.equal(buildResizedDiscordImageUrl(nonDiscord, 1280), nonDiscord);
   });
 });

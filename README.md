@@ -190,7 +190,7 @@ npm run dev
 PC ログオン時に自動起動し、異常終了時も自動再起動するタスクを登録できます（`wscript.exe`＋`scripts/run-hidden.vbs` 経由で起動するため、Windows 11 でも真っ黒なコンソールウィンドウが溜まりません）：
 
 ```powershell
-# ビルド＆自動起動タスク登録
+# ビルド＆自動起動タスク登録（サインイン前にも起動したい場合は管理者 PowerShell で -AtStartup を追加）
 .\scripts\windows-autostart.ps1 -Install
 
 # 稼働・登録状態の確認
@@ -200,7 +200,7 @@ PC ログオン時に自動起動し、異常終了時も自動再起動する�
 .\scripts\windows-autostart.ps1 -Uninstall
 ```
 
-別 PC で GitHub への `git push` を自動検知し、`git pull` →（必要時 `npm ci`）→ ビルド → Bot 再起動まで自動化したい場合（デフォルト 3 分おき）：
+別 PC で GitHub への `git push` を自動検知し、`git pull` →（必要時 Bot 停止のうえ `npm ci`）→ ビルド → Bot 再起動まで自動化したい場合（デフォルト 3 分おき・更新がない回も Bot が停止していれば自動起動する死活監視付き）：
 
 ```powershell
 # 自動更新タスク登録（間隔変更例: -IntervalMinutes 5）

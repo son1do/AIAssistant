@@ -1,4 +1,4 @@
-param(
+﻿param(
   [switch]$Install,
   [switch]$Uninstall,
   [switch]$Status,
@@ -32,12 +32,40 @@ function Write-UpdateLog {
   Write-Host $line
 }
 
+function Test-BotProcessRunning {
+  if (Test-Path $BotLockFile) {
+    try {
+      $lockJson = Get-Content -Path $BotLockFile -Raw -Encoding UTF8 | ConvertFrom-Json
+      if ($lockJson.pid) {
+        $proc = Get-Process -Id ([int]$lockJson.pid) -ErrorAction SilentlyContinue
+        if ($proc) {
+          return $true
+        }
+      }
+    } catch {
+      # Ignore lock read failure
+    }
+  }
+  try {
+    $escaped = [Regex]::Escape($DistEntry)
+    $matched = Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" -ErrorAction SilentlyContinue |
+      Where-Object { $_.CommandLine -and $_.CommandLine -match $escaped }
+    if ($matched) {
+      return $true
+    }
+  } catch {
+    # Ignore CIM failure
+  }
+  return $false
+}
+
 function Stop-RunningBotProcess {
   $botTask = Get-ScheduledTask -TaskName $BotTaskName -ErrorAction SilentlyContinue
   if ($botTask) {
     Stop-ScheduledTask -TaskName $BotTaskName -ErrorAction SilentlyContinue
   }
 
+  $stoppedAny = $false
   if (Test-Path $BotLockFile) {
     try {
       $lockJson = Get-Content -Path $BotLockFile -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -45,13 +73,29 @@ function Stop-RunningBotProcess {
         $proc = Get-Process -Id ([int]$lockJson.pid) -ErrorAction SilentlyContinue
         if ($proc) {
           Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
-          Start-Sleep -Seconds 2
+          $stoppedAny = $true
         }
       }
     } catch {
       # Ignore lock read failure
     }
     Remove-Item -Path $BotLockFile -Force -ErrorAction SilentlyContinue
+  }
+
+  try {
+    $escaped = [Regex]::Escape($DistEntry)
+    $leftovers = Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" -ErrorAction SilentlyContinue |
+      Where-Object { $_.CommandLine -and $_.CommandLine -match $escaped }
+    foreach ($p in $leftovers) {
+      Stop-Process -Id ([int]$p.ProcessId) -Force -ErrorAction SilentlyContinue
+      $stoppedAny = $true
+    }
+  } catch {
+    # Ignore CIM failure
+  }
+
+  if ($stoppedAny) {
+    Start-Sleep -Seconds 2
   }
 }
 
@@ -189,6 +233,10 @@ if ($RunOnce) {
     $localHead = (git rev-parse HEAD).Trim()
     $remoteHead = (git rev-parse "origin/$Branch").Trim()
     if ($localHead -eq $remoteHead) {
+      if (-not (Test-BotProcessRunning)) {
+        Write-UpdateLog "WARN" "Bot process is not running. Starting automatically..."
+        Start-BotProcess
+      }
       exit 0
     }
 
@@ -205,11 +253,16 @@ if ($RunOnce) {
       exit 1
     }
 
+    $stoppedBeforeInstall = $false
     if ($needsNpmInstall) {
-      Write-UpdateLog "INFO" "package.json or package-lock.json changed. Running npm ci..."
+      # Windows では稼働中 node.exe がネイティブ .node ファイルをロックし npm ci が EPERM になるため先に停止する
+      Write-UpdateLog "INFO" "package.json or package-lock.json changed. Stopping Bot before npm ci..."
+      Stop-RunningBotProcess
+      $stoppedBeforeInstall = $true
       npm ci
       if ($LASTEXITCODE -ne 0) {
-        Write-UpdateLog "ERROR" "npm ci failed. Aborting restart."
+        Write-UpdateLog "ERROR" "npm ci failed. Attempting to restart previous build..."
+        Start-BotProcess
         exit 1
       }
     }
@@ -217,11 +270,16 @@ if ($RunOnce) {
     Write-UpdateLog "INFO" "Running npm run build..."
     npm run build
     if ($LASTEXITCODE -ne 0) {
-      Write-UpdateLog "ERROR" "npm run build failed. Aborting restart."
+      Write-UpdateLog "ERROR" "npm run build failed. Aborting update."
+      if ($stoppedBeforeInstall) {
+        Start-BotProcess
+      }
       exit 1
     }
 
-    Stop-RunningBotProcess
+    if (-not $stoppedBeforeInstall) {
+      Stop-RunningBotProcess
+    }
     Start-BotProcess
     Write-UpdateLog "INFO" "Update completed ($shortNew)."
   } finally {

@@ -1,7 +1,8 @@
 param(
   [switch]$Install,
   [switch]$Uninstall,
-  [switch]$Status
+  [switch]$Status,
+  [switch]$AtStartup
 )
 
 $ErrorActionPreference = "Stop"
@@ -72,7 +73,11 @@ if ($Install) {
     -Argument "//B //Nologo `"$hiddenLauncher`" --wait `"$nodePath`" `"$DistEntry`"" `
     -WorkingDirectory $ProjectRoot
 
-  $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+  $logonTrigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+  $triggers = @($logonTrigger)
+  if ($AtStartup) {
+    $triggers += New-ScheduledTaskTrigger -AtStartup
+  }
 
   $settings = New-ScheduledTaskSettingsSet `
     -AllowStartIfOnBatteries `
@@ -85,18 +90,18 @@ if ($Install) {
   Register-ScheduledTask `
     -TaskName $TaskName `
     -Action $action `
-    -Trigger $trigger `
+    -Trigger $triggers `
     -Settings $settings `
-    -Description "Auto-start Discord Gemini Bot on Windows logon" `
+    -Description "Auto-start Discord Gemini Bot on Windows logon/startup" `
     -Force `
     -ErrorAction Stop | Out-Null
 
-  Write-Host "[OK] Registered scheduled task '$TaskName' (auto-start on logon & restart on failure)."
+  Write-Host "[OK] Registered scheduled task '$TaskName' (auto-start on logon$(if ($AtStartup) { ' + system startup' }) & restart on failure)."
   Write-Host "To start now: Start-ScheduledTask -TaskName $TaskName"
   exit 0
 }
 
 Write-Host "Usage:"
-Write-Host "  Install:   .\scripts\windows-autostart.ps1 -Install"
+Write-Host "  Install:   .\scripts\windows-autostart.ps1 -Install [-AtStartup]"
 Write-Host "  Status:    .\scripts\windows-autostart.ps1 -Status"
 Write-Host "  Uninstall: .\scripts\windows-autostart.ps1 -Uninstall"

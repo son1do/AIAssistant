@@ -12,6 +12,7 @@ import { resolveWatchTarget } from "../../discord/watchNotifier.js";
 import { findWeatherArea, WEATHER_AREAS } from "../../discord/weatherAlert.js";
 import {
   addReminder,
+  getAllAnnouncementDrafts,
   getAllDigests,
   getAllGitHubWatches,
   getAllPriceAlerts,
@@ -277,6 +278,7 @@ export function buildTasksResponse() {
       rawContent: s.content || "",
       embedTitle: s.embed?.title || "",
       embedDescription: s.embed?.description || "",
+      embed: s.embed ?? null,
       hasEmbed: Boolean(s.embed),
       remindBeforeMinutes: s.remindBeforeMinutes ?? 0,
       remindedAt: s.remindedAt ?? null,
@@ -287,6 +289,7 @@ export function buildTasksResponse() {
         sizeBytes: a.sizeBytes,
       })),
     })),
+    announcementDrafts: getAllAnnouncementDrafts(),
     mutedChannels: getMutedChannels(),
   };
 }

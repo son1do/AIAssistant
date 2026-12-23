@@ -966,6 +966,17 @@ export interface PostedAnnouncementEntry {
   updatedAt?: number;
 }
 
+export interface AnnouncementDraftEntry {
+  id: string;
+  name: string;
+  channelId?: string;
+  extraChannelIds?: string[];
+  content?: string;
+  embed?: ScheduledAnnouncementEmbed;
+  remindBeforeMinutes?: number;
+  updatedAt: number;
+}
+
 export interface GuildRecruitEntry {
   id: string;
   guildId: string;
@@ -1293,6 +1304,7 @@ export interface PersistedState {
   guildQaEntries?: Record<string, GuildQaEntry>;
   guildKeywordTriggers?: Record<string, GuildKeywordTriggerEntry[]>;
   scheduledAnnouncements?: ScheduledAnnouncementEntry[];
+  announcementDrafts?: AnnouncementDraftEntry[];
   postedAnnouncements?: PostedAnnouncementEntry[];
   recruitTemplates?: GuildRecruitTemplate[];
   vcStatsMonthly?: Record<string, GuildVcStatsMonthly>;

@@ -1,5 +1,6 @@
 import { persistState, registerStateSlice } from "./persistence.js";
 import type {
+  AnnouncementDraftEntry,
   CountdownEntry,
   DigestConfig,
   GitHubWatchEntry,
@@ -358,6 +359,33 @@ export function removeScheduledAnnouncement(
   return existing;
 }
 
+const announcementDraftStore = new Map<string, AnnouncementDraftEntry>();
+
+export function getAllAnnouncementDrafts(): AnnouncementDraftEntry[] {
+  return [...announcementDraftStore.values()].sort(
+    (a, b) => b.updatedAt - a.updatedAt,
+  );
+}
+
+export function saveAnnouncementDraft(entry: AnnouncementDraftEntry): void {
+  announcementDraftStore.set(entry.id, {
+    ...entry,
+    extraChannelIds: entry.extraChannelIds ? [...entry.extraChannelIds] : undefined,
+    embed: entry.embed ? { ...entry.embed } : undefined,
+  });
+  if (announcementDraftStore.size > 50) {
+    const oldest = getAllAnnouncementDrafts().slice(50);
+    for (const d of oldest) announcementDraftStore.delete(d.id);
+  }
+  persistState();
+}
+
+export function removeAnnouncementDraft(id: string): boolean {
+  const deleted = announcementDraftStore.delete(id);
+  if (deleted) persistState();
+  return deleted;
+}
+
 const postedAnnouncementStore = new Map<string, PostedAnnouncementEntry>();
 
 export function getAllPostedAnnouncements(): PostedAnnouncementEntry[] {
@@ -419,6 +447,7 @@ registerStateSlice({
     steamWatches: [...steamWatchStore.values()],
     trainAlerts: [...trainAlertStore.values()],
     scheduledAnnouncements: [...scheduledAnnouncementStore.values()],
+    announcementDrafts: [...announcementDraftStore.values()],
     postedAnnouncements: [...postedAnnouncementStore.values()],
   }),
   hydrate: (parsed) => {
@@ -461,6 +490,19 @@ registerStateSlice({
             attachments: Array.isArray(s.attachments)
               ? s.attachments.map((a) => ({ ...a }))
               : undefined,
+          });
+        }
+      }
+    }
+    if (Array.isArray(parsed.announcementDrafts)) {
+      for (const d of parsed.announcementDrafts) {
+        if (d && typeof d.id === "string" && typeof d.name === "string") {
+          announcementDraftStore.set(d.id, {
+            ...d,
+            extraChannelIds: Array.isArray(d.extraChannelIds)
+              ? d.extraChannelIds.filter((c): c is string => typeof c === "string" && c.trim().length > 0)
+              : undefined,
+            embed: d.embed ? { ...d.embed } : undefined,
           });
         }
       }

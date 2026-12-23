@@ -1008,6 +1008,7 @@ function renderComposer() {
             '<td class="muted">' + chLabel + '</td>' +
             '<td><div class="row">' +
               '<button type="button" class="' + (editingSchedId === s.id ? "active" : "") + '" onclick="editingSchedId=editingSchedId===\\'' + esc(s.id) + '\\'?\\'\\':\\'' + esc(s.id) + '\\';render()">✏️ 編集</button>' +
+              '<button type="button" onclick="duplicateScheduledAnnouncement(\\'' + esc(s.id) + '\\')">📋 複製</button>' +
               '<button type="button" onclick="sendScheduledNow(\\'' + esc(s.id) + '\\')">🚀 今すぐ送信</button>' +
               '<button type="button" class="danger" onclick="removeTask(\\'scheduled\\',\\'' + esc(s.id) + '\\')">取消</button>' +
             '</div></td>' +
@@ -1043,7 +1044,7 @@ function renderComposer() {
           '<td><span class="badge">' + kindLabel + '</span> <strong>' + esc(item.embed?.title || (item.content || "").slice(0, 48) || item.id) + '</strong></td>' +
           '<td class="muted">' + esc(getChannelLabel(item.channelId)) + '</td>' +
           '<td class="muted" style="white-space:nowrap">' + new Date(item.updatedAt || item.postedAt).toLocaleString("ja-JP") + (item.updatedAt ? ' (編集済)' : '') + '</td>' +
-          '<td class="row"><button type="button" onclick="loadPostedAnnouncementForEdit(\\'' + esc(item.id) + '\\')">✏️ 編集</button><button type="button" class="danger" onclick="removePostedAnnouncementDirect(\\'' + esc(item.id) + '\\')">履歴削除</button></td>' +
+          '<td class="row"><button type="button" onclick="loadPostedAnnouncementForEdit(\\'' + esc(item.id) + '\\')">✏️ 編集</button><button type="button" onclick="duplicatePostedAnnouncement(\\'' + esc(item.id) + '\\')">📋 複製</button><button type="button" class="danger" onclick="removePostedAnnouncementDirect(\\'' + esc(item.id) + '\\')">履歴削除</button></td>' +
         '</tr>';
       }).join("");
 
@@ -1151,6 +1152,9 @@ function renderComposer() {
           '</div>'
         : '') +
       '<div class="row" style="justify-content:flex-end;gap:8px;margin-bottom:10px">' +
+        (!editingPostedAnnouncementId
+          ? '<button type="button" style="padding:8px 14px" onclick="saveAnnouncementDraftDirect()">📝 下書き保存</button>'
+          : '') +
         '<button type="button" class="primary" style="padding:8px 16px;font-weight:700" onclick="sendAnnouncement()">' + (editingPostedAnnouncementId ? '💾 Discord 上の投稿を更新' : '📤 送信 / 予約登録') + '</button>' +
       '</div>' +
       '<div style="font-weight:700;font-size:0.82rem;margin-bottom:6px">👁️ Discord 風ライブプレビュー</div>' +
@@ -1160,6 +1164,20 @@ function renderComposer() {
       '<h2>⏰ 予約投稿一覧（' + schedList.length + '件）</h2>' +
       '<table><thead><tr><th>内容</th><th>送信予定日時</th><th>チャンネル</th><th>操作</th></tr></thead><tbody>' + schedRows + '</tbody></table>' +
     '</div>' +
+    (function () {
+      const drafts = state.tasks?.announcementDrafts || [];
+      const draftRows = drafts.length === 0
+        ? '<tr><td colspan="4" class="muted">保存済みの下書きはありません（フォームの「📝 下書き保存」で日時未定のまま保存できます）</td></tr>'
+        : drafts.map((d) =>
+            '<tr>' +
+              '<td><strong>' + esc(d.name) + '</strong>' + (d.embed ? ' <span class="badge">' + (d.embed.mode === "v2" ? "V2" : "Embed") + '</span>' : '') + '</td>' +
+              '<td class="muted">' + (d.channelId ? esc(getChannelLabel(d.channelId)) : "-") + '</td>' +
+              '<td class="muted" style="white-space:nowrap">' + new Date(d.updatedAt).toLocaleString("ja-JP") + '</td>' +
+              '<td class="row"><button type="button" onclick="loadAnnouncementDraft(\\'' + esc(d.id) + '\\')">📂 読み込む</button><button type="button" class="danger" onclick="removeAnnouncementDraftDirect(\\'' + esc(d.id) + '\\')">削除</button></td>' +
+            '</tr>',
+          ).join("");
+      return '<div class="card"><h2>📝 保存済みの下書き一覧（' + drafts.length + '件）</h2><table><thead><tr><th>下書き名</th><th>チャンネル</th><th>更新日時</th><th>操作</th></tr></thead><tbody>' + draftRows + '</tbody></table></div>';
+    })() +
     '<div class="card">' +
       '<h2>📌 投稿済みメッセージ履歴（後から Discord 上の投稿を直接編集可能・' + posted.length + '件）</h2>' +
       '<table><thead><tr><th>形式 / 内容</th><th>チャンネル</th><th>投稿・更新日時</th><th>操作</th></tr></thead><tbody>' + postedRows + '</tbody></table>' +

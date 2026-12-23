@@ -372,6 +372,99 @@ function removeAnnouncementExtraChannel(cid) {
   renderAnnouncementExtraChannelList();
 }
 
+function loadAnnouncementIntoComposer(item, toastLabel) {
+  editingPostedAnnouncementId = "";
+  const setVal = (id, v) => {
+    const el = document.getElementById(id);
+    if (el) el.value = v || "";
+  };
+  setVal("ann-ch", item.channelId || "");
+  setVal("ann-msg", item.rawContent ?? item.content ?? "");
+  const emb = item.embed || null;
+  setVal("ann-emb-mode", emb ? (emb.mode === "v2" ? "v2" : "embed") : "plain");
+  setVal("ann-emb-title", emb?.title || item.embedTitle || "");
+  setVal("ann-emb-desc", emb?.description || item.embedDescription || "");
+  setVal("ann-emb-color", emb?.color || "#5865f2");
+  setVal("ann-emb-footer", emb?.footer || "");
+  setVal("ann-emb-img", emb?.imageUrl || "");
+  setVal("ann-emb-thumb", emb?.thumbnailUrl || "");
+  setVal(
+    "ann-emb-btns",
+    Array.isArray(emb?.buttons) ? emb.buttons.map((b) => b.label + " | " + b.url).join("\\n") : "",
+  );
+  setVal("ann-remind-min", String(item.remindBeforeMinutes || 0));
+  annExtraChannelIds = Array.isArray(item.extraChannelIds) ? [...item.extraChannelIds] : [];
+  renderAnnouncementExtraChannelList();
+  updateEmbedPreview();
+  document.getElementById("ann-builder-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  if (toastLabel) showToast(toastLabel, "ok");
+}
+
+function duplicateScheduledAnnouncement(id) {
+  const item = (state.tasks?.scheduledAnnouncements || []).find((x) => x.id === id);
+  if (!item) return;
+  loadAnnouncementIntoComposer(item, "📋 予約内容をフォームへ複製しました（日時を指定して登録できます）");
+}
+
+function duplicatePostedAnnouncement(id) {
+  const item = (state.overview?.postedAnnouncements || []).find((x) => x.id === id);
+  if (!item) return;
+  loadAnnouncementIntoComposer(item, "📋 投稿済み内容をフォームへ複製しました");
+}
+
+async function saveAnnouncementDraftDirect() {
+  const channelId = document.getElementById("ann-ch")?.value?.trim() || "";
+  const message = document.getElementById("ann-msg")?.value?.trim() || "";
+  const rawMode = document.getElementById("ann-emb-mode")?.value || "plain";
+  const mode = rawMode === "v2" ? "v2" : rawMode === "embed" ? "embed" : "plain";
+  const title = document.getElementById("ann-emb-title")?.value?.trim() || "";
+  const description = document.getElementById("ann-emb-desc")?.value?.trim() || "";
+  const color = document.getElementById("ann-emb-color")?.value || "#5865f2";
+  const footer = document.getElementById("ann-emb-footer")?.value?.trim() || "";
+  const imageUrl = document.getElementById("ann-emb-img")?.value?.trim() || "";
+  const thumbnailUrl = document.getElementById("ann-emb-thumb")?.value?.trim() || "";
+  const buttons = parseAnnouncementButtons(document.getElementById("ann-emb-btns")?.value || "");
+  const remindBeforeMinutes = Number(document.getElementById("ann-remind-min")?.value || 0) || 0;
+  const hasEmbed =
+    mode !== "plain" &&
+    Boolean(title || description || footer || imageUrl || thumbnailUrl || buttons.length > 0);
+  if (!message && !hasEmbed) {
+    showToast("下書き保存する本文またはカード内容を入力してください", "warn");
+    return;
+  }
+  const draftName = await showPromptDialog("下書きの名前（空欄で自動命名）", title || message.slice(0, 30), {
+    title: "📝 下書き保存",
+    okLabel: "保存する",
+  });
+  if (draftName === null) return;
+  await api("/api/ops/announcements/drafts", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name: draftName.trim() || undefined,
+      channelId: channelId || undefined,
+      extraChannelIds: annExtraChannelIds.length > 0 ? annExtraChannelIds : undefined,
+      message: message || undefined,
+      embed: hasEmbed ? { mode: mode === "v2" ? "v2" : "embed", title, description, color, footer, imageUrl, thumbnailUrl, buttons } : undefined,
+      remindBeforeMinutes: remindBeforeMinutes > 0 ? remindBeforeMinutes : undefined,
+    }),
+  });
+  showToast("📝 下書きを保存しました！", "ok");
+  await refreshAll();
+}
+
+function loadAnnouncementDraft(id) {
+  const item = (state.tasks?.announcementDrafts || []).find((x) => x.id === id);
+  if (!item) return;
+  loadAnnouncementIntoComposer(item, "📂 下書き「" + item.name + "」を読み込みました");
+}
+
+async function removeAnnouncementDraftDirect(id) {
+  if (!(await showConfirmDialog("この下書きを削除しますか？", { title: "🗑️ 下書き削除", okLabel: "削除する" }))) return;
+  await api("/api/ops/announcements/drafts/" + encodeURIComponent(id), { method: "DELETE" });
+  await refreshAll();
+}
+
 async function rewriteAnnouncementWithAi() {
   const mode = document.getElementById("ann-emb-mode")?.value || "plain";
   const tone = document.getElementById("ann-ai-tone")?.value || "polite";

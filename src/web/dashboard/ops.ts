@@ -142,7 +142,9 @@ import {
   getGuildBirthdays,
   getGuildKeywordTriggers,
   getPostedAnnouncement,
+  removeAnnouncementDraft,
   removePostedAnnouncement,
+  saveAnnouncementDraft,
   savePostedAnnouncement,
   saveScheduledAnnouncement,
   setBotPresenceConfig,
@@ -2140,6 +2142,97 @@ export async function handleOpsRoutes(
       return true;
     }
     sendJson(res, 200, { ok: true, id });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/ops/announcements/drafts") {
+    const body = (await readJsonBody(req)) as {
+      id?: string;
+      name?: string;
+      channelId?: string;
+      extraChannelIds?: string[];
+      message?: string;
+      embed?: ScheduledAnnouncementEmbed;
+      remindBeforeMinutes?: number;
+    };
+    const content = body.message?.trim() || undefined;
+    const rawEmbed = body.embed;
+    const embed: ScheduledAnnouncementEmbed | undefined = rawEmbed
+      ? {
+          mode: rawEmbed.mode === "v2" ? "v2" : "embed",
+          title: rawEmbed.title?.trim() || undefined,
+          description: rawEmbed.description?.trim() || undefined,
+          color: rawEmbed.color?.trim() || undefined,
+          footer: rawEmbed.footer?.trim() || undefined,
+          imageUrl: rawEmbed.imageUrl?.trim() || undefined,
+          thumbnailUrl: rawEmbed.thumbnailUrl?.trim() || undefined,
+          buttons: Array.isArray(rawEmbed.buttons)
+            ? rawEmbed.buttons
+                .filter(
+                  (b) =>
+                    b &&
+                    typeof b.label === "string" &&
+                    b.label.trim() &&
+                    typeof b.url === "string" &&
+                    /^https?:\/\//i.test(b.url.trim()),
+                )
+                .slice(0, 5)
+                .map((b) => ({
+                  label: b.label.trim().slice(0, 80),
+                  url: b.url.trim(),
+                }))
+            : undefined,
+        }
+      : undefined;
+    const hasEmbed = Boolean(
+      embed &&
+        (embed.title ||
+          embed.description ||
+          embed.footer ||
+          embed.imageUrl ||
+          embed.thumbnailUrl ||
+          (embed.buttons && embed.buttons.length > 0)),
+    );
+    if (!content && !hasEmbed) {
+      sendJson(res, 400, { error: "下書き保存する本文またはカード内容を入力してください" });
+      return true;
+    }
+    const id =
+      body.id?.trim() || `draft-${crypto.randomBytes(4).toString("hex")}`;
+    const name =
+      body.name?.trim().slice(0, 80) ||
+      embed?.title?.slice(0, 60) ||
+      content?.slice(0, 40) ||
+      `下書き (${new Date().toLocaleString("ja-JP")})`;
+    const remindRaw = Number(body.remindBeforeMinutes || 0);
+    saveAnnouncementDraft({
+      id,
+      name,
+      channelId: body.channelId?.trim() || undefined,
+      extraChannelIds: Array.isArray(body.extraChannelIds)
+        ? body.extraChannelIds.filter((c) => typeof c === "string" && c.trim()).slice(0, 9)
+        : undefined,
+      content: content?.slice(0, 1900),
+      embed: hasEmbed ? embed : undefined,
+      remindBeforeMinutes:
+        Number.isFinite(remindRaw) && remindRaw > 0
+          ? Math.min(1440, Math.round(remindRaw))
+          : undefined,
+      updatedAt: Date.now(),
+    });
+    sendJson(res, 200, { ok: true, id, name });
+    return true;
+  }
+
+  if (
+    method === "DELETE" &&
+    url.pathname.startsWith("/api/ops/announcements/drafts/")
+  ) {
+    const id = decodeURIComponent(
+      url.pathname.slice("/api/ops/announcements/drafts/".length),
+    );
+    const removed = removeAnnouncementDraft(id);
+    sendJson(res, removed ? 200 : 404, { ok: removed, id });
     return true;
   }
 

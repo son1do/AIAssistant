@@ -136,26 +136,19 @@ export function safeTokenEquals(a: string, b: string): boolean {
 
 export function parseCookieHeader(
   header: string | undefined,
-): Record<string, string> {
-  const out: Record<string, string> = Object.create(null);
+): Map<string, string> {
+  const out = new Map<string, string>();
   if (!header) return out;
   for (const part of header.split(";")) {
     const idx = part.indexOf("=");
     if (idx <= 0) continue;
     const key = part.slice(0, idx).trim();
     const val = part.slice(idx + 1).trim();
-    if (
-      !key ||
-      key === "__proto__" ||
-      key === "constructor" ||
-      key === "prototype"
-    ) {
-      continue;
-    }
+    if (!key) continue;
     try {
-      out[key] = decodeURIComponent(val);
+      out.set(key, decodeURIComponent(val));
     } catch {
-      out[key] = val;
+      out.set(key, val);
     }
   }
   return out;
@@ -213,7 +206,7 @@ export function checkAuth(
   const queryToken = url.searchParams.get("token");
   if (queryToken && safeTokenEquals(queryToken, token)) return true;
   const cookies = parseCookieHeader(req.headers.cookie);
-  const cookieToken = cookies[DASHBOARD_AUTH_COOKIE];
+  const cookieToken = cookies.get(DASHBOARD_AUTH_COOKIE);
   if (cookieToken && safeTokenEquals(cookieToken, token)) return true;
   return false;
 }

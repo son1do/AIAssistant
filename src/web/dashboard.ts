@@ -673,30 +673,33 @@ export function createDashboardServer(
           "Content-Type": "text/html; charset=utf-8",
           "Cache-Control": "no-store",
         };
-        const qToken = url.searchParams.get("token")?.trim();
-        if (qToken) {
-          if (options.token && safeTokenEquals(qToken, options.token)) {
-            const sess = touchDashboardSession(req, "admin", "管理者", undefined, true);
-            headers["Set-Cookie"] = [
-              buildAuthCookieHeader(options.token),
-              buildSessionCookieHeader(sess.id),
-            ];
-          } else {
-            const ro = findValidReadOnlyToken(qToken);
-            if (ro) {
-              const sess = touchDashboardSession(
-                req,
-                "readonly",
-                ro.label,
-                ro.id,
-                true,
-              );
-              headers["Set-Cookie"] = [
-                buildAuthCookieHeader(qToken),
-                buildSessionCookieHeader(sess.id),
-              ];
-            }
-          }
+        const qToken = url.searchParams.get("token")?.trim() ?? "";
+        const isValidAdminToken =
+          Boolean(options.token) &&
+          qToken.length > 0 &&
+          safeTokenEquals(qToken, options.token!);
+        const ro =
+          !isValidAdminToken && qToken.length > 0
+            ? findValidReadOnlyToken(qToken)
+            : null;
+        if (isValidAdminToken && options.token) {
+          const sess = touchDashboardSession(req, "admin", "管理者", undefined, true);
+          headers["Set-Cookie"] = [
+            buildAuthCookieHeader(options.token),
+            buildSessionCookieHeader(sess.id),
+          ];
+        } else if (ro) {
+          const sess = touchDashboardSession(
+            req,
+            "readonly",
+            ro.label,
+            ro.id,
+            true,
+          );
+          headers["Set-Cookie"] = [
+            buildAuthCookieHeader(qToken),
+            buildSessionCookieHeader(sess.id),
+          ];
         }
         res.writeHead(200, headers);
         res.end(DASHBOARD_HTML);

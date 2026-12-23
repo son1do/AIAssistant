@@ -217,7 +217,7 @@ export function extractPresentedToken(
   const queryToken = url.searchParams.get("token")?.trim();
   if (queryToken) return queryToken;
   const cookies = parseCookieHeader(req.headers.cookie);
-  const cookieToken = cookies[DASHBOARD_AUTH_COOKIE]?.trim();
+  const cookieToken = cookies.get(DASHBOARD_AUTH_COOKIE)?.trim();
   if (cookieToken) return cookieToken;
   return null;
 }
@@ -266,7 +266,7 @@ export function touchDashboardSession(
   forceNewSid = false,
 ): DashboardSessionRecord {
   const cookies = parseCookieHeader(req.headers.cookie);
-  const existingSid = cookies[DASHBOARD_SESSION_COOKIE]?.trim();
+  const existingSid = cookies.get(DASHBOARD_SESSION_COOKIE)?.trim();
   const ip = extractClientIp(req);
   const ua = extractShortUa(req);
   const expectedPrefix = role === "readonly" ? "sess_ro_" : "sess_ad_";
@@ -329,7 +329,7 @@ export function authenticateDashboardRequest(
   adminToken?: string,
 ): DashboardAuthResult {
   const cookies = parseCookieHeader(req.headers.cookie);
-  const cookieSid = cookies[DASHBOARD_SESSION_COOKIE]?.trim();
+  const cookieSid = cookies.get(DASHBOARD_SESSION_COOKIE)?.trim();
   if (cookieSid && revokedSessionIds.has(cookieSid)) {
     // Allow re-auth if a fresh query or Bearer token is explicitly provided
     const freshToken =

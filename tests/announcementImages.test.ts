@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
+import { parseAnnounceTimeInput } from "../src/commands/announce.js";
 import {
   buildAnnouncementPayload,
   cleanupAnnouncementAttachments,
@@ -120,4 +121,16 @@ test("scheduledAnnouncements: マルチ配信チャンネル解決は重複排�
   ]);
   assert.equal(chs.length, 10);
   assert.deepEqual(chs.slice(0, 3), ["ch-1", "ch-2", "ch-3"]);
+});
+
+test("announce command: 相対時刻 (+30m/+2h/+1d) と JST 絶対時刻をパースできる", () => {
+  const base = Date.parse("2026-12-23T06:00:00Z");
+  assert.equal(parseAnnounceTimeInput("+30m", base), base + 30 * 60_000);
+  assert.equal(parseAnnounceTimeInput("+2h", base), base + 2 * 3_600_000);
+  assert.equal(parseAnnounceTimeInput("+1d", base), base + 86_400_000);
+  assert.equal(
+    parseAnnounceTimeInput("2026-12-25 21:00", base),
+    Date.parse("2026-12-25T21:00:00+09:00"),
+  );
+  assert.equal(parseAnnounceTimeInput("invalid-date", base), null);
 });

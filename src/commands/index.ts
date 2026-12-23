@@ -13,6 +13,7 @@ import {
   PROTECTED_GUILD_COMMANDS,
 } from "../state.js";
 import { adminCommand } from "./admin.js";
+import { announceCommand } from "./announce.js";
 import { akinatorCommand } from "./akinator.js";
 import { ambientCommand } from "./ambient.js";
 import { anisonCommand } from "./anison.js";
@@ -194,6 +195,7 @@ const commandList: SlashCommand[] = [
   wrappedCommand,
   briefingCommand,
   powerCommand,
+  announceCommand,
   resetCommand,
   statsCommand,
   emojistatsCommand,

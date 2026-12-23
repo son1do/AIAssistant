@@ -75,23 +75,145 @@ function loadPostedAnnouncementForEdit(id) {
   const item = (state.overview?.postedAnnouncements || []).find((x) => x.id === id);
   if (!item) return;
   editingPostedAnnouncementId = id;
-  render();
+  if (activeTab !== "composer") {
+    showTab("composer");
+  } else {
+    render();
+  }
   setTimeout(() => {
     const setVal = (elId, val) => { const el = document.getElementById(elId); if (el) el.value = val ?? ""; };
+    const nextMode = item.embed ? (item.embed.mode === "v2" ? "v2" : "embed") : "plain";
     setVal("ann-ch", item.channelId || "");
     setVal("ann-msg", item.content || "");
-    setVal("ann-emb-mode", item.embed?.mode === "v2" ? "v2" : "embed");
+    setVal("ann-emb-mode", nextMode);
     setVal("ann-emb-title", item.embed?.title || "");
-    setVal("ann-emb-color", item.embed?.color || "#58a6ff");
+    setVal("ann-emb-color", item.embed?.color || "#5865f2");
     setVal("ann-emb-footer", item.embed?.footer || "");
     setVal("ann-emb-img", item.embed?.imageUrl || "");
     setVal("ann-emb-thumb", item.embed?.thumbnailUrl || "");
     setVal("ann-emb-desc", item.embed?.description || "");
     setVal("ann-emb-btns", (item.embed?.buttons || []).map((b) => b.label + " | " + b.url).join("\\n"));
     setVal("ann-send-at", "");
+    syncComposerModeUi();
     updateEmbedPreview();
     document.getElementById("ann-builder-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, 0);
+}
+
+function syncComposerModeUi() {
+  const mode = document.getElementById("ann-emb-mode")?.value || "plain";
+  const embArea = document.getElementById("ann-embed-fields");
+  if (embArea) embArea.style.display = mode === "plain" ? "none" : "";
+  const msgEl = document.getElementById("ann-msg");
+  const counterEl = document.getElementById("ann-msg-count");
+  if (msgEl && counterEl) {
+    counterEl.textContent = (msgEl.value || "").length + " / 2000";
+  }
+}
+
+function insertComposerMd(targetId, kind) {
+  const el = document.getElementById(targetId);
+  if (!el) return;
+  const val = el.value || "";
+  const start = typeof el.selectionStart === "number" ? el.selectionStart : val.length;
+  const end = typeof el.selectionEnd === "number" ? el.selectionEnd : val.length;
+  const selected = val.slice(start, end);
+  let inserted = "";
+  let cursorOffset = 0;
+
+  if (kind === "h1") { inserted = "# " + (selected || "見出し1"); cursorOffset = inserted.length; }
+  else if (kind === "h2") { inserted = "## " + (selected || "見出し2"); cursorOffset = inserted.length; }
+  else if (kind === "h3") { inserted = "### " + (selected || "見出し3"); cursorOffset = inserted.length; }
+  else if (kind === "bold") { inserted = "**" + (selected || "太字テキスト") + "**"; cursorOffset = inserted.length - 2; }
+  else if (kind === "italic") { inserted = "*" + (selected || "斜体テキスト") + "*"; cursorOffset = inserted.length - 1; }
+  else if (kind === "underline") { inserted = "__" + (selected || "下線テキスト") + "__"; cursorOffset = inserted.length - 2; }
+  else if (kind === "strike") { inserted = "~~" + (selected || "打ち消し") + "~~"; cursorOffset = inserted.length - 2; }
+  else if (kind === "spoiler") { inserted = "||" + (selected || "ネタバレ内容") + "||"; cursorOffset = inserted.length - 2; }
+  else if (kind === "quote") {
+    const body = selected || "引用テキスト";
+    inserted = body.split("\\n").map((line) => "> " + line).join("\\n");
+    cursorOffset = inserted.length;
+  }
+  else if (kind === "list") {
+    const body = selected || "項目1\\n項目2";
+    inserted = body.split("\\n").map((line) => "- " + line).join("\\n");
+    cursorOffset = inserted.length;
+  }
+  else if (kind === "code") { inserted = "\\x60" + (selected || "code") + "\\x60"; cursorOffset = inserted.length - 1; }
+  else if (kind === "codeblock") { inserted = "\\x60\\x60\\x60\\n" + (selected || "コード内容") + "\\n\\x60\\x60\\x60"; cursorOffset = inserted.length - 4; }
+  else if (kind === "link") { inserted = "[" + (selected || "リンク名") + "](https://example.com)"; cursorOffset = inserted.length - 1; }
+  else if (kind === "ts") {
+    const sendAtVal = document.getElementById("ann-send-at")?.value?.trim();
+    const unix = Math.floor((sendAtVal ? new Date(sendAtVal).getTime() : Date.now()) / 1000);
+    inserted = "<t:" + unix + ":F> (<t:" + unix + ":R>)";
+    cursorOffset = inserted.length;
+  }
+  else if (kind === "here") { inserted = "@here "; cursorOffset = inserted.length; }
+  else if (kind === "everyone") { inserted = "@everyone "; cursorOffset = inserted.length; }
+
+  el.value = val.slice(0, start) + inserted + val.slice(end);
+  el.focus();
+  if (typeof el.setSelectionRange === "function") {
+    const pos = start + cursorOffset;
+    el.setSelectionRange(pos, pos);
+  }
+  syncComposerModeUi();
+  updateEmbedPreview();
+}
+
+function setComposerSendAtPreset(preset) {
+  const el = document.getElementById("ann-send-at");
+  if (!el) return;
+  if (preset === "clear") {
+    el.value = "";
+    updateEmbedPreview();
+    return;
+  }
+  const d = new Date();
+  if (preset === "30m") d.setMinutes(d.getMinutes() + 30);
+  else if (preset === "1h") d.setHours(d.getHours() + 1);
+  else if (preset === "tonight21") {
+    d.setHours(21, 0, 0, 0);
+    if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1);
+  } else if (preset === "tomorrow9") {
+    d.setDate(d.getDate() + 1);
+    d.setHours(9, 0, 0, 0);
+  }
+  const pad = (n) => String(n).padStart(2, "0");
+  el.value = d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + "T" + pad(d.getHours()) + ":" + pad(d.getMinutes());
+  updateEmbedPreview();
+}
+
+function applyComposerTemplate(kind) {
+  const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+  const unix = Math.floor((Date.now() + 3600 * 1000) / 1000);
+  if (kind === "notice") {
+    setVal("ann-emb-mode", "plain");
+    setVal("ann-msg", "## 📢 お知らせ\\nみなさんこんにちは！以下の内容をご案内します。\\n\\n- **ポイント1**: 詳細をここに記入\\n- **ポイント2**: 必要なリンクや日時を記入\\n\\n> ご質問があればお気軽に返信してください！");
+  } else if (kind === "event") {
+    setVal("ann-emb-mode", "v2");
+    setVal("ann-msg", "@here イベント開催のお知らせです！");
+    setVal("ann-emb-title", "🎉 週末サーバーイベント開催！");
+    setVal("ann-emb-color", "#22c55e");
+    setVal("ann-emb-desc", "### 📅 開催日時\\n<t:" + unix + ":F> (<t:" + unix + ":R>)\\n\\n### 🎮 内容\\n- 集合場所: 雑談 VC\\n- 参加条件: どなたでも参加OK！\\n\\n参加できる方はリアクションをお願いします 🙌");
+    setVal("ann-emb-footer", "途中参加・途中抜けOK");
+  } else if (kind === "maintenance") {
+    setVal("ann-emb-mode", "embed");
+    setVal("ann-msg", "");
+    setVal("ann-emb-title", "🔧 メンテナンスのお知らせ");
+    setVal("ann-emb-color", "#f59e0b");
+    setVal("ann-emb-desc", "下記の日時でシステム更新・再起動を行います。\\n\\n- **開始予定**: <t:" + unix + ":F>\\n- **影響範囲**: 一時的に Bot が応答しなくなります（約 1〜2 分）\\n\\nご不便をおかけしますがよろしくお願いいたします。");
+    setVal("ann-emb-footer", "Sonido Bot 運営");
+  } else if (kind === "rules") {
+    setVal("ann-emb-mode", "v2");
+    setVal("ann-msg", "");
+    setVal("ann-emb-title", "📜 サーバーガイド＆ルール");
+    setVal("ann-emb-color", "#5865f2");
+    setVal("ann-emb-desc", "### 1. 基本マナー\\n- 相手を尊重して楽しく交流しましょう\\n- ネタバレは ||スポイラー|| を活用してください\\n\\n### 2. 便利な機能\\n- \\x60/help\\x60 で Bot の機能一覧を確認できます");
+    setVal("ann-emb-footer", "ルールは随時更新されます");
+  }
+  syncComposerModeUi();
+  updateEmbedPreview();
 }
 
 function cancelPostedAnnouncementEdit() {
@@ -109,26 +231,33 @@ async function removePostedAnnouncementDirect(id) {
 async function sendAnnouncement() {
   const channelId = document.getElementById("ann-ch")?.value?.trim() || "";
   const message = document.getElementById("ann-msg")?.value?.trim() || "";
-  const mode = document.getElementById("ann-emb-mode")?.value === "v2" ? "v2" : "embed";
+  const rawMode = document.getElementById("ann-emb-mode")?.value || "plain";
+  const mode = rawMode === "v2" ? "v2" : rawMode === "embed" ? "embed" : "plain";
   const title = document.getElementById("ann-emb-title")?.value?.trim() || "";
   const description = document.getElementById("ann-emb-desc")?.value?.trim() || "";
-  const color = document.getElementById("ann-emb-color")?.value || "#58a6ff";
+  const color = document.getElementById("ann-emb-color")?.value || "#5865f2";
   const footer = document.getElementById("ann-emb-footer")?.value?.trim() || "";
   const imageUrl = document.getElementById("ann-emb-img")?.value?.trim() || "";
   const thumbnailUrl = document.getElementById("ann-emb-thumb")?.value?.trim() || "";
   const buttons = parseAnnouncementButtons(document.getElementById("ann-emb-btns")?.value || "");
   const sendAtRaw = document.getElementById("ann-send-at")?.value?.trim() || "";
-  const hasEmbed = Boolean(title || description || footer || imageUrl || thumbnailUrl || buttons.length > 0 || mode === "v2");
+  const hasEmbed =
+    mode !== "plain" &&
+    Boolean(title || description || footer || imageUrl || thumbnailUrl || buttons.length > 0 || mode === "v2");
   if (!editingPostedAnnouncementId && !channelId) {
     alert("送信先チャンネルを選択してください");
     return;
   }
   if (!message && !hasEmbed) {
-    alert("本文または Embed / Components V2 の内容を入力してください");
+    alert("メッセージ本文または Embed / Components V2 の内容を入力してください");
+    return;
+  }
+  if (message.length > 2000) {
+    alert("通常メッセージ本文は 2000 文字以内にしてください（現在 " + message.length + " 文字）");
     return;
   }
   const embedPayload = hasEmbed
-    ? { mode, title, description, color, footer, imageUrl, thumbnailUrl, buttons }
+    ? { mode: mode === "v2" ? "v2" : "embed", title, description, color, footer, imageUrl, thumbnailUrl, buttons }
     : undefined;
 
   if (editingPostedAnnouncementId) {
@@ -158,32 +287,61 @@ async function sendAnnouncement() {
     const el = document.getElementById(id);
     if (el) el.value = "";
   });
-  alert(res.scheduled ? "予約投稿を登録しました！ (" + new Date(res.sendAt).toLocaleString() + ")" : "アナウンスを送信しました！");
+  showToast(
+    res.scheduled
+      ? "⏰ 予約投稿を登録しました (" + new Date(res.sendAt).toLocaleString("ja-JP") + ")"
+      : "📣 Discord へメッセージを送信しました！",
+    "ok",
+  );
   await refreshAll();
 }
 
 function formatDiscordMiniMd(raw) {
-  return esc(raw || "")
+  let html = esc(raw || "");
+  // コードブロック
+  html = html.replace(/\\x60\\x60\\x60(?:[a-zA-Z0-9_-]+)?\\n?([\\s\\S]*?)\\x60\\x60\\x60/g, '<pre style="background:#1e1f22;padding:8px 10px;border-radius:6px;margin:4px 0;overflow-x:auto;font-size:0.8rem"><code>$1</code></pre>');
+  // 見出し（行頭）
+  html = html.replace(/^### (.+)$/gm, '<div style="font-size:0.95rem;font-weight:700;margin:4px 0 2px">$1</div>');
+  html = html.replace(/^## (.+)$/gm, '<div style="font-size:1.08rem;font-weight:700;margin:5px 0 2px">$1</div>');
+  html = html.replace(/^# (.+)$/gm, '<div style="font-size:1.22rem;font-weight:800;margin:6px 0 3px">$1</div>');
+  // 引用
+  html = html.replace(/^&gt; (.+)$/gm, '<div style="border-left:3px solid #6b7280;padding-left:8px;margin:2px 0;color:#cbd5e1">$1</div>');
+  // 箇条書き
+  html = html.replace(/^- (.+)$/gm, '<div style="padding-left:10px">• $1</div>');
+  // インライン装飾
+  html = html
     .replace(/\\*\\*([^*]+)\\*\\*/g, "<strong>$1</strong>")
-    .replace(/\\x60([^\\x60]+)\\x60/g, '<code style="background:#1e1f22;padding:1px 4px;border-radius:3px">$1</code>');
+    .replace(/__([^_]+)__/g, "<u>$1</u>")
+    .replace(/~~([^~]+)~~/g, "<del>$1</del>")
+    .replace(/\\*([^*\\n]+)\\*/g, "<em>$1</em>")
+    .replace(/\\|\\|([^|]+)\\|\\|/g, '<span style="background:#1e1f22;color:#94a3b8;padding:0 4px;border-radius:3px" title="スポイラー">$1</span>')
+    .replace(/\\x60([^\\x60]+)\\x60/g, '<code style="background:#1e1f22;padding:1px 4px;border-radius:3px">$1</code>')
+    .replace(/\\[([^\\]]+)\\]\\((https?:\\/\\/[^)\\s]+)\\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer" style="color:#60a5fa">$1</a>')
+    .replace(/&lt;t:(\\d+)(?::([a-zA-Z]))?&gt;/g, (_, sec) => {
+      const dt = new Date(Number(sec) * 1000);
+      return '<span style="background:rgba(148,163,184,0.2);padding:1px 5px;border-radius:4px;font-size:0.82em">🕒 ' + esc(dt.toLocaleString("ja-JP")) + '</span>';
+    });
+  return html.replace(/\\n/g, "<br>");
 }
 
 function updateEmbedPreview() {
+  syncComposerModeUi();
   const box = document.getElementById("ann-preview-box");
   if (!box) return;
   const msg = document.getElementById("ann-msg")?.value?.trim() || "";
   const sendAt = document.getElementById("ann-send-at")?.value?.trim() || "";
-  const mode = document.getElementById("ann-emb-mode")?.value === "v2" ? "v2" : "embed";
+  const rawMode = document.getElementById("ann-emb-mode")?.value || "plain";
+  const mode = rawMode === "v2" ? "v2" : rawMode === "embed" ? "embed" : "plain";
   const title = document.getElementById("ann-emb-title")?.value?.trim() || "";
   const desc = document.getElementById("ann-emb-desc")?.value?.trim() || "";
-  const color = document.getElementById("ann-emb-color")?.value || "#58a6ff";
+  const color = document.getElementById("ann-emb-color")?.value || "#5865f2";
   const footer = document.getElementById("ann-emb-footer")?.value?.trim() || "";
   const img = document.getElementById("ann-emb-img")?.value?.trim() || "";
   const thumb = document.getElementById("ann-emb-thumb")?.value?.trim() || "";
   const buttons = parseAnnouncementButtons(document.getElementById("ann-emb-btns")?.value || "");
   box.style.borderLeftColor = "transparent";
-  if (!msg && !title && !desc && !footer && !img && !thumb && buttons.length === 0) {
-    box.innerHTML = '<div class="muted">通常メッセージや Components V2 / Embed の内容を入力するとここに Discord 風ライブプレビューが表示されます</div>';
+  if (!msg && (mode === "plain" || (!title && !desc && !footer && !img && !thumb && buttons.length === 0))) {
+    box.innerHTML = '<div class="muted">メッセージ本文やカード内容を入力すると、ここに Discord 風 Markdown ライブプレビューが表示されます</div>';
     return;
   }
   const botName = state.overview?.client?.botTag?.split("#")[0] || "Sonido Bot";
@@ -192,11 +350,13 @@ function updateEmbedPreview() {
     : sendAt
       ? "⏰ 予約: " + sendAt.replace("T", " ")
       : "今日 " + new Date().toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" });
-  const btnsHtml = buttons.length > 0
+  const btnsHtml = mode !== "plain" && buttons.length > 0
     ? '<div class="dc-v2-btns">' + buttons.map((b) => '<span class="dc-v2-btn">🔗 ' + esc(b.label) + '</span>').join("") + '</div>'
     : '';
   let contentBlock = "";
-  if (mode === "v2") {
+  if (mode === "plain") {
+    contentBlock = '<div class="dc-msg">' + formatDiscordMiniMd(msg) + '</div>';
+  } else if (mode === "v2") {
     contentBlock =
       '<div class="dc-v2-card" style="border-left-color:' + esc(color) + '">' +
         (msg ? '<div class="dc-msg">' + formatDiscordMiniMd(msg) + '</div>' : '') +
@@ -222,11 +382,12 @@ function updateEmbedPreview() {
         : '') +
       btnsHtml;
   }
+  const modeBadge = mode === "plain" ? "通常コメント" : mode === "v2" ? "Components V2" : "Embed";
   box.innerHTML =
     '<div class="dc-preview">' +
       '<div class="dc-av">🤖</div>' +
       '<div class="dc-body">' +
-        '<div class="dc-head"><span class="dc-name">' + esc(botName) + '</span><span class="dc-bot-tag">APP</span><span class="badge" style="font-size:0.65rem">' + (mode === "v2" ? "Components V2" : "Embed") + '</span><span class="dc-time">' + esc(timeText) + '</span></div>' +
+        '<div class="dc-head"><span class="dc-name">' + esc(botName) + '</span><span class="dc-bot-tag">APP</span><span class="badge" style="font-size:0.65rem">' + modeBadge + '</span><span class="dc-time">' + esc(timeText) + '</span></div>' +
         contentBlock +
       '</div>' +
     '</div>';

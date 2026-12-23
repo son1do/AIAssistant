@@ -389,48 +389,11 @@ function renderOps() {
       '<button onclick="triggerPoll(\\'steam\\')">🎮 Steam</button>' +
       '<button onclick="resyncCommands()">🔄 スラッシュコマンド再登録</button>' +
     '</div></div>' +
-    '<div id="ann-builder-card" class="card"><h2>🎨 Components V2 / Embed メッセージビルダー＆予約・事後編集</h2>' +
-      (editingPostedAnnouncementId
-        ? '<div class="row" style="justify-content:space-between;padding:8px 10px;border-radius:8px;background:rgba(96,165,250,0.14);border:1px solid var(--accent);margin-bottom:8px"><span>✏️ 投稿済みメッセージ (<code>' + esc(editingPostedAnnouncementId) + '</code>) を編集中です</span><button type="button" onclick="cancelPostedAnnouncementEdit()">✕ 編集をキャンセル</button></div>'
-        : '') +
-      '<div class="row" style="margin-bottom:8px">' +
-        buildChannelPicker("ann-ch", "送信先チャンネルID") +
-        '<select id="ann-emb-mode" onchange="updateEmbedPreview()" title="表示形式">' +
-          '<option value="v2">🎨 Components V2 カード</option>' +
-          '<option value="embed">📝 従来 Embed</option>' +
-        '</select>' +
-        '<input id="ann-msg" style="flex:1;min-width:180px" placeholder="通常メッセージ本文 (任意)" oninput="updateEmbedPreview()" />' +
-        '<input id="ann-send-at" type="datetime-local" title="予約送信日時（空なら即時送信）" oninput="updateEmbedPreview()" />' +
+    '<div class="card"><h2>📣 メッセージ投稿・予約スタジオ</h2>' +
+      '<div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">' +
+        '<span class="muted">通常コメント（Markdown整形ツールバー付き）・Components V2 / Embed・予約投稿・事後編集は左メニューの専用タブへ移動しました。</span>' +
+        '<button type="button" class="primary" onclick="showTab(\\'composer\\')">📣 メッセージ投稿・予約を開く</button>' +
       '</div>' +
-      '<div class="row" style="margin-bottom:8px">' +
-        '<input id="ann-emb-title" style="flex:1;min-width:170px" placeholder="タイトル" oninput="updateEmbedPreview()" />' +
-        '<input id="ann-emb-color" type="color" value="#5865f2" title="アクセントカラー" oninput="updateEmbedPreview()" />' +
-        '<input id="ann-emb-footer" placeholder="フッター (任意)" oninput="updateEmbedPreview()" />' +
-        '<input id="ann-emb-img" placeholder="画像URL (https://...)" oninput="updateEmbedPreview()" />' +
-        '<input id="ann-emb-thumb" placeholder="サムネイルURL (任意)" oninput="updateEmbedPreview()" />' +
-      '</div>' +
-      '<div class="row" style="margin-bottom:8px">' +
-        '<textarea id="ann-emb-desc" rows="3" style="flex:2;min-width:240px" placeholder="説明文（改行・Markdown対応）" oninput="updateEmbedPreview()"></textarea>' +
-        '<textarea id="ann-emb-btns" rows="3" style="flex:1;min-width:200px" placeholder="リンクボタン (任意・1行1個)\\n例: 公式サイト | https://example.com" oninput="updateEmbedPreview()"></textarea>' +
-        '<button onclick="sendAnnouncement()">' + (editingPostedAnnouncementId ? '💾 投稿を更新' : '📤 送信 / 予約登録') + '</button>' +
-      '</div>' +
-      '<div id="ann-preview-box" class="embed-preview"><div class="muted">タイトルや説明を入力するとここに Discord 風ライブプレビューが表示されます</div></div>' +
-      (() => {
-        const posted = state.overview?.postedAnnouncements || [];
-        if (posted.length === 0) return "";
-        const rows = posted.slice(0, 15).map((item) =>
-          '<tr>' +
-            '<td><span class="badge">' + (item.embed?.mode === "v2" ? "V2" : "Embed") + '</span> <strong>' + esc(item.embed?.title || (item.content || "").slice(0, 36) || item.id) + '</strong></td>' +
-            '<td class="muted">' + esc(getChannelLabel(item.channelId)) + '</td>' +
-            '<td class="muted">' + new Date(item.updatedAt || item.postedAt).toLocaleString() + (item.updatedAt ? ' (編集済)' : '') + '</td>' +
-            '<td class="row"><button type="button" onclick="loadPostedAnnouncementForEdit(\\'' + esc(item.id) + '\\')">✏️ 編集</button><button type="button" class="danger" onclick="removePostedAnnouncementDirect(\\'' + esc(item.id) + '\\')">履歴削除</button></td>' +
-          '</tr>'
-        ).join("");
-        return '<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border)">' +
-          '<div style="font-weight:700;font-size:0.86rem;margin-bottom:6px">📌 投稿済みメッセージ履歴（後から Discord 上の投稿を直接編集可能・' + posted.length + '件）</div>' +
-          '<table><thead><tr><th>形式 / タイトル</th><th>チャンネル</th><th>投稿・更新日時</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table>' +
-        '</div>';
-      })() +
     '</div>';
   const accessSessionHtml = (() => {
       const acc = state.access || { role: "admin", authEnabled: false, readOnlyTokens: [], sessions: [] };
@@ -1001,6 +964,157 @@ function renderOps() {
   );
 }
 
+function renderComposerMdToolbar(targetId) {
+  const btns = [
+    ["h1", "H1"],
+    ["h2", "H2"],
+    ["h3", "H3"],
+    ["bold", "B"],
+    ["italic", "I"],
+    ["underline", "U"],
+    ["strike", "S"],
+    ["spoiler", "||隠す||"],
+    ["quote", "> 引用"],
+    ["list", "• リスト"],
+    ["code", "コード"],
+    ["codeblock", "ブロック"],
+    ["link", "🔗リンク"],
+    ["ts", "🕒日時"],
+    ["here", "@here"],
+    ["everyone", "@everyone"],
+  ];
+  return '<div class="row" style="gap:4px;flex-wrap:wrap;margin-bottom:6px">' +
+    btns.map(([k, lbl]) =>
+      '<button type="button" style="padding:2px 7px;font-size:0.74rem" onclick="insertComposerMd(\\'' + targetId + '\\',\\'' + k + '\\')">' + lbl + '</button>',
+    ).join("") +
+  '</div>';
+}
+
+function renderComposer() {
+  const rawSched = state.tasks?.scheduledAnnouncements || [];
+  const schedList = globalGuildFilter ? rawSched.filter((x) => isChannelInGlobalGuild(x.channelId)) : rawSched;
+  const schedRows = schedList.length === 0
+    ? '<tr><td colspan="4" class="muted">予約中の投稿はありません（上のフォームで「予約日時」を指定すると登録できます）</td></tr>'
+    : schedList.map((s) => {
+        const mainRow =
+          '<tr>' +
+            '<td>' + esc(s.title ? "[" + s.title + "] " : "") + esc((s.content || "").slice(0, 90)) + '</td>' +
+            '<td class="muted" style="white-space:nowrap">' + new Date(s.sendAt).toLocaleString("ja-JP") + '</td>' +
+            '<td class="muted">' + esc(getChannelLabel(s.channelId)) + '</td>' +
+            '<td><div class="row">' +
+              '<button type="button" class="' + (editingSchedId === s.id ? "active" : "") + '" onclick="editingSchedId=editingSchedId===\\'' + esc(s.id) + '\\'?\\'\\':\\'' + esc(s.id) + '\\';render()">✏️ 編集</button>' +
+              '<button type="button" onclick="sendScheduledNow(\\'' + esc(s.id) + '\\')">🚀 今すぐ送信</button>' +
+              '<button type="button" class="danger" onclick="removeTask(\\'scheduled\\',\\'' + esc(s.id) + '\\')">取消</button>' +
+            '</div></td>' +
+          '</tr>';
+        if (editingSchedId === s.id) {
+          const editRow =
+            '<tr style="background:var(--card2)"><td colspan="4">' +
+              '<div class="row" style="margin-bottom:6px">' +
+                '<span class="muted">送信予定:</span>' +
+                '<input id="sched-edit-at" type="datetime-local" value="' + esc(toLocalDateTimeInput(s.sendAt)) + '" />' +
+                (s.hasEmbed ? '<span class="muted">カードタイトル:</span><input id="sched-edit-title" value="' + esc(s.embedTitle || "") + '" style="min-width:180px" />' : '') +
+              '</div>' +
+              '<div class="row" style="margin-bottom:6px">' +
+                '<textarea id="sched-edit-content" rows="3" style="flex:1;min-width:240px" placeholder="通常本文">' + esc(s.rawContent || "") + '</textarea>' +
+                (s.hasEmbed ? '<textarea id="sched-edit-desc" rows="3" style="flex:1;min-width:240px" placeholder="カード説明文">' + esc(s.embedDescription || "") + '</textarea>' : '') +
+              '</div>' +
+              '<div class="row">' +
+                '<button type="button" class="primary" onclick="saveScheduledEdit(\\'' + esc(s.id) + '\\')">💾 変更を保存</button>' +
+                '<button type="button" onclick="editingSchedId=\\'\\';render()">閉じる</button>' +
+              '</div>' +
+            '</td></tr>';
+          return mainRow + editRow;
+        }
+        return mainRow;
+      }).join("");
+
+  const posted = (state.overview?.postedAnnouncements || []).filter((item) => !globalGuildFilter || isChannelInGlobalGuild(item.channelId));
+  const postedRows = posted.length === 0
+    ? '<tr><td colspan="4" class="muted">投稿済み履歴はまだありません</td></tr>'
+    : posted.slice(0, 20).map((item) => {
+        const kindLabel = item.embed ? (item.embed.mode === "v2" ? "V2" : "Embed") : "通常";
+        return '<tr>' +
+          '<td><span class="badge">' + kindLabel + '</span> <strong>' + esc(item.embed?.title || (item.content || "").slice(0, 48) || item.id) + '</strong></td>' +
+          '<td class="muted">' + esc(getChannelLabel(item.channelId)) + '</td>' +
+          '<td class="muted" style="white-space:nowrap">' + new Date(item.updatedAt || item.postedAt).toLocaleString("ja-JP") + (item.updatedAt ? ' (編集済)' : '') + '</td>' +
+          '<td class="row"><button type="button" onclick="loadPostedAnnouncementForEdit(\\'' + esc(item.id) + '\\')">✏️ 編集</button><button type="button" class="danger" onclick="removePostedAnnouncementDirect(\\'' + esc(item.id) + '\\')">履歴削除</button></td>' +
+        '</tr>';
+      }).join("");
+
+  return (
+    '<div id="ann-builder-card" class="card">' +
+      '<div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">' +
+        '<div><h2 style="margin:0">📣 メッセージ投稿・予約スタジオ</h2>' +
+        '<div class="muted" style="font-size:0.78rem">Bot から Discord へ Markdown 整形済みのコメント・Components V2・Embed を即時送信または日時指定で予約投稿できます。</div></div>' +
+        '<div class="row" style="gap:5px;flex-wrap:wrap">' +
+          '<span class="muted" style="font-size:0.75rem">定型テンプレート:</span>' +
+          '<button type="button" style="padding:3px 8px;font-size:0.75rem" onclick="applyComposerTemplate(\\'notice\\')">📢 お知らせ</button>' +
+          '<button type="button" style="padding:3px 8px;font-size:0.75rem" onclick="applyComposerTemplate(\\'event\\')">🎉 イベント告知</button>' +
+          '<button type="button" style="padding:3px 8px;font-size:0.75rem" onclick="applyComposerTemplate(\\'maintenance\\')">🔧 メンテ案内</button>' +
+          '<button type="button" style="padding:3px 8px;font-size:0.75rem" onclick="applyComposerTemplate(\\'rules\\')">📜 ガイド・ルール</button>' +
+        '</div>' +
+      '</div>' +
+      (editingPostedAnnouncementId
+        ? '<div class="row" style="justify-content:space-between;padding:8px 10px;border-radius:8px;background:rgba(96,165,250,0.14);border:1px solid var(--accent);margin-bottom:10px"><span>✏️ 投稿済みメッセージ (<code>' + esc(editingPostedAnnouncementId) + '</code>) を編集中です</span><button type="button" onclick="cancelPostedAnnouncementEdit()">✕ 編集をキャンセル</button></div>'
+        : '') +
+      '<div class="row" style="margin-bottom:10px;gap:8px;flex-wrap:wrap;align-items:center">' +
+        buildChannelPicker("ann-ch", "送信先チャンネルを選択") +
+        '<select id="ann-emb-mode" onchange="updateEmbedPreview()" title="投稿形式">' +
+          '<option value="plain">💬 通常コメント（Markdown）</option>' +
+          '<option value="v2">🎨 Components V2 カード</option>' +
+          '<option value="embed">📝 従来 Embed</option>' +
+        '</select>' +
+        '<input id="ann-send-at" type="datetime-local" title="予約送信日時（空なら即時送信）" oninput="updateEmbedPreview()" />' +
+        '<div class="row" style="gap:4px;flex-wrap:wrap">' +
+          '<button type="button" style="padding:2px 7px;font-size:0.73rem" onclick="setComposerSendAtPreset(\\'30m\\')">+30分</button>' +
+          '<button type="button" style="padding:2px 7px;font-size:0.73rem" onclick="setComposerSendAtPreset(\\'1h\\')">+1時間</button>' +
+          '<button type="button" style="padding:2px 7px;font-size:0.73rem" onclick="setComposerSendAtPreset(\\'tonight21\\')">今夜21時</button>' +
+          '<button type="button" style="padding:2px 7px;font-size:0.73rem" onclick="setComposerSendAtPreset(\\'tomorrow9\\')">明日9時</button>' +
+          '<button type="button" style="padding:2px 7px;font-size:0.73rem" onclick="setComposerSendAtPreset(\\'clear\\')">即時</button>' +
+        '</div>' +
+      '</div>' +
+      '<div style="margin-bottom:10px">' +
+        '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:4px">' +
+          '<strong style="font-size:0.82rem">💬 メッセージ本文（Markdown・改行対応）</strong>' +
+          '<span id="ann-msg-count" class="muted" style="font-size:0.74rem">0 / 2000</span>' +
+        '</div>' +
+        renderComposerMdToolbar("ann-msg") +
+        '<textarea id="ann-msg" rows="5" style="width:100%;box-sizing:border-box;font-family:inherit" placeholder="ここに Discord へ投稿するメッセージを入力...（上のボタンで Markdown 装飾や日時タグを挿入できます）" oninput="updateEmbedPreview()"></textarea>' +
+      '</div>' +
+      '<div id="ann-embed-fields" style="display:none;padding:10px;border-radius:10px;background:var(--card2);border:1px solid var(--border);margin-bottom:10px">' +
+        '<div style="font-weight:700;font-size:0.82rem;margin-bottom:6px">🎨 カード（Components V2 / Embed）設定</div>' +
+        '<div class="row" style="margin-bottom:8px;gap:6px;flex-wrap:wrap">' +
+          '<input id="ann-emb-title" style="flex:1;min-width:170px" placeholder="カードタイトル" oninput="updateEmbedPreview()" />' +
+          '<input id="ann-emb-color" type="color" value="#5865f2" title="アクセントカラー" oninput="updateEmbedPreview()" />' +
+          '<input id="ann-emb-footer" placeholder="フッター (任意)" oninput="updateEmbedPreview()" />' +
+          '<input id="ann-emb-img" placeholder="画像URL (https://...)" oninput="updateEmbedPreview()" />' +
+          '<input id="ann-emb-thumb" placeholder="サムネイルURL (任意)" oninput="updateEmbedPreview()" />' +
+        '</div>' +
+        '<div style="margin-bottom:4px;font-size:0.76rem" class="muted">カード説明文用 Markdown ツールバー:</div>' +
+        renderComposerMdToolbar("ann-emb-desc") +
+        '<div class="row" style="gap:8px;flex-wrap:wrap">' +
+          '<textarea id="ann-emb-desc" rows="4" style="flex:2;min-width:240px" placeholder="カード説明文（Markdown・改行対応）" oninput="updateEmbedPreview()"></textarea>' +
+          '<textarea id="ann-emb-btns" rows="4" style="flex:1;min-width:200px" placeholder="リンクボタン (任意・1行1個)\\n例: 公式サイト | https://example.com" oninput="updateEmbedPreview()"></textarea>' +
+        '</div>' +
+      '</div>' +
+      '<div class="row" style="justify-content:flex-end;gap:8px;margin-bottom:10px">' +
+        '<button type="button" class="primary" style="padding:8px 16px;font-weight:700" onclick="sendAnnouncement()">' + (editingPostedAnnouncementId ? '💾 Discord 上の投稿を更新' : '📤 送信 / 予約登録') + '</button>' +
+      '</div>' +
+      '<div style="font-weight:700;font-size:0.82rem;margin-bottom:6px">👁️ Discord 風ライブプレビュー</div>' +
+      '<div id="ann-preview-box" class="embed-preview"><div class="muted">メッセージ本文やカード内容を入力すると、ここに Discord 風 Markdown ライブプレビューが表示されます</div></div>' +
+    '</div>' +
+    '<div class="card">' +
+      '<h2>⏰ 予約投稿一覧（' + schedList.length + '件）</h2>' +
+      '<table><thead><tr><th>内容</th><th>送信予定日時</th><th>チャンネル</th><th>操作</th></tr></thead><tbody>' + schedRows + '</tbody></table>' +
+    '</div>' +
+    '<div class="card">' +
+      '<h2>📌 投稿済みメッセージ履歴（後から Discord 上の投稿を直接編集可能・' + posted.length + '件）</h2>' +
+      '<table><thead><tr><th>形式 / 内容</th><th>チャンネル</th><th>投稿・更新日時</th><th>操作</th></tr></thead><tbody>' + postedRows + '</tbody></table>' +
+    '</div>'
+  );
+}
+
 function renderAuditLog() {
   const a = state.audit || { total: 0, items: [] };
   const items = a.items || [];
@@ -1077,6 +1191,7 @@ function render() {
   else if (activeTab === "gallery") el.innerHTML = renderGlobalGuildBanner() + renderGallery();
   else if (activeTab === "webdj") el.innerHTML = renderGlobalGuildBanner() + renderWebDj();
   else if (activeTab === "monitors") el.innerHTML = renderGlobalGuildBanner() + renderMonitors();
+  else if (activeTab === "composer") el.innerHTML = renderGlobalGuildBanner() + renderComposer();
   else if (activeTab === "tasks") el.innerHTML = renderGlobalGuildBanner() + renderTasks();
   else if (activeTab === "smarthome") el.innerHTML = renderGlobalGuildBanner() + renderSmartHome();
   else if (activeTab === "ai") el.innerHTML = renderGlobalGuildBanner() + renderAiSettings();
@@ -1591,6 +1706,7 @@ const CP_TAB_MAP = {
   webdj: { title: "🎵 Web DJ ブース", keywords: "webdj dj music player queue playlist ai dj eq vc mixer soundboard sfx ambient tts pomodoro jingle 音楽 再生 キュー プレイリスト イコライザー 効果音 環境音 読み上げ ポモドーロ" },
   vcstats: { title: "🎙️ 通話（VC）統計", keywords: "vc voice stats mvp 通話 統計 入退室 ペア" },
   monitors: { title: "📡 /monitor 一覧", keywords: "monitors youtube twitch github rss steam weather price quake 監視" },
+  composer: { title: "📣 メッセージ投稿・予約", keywords: "composer post announce message markdown embed v2 schedule 予約 投稿 コメント マークダウン 整形" },
   tasks: { title: "⏰ タスク・ミュート", keywords: "tasks remind digest announce mute リマインダー ダイジェスト 予約 アナウンス" },
   smarthome: { title: "🏠 スマートホーム・WOL", keywords: "smarthome wol wake on lan switchbot home assistant webhook pc 電源 起動 家電" },
   ai: { title: "⚙️ AI設定・記憶メモ", keywords: "ai model persona thinking memory sticky bridge モデル キャラ 記憶 固定" },

@@ -1114,6 +1114,8 @@ function updateSidebarBadges() {
       state.tasks.mutedChannels.length
     : 0;
   setNavBadge("badge-tasks", taskTotal > 0 ? String(taskTotal) : "");
+  const schedCount = (state.tasks?.scheduledAnnouncements || []).length;
+  setNavBadge("badge-composer", schedCount > 0 ? "⏰ " + schedCount : "");
   setNavBadge("badge-commands", state.commands?.length ? String(state.commands.length) : "");
   setNavBadge("badge-audit", state.audit?.total ? String(state.audit.total) : "");
   const playingDjCount = (state.guildadmin?.vcMixer?.guilds || []).filter((g) => g.music?.current).length;
@@ -1779,6 +1781,7 @@ const TAB_REFRESH_KEYS = {
   gallery: ["overview", "gallery"],
   webdj: ["overview", "guildadmin"],
   monitors: ["overview", "monitors"],
+  composer: ["overview", "tasks"],
   tasks: ["overview", "tasks"],
   smarthome: ["overview", "smarthome"],
   ai: ["overview", "ai"],

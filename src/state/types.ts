@@ -951,6 +951,8 @@ export interface ScheduledAnnouncementEntry {
   content?: string;
   embed?: ScheduledAnnouncementEmbed;
   attachments?: ScheduledAnnouncementAttachment[];
+  remindBeforeMinutes?: number;
+  remindedAt?: number;
   createdAt: number;
 }
 

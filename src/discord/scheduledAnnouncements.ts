@@ -5,6 +5,7 @@ import {
   ActionRowBuilder,
   AttachmentBuilder,
   ButtonBuilder,
+  type ButtonInteraction,
   ButtonStyle,
   type Client,
   ContainerBuilder,
@@ -16,10 +17,12 @@ import {
   SeparatorSpacingSize,
   TextDisplayBuilder,
 } from "discord.js";
+import { config } from "../config.js";
 import {
   getAllScheduledAnnouncements,
   removeScheduledAnnouncement,
   savePostedAnnouncement,
+  saveScheduledAnnouncement,
 } from "../state.js";
 import type {
   ScheduledAnnouncementAttachment,
@@ -29,6 +32,7 @@ import { recordActivityEvent } from "./activityFeed.js";
 import { registerInterval } from "./schedulerRegistry.js";
 
 const CHECK_INTERVAL_MS = 30_000; // 30秒おきに予約投稿チェック
+export const ANNOUNCEMENT_CANCEL_BUTTON_PREFIX = "ann_cancel:";
 export const MAX_ANNOUNCEMENT_IMAGES = 4;
 export const MAX_ANNOUNCEMENT_IMAGE_BYTES = 8 * 1024 * 1024; // 8MB (後方互換)
 export const MAX_ANNOUNCEMENT_FILE_BYTES = 25 * 1024 * 1024; // 25MB (Discord 上限)
@@ -500,6 +504,29 @@ export function resolveAnnouncementTargetChannels(
 
 let isProcessing = false;
 
+export async function handleAnnouncementCancelButton(
+  interaction: ButtonInteraction,
+): Promise<boolean> {
+  if (!interaction.customId.startsWith(ANNOUNCEMENT_CANCEL_BUTTON_PREFIX)) {
+    return false;
+  }
+  const id = interaction.customId.slice(ANNOUNCEMENT_CANCEL_BUTTON_PREFIX.length);
+  const removed = removeScheduledAnnouncement(id);
+  if (!removed) {
+    await interaction.reply({
+      content: `ℹ️ 予約投稿 \`${id}\` はすでに送信済み、または取り消し済みです。`,
+      flags: MessageFlags.Ephemeral,
+    });
+    return true;
+  }
+  cleanupAnnouncementAttachments(removed.attachments);
+  await interaction.update({
+    content: `🛑 予約投稿（\`${id}\`）を取り消しました。`,
+    components: [],
+  });
+  return true;
+}
+
 export async function processScheduledAnnouncements(
   client: Client,
   nowMs = Date.now(),
@@ -508,9 +535,60 @@ export async function processScheduledAnnouncements(
   isProcessing = true;
   let sentCount = 0;
   try {
-    const due = getAllScheduledAnnouncements().filter(
-      (item) => item.sendAt <= nowMs,
-    );
+    const all = getAllScheduledAnnouncements();
+
+    // 送信直前リマインド（オーナー DM へプレビュー＋取消ボタン送信）
+    if (config.botOwnerId) {
+      const remindTargets = all.filter(
+        (item) =>
+          typeof item.remindBeforeMinutes === "number" &&
+          item.remindBeforeMinutes > 0 &&
+          !item.remindedAt &&
+          nowMs < item.sendAt &&
+          nowMs >= item.sendAt - item.remindBeforeMinutes * 60_000,
+      );
+      for (const item of remindTargets) {
+        saveScheduledAnnouncement({ ...item, remindedAt: nowMs });
+        try {
+          const owner = await client.users.fetch(config.botOwnerId);
+          const chCount = resolveAnnouncementTargetChannels(
+            item.channelId,
+            item.extraChannelIds,
+          ).length;
+          const previewText = (
+            item.embed?.title ||
+            item.content ||
+            item.embed?.description ||
+            "(添付ファイルのみ)"
+          ).slice(0, 300);
+          const sendUnix = Math.floor(item.sendAt / 1000);
+          const embed = new EmbedBuilder()
+            .setColor(0xf59e0b)
+            .setTitle("⏰ まもなく予約投稿が送信されます")
+            .setDescription(previewText)
+            .addFields(
+              { name: "送信予定", value: `<t:${sendUnix}:F> (<t:${sendUnix}:R>)`, inline: false },
+              { name: "配信先", value: `${chCount} チャンネル`, inline: true },
+              { name: "添付", value: `${item.attachments?.length ?? 0} 件`, inline: true },
+            )
+            .setFooter({ text: `予約ID: ${item.id}` });
+          const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+            new ButtonBuilder()
+              .setCustomId(`${ANNOUNCEMENT_CANCEL_BUTTON_PREFIX}${item.id}`)
+              .setLabel("🛑 この予約を取り消す")
+              .setStyle(ButtonStyle.Danger),
+          );
+          await owner.send({ embeds: [embed], components: [row] });
+        } catch (err) {
+          console.warn(
+            `[ScheduledAnnouncement] 直前リマインドDM送信失敗 (${item.id}):`,
+            err,
+          );
+        }
+      }
+    }
+
+    const due = all.filter((item) => item.sendAt <= nowMs);
     for (const item of due) {
       // 二重送信防止のため先に削除してから送信
       removeScheduledAnnouncement(item.id);

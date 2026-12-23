@@ -278,6 +278,8 @@ export function buildTasksResponse() {
       embedTitle: s.embed?.title || "",
       embedDescription: s.embed?.description || "",
       hasEmbed: Boolean(s.embed),
+      remindBeforeMinutes: s.remindBeforeMinutes ?? 0,
+      remindedAt: s.remindedAt ?? null,
       attachments: (s.attachments ?? []).map((a) => ({
         id: a.id,
         fileName: a.fileName,

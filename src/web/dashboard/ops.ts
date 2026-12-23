@@ -2218,6 +2218,7 @@ export async function handleOpsRoutes(
       message?: string;
       embed?: ScheduledAnnouncementEmbed;
       attachments?: unknown;
+      remindBeforeMinutes?: number;
       sendAt?: string | number | null;
     };
     const channelId = body.channelId?.trim();
@@ -2284,6 +2285,11 @@ export async function handleOpsRoutes(
         });
         return true;
       }
+      const remindRaw = Number(body.remindBeforeMinutes || 0);
+      const remindBeforeMinutes =
+        Number.isFinite(remindRaw) && remindRaw > 0
+          ? Math.min(1440, Math.round(remindRaw))
+          : undefined;
       const id = crypto.randomBytes(4).toString("hex");
       saveScheduledAnnouncement({
         id,
@@ -2293,6 +2299,7 @@ export async function handleOpsRoutes(
         content: content?.slice(0, 1900),
         embed: hasEmbed ? embed : undefined,
         attachments,
+        remindBeforeMinutes,
         createdAt: Date.now(),
       });
       sendJson(res, 200, {

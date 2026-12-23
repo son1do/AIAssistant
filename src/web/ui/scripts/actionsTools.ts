@@ -417,12 +417,14 @@ async function sendAnnouncement() {
     return;
   }
 
+  const remindBeforeMinutes = Number(document.getElementById("ann-remind-min")?.value || 0) || 0;
   const body = {
     channelId,
     extraChannelIds: annExtraChannelIds.length > 0 ? annExtraChannelIds : undefined,
     message: message || undefined,
     embed: embedPayload,
     attachments: annUploadedImages.length > 0 ? annUploadedImages : undefined,
+    remindBeforeMinutes: sendAtRaw && remindBeforeMinutes > 0 ? remindBeforeMinutes : undefined,
     sendAt: sendAtRaw ? new Date(sendAtRaw).toISOString() : undefined,
   };
   const res = await api("/api/ops/announce", {
@@ -436,6 +438,8 @@ async function sendAnnouncement() {
     const el = document.getElementById(id);
     if (el) el.value = "";
   });
+  const remindEl = document.getElementById("ann-remind-min");
+  if (remindEl) remindEl.value = "0";
   renderAnnouncementImageList();
   renderAnnouncementExtraChannelList();
   const chNote = (res.channelCount || res.deliveredCount || 1) > 1

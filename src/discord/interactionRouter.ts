@@ -91,6 +91,10 @@ import {
   handleRolePanelButton,
 } from "./rolePanel.js";
 import { handleRpgButton } from "./rpgGame.js";
+import {
+  ANNOUNCEMENT_CANCEL_BUTTON_PREFIX,
+  handleAnnouncementCancelButton,
+} from "./scheduledAnnouncements.js";
 import { handleScheduleButton } from "./schedulePoll.js";
 import { SFX_BUTTON_PREFIX, handleSfxButton } from "./sfxManager.js";
 import { STATS_BUTTON_PREFIX, handleStatsButton } from "./statsManager.js";
@@ -220,6 +224,7 @@ export const buttonRouter = createPrefixRouter<ButtonInteraction>([
   ["launcher_", handleQuickLauncherButton],
   ["replyact_", handleReplyActionButton],
   ["debate_", handleDebateButton],
+  [ANNOUNCEMENT_CANCEL_BUTTON_PREFIX, handleAnnouncementCancelButton],
   ["sched_", handleScheduleButton],
   ["event_", handleEventButton],
   [ROLE_PANEL_BUTTON_PREFIX, handleRolePanelButton],

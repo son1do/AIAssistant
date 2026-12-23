@@ -1000,9 +1000,10 @@ function renderComposer() {
         const attBadge = attCount > 0 ? ' <span class="badge" style="font-size:0.7rem">📎 ×' + attCount + '</span>' : '';
         const extraChCount = Array.isArray(s.extraChannelIds) ? s.extraChannelIds.length : 0;
         const chLabel = esc(getChannelLabel(s.channelId)) + (extraChCount > 0 ? ' <span class="badge" style="font-size:0.7rem">+' + extraChCount + 'ch</span>' : '');
+        const remindBadge = (s.remindBeforeMinutes || 0) > 0 ? ' <span class="badge" style="font-size:0.68rem">🔔 ' + s.remindBeforeMinutes + '分前</span>' : '';
         const mainRow =
           '<tr>' +
-            '<td>' + esc(s.title ? "[" + s.title + "] " : "") + esc((s.content || (attCount > 0 ? "(ファイル添付)" : "")).slice(0, 90)) + attBadge + '</td>' +
+            '<td>' + esc(s.title ? "[" + s.title + "] " : "") + esc((s.content || (attCount > 0 ? "(ファイル添付)" : "")).slice(0, 90)) + attBadge + remindBadge + '</td>' +
             '<td class="muted" style="white-space:nowrap">' + new Date(s.sendAt).toLocaleString("ja-JP") + '</td>' +
             '<td class="muted">' + chLabel + '</td>' +
             '<td><div class="row">' +
@@ -1070,6 +1071,12 @@ function renderComposer() {
           '<option value="embed">📝 従来 Embed</option>' +
         '</select>' +
         '<input id="ann-send-at" type="datetime-local" title="予約送信日時（空なら即時送信）" oninput="updateEmbedPreview()" />' +
+        '<select id="ann-remind-min" title="送信直前リマインド（オーナーDM＋取消ボタン）">' +
+          '<option value="0">🔔 直前リマインドなし</option>' +
+          '<option value="10">🔔 10分前にDM確認</option>' +
+          '<option value="30">🔔 30分前にDM確認</option>' +
+          '<option value="60">🔔 60分前にDM確認</option>' +
+        '</select>' +
         '<div class="row" style="gap:4px;flex-wrap:wrap">' +
           '<button type="button" style="padding:2px 7px;font-size:0.73rem" onclick="setComposerSendAtPreset(\\'30m\\')">+30分</button>' +
           '<button type="button" style="padding:2px 7px;font-size:0.73rem" onclick="setComposerSendAtPreset(\\'1h\\')">+1時間</button>' +

@@ -64,13 +64,18 @@ export function extractVisibleTextFromHtml(html: string): string {
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<[^>]+>/g, " ");
 
-  s = s
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'");
+  const entityMap: Record<string, string> = {
+    "&nbsp;": " ",
+    "&amp;": "&",
+    "&lt;": "<",
+    "&gt;": ">",
+    "&quot;": '"',
+    "&#39;": "'",
+  };
+  s = s.replace(
+    /&(?:nbsp|amp|lt|gt|quot|#39);/gi,
+    (m) => entityMap[m.toLowerCase()] ?? m,
+  );
 
   const lines = s
     .split(/\r?\n/)

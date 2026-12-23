@@ -69,8 +69,9 @@ export interface YouTubeFeedItem {
 export function isYouTubeShortsLink(link: string): boolean {
   try {
     const u = new URL(link);
+    const host = u.hostname.toLowerCase();
     return (
-      u.hostname.toLowerCase().includes("youtube.com") &&
+      (host === "youtube.com" || host.endsWith(".youtube.com")) &&
       /^\/shorts\/[A-Za-z0-9_-]+/i.test(u.pathname)
     );
   } catch {
@@ -141,12 +142,14 @@ export interface TwitchLiveStatus {
 }
 
 function decodeXmlEntities(text: string): string {
-  return text
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'");
+  const map: Record<string, string> = {
+    "&amp;": "&",
+    "&lt;": "<",
+    "&gt;": ">",
+    "&quot;": '"',
+    "&#39;": "'",
+  };
+  return text.replace(/&(?:amp|lt|gt|quot|#39);/g, (m) => map[m] ?? m);
 }
 
 function fetchTextWithTimeout(url: string): Promise<string> {
@@ -172,7 +175,11 @@ export function parseWatchInput(
     try {
       const u = new URL(trimmed);
       const host = u.hostname.toLowerCase();
-      if (!host.includes("youtube.com") && !host.includes("youtu.be")) {
+      const isYoutubeHost =
+        host === "youtube.com" ||
+        host.endsWith(".youtube.com") ||
+        host === "youtu.be";
+      if (!isYoutubeHost) {
         return null;
       }
       const parts = u.pathname.split("/").filter(Boolean);

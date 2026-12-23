@@ -173,15 +173,25 @@ export function extractReadableHtmlSummarySource(html: string): {
   const title = (ogTitleMatch?.[1] || titleMatch?.[1] || "")
     .replace(/\s+/g, " ")
     .trim();
-  const cleaned = html
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<noscript[\s\S]*?<\/noscript>/gi, " ")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
+  const htmlEntityMap: Record<string, string> = {
+    "&nbsp;": " ",
+    "&lt;": "<",
+    "&gt;": ">",
+    "&quot;": '"',
+    "&#39;": "'",
+    "&amp;": "&",
+  };
+  let stripped = html
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi, " ")
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style\b[^>]*>/gi, " ")
+    .replace(/<noscript\b[^>]*>[\s\S]*?<\/noscript\b[^>]*>/gi, " ");
+  let prev = "";
+  while (stripped !== prev) {
+    prev = stripped;
+    stripped = stripped.replace(/<[^>]+>/g, " ");
+  }
+  const cleaned = stripped
+    .replace(/&(?:nbsp|lt|gt|quot|#39|amp);/gi, (m) => htmlEntityMap[m.toLowerCase()] ?? m)
     .replace(/\s+/g, " ")
     .trim();
   const desc = ogDescMatch?.[1]?.trim() || "";
@@ -194,8 +204,10 @@ function isYouTubeUrl(urlStr: string): boolean {
     const host = new URL(urlStr).hostname.toLowerCase();
     return (
       host === "youtu.be" ||
-      host.endsWith("youtube.com") ||
-      host.endsWith("youtube-nocookie.com")
+      host === "youtube.com" ||
+      host.endsWith(".youtube.com") ||
+      host === "youtube-nocookie.com" ||
+      host.endsWith(".youtube-nocookie.com")
     );
   } catch {
     return false;

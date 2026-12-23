@@ -32,18 +32,23 @@ export interface ParsedFeed {
 }
 
 function decodeHtmlAndXml(text: string): string {
+  const entityMap: Record<string, string> = {
+    "&amp;": "&",
+    "&lt;": "<",
+    "&gt;": ">",
+    "&quot;": '"',
+    "&#39;": "'",
+    "&nbsp;": " ",
+  };
   return text
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
     .replace(/<[^>]+>/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&#(\d+);/g, (_, num) => {
-      const cp = Number(num);
-      return Number.isFinite(cp) ? String.fromCodePoint(cp) : "";
+    .replace(/&(?:amp|lt|gt|quot|#39|nbsp);|&#(\d+);/g, (m, num?: string) => {
+      if (num !== undefined) {
+        const cp = Number(num);
+        return Number.isFinite(cp) ? String.fromCodePoint(cp) : "";
+      }
+      return entityMap[m] ?? m;
     })
     .replace(/\s+/g, " ")
     .trim();

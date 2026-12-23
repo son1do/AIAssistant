@@ -3137,18 +3137,26 @@ function parseIsoDurationSec(iso?: string): number {
 }
 
 function decodeHtmlEntitiesBasic(str: string): string {
-  return str
-    .replace(/&amp;/g, "&")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) =>
-      String.fromCodePoint(Number.parseInt(hex, 16)),
-    )
-    .replace(/&#(\d+);/g, (_, dec) =>
-      String.fromCodePoint(Number.parseInt(dec, 10)),
-    );
+  const entityMap: Record<string, string> = {
+    "&amp;": "&",
+    "&quot;": '"',
+    "&#39;": "'",
+    "&apos;": "'",
+    "&lt;": "<",
+    "&gt;": ">",
+  };
+  return str.replace(
+    /&(?:amp|quot|#39|apos|lt|gt);|&#x([0-9a-fA-F]+);|&#(\d+);/g,
+    (m, hex?: string, dec?: string) => {
+      if (hex !== undefined) {
+        return String.fromCodePoint(Number.parseInt(hex, 16));
+      }
+      if (dec !== undefined) {
+        return String.fromCodePoint(Number.parseInt(dec, 10));
+      }
+      return entityMap[m] ?? m;
+    },
+  );
 }
 
 export interface ExtractedPlaylistEntry {

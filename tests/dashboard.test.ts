@@ -3545,8 +3545,11 @@ describe("local web dashboard", () => {
   });
 
   it("DASHBOARD_HTML 内のインライン <script> に JavaScript 構文エラーがない", () => {
-    const match = DASHBOARD_HTML.match(/<script>([\s\S]*?)<\/script>/);
-    assert.ok(match?.[1], "<script> ブロックが存在すること");
+    const sStart = DASHBOARD_HTML.indexOf("<script>");
+    const sEnd = DASHBOARD_HTML.indexOf("</script>", sStart);
+    const scriptBody = sStart >= 0 && sEnd > sStart ? DASHBOARD_HTML.slice(sStart + "<script>".length, sEnd) : "";
+    assert.ok(scriptBody, "<script> ブロックが存在すること");
+    const match = [null, scriptBody] as const;
     assert.match(DASHBOARD_HTML, /id="cmd-palette-backdrop"/);
     assert.match(DASHBOARD_HTML, /id="drawer-toggle-btn"/);
     assert.match(DASHBOARD_HTML, /id="global-guild-select"/);
@@ -3606,8 +3609,11 @@ describe("local web dashboard", () => {
   });
 
   it("DASHBOARD_HTML のインラインスクリプトが実行時に全14タブと全サブタブを例外なく描画できる", async () => {
-    const match = DASHBOARD_HTML.match(/<script>([\s\S]*?)<\/script>/);
-    assert.ok(match?.[1]);
+    const sStart = DASHBOARD_HTML.indexOf("<script>");
+    const sEnd = DASHBOARD_HTML.indexOf("</script>", sStart);
+    const scriptBody = sStart >= 0 && sEnd > sStart ? DASHBOARD_HTML.slice(sStart + "<script>".length, sEnd) : "";
+    assert.ok(scriptBody);
+    const match = [null, scriptBody] as const;
     const running = await startDashboardServer({
       port: 0,
       getClientStats: () => ({

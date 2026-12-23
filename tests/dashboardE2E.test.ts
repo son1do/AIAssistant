@@ -123,8 +123,11 @@ describe("dashboard E2E & reliability suite", () => {
   });
 
   it("E2E: 擬似ブラウザ上でモーダル開閉（確認・入力・脱退）と ops タブ新カード描画が動作する", async () => {
-    const scriptMatch = /<script>([\s\S]*)<\/script>/.exec(DASHBOARD_HTML);
-    assert.ok(scriptMatch?.[1]);
+    const sStart = DASHBOARD_HTML.indexOf("<script>");
+    const sEnd = DASHBOARD_HTML.lastIndexOf("</script>");
+    const scriptBody = sStart >= 0 && sEnd > sStart ? DASHBOARD_HTML.slice(sStart + "<script>".length, sEnd) : "";
+    assert.ok(scriptBody);
+    const scriptMatch = [null, scriptBody] as const;
 
     const elStore = new Map<
       string,

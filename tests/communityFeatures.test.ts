@@ -102,7 +102,8 @@ describe("community & utility features (recruit VC/templates, VC stats, event ca
 
     const v2 = buildEventV2Payload(ev);
     const json = JSON.stringify(v2.components[0].toJSON());
-    assert.ok(json.includes("calendar.google.com"));
+    const urlMatch = json.match(/https:\/\/[a-z0-9.-]+\/calendar\/render/i);
+    assert.ok(urlMatch && new URL(urlMatch[0]).hostname === "calendar.google.com");
     assert.ok(json.includes(`event_ics_${ev.id}`));
   });
 

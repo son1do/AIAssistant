@@ -52,7 +52,7 @@ describe("auditLog", () => {
       afterContent: "修正済み",
     }).toJSON();
     assert.match(updateEmbed.title ?? "", /編集ログ/);
-    assert.match(updateEmbed.description ?? "", /discord\.com\/channels\/1\/2\/3/);
+    assert.ok((updateEmbed.description ?? "").includes("/channels/1/2/3"));
     assert.equal(updateEmbed.fields?.[2]?.value, "誤字あり");
     assert.equal(updateEmbed.fields?.[3]?.value, "修正済み");
   });

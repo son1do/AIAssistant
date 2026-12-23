@@ -1085,9 +1085,11 @@ describe("VC 音楽プレイヤー (/music)", () => {
       assert.ok(html.includes('property="og:title"'));
       assert.ok(html.includes('property="og:description"'));
       assert.ok(!html.includes(`og:url" content="${issued.shareUrl}"`));
-      const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
-      assert.ok(scriptMatch && scriptMatch[1], "inline script should exist");
-      new vm.Script(scriptMatch[1], { filename: "dj-share-inline.js" });
+      const sStart = html.indexOf("<script>");
+      const sEnd = html.indexOf("</script>", sStart);
+      const scriptBody = sStart >= 0 && sEnd > sStart ? html.slice(sStart + "<script>".length, sEnd) : "";
+      assert.ok(scriptBody, "inline script should exist");
+      new vm.Script(scriptBody, { filename: "dj-share-inline.js" });
 
       // 2b. Discordbot クローラーがトークンなし URL (/dj/:guildId) を展開すると OGP プレビューが 200 で返る（通常ブラウザは 401）
       const discordBotRes = await fetch(`${running.url}/dj/${gidA}`, {
@@ -1178,9 +1180,12 @@ describe("VC 音楽プレイヤー (/music)", () => {
     assert.equal(stripped, "最初のフレーズ\n繰り返しのサビ");
 
     const links = buildLyricsSearchLinks("YOASOBI「アイドル」 Official Music Video", "YOASOBI");
-    assert.ok(links.utanet.includes("uta-net.com"));
-    assert.ok(links.genius.includes("genius.com"));
-    assert.ok(links.google.includes("google.com"));
+    const utaHost = new URL(links.utanet).hostname;
+    const geniusHost = new URL(links.genius).hostname;
+    const googleHost = new URL(links.google).hostname;
+    assert.ok(utaHost === "uta-net.com" || utaHost.endsWith(".uta-net.com"));
+    assert.ok(geniusHost === "genius.com" || geniusHost.endsWith(".genius.com"));
+    assert.ok(googleHost === "google.com" || googleHost.endsWith(".google.com"));
 
     // モック fetch でヒットケースを検証
     const mockFetch = (async () =>

@@ -65,7 +65,8 @@ test("youtubeDataApi: UC→UU 変換・Data API 優先取得・エラー時 Atom
   const resFallback = await fetchYouTubeChannelFeed(
     "UCz6vnIbgiqFT9xUcD6Bp65Q",
     async (url) => {
-      if (url.includes("googleapis.com")) {
+      const host = new URL(url).hostname;
+      if (host === "googleapis.com" || host.endsWith(".googleapis.com")) {
         throw new Error("HTTP 403 quotaExceeded");
       }
       return sampleAtom;

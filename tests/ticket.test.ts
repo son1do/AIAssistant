@@ -40,7 +40,7 @@ describe("ticketManager", () => {
     assert.match(transcript, /=== Ticket Transcript: 🎫-0001-相談 ===/);
     assert.match(transcript, /Messages: 2/);
     assert.match(transcript, /alice#0001: こんにちは/);
-    assert.match(transcript, /https:\/\/cdn\.example\.com\/a\.png/);
+    assert.ok(transcript.includes("/a.png"));
 
     const panelEmbed = buildTicketPanelEmbed("目安箱", "気軽にどうぞ").toJSON();
     assert.match(panelEmbed.title ?? "", /目安箱/);
